@@ -12,7 +12,8 @@ import java.util.regex.Pattern;
  *
  * @param id the group's own id
  * @param commands the commands, at least one, each with an id of its own
- * @param story the story whose run saves the group, empty for a window's save
+ * @param settles whether whoever made the group settles it: it keeps how the group ended in a
+ *     record of its own and repairs what was left, as a story's run does; false for a window's save
  * @param caller the task whose call made the group, {@code task:<project>:<task>}, empty for the
  *     window's: the store names it on what the group changed
  * @param window the window whose save queued the group, empty for an agent's or a run's: a later
@@ -23,7 +24,7 @@ import java.util.regex.Pattern;
 public record CommandGroup(
         String id,
         List<Command> commands,
-        String story,
+        boolean settles,
         String caller,
         String window,
         Map<String, List<String>> needs) {
@@ -45,18 +46,20 @@ public record CommandGroup(
      * @param commands the commands
      */
     public CommandGroup(final String id, final List<Command> commands) {
-        this(id, commands, "");
+        this(id, commands, false);
     }
 
     /**
-     * A save of the window or of a story's run, made by no task.
+     * A save of the window or of one who settles it, made by no task.
      *
      * @param id the group's own id
      * @param commands the commands
-     * @param story the story whose run saves the group, empty for a window's save
+     * @param settles whether whoever made the group settles it: it keeps how the group ended in a
+     *     record of its own and repairs what was left, as a story's run does; false for a window's
+     *     save
      */
-    public CommandGroup(final String id, final List<Command> commands, final String story) {
-        this(id, commands, story, "");
+    public CommandGroup(final String id, final List<Command> commands, final boolean settles) {
+        this(id, commands, settles, "");
     }
 
     /**
@@ -64,15 +67,17 @@ public record CommandGroup(
      *
      * @param id the group's own id
      * @param commands the commands
-     * @param story the story whose run saves the group, empty for a window's save
+     * @param settles whether whoever made the group settles it: it keeps how the group ended in a
+     *     record of its own and repairs what was left, as a story's run does; false for a window's
+     *     save
      * @param caller the task whose call made the group, empty for the window's
      */
     public CommandGroup(
             final String id,
             final List<Command> commands,
-            final String story,
+            final boolean settles,
             final String caller) {
-        this(id, commands, story, caller, "");
+        this(id, commands, settles, caller, "");
     }
 
     /**
@@ -81,27 +86,26 @@ public record CommandGroup(
      *
      * @param id the group's own id
      * @param commands the commands
-     * @param story the story whose run saves the group, empty for a window's save
+     * @param settles whether whoever made the group settles it: it keeps how the group ended in a
+     *     record of its own and repairs what was left, as a story's run does; false for a window's
+     *     save
      * @param caller the task whose call made the group, empty for the window's
      * @param window the window whose save queued the group, empty for none
      */
     public CommandGroup(
             final String id,
             final List<Command> commands,
-            final String story,
+            final boolean settles,
             final String caller,
             final String window) {
-        this(id, commands, story, caller, window, Map.of());
+        this(id, commands, settles, caller, window, Map.of());
     }
 
     /**
-     * Refuses a blank id, an empty group, a command id named twice, a story id malformed, a caller
-     * that is no task's name, a window's id malformed and a command that needs none before it.
+     * Refuses a blank id, an empty group, a command id named twice, a caller that is no task's
+     * name, a window's id malformed and a command that needs none before it.
      */
     public CommandGroup {
-        if (!story.isEmpty()) {
-            Ids.story(story);
-        }
         if (!window.isEmpty()) {
             window(window);
         }
@@ -164,7 +168,7 @@ public record CommandGroup(
      * @return the group with that window
      */
     public CommandGroup from(final String named) {
-        return new CommandGroup(id, commands, story, caller, named, needs);
+        return new CommandGroup(id, commands, settles, caller, named, needs);
     }
 
     /**
@@ -174,7 +178,7 @@ public record CommandGroup(
      * @return the group with those needs
      */
     public CommandGroup needing(final Map<String, List<String>> named) {
-        return new CommandGroup(id, commands, story, caller, window, named);
+        return new CommandGroup(id, commands, settles, caller, window, named);
     }
 
     /**
@@ -184,6 +188,6 @@ public record CommandGroup(
      * @return the group with that caller
      */
     public CommandGroup by(final String named) {
-        return new CommandGroup(id, commands, story, named, window, needs);
+        return new CommandGroup(id, commands, settles, named, window, needs);
     }
 }

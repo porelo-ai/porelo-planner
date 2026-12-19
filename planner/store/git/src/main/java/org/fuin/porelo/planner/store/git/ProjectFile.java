@@ -119,7 +119,7 @@ public final class ProjectFile {
             project = Project.read(text);
             folders = Project.folders(text);
         } catch (final IllegalArgumentException e) {
-            throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
+            throw new StoreException.Unreadable(name, ScrubbedText.of(e.getMessage()));
         }
         if (!project.own().equals(name)) {
             throw new StoreException.Unreadable(
@@ -156,7 +156,7 @@ public final class ProjectFile {
         } catch (final GitFailure e) {
             throw refusal(name, e);
         } catch (final IllegalArgumentException e) {
-            throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
+            throw new StoreException.Unreadable(name, ScrubbedText.of(e.getMessage()));
         }
         if (tracker == null) {
             return new Opened(repositories, null, null);
@@ -205,13 +205,13 @@ public final class ProjectFile {
             return new DefaultFile(
                     repositories, remote.read(name, at, path).orElse(null), null, checked);
         } catch (final GitFailure | IllegalArgumentException e) {
-            return new DefaultFile(repositories, null, GitRunner.scrubbed(e.getMessage()), checked);
+            return new DefaultFile(repositories, null, ScrubbedText.of(e.getMessage()), checked);
         } catch (final StoreException.VaultLocked e) {
             if (remote.checksDefault()) {
                 throw e;
             }
             // Read as last opened: the default branch was never fetched here.
-            return new DefaultFile(repositories, null, GitRunner.scrubbed(e.getMessage()), checked);
+            return new DefaultFile(repositories, null, ScrubbedText.of(e.getMessage()), checked);
         }
     }
 
@@ -516,7 +516,7 @@ public final class ProjectFile {
             } catch (final UncheckedIOException | IllegalStateException e) {
                 // The cache directory or its lock refused: told as the store's fault, free of
                 // paths.
-                throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
+                throw new StoreException.Unreadable(name, ScrubbedText.of(e.getMessage()));
             }
         }
 
@@ -538,7 +538,7 @@ public final class ProjectFile {
             return new Repository(name, new CloneUrl(central), null, folder);
         } catch (final IllegalArgumentException e) {
             throw new StoreException.Unreadable(
-                    own, FILE + ": repository " + name + ": " + GitRunner.scrubbed(e.getMessage()));
+                    own, FILE + ": repository " + name + ": " + ScrubbedText.of(e.getMessage()));
         }
     }
 
@@ -593,8 +593,7 @@ public final class ProjectFile {
             };
         }
         if (cause instanceof IllegalArgumentException || cause instanceof UncheckedIOException) {
-            return new StoreException.Unreadable(
-                    repository, GitRunner.scrubbed(cause.getMessage()));
+            return new StoreException.Unreadable(repository, ScrubbedText.of(cause.getMessage()));
         }
         return new IllegalStateException("reading " + repository + " failed", cause);
     }

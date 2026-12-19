@@ -147,6 +147,9 @@ final class WritePathRig implements AutoCloseable {
      */
     private final boolean sideBySide;
 
+    /** Run as each save whose caller waits for it is handed to the queue, before it is taken. */
+    volatile Runnable atSubmit = () -> {};
+
     /** The workers of the projects opened before this rig's. */
     private final Set<Thread> otherWorkers = workers();
 
@@ -206,6 +209,27 @@ final class WritePathRig implements AutoCloseable {
         this(environment, false);
     }
 
+    /** The queues given, each telling {@link #atSubmit} before it takes a save. */
+    private ProjectQueues submitting(final ProjectQueues queues) {
+        return (place, store, saved) -> {
+            final ProjectQueue queue = queues.queue(place, store, saved);
+            return (ProjectQueue)
+                    java.lang.reflect.Proxy.newProxyInstance(
+                            ProjectQueue.class.getClassLoader(),
+                            new Class<?>[] {ProjectQueue.class},
+                            (proxy, method, given) -> {
+                                if (method.getName().equals("submit")) {
+                                    atSubmit.run();
+                                }
+                                try {
+                                    return method.invoke(queue, given);
+                                } catch (final java.lang.reflect.InvocationTargetException e) {
+                                    throw e.getCause();
+                                }
+                            });
+        };
+    }
+
     private WritePathRig(final Map<String, String> environment, final boolean sideBySide) {
         this.sideBySide = sideBySide;
         records = new WorkRecord(environment, clock::nanos);
@@ -217,9 +241,10 @@ final class WritePathRig implements AutoCloseable {
                 new Projects(
                         Openers.ruled(() -> open(), StandInBoard::rules),
                         records,
-                        new RunnerQueues(clock)
-                                .timedBy(clock::nanos)
-                                .takingTurns(turns.writeLock()));
+                        submitting(
+                                new RunnerQueues(clock)
+                                        .timedBy(clock::nanos)
+                                        .takingTurns(turns.writeLock())));
         changes =
                 new ChangesRegistry(
                         projects,

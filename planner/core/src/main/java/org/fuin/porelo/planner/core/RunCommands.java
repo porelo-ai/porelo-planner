@@ -23,8 +23,8 @@ final class RunCommands {
      * checks its own item, which the commands before it never change.
      *
      * @param id the group's id, which the run's pending mark names too
-     * @param story the story whose run saves the group, so the outbox keeps it as the run's and
-     *     never sends it again for the owner account; empty for a save that is no run's
+     * @param settles whether a run saves the group, so the outbox leaves its settling to the run
+     *     and never sends it again for the owner account
      * @param writes the writes, not none
      * @param basis the versions the save was judged on
      * @param recheck the rule read again with the first command
@@ -34,7 +34,7 @@ final class RunCommands {
      */
     static CommandGroup group(
             final String id,
-            final String story,
+            final boolean settles,
             final Writes writes,
             final Basis basis,
             final Recheck recheck,
@@ -59,6 +59,6 @@ final class RunCommands {
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
         commands.addAll(FreedBlockers.of(board, writes, id, commands.size(), ends));
-        return new CommandGroup(id, commands, story);
+        return new CommandGroup(id, commands, settles);
     }
 }

@@ -42,6 +42,11 @@ final class CallerQueue implements CommandQueue {
     }
 
     @Override
+    public Placed place(final CommandGroup group) {
+        return queue.place(group);
+    }
+
+    @Override
     public CommandOutcome submit(final CommandGroup group) {
         return submitted(group, queue::submit);
     }

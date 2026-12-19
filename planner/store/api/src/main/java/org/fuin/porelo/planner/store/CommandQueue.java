@@ -8,6 +8,32 @@ import org.jspecify.annotations.Nullable;
 /** Takes the command groups of one project's saves and answers what became of each. */
 public interface CommandQueue {
 
+    /** The place a group has among the saves before it is submitted. */
+    @FunctionalInterface
+    interface Placed extends AutoCloseable {
+
+        /** The place in a queue where nothing waits for anything. */
+        Placed NONE = () -> {};
+
+        /** Gives the place up; nothing once the group was submitted, whose end gives it up. */
+        @Override
+        void close();
+    }
+
+    /**
+     * Gives a group its place among the saves before it is submitted, so a caller that first tells
+     * of it elsewhere, as a run's mark in the work record does, is never passed in between by a
+     * save of what the group touches. It never waits. Where nothing that runs now touches the same,
+     * the place is the group's turn already. The same thread submits the group, or closes the place
+     * when it does not.
+     *
+     * @param group the group, as it will be submitted
+     * @return its place
+     */
+    default Placed place(final CommandGroup group) {
+        return Placed.NONE;
+    }
+
     /**
      * Writes a group's commands in order, stopping at the first refused.
      *

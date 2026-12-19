@@ -54,7 +54,7 @@ public class CorrectionService {
         final Projects.Given given = projects.given(name);
         final Corrections.Preview preview;
         try {
-            preview = given.work().gate().correctionPreview(asked);
+            preview = given.saves().correctionPreview(asked);
         } catch (final UnsupportedOperationException e) {
             throw correctionNotOffered(name);
         }
@@ -90,12 +90,11 @@ public class CorrectionService {
         final Projects.Given given = projects.given(name);
         try {
             final BoardService.Saved saved =
-                    given.work()
-                            .gate()
+                    given.saves()
                             .inTurn(
                                     board -> SaveNames.items(board, java.util.Set.of(asked.id())),
-                                    gate ->
-                                            gate.correction(
+                                    turn ->
+                                            turn.correction(
                                                     asked,
                                                     basis,
                                                     digest,
@@ -144,7 +143,7 @@ public class CorrectionService {
         final Projects.Given given = projects.given(name);
         final Corrections.Labels preview;
         try {
-            preview = given.work().gate().labelsPreview(asked);
+            preview = given.saves().labelsPreview(asked);
         } catch (final UnsupportedOperationException e) {
             throw correctionNotOffered(name);
         }
@@ -175,8 +174,7 @@ public class CorrectionService {
         final Projects.Given given = projects.given(name);
         try {
             final Board saved =
-                    given.work()
-                            .gate()
+                    given.saves()
                             .inTurn(
                                     board ->
                                             SaveNames.items(
@@ -184,8 +182,8 @@ public class CorrectionService {
                                                     java.util.Set.of(
                                                             org.fuin.porelo.planner.store.Touched
                                                                     .labels(asked.repository()))),
-                                    gate ->
-                                            gate.labels(
+                                    turn ->
+                                            turn.labels(
                                                     asked,
                                                     digest,
                                                     given.repository(),

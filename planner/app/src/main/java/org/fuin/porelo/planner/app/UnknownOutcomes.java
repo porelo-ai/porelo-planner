@@ -318,7 +318,7 @@ final class UnknownOutcomes {
                         .findFirst()
                         .filter(first -> first.id().equals(told.id()))
                         .isPresent()
-                && group.story().isEmpty()
+                && !group.settles()
                 && !group.earlier()
                 && newest(group).filter(UnknownOutcomes::untold).isPresent();
     }
@@ -372,7 +372,7 @@ final class UnknownOutcomes {
      * @return its untold try; empty for any other group
      */
     static Optional<CommandOutbox.Try> judgeable(final CommandOutbox.Group group) {
-        if (!group.story().isEmpty() || group.earlier() || !HeldSaveLines.stopped(group)) {
+        if (group.settles() || group.earlier() || !HeldSaveLines.stopped(group)) {
             return Optional.empty();
         }
         final Optional<CommandOutbox.Try> newest = newest(group);
@@ -883,7 +883,7 @@ final class UnknownOutcomes {
                 told.state(),
                 CommandOutbox.Why.NONE,
                 false,
-                "",
+                false,
                 "",
                 List.of());
     }

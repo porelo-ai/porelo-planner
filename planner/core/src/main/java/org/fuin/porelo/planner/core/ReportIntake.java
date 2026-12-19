@@ -25,7 +25,6 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Writes;
@@ -376,18 +375,23 @@ final class ReportIntake {
         return !run.halted() && refusal != null && BEFORE_WRITING.contains(refusal.name());
     }
 
-    boolean resavable(final String story, final String group) {
-        Ids.story(story);
-        final Run run = record.latest().runs().get(story);
-        return run != null && run.pending() == null && kept(run, group) != null;
+    boolean resavable(final String group) {
+        return record.latest().runs().values().stream()
+                .anyMatch(run -> run.pending() == null && kept(run, group) != null);
     }
 
-    Board resave(final String story, final String group) {
-        return resave(story, group, id -> true);
+    Board resave(final String group) {
+        return resave(group, id -> true);
     }
 
-    Board resave(final String story, final String group, final Predicate<String> stands) {
-        Ids.story(story);
+    Board resave(final String group, final Predicate<String> stands) {
+        // The group is the one key: the run is whichever names it in a refusal it keeps.
+        final String story =
+                record.latest().runs().values().stream()
+                        .filter(run -> run.offers().stream().anyMatch(o -> refusedIn(o, group)))
+                        .map(Run::story)
+                        .findFirst()
+                        .orElseThrow(() -> WorkRefusal.saveOfRun(group));
         @Nullable String waited = null;
         while (true) {
             // The kept event is found by its group anew at each step, so one a repeated report or
@@ -445,6 +449,11 @@ final class ReportIntake {
                 }
             }
         }
+    }
+
+    private static boolean refusedIn(final Offer offer, final String group) {
+        final SaveFailure refusal = offer.refusal();
+        return refusal != null && group.equals(refusal.group());
     }
 
     /**

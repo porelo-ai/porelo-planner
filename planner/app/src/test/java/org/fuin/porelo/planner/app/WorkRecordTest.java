@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -3062,6 +3063,173 @@ class WorkRecordTest {
     }
 
     @Test
+    void whoeverWaitsForTheRecordGetsItInTheOrderOfComing() throws Exception {
+        // Harm: a call that came first passed by later ones again and again, so one person's save
+        // waits for as long as others keep coming.
+        final var entered = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10));
+                var executor = Executors.newCachedThreadPool()) {
+            final WorkRecord.Entry record = entry(records);
+            final var holder =
+                    executor.submit(
+                            () ->
+                                    record.locked(
+                                            session -> {
+                                                entered.countDown();
+                                                await(release);
+                                                return true;
+                                            }));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            final List<Integer> order = java.util.Collections.synchronizedList(new ArrayList<>());
+            final List<java.util.concurrent.Future<Boolean>> waiting = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                final int number = i;
+                final var began = new CompletableFuture<Thread>();
+                waiting.add(
+                        executor.submit(
+                                () -> {
+                                    began.complete(Thread.currentThread());
+                                    return record.locked(session -> order.add(number));
+                                }));
+                final Thread thread = began.get(5, TimeUnit.SECONDS);
+                until(() -> records.awaited("project", thread));
+                // Long enough that a wait which gives its place up now and then has done so.
+                Thread.sleep(17);
+            }
+
+            release.countDown();
+
+            assertThat(holder.get(5, TimeUnit.SECONDS)).isTrue();
+            for (final var each : waiting) {
+                each.get(5, TimeUnit.SECONDS);
+            }
+            assertThat(order)
+                    .as("who had the record, in the order they came")
+                    .containsExactly(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+        }
+    }
+
+    @Test
+    void aCloseEndsEveryThreadThatWaitsForTheRecordAtOnce() throws Exception {
+        // Harm: a stop held up by calls that wait for a record no one gives them any more.
+        final var entered = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofMillis(300));
+                var executor = Executors.newCachedThreadPool()) {
+            final WorkRecord.Entry record = entry(records);
+            final var holder =
+                    executor.submit(
+                            () ->
+                                    record.locked(
+                                            session -> {
+                                                entered.countDown();
+                                                await(release);
+                                                return true;
+                                            }));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            final List<java.util.concurrent.Future<Boolean>> waiting = new ArrayList<>();
+            for (int i = 0; i < 5; i++) {
+                final var began = new CompletableFuture<Thread>();
+                waiting.add(
+                        executor.submit(
+                                () -> {
+                                    began.complete(Thread.currentThread());
+                                    return record.locked(session -> true);
+                                }));
+                final Thread thread = began.get(5, TimeUnit.SECONDS);
+                until(() -> records.awaited("project", thread));
+            }
+            try {
+                assertThat(catchThrowableOfType(WorkRefusal.class, () -> records.forget("project")))
+                        .as("the close while the holder still works")
+                        .isNotNull();
+                for (final var each : waiting) {
+                    assertThat(
+                                    catchThrowableOfType(
+                                            java.util.concurrent.ExecutionException.class,
+                                            () -> each.get(2, TimeUnit.SECONDS)))
+                            .as("a thread that waited")
+                            .hasCauseInstanceOf(WorkRefusal.class);
+                }
+            } finally {
+                release.countDown();
+            }
+            assertThat(holder.get(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    @Test
+    void aCloseWhoseQueueUsedItsWholeTimeStillWaitsForTheEndingOfItsLastSave() throws Exception {
+        // Harm: the last save is written and the stop leaves it marked as begun, since nothing of
+        // the time was left for the milliseconds its ending takes in the record.
+        final var entered = new CountDownLatch(1);
+        try (WorkRecord records = new WorkRecord(Map.of(), true, WorkRecord.DRAIN);
+                var executor = Executors.newCachedThreadPool()) {
+            final WorkRecord.Entry record = entry(records);
+            final var ending =
+                    executor.submit(
+                            () ->
+                                    record.locked(
+                                            session -> {
+                                                entered.countDown();
+                                                try {
+                                                    Thread.sleep(100);
+                                                } catch (final InterruptedException e) {
+                                                    throw new IllegalStateException(e);
+                                                }
+                                                return true;
+                                            }));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            records.ending(Duration.ZERO);
+            records.forget("project", Duration.ZERO);
+
+            assertThat(ending.get(5, TimeUnit.SECONDS)).as("the save's ending").isTrue();
+        }
+    }
+
+    @Test
+    void theRecordsOfAStopShareTheOneTimeTheyHaveBesideTheQueues() throws Exception {
+        // Harm: each project's record waits its own time after the stop's is over, so the planner
+        // is killed before its last record is closed.
+        final var release = new CountDownLatch(1);
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(15));
+                var executor = Executors.newCachedThreadPool()) {
+            for (final String project : List.of("one", "two", "three")) {
+                final var entered = new CountDownLatch(1);
+                final WorkRun.Record record = records.open(project, "repository", null);
+                executor.submit(
+                        () ->
+                                record.locked(
+                                        session -> {
+                                            entered.countDown();
+                                            await(release);
+                                            return true;
+                                        }));
+                assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            }
+            try {
+                records.ending(Duration.ZERO);
+                final long began = System.nanoTime();
+                for (final String project : List.of("one", "two", "three")) {
+                    assertThat(
+                                    catchThrowableOfType(
+                                            WorkRefusal.class,
+                                            () -> records.forget(project, Duration.ZERO)))
+                            .as(project)
+                            .isNotNull();
+                }
+                assertThat(Duration.ofNanos(System.nanoTime() - began))
+                        .as("the three closes, each held by a save")
+                        .isLessThan(Duration.ofMillis(1900));
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    @Test
     void anOpenDuringACloseWaitsForItAndAnswersANewEntry() throws Exception {
         // Prevents an open slipping past a close under way and serving the project beside the
         // old entry, or failing on the guard the old one still holds.
@@ -3776,6 +3944,14 @@ class WorkRecordTest {
 
     private static java.util.function.UnaryOperator<Snapshot> with(final Run run) {
         return snapshot -> withRun(snapshot, run);
+    }
+
+    private static void until(final java.util.function.BooleanSupplier reached) {
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!reached.getAsBoolean()) {
+            assertThat(System.nanoTime()).as("reached in time").isLessThan(deadline);
+            Thread.onSpinWait();
+        }
     }
 
     private static void await(final CountDownLatch latch) {

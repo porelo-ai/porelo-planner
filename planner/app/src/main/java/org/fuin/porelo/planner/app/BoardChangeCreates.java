@@ -118,12 +118,11 @@ final class BoardChangeCreates {
             final List<Blocked> trying,
             final java.util.concurrent.atomic.AtomicReference<@Nullable Basis> seen) {
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> names(board, trying),
-                            gate ->
-                                    gate.free(
+                            turn ->
+                                    turn.free(
                                             () -> {
                                                 seen.compareAndSet(null, Basis.of(store.board()));
                                                 return blockedOnce(

@@ -366,8 +366,11 @@ public class WorkService {
     public org.fuin.porelo.planner.app.answers.Workflow workflow(final String project) {
         final PlanningStore store = projects.store(project);
         final Board board = store.board();
-        return WorkViews.workflowOf(
-                board, store.keepsReasons(), store.tracker(), WorkViews.Freshness.of(store, board));
+        return BoardAnswers.workflowOf(
+                board,
+                store.keepsReasons(),
+                store.tracker(),
+                BoardAnswers.Freshness.of(store, board));
     }
 
     /**
@@ -1180,7 +1183,7 @@ public class WorkService {
                     frame.board(),
                     frame.reasons(),
                     store.tracker(),
-                    WorkViews.Freshness.of(store, frame.board()),
+                    BoardAnswers.Freshness.of(store, frame.board()),
                     frame.held().stream()
                             .filter(
                                     org.fuin.porelo.planner.app.answers.PendingSave.class

@@ -87,12 +87,11 @@ public class FieldsOfManyService {
             final List<FieldsOfMany.StoryAsk> stories) {
         final Projects.Given given = projects.given(name);
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> names(board, issues, stories),
-                            gate ->
-                                    gate.joining(
+                            turn ->
+                                    turn.joining(
                                             running ->
                                                     saved(
                                                             name,

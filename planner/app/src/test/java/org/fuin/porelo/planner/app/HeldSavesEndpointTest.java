@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -135,15 +135,15 @@ class HeldSavesEndpointTest {
         }
 
         @Override
-        public RefusedEventResave runs() {
-            return new RefusedEventResave() {
+        public OwnerResave runs() {
+            return new OwnerResave() {
                 @Override
-                public boolean resavable(final String story, final String group) {
+                public boolean resavable(final String group) {
                     return resavable.contains(group);
                 }
 
                 @Override
-                public Board resave(final String story, final String group) {
+                public Board resave(final String group) {
                     resaved.add(group);
                     kept.removeIf(each -> each.id().equals(group));
                     current = board("r3");
@@ -194,17 +194,17 @@ class HeldSavesEndpointTest {
             final String id,
             final CommandOutbox.Source source,
             final boolean earlier,
-            final String story,
+            final boolean settles,
             final CommandOutbox.Told... commands) {
-        return new CommandOutbox.Group(source, id, List.of(commands), earlier, story);
+        return new CommandOutbox.Group(source, id, List.of(commands), earlier, settles);
     }
 
-    private static CommandOutbox.Group refused(final String id, final String story) {
+    private static CommandOutbox.Group refused(final String id, final boolean settles) {
         return kept(
                 id,
                 OWN,
                 false,
-                story,
+                settles,
                 told(id, 0, "ST1", CommandOutbox.State.DONE, null),
                 new CommandOutbox.Told(
                         id + "/1",
@@ -308,7 +308,7 @@ class HeldSavesEndpointTest {
     @Test
     void heldSavesHaveTheirOwnReadAndLeaveTheBoard() throws Exception {
         // Harm: a held save becomes invisible when the board stops carrying the list.
-        saves.kept.add(refused(WINDOW, ""));
+        saves.kept.add(refused(WINDOW, false));
         final Changes.Subscription window = changes.subscribe("alpha");
         final String listed =
                 mvc.perform(get("/projects/alpha/saves"))
@@ -333,7 +333,7 @@ class HeldSavesEndpointTest {
     @Test
     void aSavesEventFollowsTheFirstBoardAndADrop() throws Exception {
         // Harm: a window misses a held save or keeps offering one that was dropped.
-        saves.kept.add(refused(WINDOW, ""));
+        saves.kept.add(refused(WINDOW, false));
         final var stream = mvc.perform(get("/projects/alpha/events")).andReturn();
         try {
             awaitEvent(stream.getResponse(), "event:saves\ndata:{\"count\":1}\n\n");
@@ -379,7 +379,7 @@ class HeldSavesEndpointTest {
         // Harm: a frame of the events stream carries a member the description does not name, the
         // held saves the board no longer duplicates among them, or lacks one it requires, so a
         // window built against the description reads what the planner never agreed to send.
-        saves.kept.add(refused(WINDOW, ""));
+        saves.kept.add(refused(WINDOW, false));
         final var stream = mvc.perform(get("/projects/alpha/events")).andReturn();
         final String sent;
         try {
@@ -502,7 +502,7 @@ class HeldSavesEndpointTest {
     void aHeldGroupIsOnTheBoardAndResentOnce() throws Exception {
         // Harm: a save held for the person is invisible, so nobody resends or drops it, or one
         // resend writes it twice.
-        saves.kept.add(refused(WINDOW, ""));
+        saves.kept.add(refused(WINDOW, false));
         final Changes.Subscription window = changes.subscribe("alpha");
         final JsonNode shown = held(window.firstFrame());
         assertThat(ids(shown)).as("the held group on the board").containsExactly(WINDOW);
@@ -623,9 +623,9 @@ class HeldSavesEndpointTest {
     }
 
     private static CommandOutbox.Group triedGroup(final List<CommandOutbox.Try> tries) {
-        final CommandOutbox.Group refused = refused(WINDOW, "");
+        final CommandOutbox.Group refused = refused(WINDOW, false);
         return new CommandOutbox.Group(
-                refused.source(), WINDOW, refused.commands(), false, "", tries);
+                refused.source(), WINDOW, refused.commands(), false, false, tries);
     }
 
     @Test
@@ -791,7 +791,7 @@ class HeldSavesEndpointTest {
                         WINDOW,
                         OWN,
                         false,
-                        "",
+                        false,
                         new CommandOutbox.Told(
                                 WINDOW + "/0",
                                 "createIdea",
@@ -839,7 +839,7 @@ class HeldSavesEndpointTest {
             final String id,
             final CommandOutbox.Source source,
             final boolean earlier,
-            final String story,
+            final boolean settles,
             final String worker,
             final Map<String, String> priorities,
             final int minute) {
@@ -873,7 +873,7 @@ class HeldSavesEndpointTest {
                                         "",
                                         List.of()))),
                 earlier,
-                story,
+                settles,
                 List.of(
                         tried(
                                 minute,
@@ -883,7 +883,7 @@ class HeldSavesEndpointTest {
     }
 
     private static CommandOutbox.Group assigned(final String id, final int minute) {
-        return setting(id, OWN, false, "", "MANUAL", Map.of(), minute);
+        return setting(id, OWN, false, false, "MANUAL", Map.of(), minute);
     }
 
     @Test
@@ -892,10 +892,10 @@ class HeldSavesEndpointTest {
         // value, source, run or in a further field are shown as one and resent as one.
         final CommandOutbox.Source other = new CommandOutbox.Source("other-store", "");
         saves.kept.add(assigned(OLDER, 1));
-        saves.kept.add(setting(WINDOW, OWN, false, "", "another", Map.of(), 2));
-        saves.kept.add(setting(ELSEWHERE, other, true, "", "MANUAL", Map.of(), 3));
-        saves.kept.add(setting(RUN, OWN, false, "ST1", "MANUAL", Map.of(), 4));
-        saves.kept.add(setting(RUNNING, OWN, false, "", "MANUAL", Map.of("AA1", "Low"), 5));
+        saves.kept.add(setting(WINDOW, OWN, false, false, "another", Map.of(), 2));
+        saves.kept.add(setting(ELSEWHERE, other, true, false, "MANUAL", Map.of(), 3));
+        saves.kept.add(setting(RUN, OWN, false, true, "MANUAL", Map.of(), 4));
+        saves.kept.add(setting(RUNNING, OWN, false, false, "MANUAL", Map.of("AA1", "Low"), 5));
         saves.kept.add(assigned(NEWER, 6));
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
@@ -923,7 +923,7 @@ class HeldSavesEndpointTest {
         // read.
         current = boardWithIssue("r1", "As the caller saw it");
         afterResend = boardWithIssue("r2", "As another writer left it");
-        saves.kept.add(refused(WINDOW, ""));
+        saves.kept.add(refused(WINDOW, false));
 
         mvc.perform(post("/projects/alpha/saves/" + WINDOW + "/resend"))
                 .andExpect(status().isOk())
@@ -978,7 +978,7 @@ class HeldSavesEndpointTest {
                 group.id(),
                 commands,
                 group.earlier(),
-                group.story(),
+                group.settles(),
                 group.tries());
     }
 
@@ -999,7 +999,7 @@ class HeldSavesEndpointTest {
                 group.id(),
                 group.commands(),
                 group.earlier(),
-                group.story(),
+                group.settles(),
                 tries);
     }
 
@@ -1026,7 +1026,7 @@ class HeldSavesEndpointTest {
         // Harm: a save kept from before, never written here, is resent with this source's; or a
         // line's tries are told out of their order.
         saves.kept.add(triedAt(assigned(OLDER, 1), 1, 5));
-        saves.kept.add(setting(save(1), OWN, true, "", "MANUAL", Map.of(), 2));
+        saves.kept.add(setting(save(1), OWN, true, false, "MANUAL", Map.of(), 2));
         saves.kept.add(triedAt(assigned(NEWER, 3), 3));
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
@@ -1109,8 +1109,8 @@ class HeldSavesEndpointTest {
     @Test
     void aRunsLineIsResentOnlyWhenItsNewestIsResavable() throws Exception {
         // Harm: a halted run's newest save is resent around its run's Stop or Start.
-        saves.kept.add(setting(OLDER, OWN, false, "ST1", "MANUAL", Map.of(), 1));
-        saves.kept.add(setting(NEWER, OWN, false, "ST1", "MANUAL", Map.of(), 2));
+        saves.kept.add(setting(OLDER, OWN, false, true, "MANUAL", Map.of(), 1));
+        saves.kept.add(setting(NEWER, OWN, false, true, "MANUAL", Map.of(), 2));
         saves.resavable.add(OLDER);
 
         mvc.perform(post("/projects/alpha/saves/" + OLDER + "/resend"))
@@ -1135,7 +1135,7 @@ class HeldSavesEndpointTest {
     @Test
     void aDroppedGroupLeavesTheOutbox() throws Exception {
         // Harm: a held save the person gave up stays kept forever and keeps the outbox full.
-        saves.kept.add(refused(WINDOW, ""));
+        saves.kept.add(refused(WINDOW, false));
         final Changes.Subscription window = changes.subscribe("alpha");
 
         mvc.perform(delete("/projects/alpha/saves/" + WINDOW)).andExpect(status().isNoContent());
@@ -1169,7 +1169,7 @@ class HeldSavesEndpointTest {
                 id,
                 commands,
                 false,
-                "",
+                false,
                 List.of(
                         new CommandOutbox.Try(
                                 READ.minusSeconds(3600),
@@ -1263,7 +1263,7 @@ class HeldSavesEndpointTest {
     void aRunsGroupIsNotResent() throws Exception {
         // Harm: a halted run's save written behind its halt, or a run's refused task end resent
         // through the outbox instead of its run, which then never clears its refusal.
-        saves.kept.add(refused(RUN, "ST1"));
+        saves.kept.add(refused(RUN, true));
         final JsonNode halted = held(changes.subscribe("alpha").firstFrame());
         assertThat(halted.path(0).path("run").asBoolean()).as("a run's group").isTrue();
         assertThat(halted.path(0).path("resendable").asBoolean())
@@ -1298,7 +1298,7 @@ class HeldSavesEndpointTest {
                         new Writes(Map.of(), Map.of("ST1", "Finished")),
                         Basis.of(current),
                         Recheck.none());
-        outbox.enqueue(new CommandGroup(RUN, List.of(move), "ST1"));
+        outbox.enqueue(new CommandGroup(RUN, List.of(move), true));
         outbox.begin(move.id());
         outbox.refused(
                 move.id(), new StoreException.Unreachable("porelo-store", "timed out"), true, null);
@@ -1330,7 +1330,7 @@ class HeldSavesEndpointTest {
                         ELSEWHERE,
                         new CommandOutbox.Source("git@example.org:a/old-store.git", "planning"),
                         true,
-                        "",
+                        false,
                         told(
                                 ELSEWHERE,
                                 0,
@@ -1365,7 +1365,7 @@ class HeldSavesEndpointTest {
                         RUNNING,
                         OWN,
                         false,
-                        "",
+                        false,
                         told(RUNNING, 0, "ST1", CommandOutbox.State.DONE, null),
                         told(RUNNING, 1, "porelo-store", CommandOutbox.State.IN_FLIGHT, null)));
         saves.kept.add(
@@ -1373,7 +1373,7 @@ class HeldSavesEndpointTest {
                         WINDOW,
                         OWN,
                         false,
-                        "",
+                        false,
                         told(
                                 WINDOW,
                                 0,

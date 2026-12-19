@@ -537,7 +537,7 @@ class HeldChangesTest {
             }
 
             @Override
-            public org.fuin.porelo.planner.core.RefusedEventResave runs() {
+            public org.fuin.porelo.planner.core.OwnerResave runs() {
                 return HeldSaves.NO_RUNS;
             }
         };
@@ -550,7 +550,7 @@ class HeldChangesTest {
                 save,
                 List.of(refused(save, 0, issue, to)),
                 false,
-                "");
+                false);
     }
 
     private CommandOutbox.Told refused(
@@ -599,7 +599,7 @@ class HeldChangesTest {
                                         told.changes(),
                                         told.judged())),
                         false,
-                        "");
+                        false);
         final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
                 lines = new ch.qos.logback.core.read.ListAppender<>();
         lines.start();
@@ -639,7 +639,7 @@ class HeldChangesTest {
                                         refused(both, 0, "AA1", "Building"),
                                         refused(both, 1, "AB2", "Done")),
                                 false,
-                                ""));
+                                false));
 
         final int answered = HeldSaveLines.answers("alpha", saves, BOARD, AT).size();
 
@@ -685,7 +685,11 @@ class HeldChangesTest {
         assertThat(
                         answers(
                                         new CommandOutbox.Group(
-                                                elsewhere, SAVE, List.of(refused("AA1")), true, ""))
+                                                elsewhere,
+                                                SAVE,
+                                                List.of(refused("AA1")),
+                                                true,
+                                                false))
                                 .getFirst()
                                 .changes())
                 .containsExactly(change("AA1", "state", null, null, null, "Building"));
@@ -703,7 +707,7 @@ class HeldChangesTest {
                                         SAVE,
                                         List.of(refused(wide)),
                                         false,
-                                        ""))
+                                        false))
                         .getFirst();
 
         assertThat(save.reason().length())

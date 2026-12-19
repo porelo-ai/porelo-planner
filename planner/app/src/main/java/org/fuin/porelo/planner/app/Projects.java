@@ -10,6 +10,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.ItemSaves;
 import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -1041,10 +1042,15 @@ public final class Projects {
      * @param repository its own repository's clone URL
      * @param branch its branch, or null for the remote's default
      * @param store its store
+     * @param saves the ways its board is written beside its runs
      * @param work its work service
      */
     public record Given(
-            String repository, @Nullable String branch, PlanningStore store, WorkRun work) {}
+            String repository,
+            @Nullable String branch,
+            PlanningStore store,
+            ItemSaves saves,
+            WorkRun work) {}
 
     /**
      * Makes the registry open a project it is asked for and does not plan, from one source: the
@@ -1081,7 +1087,11 @@ public final class Projects {
             throw new IllegalStateException("The project was retired");
         }
         return new Given(
-                entry.source().repository(), entry.source().branch(), entry.store(), entry.work());
+                entry.source().repository(),
+                entry.source().branch(),
+                entry.store(),
+                entry.work().itemSaves(),
+                entry.work());
     }
 
     /**

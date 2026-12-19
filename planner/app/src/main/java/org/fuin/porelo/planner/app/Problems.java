@@ -10,7 +10,7 @@ import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.git.PoreloProgram;
+import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -345,7 +345,7 @@ public class Problems {
                     LogText.of(
                             simpleName(cause.getClass().getName())
                                     + ": "
-                                    + PoreloProgram.scrubbed(cause.getMessage())));
+                                    + ScrubbedText.of(cause.getMessage())));
         }
         final StackTraceElement[] frames = chain.getLast().getStackTrace();
         if (frames.length == 0) {

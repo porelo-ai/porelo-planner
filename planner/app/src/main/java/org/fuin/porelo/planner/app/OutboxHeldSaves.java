@@ -2,7 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -11,9 +11,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * A project's held saves over its outbox: the groups it tells with the story whose run saves each,
- * a window's group resent through the project's runner, a group dropped from the file, and a run's
- * group saved again by its run.
+ * A project's held saves over its outbox: the groups it tells, each with whether its maker settles
+ * it, a window's group resent through the project's runner, a group dropped from the file, and a
+ * run's group saved again by its run.
  */
 final class OutboxHeldSaves implements HeldSaves {
 
@@ -23,7 +23,7 @@ final class OutboxHeldSaves implements HeldSaves {
 
     private final CommandRunner runner;
 
-    private final RefusedEventResave runs;
+    private final OwnerResave runs;
 
     private final @Nullable KeptKeys keys;
 
@@ -36,7 +36,7 @@ final class OutboxHeldSaves implements HeldSaves {
      *     outbox
      */
     OutboxHeldSaves(
-            final CommandOutbox outbox, final CommandRunner runner, final RefusedEventResave runs) {
+            final CommandOutbox outbox, final CommandRunner runner, final OwnerResave runs) {
         this(outbox, runner, runs, null);
     }
 
@@ -52,7 +52,7 @@ final class OutboxHeldSaves implements HeldSaves {
     OutboxHeldSaves(
             final CommandOutbox outbox,
             final CommandRunner runner,
-            final RefusedEventResave runs,
+            final OwnerResave runs,
             final @Nullable KeptKeys keys) {
         this.outbox = outbox;
         this.runner = runner;
@@ -205,7 +205,7 @@ final class OutboxHeldSaves implements HeldSaves {
     }
 
     @Override
-    public RefusedEventResave runs() {
+    public OwnerResave runs() {
         return runs;
     }
 }

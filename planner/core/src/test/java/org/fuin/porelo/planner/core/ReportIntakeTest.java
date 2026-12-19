@@ -1723,10 +1723,10 @@ class ReportIntakeTest extends WorkRunSupport {
         final Offered offer = f.order().tasks().getFirst();
         final String group = keptEnd(f, offer);
         assertThat(group).as("the refusal names its save's group").isNotNull();
-        assertThat(f.run.resavable("ST1", group)).as("resavable").isTrue();
+        assertThat(f.run.resavable(group)).as("resavable").isTrue();
         final int saves = f.store.saves;
 
-        final Board board = f.run.resave("ST1", group);
+        final Board board = f.run.resave(group);
 
         assertThat(board).as("the board after the save").isNotNull();
         assertThat(f.store.saves).as("saved once").isEqualTo(saves + 1);
@@ -1735,12 +1735,12 @@ class ReportIntakeTest extends WorkRunSupport {
         assertThat(f.run.work("ST1").issues().get("AA1").reason())
                 .as("the issue out of Needs you")
                 .isNotEqualTo("SAVE_REFUSED");
-        assertThat(f.run.resavable("ST1", group)).as("resavable after the save").isFalse();
-        assertThatThrownBy(() -> f.run.resave("ST1", group))
+        assertThat(f.run.resavable(group)).as("resavable after the save").isFalse();
+        assertThatThrownBy(() -> f.run.resave(group))
                 .as("a second resave of the group")
                 .isInstanceOf(WorkRefusal.class)
                 .extracting(e -> ((WorkRefusal) e).name())
-                .isEqualTo("RunChanged");
+                .isEqualTo("SaveOfRun");
         assertThat(f.store.saves).as("the second resave writes nothing").isEqualTo(saves + 1);
     }
 
@@ -1754,8 +1754,8 @@ class ReportIntakeTest extends WorkRunSupport {
         endReport(f, offer);
         final int saves = f.store.saves;
 
-        assertThat(f.run.resavable("ST1", group)).as("resavable after the report").isFalse();
-        assertThatThrownBy(() -> f.run.resave("ST1", group))
+        assertThat(f.run.resavable(group)).as("resavable after the report").isFalse();
+        assertThatThrownBy(() -> f.run.resave(group))
                 .as("the resave of a saved end")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(f.store.saves).as("nothing written").isEqualTo(saves);
@@ -1770,7 +1770,7 @@ class ReportIntakeTest extends WorkRunSupport {
         final int groups = f.queue.groups.size();
         final CountDownLatch[] held = f.queue.holdNext();
         final CompletableFuture<Board> resaving =
-                CompletableFuture.supplyAsync(() -> f.run.resave("ST1", group));
+                CompletableFuture.supplyAsync(() -> f.run.resave(group));
         final CompletableFuture<Answer> reported;
         try {
             assertThat(held[0].await(5, TimeUnit.SECONDS)).as("the resave at the store").isTrue();
@@ -1796,13 +1796,15 @@ class ReportIntakeTest extends WorkRunSupport {
         final Offered offer = f.order().tasks().getFirst();
         final String group = keptEnd(f, offer);
         final int groups = f.queue.groups.size();
+        // As the record on disk shows it while the report's save flies: as it was last settled.
+        f.record.shown = f.record.value;
         final CountDownLatch[] held = f.queue.holdNext();
         final CompletableFuture<Answer> reported =
                 CompletableFuture.supplyAsync(() -> endReport(f, offer));
         final CompletableFuture<Board> resaving;
         try {
             assertThat(held[0].await(5, TimeUnit.SECONDS)).as("the report at the store").isTrue();
-            resaving = CompletableFuture.supplyAsync(() -> f.run.resave("ST1", group));
+            resaving = CompletableFuture.supplyAsync(() -> f.run.resave(group));
             assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
                     .as("the resave waits for the report's save")
                     .isTrue();
@@ -1827,7 +1829,7 @@ class ReportIntakeTest extends WorkRunSupport {
         final StoreException.Busy busy = new StoreException.Busy("alpha");
         f.store.failure = busy;
 
-        assertThatThrownBy(() -> f.run.resave("ST1", group))
+        assertThatThrownBy(() -> f.run.resave(group))
                 .as("the store's refusal as it gave it")
                 .isSameAs(busy);
         f.store.failure = null;
@@ -1841,8 +1843,8 @@ class ReportIntakeTest extends WorkRunSupport {
         assertThat(run.issues().get("AA1").reason())
                 .as("the issue under Needs you")
                 .isEqualTo("SAVE_REFUSED");
-        assertThat(f.run.resavable("ST1", group)).as("the old group").isFalse();
-        assertThat(f.run.resavable("ST1", refusal.group())).as("the new group").isTrue();
+        assertThat(f.run.resavable(group)).as("the old group").isFalse();
+        assertThat(f.run.resavable(refusal.group())).as("the new group").isTrue();
     }
 
     @Test
@@ -1859,7 +1861,6 @@ class ReportIntakeTest extends WorkRunSupport {
         assertThatThrownBy(
                         () ->
                                 f.run.resave(
-                                        "ST1",
                                         group,
                                         id -> {
                                             asked.add(id);
@@ -1875,8 +1876,8 @@ class ReportIntakeTest extends WorkRunSupport {
                 .as("named under the group that stands")
                 .isEqualTo(group);
         assertThat(f.run.work("ST1").halted()).as("not halted").isFalse();
-        assertThat(f.run.resavable("ST1", group)).as("the old group").isTrue();
-        assertThat(f.run.resave("ST1", group)).as("saved from the old group").isNotNull();
+        assertThat(f.run.resavable(group)).as("the old group").isTrue();
+        assertThat(f.run.resave(group)).as("saved from the old group").isNotNull();
         assertThat(endOf(f, offer).refusal()).as("the refusal cleared").isNull();
     }
 
@@ -2500,7 +2501,7 @@ class ReportIntakeTest extends WorkRunSupport {
         final int saves = f.store.saves;
 
         final CompletableFuture<Board> resaving =
-                CompletableFuture.supplyAsync(() -> f.run.resave("ST1", group));
+                CompletableFuture.supplyAsync(() -> f.run.resave(group));
         assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
                 .as("the resave waits for the result's save")
                 .isTrue();

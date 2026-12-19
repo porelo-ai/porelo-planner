@@ -133,16 +133,15 @@ public class IssueCreation {
             throw NewIssues.refused("seen", "The body names no versions seen.");
         }
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board ->
                                     SaveNames.made(
                                             board,
                                             java.util.Collections.singleton(body.repository()),
                                             body.story() == null ? Set.of() : Set.of(body.story())),
-                            gate ->
-                                    gate.withRuns(
+                            turn ->
+                                    turn.withRuns(
                                             runs ->
                                                     createIssue(
                                                             name,

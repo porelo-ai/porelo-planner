@@ -17,7 +17,7 @@ import java.util.concurrent.TimeoutException;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.fuin.porelo.planner.app.answers.EditSaved;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
@@ -85,7 +85,7 @@ class HeldSavesServiceTest {
             final String id,
             final CommandOutbox.State state,
             final boolean earlier,
-            final String story) {
+            final boolean settles) {
         return new CommandOutbox.Group(
                 OWN,
                 id,
@@ -111,11 +111,11 @@ class HeldSavesServiceTest {
                                                         org.fuin.porelo.planner.store.Recheck
                                                                 .none()),
                                                 OWN.repository(),
-                                                "",
+                                                false,
                                                 "")
                                         .changes())),
                 earlier,
-                story);
+                settles);
     }
 
     @BeforeEach
@@ -173,15 +173,15 @@ class HeldSavesServiceTest {
                     }
 
                     @Override
-                    public RefusedEventResave runs() {
-                        return new RefusedEventResave() {
+                    public OwnerResave runs() {
+                        return new OwnerResave() {
                             @Override
-                            public boolean resavable(final String story, final String group) {
+                            public boolean resavable(final String group) {
                                 return false;
                             }
 
                             @Override
-                            public Board resave(final String story, final String group) {
+                            public Board resave(final String group) {
                                 throw new AssertionError("a halted run's save is never resent");
                             }
                         };
@@ -229,7 +229,7 @@ class HeldSavesServiceTest {
     void aHeldSaveIsResentOnceWithoutTheRecordsLockAndToldToEveryWindow() throws Exception {
         // Harm: a resend beside a run's save writes over it, or the windows keep showing the save
         // held and the board before it.
-        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
+        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, false));
         final Changes.Subscription window = changes.subscribe("alpha");
 
         final EditSaved saved = service.resend("alpha", WINDOW);
@@ -246,7 +246,7 @@ class HeldSavesServiceTest {
     void aHeldSaveBesideASaveInFlightOfItsItemWaitsForItAndIsThenResentOnce() throws Exception {
         // Harm: a held save resent beside a save in flight that writes the same item, so the two
         // writes race, or one that never goes out once that save ended.
-        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
+        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, false));
 
         waitsForASaveOf("ST1", () -> service.resend("alpha", WINDOW));
     }
@@ -300,7 +300,7 @@ class HeldSavesServiceTest {
                                 List.of(),
                                 OutboxStates.ids(List.of(issue)))),
                 false,
-                "");
+                false);
     }
 
     /** Sends the held save while another save of the item has its turn: once, after that save. */
@@ -312,7 +312,7 @@ class HeldSavesServiceTest {
                 CompletableFuture.supplyAsync(
                         () ->
                                 projects.work("alpha")
-                                        .gate()
+                                        .itemSaves()
                                         .inTurn(
                                                 board ->
                                                         new org.fuin.porelo.planner.store.SaveOrder
@@ -349,9 +349,9 @@ class HeldSavesServiceTest {
     void aSaveNotHeldGoneKeptElsewhereOrARunsIsRefusedAndNothingIsResent() {
         // Harm: a save under way is sent twice, one of another branch writes into this board, or a
         // halted run's save is decided past its Stop or Start.
-        kept.add(group(QUEUED, CommandOutbox.State.QUEUED, false, ""));
-        kept.add(group(ELSEWHERE, CommandOutbox.State.REFUSED, true, ""));
-        kept.add(group(RUN, CommandOutbox.State.REFUSED, false, "ST1"));
+        kept.add(group(QUEUED, CommandOutbox.State.QUEUED, false, false));
+        kept.add(group(ELSEWHERE, CommandOutbox.State.REFUSED, true, false));
+        kept.add(group(RUN, CommandOutbox.State.REFUSED, false, true));
         refused(
                 () -> service.resend("alpha", QUEUED),
                 "SaveNotHeld",
@@ -383,7 +383,7 @@ class HeldSavesServiceTest {
     @Test
     void aHeldSaveIsDroppedWritingNothingAndToldToEveryWindow() throws Exception {
         // Harm: a drop writes to the store, or the windows keep showing the dropped save.
-        kept.add(group(WINDOW, CommandOutbox.State.HELD, false, ""));
+        kept.add(group(WINDOW, CommandOutbox.State.HELD, false, false));
         final Changes.Subscription window = changes.subscribe("alpha");
         window.firstFrame();
 
@@ -399,7 +399,7 @@ class HeldSavesServiceTest {
     @Test
     void aSaveNotHeldIsNotDropped() {
         // Harm: a save under way is dropped from the outbox while its commands are written.
-        kept.add(group(QUEUED, CommandOutbox.State.QUEUED, false, ""));
+        kept.add(group(QUEUED, CommandOutbox.State.QUEUED, false, false));
 
         refused(
                 () -> service.drop("alpha", QUEUED),
@@ -461,7 +461,7 @@ class HeldSavesServiceTest {
     void aHeldSaveCarriesNoNote() {
         // Harm: a held save is told as found written or sent again while it still waits for the
         // person.
-        kept.add(group(WINDOW, CommandOutbox.State.HELD, false, ""));
+        kept.add(group(WINDOW, CommandOutbox.State.HELD, false, false));
         written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.FOUND));
 
         final org.fuin.porelo.planner.app.answers.SaveState state = service.state("alpha", WINDOW);
@@ -510,7 +510,7 @@ class HeldSavesServiceTest {
                     }
 
                     @Override
-                    public RefusedEventResave runs() {
+                    public OwnerResave runs() {
                         throw new AssertionError("no run");
                     }
                 };
@@ -565,7 +565,7 @@ class HeldSavesServiceTest {
                     }
 
                     @Override
-                    public RefusedEventResave runs() {
+                    public OwnerResave runs() {
                         throw new AssertionError("no run");
                     }
                 };

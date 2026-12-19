@@ -16,8 +16,6 @@ import org.fuin.porelo.planner.app.answers.PlanSummaryBounds;
 import org.fuin.porelo.planner.app.answers.PlanSummaryStory;
 import org.fuin.porelo.planner.app.answers.PlansList;
 import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
-import org.fuin.porelo.planner.app.mock.MockMode;
-import org.fuin.porelo.planner.app.mock.MockStore;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.core.TaskRecord;
@@ -41,12 +39,8 @@ import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Lists every plan of every project the planner plans, each summed up; a read never waits for a
@@ -56,15 +50,6 @@ import tools.jackson.databind.node.ObjectNode;
 public class PlanListService {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlanListService.class);
-
-    /** The mock mode's five plans, their times counted from {@link #MOCK_START}. */
-    static final String MOCK_PLANS = "mock/plans.json";
-
-    /** The start of the mock round, which a read moves to 90 minutes before its own time. */
-    private static final Instant MOCK_START = Instant.parse("2026-01-01T14:00:00Z");
-
-    /** The mock plan getPlan answers, whose name a rename in the mock mode changes. */
-    private static final String MOCK_PLAN_ID = "mock-plan";
 
     /** Porelo's task records of a project, from a time on. */
     @FunctionalInterface
@@ -85,9 +70,7 @@ public class PlanListService {
     private final Records records;
     private final Clock clock;
 
-    private JsonMapper json = JsonMapper.builder().build();
-    private @Nullable ObjectProvider<MockMode> mock;
-    private @Nullable ObjectProvider<MockStore> mockStore;
+    private @Nullable FixedPlans fixed;
 
     /**
      * Makes the service.
@@ -114,33 +97,13 @@ public class PlanListService {
     }
 
     /**
-     * Reads the mock plans with the application's HTTP mapper.
+     * Takes the plans answered in place of the projects' own in the mock mode.
      *
-     * @param json the mapper
+     * @param plans the fixed plans
      */
     @Autowired
-    void json(final JsonMapper json) {
-        this.json = json;
-    }
-
-    /**
-     * Takes the mock mode, which answers five fixed plans.
-     *
-     * @param mock present only when the planner was started with {@code --mock}
-     */
-    @Autowired
-    void mock(final ObjectProvider<MockMode> mock) {
-        this.mock = mock;
-    }
-
-    /**
-     * Takes the mock store, which keeps a rename of the mock plan until its reset.
-     *
-     * @param mockStore made only when the planner was started with {@code --mock}
-     */
-    @Autowired
-    void mockStore(final ObjectProvider<MockStore> mockStore) {
-        this.mockStore = mockStore;
+    void fixed(final FixedPlans plans) {
+        this.fixed = plans;
     }
 
     /**
@@ -152,8 +115,9 @@ public class PlanListService {
      *     WorkRecordUnavailable} when a project's plans' files cannot be read
      */
     public PlansList list() {
-        if (mock != null && mock.getIfAvailable() != null) {
-            return mockList();
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            return mock.plans();
         }
         projects.installationForPlans().requirePlans();
         final List<PlanSummary> all = new ArrayList<>();
@@ -396,32 +360,5 @@ public class PlanListService {
                             + (names == null ? "another plan" : names)
                             + ", which holds it.";
         };
-    }
-
-    /**
-     * The mock mode's five plans of its two open projects, their times moved so that the mock round
-     * started 90 minutes before the read, the mock plan under the name a rename gave it.
-     */
-    private PlansList mockList() {
-        final JsonNode tree;
-        try (var in =
-                new org.springframework.core.io.ClassPathResource(MOCK_PLANS).getInputStream()) {
-            tree = json.readTree(in);
-        } catch (final java.io.IOException unreadable) {
-            throw new java.io.UncheckedIOException(unreadable);
-        }
-        PlanService.moved(
-                tree, Duration.between(MOCK_START, Instant.now().minus(Duration.ofMinutes(90))));
-        final @Nullable String renamed =
-                mockStore == null ? null : mockStore.getObject().planName();
-        if (renamed != null) {
-            for (final JsonNode plan : tree.path("plans")) {
-                if (MOCK_PLAN_ID.equals(plan.path("id").asString())
-                        && plan instanceof ObjectNode named) {
-                    named.put("name", renamed);
-                }
-            }
-        }
-        return json.treeToValue(tree, PlansList.class);
     }
 }

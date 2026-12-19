@@ -223,7 +223,7 @@ public class MoveService {
 
     /** Where the building of an issue ends in a project, as its moves free what they blocked. */
     private Map<String, Set<String>> ends(final String name, final Board board) {
-        return projects.given(name).work().gate().buildingEnds(board);
+        return projects.given(name).saves().buildingEnds(board);
     }
 
     /**

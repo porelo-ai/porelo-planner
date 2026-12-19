@@ -50,7 +50,7 @@ class BoardWalksTest {
                                     + " save whose write the tracker did not tell, past the lag:"
                                     + " once per judgment and once per such save in an answer"),
                     entry("app.WorkService", "filters the stories once for the stories' page"),
-                    entry("app.WorkViews", "the board answer's own one walk"),
+                    entry("app.BoardAnswers", "the board answer's own one walk"),
                     entry(
                             "app.WorkingIssues",
                             "finds the issues in work once per read of the project's work; a"
@@ -75,7 +75,7 @@ class BoardWalksTest {
                     entry("core.StoryRules", "the stories' rules over the board, once per answer"),
                     entry("core.Targets", "a new story's title over all stories, once per edit"),
                     entry("core.Velocity", "samples all finished issues once"),
-                    entry("core.WorkRecordGate", "a story list's other holders, once per change"),
+                    entry("core.ItemSaves", "a story list's other holders, once per change"),
                     entry("core.Workers", "a rule over all issues, once per worker change"),
                     entry("core.WrittenVersions", "the holders of what a save wrote, once"),
                     entry("core.plan.PlanFacts", "a plan's sub-issues over all issues, once"),

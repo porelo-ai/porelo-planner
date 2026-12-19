@@ -81,7 +81,7 @@ class SavesThroughTheQueueTest {
         assertThat(past).as("the saves that reach a store past the project's queue").isEmpty();
     }
 
-    /** The gate's ways a save is written through, under the work record's lock or beside it. */
+    /** The ways a save of the board is written through beside the runs. */
     private static final Set<String> WAYS =
             Set.of(
                     "withRuns",
@@ -108,9 +108,10 @@ class SavesThroughTheQueueTest {
                         method.getMethodCallsFromSelf().stream()
                                 .filter(
                                         call ->
-                                                call.getTargetOwner()
-                                                        .getSimpleName()
-                                                        .equals("WorkRecordGate"))
+                                                Set.of("ItemSaves", "WorkRecordGate")
+                                                        .contains(
+                                                                call.getTargetOwner()
+                                                                        .getSimpleName()))
                                 .map(JavaAccess::getName)
                                 .collect(java.util.stream.Collectors.toSet());
                 final String name = type.getSimpleName() + "." + method.getName();

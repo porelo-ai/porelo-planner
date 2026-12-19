@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -166,7 +166,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
         writing.lock();
         try {
             final Map<String, Map<String, String>> before =
-                    group.story().isEmpty() && !items.isEmpty()
+                    !group.settles() && !items.isEmpty()
                             ? StatesBefore.each(held(), group.commands())
                             : Map.of();
             synchronized (ended) {
@@ -179,7 +179,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                         case CommandOutcome.Refused refused -> refused.done();
                         case CommandOutcome.Held held -> held.done();
                     };
-            if (group.story().isEmpty() && !stand.isEmpty()) {
+            if (!group.settles() && !stand.isEmpty()) {
                 number(group, before, stand);
             }
             return outcome;
@@ -383,7 +383,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
     }
 
     @Override
-    public RefusedEventResave runs() {
+    public OwnerResave runs() {
         return NO_RUNS;
     }
 }

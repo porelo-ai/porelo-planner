@@ -306,6 +306,7 @@ final class StageResults {
      *     first result was judged, which every later try and hand-in is held to
      */
     private record ResultFlight(
+            CommandQueue.Placed place,
             Mark mark,
             String save,
             String offer,
@@ -430,11 +431,19 @@ final class StageResults {
             }
         }
         session.preflight(HandedResults.pending(snapshot, offer, task, asked, save, stood));
+        final CommandQueue.Placed place =
+                saves.queue().place(group(save, result, stood, asked, board, false));
         final Mark mark =
-                record.mark(
-                        save, now -> HandedResults.pending(now, offer, task, asked, save, stood));
+                RunSaves.markedIn(
+                        place,
+                        () ->
+                                record.mark(
+                                        save,
+                                        now ->
+                                                HandedResults.pending(
+                                                        now, offer, task, asked, save, stood)));
         return new ResultFlight(
-                mark, save, offer, task, story, binding, asked, before, result, board, judge,
+                place, mark, save, offer, task, story, binding, asked, before, result, board, judge,
                 stood);
     }
 
@@ -445,12 +454,21 @@ final class StageResults {
      * no longer take it.
      */
     HandedResults.Answer land(final ResultFlight flight) {
+        try {
+            return sent(flight);
+        } finally {
+            // A result that is not sent after all gives up the place it has had since its mark.
+            flight.place().close();
+        }
+    }
+
+    private HandedResults.Answer sent(final ResultFlight flight) {
         final List<String> left = new java.util.ArrayList<>(flight.asked());
         Board board = flight.board();
         for (int again = 0; ; again++) {
             final CommandGroup group;
             try {
-                group = group(flight, left, board);
+                group = group(flight.save(), flight.result(), flight.stood(), left, board, true);
             } catch (final RuntimeException | Error notBuilt) {
                 // Nothing of it was sent, so it is refused; only an earlier try may still stand.
                 throw ended(flight, notBuilt, left, unsure(flight.before()));
@@ -483,7 +501,7 @@ final class StageResults {
                     throw ended(
                             flight,
                             held.mayHaveWritten()
-                                    ? RunSaves.heldInPart(held)
+                                    ? SaveOutcomes.heldInPart(held)
                                     : new StoreException.Busy(""),
                             left,
                             held.mayHaveWritten());
@@ -508,27 +526,36 @@ final class StageResults {
     /**
      * The commands of a result's issues, each on the version the board shows of its issue and none
      * needing another, so one that is held keeps none of the others from its save.
+     *
+     * @param figures whether the stage's figures are asked of the store: not for the result's
+     *     place, which is taken under the record's lock and names the issues alone
      */
     private CommandGroup group(
-            final ResultFlight flight, final List<String> issues, final Board board) {
+            final String save,
+            final StageResult result,
+            final Map<String, Map<String, String>> stood,
+            final List<String> issues,
+            final Board board,
+            final boolean figures) {
         final Basis all = Basis.of(board);
-        final StageResult result = flight.result();
         final List<Command> commands = new java.util.ArrayList<>();
         for (final String id : issues) {
             final Version version = all.of(id);
             commands.add(
                     new Command.SaveResult(
-                            flight.save() + "/" + commands.size(),
+                            save + "/" + commands.size(),
                             id,
                             result.only(id),
-                            result.ids().size() == 1 ? store.stage(id, result).orElse(null) : null,
+                            figures && result.ids().size() == 1
+                                    ? store.stage(id, result).orElse(null)
+                                    : null,
                             version == null ? Basis.none() : new Basis(Map.of(id, version)),
                             Recheck.none(),
-                            flight.stood().getOrDefault(id, Map.of())));
+                            stood.getOrDefault(id, Map.of())));
         }
         final Map<String, List<String>> alone = new java.util.HashMap<>();
         commands.forEach(command -> alone.put(command.id(), List.of()));
-        return new CommandGroup(flight.save(), commands, flight.story()).needing(alone);
+        return new CommandGroup(save, commands, true).needing(alone);
     }
 
     /**

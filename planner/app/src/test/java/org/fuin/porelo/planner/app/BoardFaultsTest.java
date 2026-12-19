@@ -46,7 +46,7 @@ class BoardFaultsTest {
                                         board,
                                         false,
                                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
-                                        new WorkViews.Freshness(
+                                        new BoardAnswers.Freshness(
                                                 java.time.Instant.parse("2026-12-09T09:00:00Z"),
                                                 null))
                                 .faults())
@@ -289,11 +289,11 @@ class BoardFaultsTest {
     private static org.fuin.porelo.planner.app.answers.Board boardOf(final Board board) {
         return boardOf(
                 board,
-                new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
+                new BoardAnswers.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
     }
 
     private static org.fuin.porelo.planner.app.answers.Board boardOf(
-            final Board board, final WorkViews.Freshness freshness) {
+            final Board board, final BoardAnswers.Freshness freshness) {
         return BoardController.boardOf(
                 board, false, org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED, freshness);
     }
@@ -338,7 +338,7 @@ class BoardFaultsTest {
                 };
 
         final JsonNode json =
-                mapper().valueToTree(boardOf(plain, WorkViews.Freshness.of(failing, plain)));
+                mapper().valueToTree(boardOf(plain, BoardAnswers.Freshness.of(failing, plain)));
 
         assertThat(json.has("confirmedAt"))
                 .as("an unconfirmed board says so, rather than leaving the time out")

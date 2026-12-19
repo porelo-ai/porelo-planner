@@ -343,6 +343,21 @@ public final class MemoryTracker implements IssueTracker {
     }
 
     /**
+     * Takes a label of a scope away, as a person does beside the planner.
+     *
+     * @param scope the scope
+     * @param name the label's name
+     */
+    public void unlabel(final ScopeRef scope, final String name) {
+        lock.lock();
+        try {
+            labelList(scope).remove(name.toLowerCase(Locale.ROOT));
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
      * A scope's list of labels as held now.
      *
      * @param scope the scope

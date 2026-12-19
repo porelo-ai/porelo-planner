@@ -166,8 +166,7 @@ public class ItemEditService {
         final Projects.Given given = projects.given(project);
         try {
             final Added added =
-                    given.work()
-                            .gate()
+                    given.saves()
                             .inTurn(
                                     board ->
                                             SaveNames.made(
@@ -181,8 +180,8 @@ public class ItemEditService {
                                                                                             .repository())
                                                             .toList(),
                                                     Set.of()),
-                                    gate ->
-                                            gate.newStory(
+                                    turn ->
+                                            turn.newStory(
                                                     board -> {
                                                         Edits.unchanged(
                                                                 board,
@@ -266,12 +265,11 @@ public class ItemEditService {
         final Projects.Given given = projects.given(project);
         try {
             final Added added =
-                    given.work()
-                            .gate()
+                    given.saves()
                             .inTurn(
                                     board -> SaveNames.newStory(board, existing),
-                                    gate ->
-                                            gate.newStory(
+                                    turn ->
+                                            turn.newStory(
                                                     existing,
                                                     board -> {
                                                         final Basis judged =
@@ -367,12 +365,11 @@ public class ItemEditService {
             final Basis seen,
             final Fields fields) {
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> SaveNames.fields(board, issue, fields),
-                            gate ->
-                                    gate.free(
+                            turn ->
+                                    turn.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 final Board board = store.board();
@@ -453,12 +450,11 @@ public class ItemEditService {
             final Basis seen,
             final List<String> issues) {
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> SaveNames.storyIssues(board, story, issues),
-                            gate ->
-                                    gate.storyIssues(
+                            turn ->
+                                    turn.storyIssues(
                                             story,
                                             issues,
                                             board -> {
@@ -565,12 +561,11 @@ public class ItemEditService {
             final Basis seen,
             final List<String> blockedBy) {
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> SaveNames.blockers(board, issue, blockedBy),
-                            gate ->
-                                    gate.free(
+                            turn ->
+                                    turn.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 final Board board = store.board();
@@ -671,12 +666,11 @@ public class ItemEditService {
             final boolean confirm) {
         final boolean story = edit.kind() == TextEdit.Kind.STORY;
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(id)),
-                            gate ->
-                                    gate.free(
+                            turn ->
+                                    turn.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 final Board board = store.board();
@@ -766,12 +760,11 @@ public class ItemEditService {
     public Saved addUnlistedIssue(final String project, final String issue, final Basis seen) {
         final Projects.Given given = projects.given(project);
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(issue)),
-                            gate ->
-                                    gate.free(
+                            turn ->
+                                    turn.free(
                                             () -> {
                                                 final PlanningStore store = given.store();
                                                 if (!store.addsUnlistedIssues()) {
@@ -847,12 +840,11 @@ public class ItemEditService {
     public void comment(final String project, final String issue, final String text) {
         final Projects.Given given = projects.given(project);
         final Caller caller = Caller.current();
-        given.work()
-                .gate()
+        given.saves()
                 .inTurn(
                         board -> SaveNames.items(board, Set.of(issue)),
-                        gate ->
-                                gate.free(
+                        turn ->
+                                turn.free(
                                         () -> {
                                             final PlanningStore store = given.store();
                                             final Board board = store.board();
@@ -923,12 +915,11 @@ public class ItemEditService {
             final String name, final String story, final TrackerRequests.PriorityRequest body) {
         try {
             final Projects.Given given = projects.given(name);
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board -> SaveNames.items(board, Set.of(story)),
-                            gate ->
-                                    gate.free(
+                            turn ->
+                                    turn.free(
                                             () -> savePriority(name, given.store(), story, body)));
         } finally {
             changes.saved(name);
@@ -962,12 +953,11 @@ public class ItemEditService {
             final Projects.Given given,
             final String issue,
             final TrackerRequests.WorkerRequest body) {
-        return given.work()
-                .gate()
+        return given.saves()
                 .inTurn(
                         board -> SaveNames.items(board, Set.of(issue)),
-                        gate ->
-                                gate.worker(
+                        turn ->
+                                turn.worker(
                                         issue, () -> saveWorker(name, given.store(), issue, body)));
     }
 

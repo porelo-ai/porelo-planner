@@ -272,7 +272,7 @@ class StartOrdersTest extends WorkRunSupport {
     }
 
     @Test
-    void aRunsSaveReachesTheQueueWithItsStory() {
+    void aRunsSaveReachesTheQueueAsOneTheRunSettles() {
         // Harm: a run's save kept in the outbox as a window's, so the owner account resends a
         // halted run's save behind its halt, or a refused task end around its run, which then never
         // clears the refusal, and the outbox never drops the group once the end is saved again.
@@ -282,9 +282,9 @@ class StartOrdersTest extends WorkRunSupport {
 
         assertThat(f.queue.groups).as("the run's saves").isNotEmpty();
         assertThat(f.queue.groups)
-                .as("each with the story whose run saves it")
-                .extracting(CommandGroup::story)
-                .containsOnly("ST1");
+                .as("each settled by its run")
+                .extracting(CommandGroup::settles)
+                .containsOnly(true);
     }
 
     @Test

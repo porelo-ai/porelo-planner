@@ -98,7 +98,7 @@ final class FrameAnswers {
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
-            final WorkViews.Freshness freshness,
+            final BoardAnswers.Freshness freshness,
             final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves) {
         final Inputs inputs = new Inputs(reasons, tracker, freshness, pendingSaves);
         final @Nullable Laid before = laid;
@@ -152,7 +152,7 @@ final class FrameAnswers {
         BoardIndex.of(board);
         final MinutesLeft estimates = new MinutesLeft(board);
         final org.fuin.porelo.planner.app.answers.Board answer =
-                WorkViews.boardOf(
+                BoardAnswers.boardOf(
                         board,
                         inputs.reasons(),
                         inputs.tracker(),
@@ -208,7 +208,7 @@ final class FrameAnswers {
     private record Inputs(
             boolean reasons,
             org.fuin.porelo.planner.store.Tracker tracker,
-            WorkViews.Freshness freshness,
+            BoardAnswers.Freshness freshness,
             List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves) {}
 
     /** Where two lists stop holding the same items: the same before, the same after. */
@@ -428,8 +428,8 @@ final class FrameAnswers {
                             ? last.unlisted()
                             : now.unlisted().stream().map(BoardViews::unlistedIssue).toList();
             final org.fuin.porelo.planner.app.answers.Board answer =
-                    WorkViews.board(
-                            WorkViews.workflowOf(
+                    BoardAnswers.board(
+                            BoardAnswers.workflowOf(
                                     now, inputs.reasons(), inputs.tracker(), inputs.freshness()),
                             now,
                             inputs.reasons(),
@@ -727,7 +727,7 @@ final class FrameAnswers {
                 final List<Story> found = is.storiesById(id);
                 if (found.size() == 1) {
                     rulesNow.ofStory(found.getFirst()).stream()
-                            .map(WorkViews::ruleBreach)
+                            .map(BoardAnswers::ruleBreach)
                             .forEach(ofStories::add);
                 }
             }
@@ -739,7 +739,7 @@ final class FrameAnswers {
                 final List<Issue> found = is.issues(id);
                 if (found.size() == 1) {
                     rulesNow.ofIssue(found.getFirst(), notWhole == 0).stream()
-                            .map(WorkViews::ruleBreach)
+                            .map(BoardAnswers::ruleBreach)
                             .forEach(ofIssues::add);
                 }
             }

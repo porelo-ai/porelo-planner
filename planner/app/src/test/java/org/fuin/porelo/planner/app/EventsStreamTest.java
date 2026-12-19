@@ -955,7 +955,7 @@ class EventsStreamTest {
                 board,
                 false,
                 Tracker.GITHUB,
-                new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
+                new BoardAnswers.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
     }
 
     private static PlanningStore store(

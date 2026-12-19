@@ -1,8 +1,8 @@
 # The side of every main class of the planner: tracker, planner, neutral or wiring.
-# A package whose classes all stand on one side has one line, `<package>.* <side>`; wiring never has one, since it may
-# use every side. In every other package each class has its own line, `<package>.<class> <side>`, so a new class there
-# has to be assigned. Names are relative to org.fuin.porelo.planner, a nested class goes with its outer class, and
-# package-info has no side.
+# A package whose classes stand on one side has one line, `<package>.* <side>`, and a class of it that stands on another
+# has a line of its own beside it; wiring never has a package's line, since it may use every side. In every other package
+# each class has its own line, `<package>.<class> <side>`, so a new class there has to be assigned. Names are relative to
+# org.fuin.porelo.planner, a nested class goes with its outer class, and package-info has no side.
 app.AccessConfiguration wiring
 app.AccessFilter neutral
 app.AdapterTrackers tracker
@@ -10,6 +10,7 @@ app.AgentOperations wiring
 app.AgentReadsController tracker
 app.AlreadyRunsReporter wiring
 app.AnswerArrays neutral
+app.BoardAnswers tracker
 app.BoardChangeController tracker
 app.BoardChangeCreates tracker
 app.BoardChangeRequests tracker
@@ -49,6 +50,7 @@ app.FieldsOfManyController tracker
 app.FieldsOfManyService tracker
 app.FileFeatureLocks planner
 app.FileRules planner
+app.FixedPlans planner
 app.FrameAnswers tracker
 app.HealthController wiring
 app.HeldChanges tracker
@@ -64,8 +66,8 @@ app.IssueTextSplit tracker
 app.IssueWorks planner
 app.ItemEditService tracker
 app.KeptHost planner
-app.KeptLimits planner
 app.KeptKeys tracker
+app.KeptLimits planner
 app.KeyedSaves tracker
 app.LaidRows tracker
 app.LeftoverProjects wiring
@@ -124,6 +126,7 @@ app.QueryCalls neutral
 app.QueryRecords planner
 app.RecordCodec planner
 app.RecordFile planner
+app.RecordLock planner
 app.RecordValidation planner
 app.Refusal neutral
 app.ReleaseNotes tracker
@@ -172,12 +175,13 @@ app.WorkingIssues tracker
 app.answers.* neutral
 app.mock.MockController wiring
 app.mock.MockMode wiring
+app.mock.MockPlans wiring
 app.mock.MockSeed wiring
 app.mock.MockStore wiring
 app.mock.WithoutVersions wiring
 app.porelo.* planner
 client.PlannerClient wiring
-client.PlannerSignature wiring
+client.PlannerSignature neutral
 client.PlannerSockets wiring
 core.AgentReads tracker
 core.BoardChanges tracker
@@ -196,6 +200,7 @@ core.HeldValues tracker
 core.IdeaDiscussion planner
 core.IdeaReports planner
 core.IssuePlace planner
+core.ItemSaves tracker
 core.LaidBoard tracker
 core.MinutesLeft tracker
 core.MoveIssues tracker
@@ -208,6 +213,7 @@ core.NewIssues tracker
 core.NextStep planner
 core.NoStoryRuns planner
 core.Operation tracker
+core.OwnerResave tracker
 core.PlaceRead planner
 core.PlaceReviews planner
 core.PlanMarks planner
@@ -227,16 +233,19 @@ core.ResultTaking planner
 core.ReviewOpen planner
 core.Role planner
 core.Rules tracker
-core.RunCommands planner
+core.RunCommands tracker
 core.RunGuards planner
 core.RunParts planner
 core.RunPlace planner
 core.RunReads planner
 core.RunSaves planner
 core.RunStops planner
+core.RunsBeside tracker
+core.SaveOutcomes tracker
 core.SearchIndex tracker
 core.StageOrder planner
 core.StageResults planner
+core.StandingRuns planner
 core.StartAcceptance planner
 core.StartOrders planner
 core.StartParameters planner
@@ -288,6 +297,7 @@ core.views.RunRows planner
 core.views.StoryRows tracker
 core.views.TrackerViews tracker
 core.work.* planner
+core.work.SaveFailure tracker
 store.AgedHold neutral
 store.Basis tracker
 store.Board tracker
@@ -331,7 +341,7 @@ store.SaveOrder tracker
 store.SaveTurns tracker
 store.Sought tracker
 store.StageEntry tracker
-store.StageMetrics planner
+store.StageMetrics tracker
 store.StageResult tracker
 store.StatesBefore tracker
 store.StoreException tracker
@@ -378,7 +388,7 @@ store.git.GitProjects tracker
 store.git.GitRemote tracker
 store.git.GitRunner tracker
 store.git.LentLogin tracker
-store.git.LogText tracker
+store.git.LogText neutral
 store.git.PlannerFile tracker
 store.git.PoreloExecutable tracker
 store.git.PoreloProgram tracker
@@ -388,6 +398,7 @@ store.git.Remote tracker
 store.git.RepoPath tracker
 store.git.Repository tracker
 store.git.ResultText tracker
+store.git.ScrubbedText neutral
 store.git.Who tracker
 store.git.Workflow tracker
 store.issues.* tracker

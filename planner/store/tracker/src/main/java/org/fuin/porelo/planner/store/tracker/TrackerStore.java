@@ -1413,21 +1413,57 @@ public final class TrackerStore implements PlanningStore {
                                                 Map.of(), List.of()));
         final ReadDependencies dependencies =
                 new ReadDependencies(board, ruled, seen, now.workflow(), parts.storyStates());
-        if (checked) {
-            for (final Recheck recheck : rechecks) {
-                recheck.rule()
-                        .accept(
-                                recheck.needs().contains(Recheck.Need.LABELS)
-                                        ? labelsNow(board, recheck.from())
-                                        : dependencies);
+        Board labelled = board;
+        for (final Recheck recheck : rechecks) {
+            // Labels are read afresh for a look-up too: no version tells whether held ones stand.
+            final boolean labels = recheck.needs().contains(Recheck.Need.LABELS);
+            final org.fuin.porelo.planner.store.Dependencies given =
+                    labels ? labelsNow(board, recheck.from()) : dependencies;
+            if (labels) {
+                labelled = given.board();
+            }
+            if (checked) {
+                try {
+                    recheck.rule().accept(given);
+                } catch (final UnsupportedOperationException broken) {
+                    // A store's answer that it does not offer something is never a rule's: it is a
+                    // fault of the planner's own, met before anything was sent.
+                    throw new StoreException.Fault(config.own(), withoutTokens(broken));
+                }
             }
         }
         final Batches batches = batches(held, seen, dependencies);
         // A reason a comment holds already is never posted again, so its issue's comments are read;
         // a save without a reason reads none.
         final Batches.Plan plan =
-                batches.plan(commands, board, comments(reader, batches.commentsNeeded(commands)));
+                batches.plan(
+                        missing(commands, labelled),
+                        board,
+                        comments(reader, batches.commentsNeeded(commands)));
         return new Planned(held, seen, plan);
+    }
+
+    /**
+     * The commands, each labels correction checked on labels read afresh with the calls still
+     * missing alone: one sent again after somebody set a label right makes no call for that label,
+     * which the forge would refuse.
+     */
+    private static List<Command> missing(final List<Command> commands, final Board labelled) {
+        return commands.stream()
+                .<Command>map(
+                        command ->
+                                command instanceof Command.CorrectLabels correct
+                                                && correct.recheck()
+                                                        .needs()
+                                                        .contains(Recheck.Need.LABELS)
+                                        ? correct.only(
+                                                labelled.repositoryWarning(
+                                                                correct.repository(),
+                                                                RepositoryWarning.TOPIC_LABELS)
+                                                        .map(RepositoryWarning::calls)
+                                                        .orElse(List.of()))
+                                        : command)
+                .toList();
     }
 
     /** The board with the labels of the repositories named, read afresh for a rule. */
@@ -3559,9 +3595,6 @@ public final class TrackerStore implements PlanningStore {
 
     /** A failure as the store refuses it, the tracker's words scrubbed of the token. */
     private RuntimeException refused(final RuntimeException e) {
-        if (e instanceof RuleRefused ruled) {
-            return ruled.refusal;
-        }
         if (e instanceof UnsupportedOperationException || e instanceof TextEdit.Refused) {
             // Refused before any call, in fixed words and at most a line of the caller's own text:
             // the caller's to correct, not GitHub's, and no token is in it.
@@ -3720,19 +3753,6 @@ public final class TrackerStore implements PlanningStore {
         if (retired) {
             throw new StoreException.Unreadable(
                     config.own(), "the project was given anew while this read waited");
-        }
-    }
-
-    /** Carries a recheck rule's own refusal past the tracker's refusals unchanged. */
-    private static final class RuleRefused extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-
-        /** The rule's refusal. */
-        private final transient RuntimeException refusal;
-
-        RuleRefused(final RuntimeException refusal) {
-            super(refusal.getMessage(), refusal, false, false);
-            this.refusal = refusal;
         }
     }
 }

@@ -240,6 +240,17 @@ public sealed interface Command
             this(id, repository, calls, noOther(repository, List.copyOf(calls)));
         }
 
+        /**
+         * This correction with only those of its calls that are still to be made, in their order.
+         *
+         * @param missing the calls the repository's labels as read now still lack
+         * @return the correction, without a call when none of its own is missing
+         */
+        public CorrectLabels only(final List<RepositoryWarning.Call> missing) {
+            return new CorrectLabels(
+                    id, repository, calls.stream().filter(missing::contains).toList(), recheck);
+        }
+
         private static Recheck noOther(
                 final String repository, final List<RepositoryWarning.Call> calls) {
             return new Recheck(

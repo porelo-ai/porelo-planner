@@ -429,7 +429,7 @@ class WorkRunTest extends WorkRunSupport {
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
         assertThatThrownBy(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .worker(
                                                 "AA1",
                                                 () -> {
@@ -533,7 +533,7 @@ class WorkRunTest extends WorkRunSupport {
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
         assertThatThrownBy(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .worker(
                                                 "AA1",
                                                 () -> {
@@ -621,7 +621,7 @@ class WorkRunTest extends WorkRunSupport {
         // Harm: a change of who works an issue waits behind every save that holds the record.
         final Fixture f = new Fixture();
 
-        final boolean held = f.run.gate().worker("AA1", () -> f.record.held);
+        final boolean held = f.run.itemSaves().worker("AA1", () -> f.record.held);
         assertThat(held).as("the record held while the save runs").isFalse();
     }
 
@@ -638,7 +638,7 @@ class WorkRunTest extends WorkRunSupport {
                 catchThrowableOfType(
                         WorkRefusal.class,
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .storyIssues(
                                                 "ST1",
                                                 without(f.store.current, "AA1"),
@@ -652,7 +652,7 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(refused.name()).as("the owning run refuses it").isEqualTo("WorkRunning");
         assertThat(saved).as("a refused list never reaches the save").isFalse();
         final Boolean held =
-                f.run.gate()
+                f.run.itemSaves()
                         .storyIssues(
                                 "ST1",
                                 f.store.current.story("ST1").orElseThrow().issues(),
@@ -677,7 +677,7 @@ class WorkRunTest extends WorkRunSupport {
                         source.repositories());
 
         final Map<String, Run> atSave =
-                f.run.gate()
+                f.run.itemSaves()
                         .newStory(
                                 board -> board,
                                 (board, checked) -> {
@@ -701,7 +701,7 @@ class WorkRunTest extends WorkRunSupport {
                 catchThrowableOfType(
                         WorkRefusal.class,
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .newStory(
                                                 List.of("AA1"),
                                                 board -> board,
@@ -747,7 +747,7 @@ class WorkRunTest extends WorkRunSupport {
                 catchThrowableOfType(
                         WorkRefusal.class,
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .newStory(
                                                 List.of("AA1"),
                                                 b -> b,
@@ -775,7 +775,7 @@ class WorkRunTest extends WorkRunSupport {
         withoutStories(f);
 
         final Map<String, Run> atSave =
-                f.run.gate()
+                f.run.itemSaves()
                         .newStory(
                                 List.of("AA1"),
                                 board -> board,
@@ -797,7 +797,7 @@ class WorkRunTest extends WorkRunSupport {
         final Board old = f.store.current;
         withoutStories(f);
 
-        f.run.gate()
+        f.run.itemSaves()
                 .newStory(
                         board -> board,
                         (board, checked) -> {
@@ -826,7 +826,7 @@ class WorkRunTest extends WorkRunSupport {
         final var saving =
                 java.util.concurrent.CompletableFuture.supplyAsync(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .<Board, Map<String, Run>>newStory(
                                                 board -> judgedAtMostTenTimes(board, checks),
                                                 (board, checked) -> f.record.value.runs()));
@@ -859,7 +859,7 @@ class WorkRunTest extends WorkRunSupport {
 
         assertThatThrownBy(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .newStory(
                                                 board -> judgedAtMostTenTimes(board, checks),
                                                 (board, checked) -> {
@@ -903,7 +903,7 @@ class WorkRunTest extends WorkRunSupport {
                 catchThrowableOfType(
                         WorkRefusal.class,
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .newStory(
                                                 board -> board,
                                                 (board, checked) -> {
@@ -918,6 +918,59 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void theBoardIsNeverReadWhileTheRecordIsHeldToDropAGoneStorysRun() {
+        // Harm: a board read from the tracker inside the record's lock, so one slow call keeps
+        // every other save and report of the project waiting.
+        final Fixture f = new Fixture();
+        f.order();
+        withoutStories(f);
+        final List<Boolean> held = new java.util.ArrayList<>();
+        f.store.looks = () -> held.add(f.record.held);
+
+        f.run.itemSaves().newStory(board -> board, (board, checked) -> board);
+
+        assertThat(held).as("the record held at each look at the board").contains(false);
+        assertThat(held).as("the record held at each look at the board").doesNotContain(true);
+        assertThat(f.run.snapshot().runs()).as("the gone story's run").doesNotContainKey("ST1");
+    }
+
+    @Test
+    void aRunOrderedWhileAGoneStorysRunIsDroppedIsKept() {
+        // Harm: a run ordered right after the look at the board dropped with the one before it, so
+        // its tasks work for no run.
+        final Fixture f = new Fixture();
+        final Snapshot none = f.record.value;
+        final Board whole = f.store.current;
+        f.order();
+        final String first = f.run.work("ST1").id();
+        withoutStories(f);
+        final Board gone = f.store.current;
+        final java.util.concurrent.atomic.AtomicInteger looked =
+                new java.util.concurrent.atomic.AtomicInteger();
+        f.store.looks =
+                () -> {
+                    // The second look is the one the drop is judged on.
+                    final int look = looked.incrementAndGet();
+                    if (look == 2) {
+                        final Runnable looks = f.store.looks;
+                        f.store.looks = () -> {};
+                        f.store.current = whole;
+                        f.record.value = none;
+                        f.order();
+                        f.store.current = gone;
+                        f.store.looks = looks;
+                    } else if (look == 3) {
+                        f.store.current = whole;
+                    }
+                };
+
+        f.run.itemSaves().newStory(board -> board, (board, checked) -> board);
+
+        assertThat(looked.get()).as("the looks at the board").isGreaterThan(2);
+        assertThat(f.run.work("ST1").id()).as("the run ordered meanwhile").isNotEqualTo(first);
+    }
+
+    @Test
     void aStorysListAndAnIssuesWorkerAreRefusedWhileASaveOfTheirRunIsInFlight() {
         // Harm: an issue taken out of its story, or handed to a person, while the run's save that
         // starts its task is written: the record does not show the task as started yet.
@@ -925,13 +978,13 @@ class WorkRunTest extends WorkRunSupport {
         f.order();
         f.record.value = withRun(f.record.value, marked(f.run.work("ST1"), pendingMark()));
 
-        assertThatThrownBy(() -> f.run.gate().worker("AA1", () -> "saved"))
+        assertThatThrownBy(() -> f.run.itemSaves().worker("AA1", () -> "saved"))
                 .as("who works the issue")
                 .isInstanceOfSatisfying(
                         WorkRefusal.class, e -> assertThat(e.name()).isEqualTo("WorkRunning"));
         assertThatThrownBy(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .storyIssues(
                                                 "ST1",
                                                 without(f.store.current, "AA1"),
@@ -941,7 +994,7 @@ class WorkRunTest extends WorkRunSupport {
                 .isInstanceOfSatisfying(
                         WorkRefusal.class, e -> assertThat(e.name()).isEqualTo("WorkRunning"));
         assertThat(
-                        f.run.gate()
+                        f.run.itemSaves()
                                 .<List<MovePreview.Owned>>joining(
                                         at -> at.over(Set.of("AA1"), Set.of())))
                 .as("the run told to a call that would take the issue into another story")
@@ -976,7 +1029,7 @@ class WorkRunTest extends WorkRunSupport {
                 catchThrowableOfType(
                         WorkRefusal.class,
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .storyIssues(
                                                 "ST1",
                                                 without(before, "AA1"),
@@ -1002,7 +1055,7 @@ class WorkRunTest extends WorkRunSupport {
 
         assertThatThrownBy(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .storyIssues(
                                                 "ST1",
                                                 list,
@@ -1038,7 +1091,7 @@ class WorkRunTest extends WorkRunSupport {
 
         assertThatThrownBy(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .newStory(
                                                 board -> {
                                                     Edits.unchanged(
@@ -2588,8 +2641,8 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(f.run.work("ST1").halted()).as("halted").isTrue();
         final int saves = f.store.saves;
 
-        assertThat(f.run.resavable("ST1", group)).as("resavable").isFalse();
-        assertThatThrownBy(() -> f.run.resave("ST1", group))
+        assertThat(f.run.resavable(group)).as("resavable").isFalse();
+        assertThatThrownBy(() -> f.run.resave(group))
                 .as("the resave")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(f.store.saves).as("nothing written").isEqualTo(saves);
@@ -2777,7 +2830,7 @@ class WorkRunTest extends WorkRunSupport {
             assertThat(held[0].await(5, TimeUnit.SECONDS)).as("the end at the store").isTrue();
             for (final Runnable writer :
                     List.<Runnable>of(
-                            () -> f.run.gate().worker("AA1", () -> "written"),
+                            () -> f.run.itemSaves().worker("AA1", () -> "written"),
                             () -> f.run.propose("ST1", "Building"))) {
                 assertThatThrownBy(writer::run)
                         .as("the writer")
@@ -2792,7 +2845,7 @@ class WorkRunTest extends WorkRunSupport {
             held[1].countDown();
         }
         ending.get(5, TimeUnit.SECONDS);
-        assertThat(f.run.gate().worker("AA1", () -> "written"))
+        assertThat(f.run.itemSaves().worker("AA1", () -> "written"))
                 .as("the writer goes through once the end is settled")
                 .isEqualTo("written");
     }
@@ -2881,7 +2934,7 @@ class WorkRunTest extends WorkRunSupport {
         final Snapshot before = f.record.value;
 
         assertThat(
-                        f.run.gate()
+                        f.run.itemSaves()
                                 .<List<MovePreview.Owned>>joining(
                                         running -> running.over(Set.of(issue), Set.of())))
                 .as("the run of the issue")
@@ -2902,7 +2955,7 @@ class WorkRunTest extends WorkRunSupport {
         f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
 
         assertThat(
-                        f.run.gate()
+                        f.run.itemSaves()
                                 .<List<MovePreview.Owned>>joining(
                                         running -> running.over(Set.of(), Set.of("ST1"))))
                 .as("the run whose save writes the story")
@@ -2922,7 +2975,7 @@ class WorkRunTest extends WorkRunSupport {
                 new java.util.concurrent.atomic.AtomicInteger();
 
         final boolean over =
-                f.run.gate()
+                f.run.itemSaves()
                         .joining(
                                 running -> {
                                     ran.incrementAndGet();
@@ -3943,10 +3996,10 @@ class WorkRunTest extends WorkRunSupport {
         withPriorityCorrection(f);
         final Corrections.Asked asked =
                 new Corrections.Asked(true, "ST1", Warning.NO_PRIORITY, "Low");
-        final Corrections.Preview preview = f.run.gate().correctionPreview(asked);
+        final Corrections.Preview preview = f.run.itemSaves().correctionPreview(asked);
         final int saves = f.store.saves;
 
-        f.run.gate()
+        f.run.itemSaves()
                 .correction(
                         asked,
                         preview.basis(),
@@ -3967,7 +4020,7 @@ class WorkRunTest extends WorkRunSupport {
         final Fixture f = new Fixture();
         withPriorityCorrection(f);
         final Corrections.Preview preview =
-                f.run.gate()
+                f.run.itemSaves()
                         .correctionPreview(
                                 new Corrections.Asked(true, "ST1", Warning.NO_PRIORITY, "Low"));
         final int saves = f.store.saves;
@@ -3975,7 +4028,7 @@ class WorkRunTest extends WorkRunSupport {
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .correction(
                                                 new Corrections.Asked(
                                                         true, "ST1", Warning.NO_PRIORITY, "High"),
@@ -3996,7 +4049,7 @@ class WorkRunTest extends WorkRunSupport {
         withPriorityCorrection(f);
         final Corrections.Asked asked =
                 new Corrections.Asked(true, "ST1", Warning.NO_PRIORITY, "Low");
-        final Corrections.Preview preview = f.run.gate().correctionPreview(asked);
+        final Corrections.Preview preview = f.run.itemSaves().correctionPreview(asked);
         final Board before = f.store.board();
         f.store.current =
                 new Board(
@@ -4018,7 +4071,7 @@ class WorkRunTest extends WorkRunSupport {
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .correction(
                                                 asked,
                                                 preview.basis(),
@@ -4042,13 +4095,13 @@ class WorkRunTest extends WorkRunSupport {
         withPriorityCorrection(f);
         final Corrections.Asked asked =
                 new Corrections.Asked(true, "ST1", Warning.NO_PRIORITY, "Low");
-        final Corrections.Preview preview = f.run.gate().correctionPreview(asked);
+        final Corrections.Preview preview = f.run.itemSaves().correctionPreview(asked);
         final int saves = f.store.saves;
 
         final Throwable refused =
                 catchThrowable(
                         () ->
-                                f.run.gate()
+                                f.run.itemSaves()
                                         .correction(
                                                 asked,
                                                 Basis.none(),

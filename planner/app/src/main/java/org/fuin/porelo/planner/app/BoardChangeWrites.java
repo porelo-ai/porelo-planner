@@ -199,11 +199,10 @@ final class BoardChangeWrites {
         if (item.readOnce(board()) || item.text() != null && unwritten.contains(item.issue())) {
             reads.read(Set.copyOf(unwritten));
         }
-        given.work()
-                .gate()
+        given.saves()
                 .inTurn(
                         board -> names(board, item),
-                        gate -> {
+                        turn -> {
                             final Supplier<Boolean> save =
                                     () -> {
                                         final List<Step> steps = new ArrayList<>();
@@ -217,7 +216,7 @@ final class BoardChangeWrites {
                                         }
                                         return Boolean.TRUE;
                                     };
-                            return gate.free(save);
+                            return turn.free(save);
                         });
     }
 
@@ -305,8 +304,7 @@ final class BoardChangeWrites {
             }
             final Worker worker = item.worker();
             if (worker != null) {
-                given.work()
-                        .gate()
+                given.saves()
                         .worker(
                                 issue,
                                 () -> {
@@ -508,12 +506,11 @@ final class BoardChangeWrites {
             try {
                 reads.read(Set.copyOf(unwritten));
                 tried =
-                        given.work()
-                                .gate()
+                        given.saves()
                                 .inTurn(
                                         board -> joined(board, story, trying),
-                                        gate ->
-                                                gate.free(
+                                        turn ->
+                                                turn.free(
                                                         () ->
                                                                 storyWritten(
                                                                         story, trying, raises,
@@ -598,8 +595,7 @@ final class BoardChangeWrites {
             final Board judged = board;
             try {
                 final Map<String, String> more =
-                        given.work()
-                                .gate()
+                        given.saves()
                                 .storyIssues(
                                         story,
                                         with,

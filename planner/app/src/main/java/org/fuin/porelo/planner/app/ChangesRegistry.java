@@ -733,11 +733,10 @@ public final class ChangesRegistry implements AutoCloseable {
         final List<org.fuin.porelo.planner.store.Command> left =
                 OutboxStates.unwritten(group.commands());
         return projects.given(project)
-                .work()
-                .gate()
+                .saves()
                 .inTurn(
                         board -> org.fuin.porelo.planner.store.Touched.restored(left, board),
-                        gate -> gate.free(() -> saves.resendUntold(group.id(), tried, judged)));
+                        turn -> turn.free(() -> saves.resendUntold(group.id(), tried, judged)));
     }
 
     /**

@@ -170,7 +170,7 @@ class WorkRunHttpTest {
 
         assertThat(store.saves).as("the end saved once").isEqualTo(saves + 1);
         assertThat(heldOnTheBoard()).as("the group left the outbox").isEmpty();
-        assertThat(projects.work("project").resavable("ST1", save))
+        assertThat(projects.work("project").resavable(save))
                 .as("the run keeps no refused end")
                 .isFalse();
         assertThat(

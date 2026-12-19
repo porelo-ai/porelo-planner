@@ -15,7 +15,7 @@ import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.app.answers.HeldChange;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
@@ -114,7 +114,7 @@ class HeldSettlingTest {
                 }
 
                 @Override
-                public RefusedEventResave runs() {
+                public OwnerResave runs() {
                     return HeldSaves.NO_RUNS;
                 }
             };
@@ -192,12 +192,12 @@ class HeldSettlingTest {
 
     /** A held group of a window, tried once at {@link #TRIED}. */
     private CommandOutbox.Group held(final String id, final Command... commands) {
-        return held(id, "", false, TRIED, commands);
+        return held(id, false, false, TRIED, commands);
     }
 
     private CommandOutbox.Group held(
             final String id,
-            final String story,
+            final boolean settles,
             final boolean earlier,
             final @Nullable Instant tried,
             final Command... commands) {
@@ -221,7 +221,7 @@ class HeldSettlingTest {
                 id,
                 told,
                 earlier,
-                story,
+                settles,
                 tried == null
                         ? List.of()
                         : List.of(
@@ -389,7 +389,7 @@ class HeldSettlingTest {
         // try, is dropped on the older judgment, so the person's save is lost.
         current = board(Map.of("AA1", "Implementing", "AA2", "Implementing"));
         kept.add(held(FIRST, state("AA1", "Implementing")));
-        later = held(FIRST, "", false, READ.plusSeconds(60), state("AA1", "Implementing"));
+        later = held(FIRST, false, false, READ.plusSeconds(60), state("AA1", "Implementing"));
         current = board(Map.of("AA1", "Review", "AA2", "Review"));
 
         changes.saved("alpha");
@@ -401,8 +401,8 @@ class HeldSettlingTest {
     void aCommentARunsAnEarlierSaveAndABoardWithoutReadTimeAreNeverDropped() {
         // Harm: a comment, a run's event or another source's save lost because its fields match.
         kept.add(held(FIRST, new Command.Comment("c1", "AA1", "A word.")));
-        kept.add(held(SECOND, "ST1", false, TRIED, state("AA1", "Review")));
-        kept.add(held(THIRD, "", true, TRIED, state("AA1", "Review")));
+        kept.add(held(SECOND, true, false, TRIED, state("AA1", "Review")));
+        kept.add(held(THIRD, false, true, TRIED, state("AA1", "Review")));
 
         changes.saved("alpha");
         assertThat(dropped).as("none of them").isEmpty();
@@ -417,8 +417,8 @@ class HeldSettlingTest {
     @Test
     void aBoardReadBeforeTheSaveWasTriedDropsNothing() {
         // Harm: a move back the person made after that read taken as passed, and lost.
-        kept.add(held(FIRST, "", false, READ.plusSeconds(60), state("AA1", "Implementing")));
-        kept.add(held(SECOND, "", false, null, state("AA2", "Implementing")));
+        kept.add(held(FIRST, false, false, READ.plusSeconds(60), state("AA1", "Implementing")));
+        kept.add(held(SECOND, false, false, null, state("AA2", "Implementing")));
 
         changes.saved("alpha");
 

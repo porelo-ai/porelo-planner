@@ -329,7 +329,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues",
                         "createStory",
-                        "WorkRecordGate.dropGone",
+                        "StandingRuns.drop",
                         (rig, n) -> {
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();
                             story(idea.putObject("story"));
@@ -348,7 +348,7 @@ final class WritePaths {
                 path(
                         "createStory, from issues",
                         "createStory",
-                        "WorkRecordGate.dropGone",
+                        "StandingRuns.drop",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             story(body.putObject("story"));
@@ -379,7 +379,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues left out of the answer",
                         "createStory",
-                        "WorkRecordGate.dropGone",
+                        "StandingRuns.drop",
                         (rig, n) -> {
                             rig.tracker.leaveMadeOut();
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();

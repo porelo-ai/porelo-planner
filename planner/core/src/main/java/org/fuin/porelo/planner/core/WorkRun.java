@@ -32,6 +32,7 @@ public final class WorkRun implements RefusedEventResave {
 
     private final RunParts parts;
     private final WorkRecordGate gate;
+    private final ItemSaves itemSaves;
     private final IdeaReports ideas;
     private final MoveSaves moveSaves;
     private final StageResults results;
@@ -191,6 +192,7 @@ public final class WorkRun implements RefusedEventResave {
                         store,
                         new WorkRecordGate.Plain(record),
                         queue.turns());
+        this.itemSaves = new ItemSaves(new StandingRuns(parts.saves, record), store, queue);
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
         this.takes =
@@ -259,8 +261,16 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * The gate through which the board's writes beside the runs are serialized with the runs'
-     * saves.
+     * The ways the board is written beside the runs.
+     *
+     * @return the saves
+     */
+    public ItemSaves itemSaves() {
+        return itemSaves;
+    }
+
+    /**
+     * The gate through which a move of issues is serialized with the runs' saves.
      *
      * @return the gate
      */
@@ -607,18 +617,18 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     @Override
-    public boolean resavable(final String story, final String group) {
-        return parts.intake.resavable(story, group);
+    public boolean resavable(final String group) {
+        return parts.intake.resavable(group);
     }
 
     @Override
-    public Board resave(final String story, final String group) {
-        return parts.intake.resave(story, group);
+    public Board resave(final String group) {
+        return parts.intake.resave(group);
     }
 
     @Override
-    public Board resave(final String story, final String group, final Predicate<String> stands) {
-        return parts.intake.resave(story, group, stands);
+    public Board resave(final String group, final Predicate<String> stands) {
+        return parts.intake.resave(group, stands);
     }
 
     /** What a read of a kept place did. */

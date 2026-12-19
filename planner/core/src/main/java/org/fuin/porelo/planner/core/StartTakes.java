@@ -377,7 +377,7 @@ final class StartTakes {
         final CommandGroup group =
                 RunCommands.group(
                         id,
-                        story,
+                        true,
                         move.writes().landed(board),
                         Basis.of(board),
                         Recheck.none(),
@@ -386,7 +386,10 @@ final class StartTakes {
         final PendingSave pending = PendingSave.of(id, move.writes()).taking(offer, move.from());
         final Mark mark;
         try {
-            mark = record.mark(id, now -> marked(now, story, offer, pending));
+            mark =
+                    RunSaves.markedIn(
+                            queue.place(group),
+                            () -> record.mark(id, now -> marked(now, story, offer, pending)));
         } catch (final WorkRefusal changed) {
             return new Take.Later(String.valueOf(changed.getMessage()));
         }
@@ -456,7 +459,7 @@ final class StartTakes {
             }
             case CommandOutcome.Held held -> {
                 if (held.mayHaveWritten()) {
-                    final StoreException partly = RunSaves.heldInPart(held);
+                    final StoreException partly = SaveOutcomes.heldInPart(held);
                     throw RunSaves.settledAfter(partly, () -> halt(mark, story, offer, partly));
                 }
                 record.outcome(mark, now -> settled(now, story, pending, offer, null, null));

@@ -87,7 +87,7 @@ class FreedBlockersTest {
         final CommandGroup group =
                 RunCommands.group(
                         "g",
-                        "ST1",
+                        true,
                         new Writes(Map.of("AA1", "Review", "AA2", "Building"), Map.of()),
                         org.fuin.porelo.planner.store.Basis.of(judged),
                         Recheck.none(),

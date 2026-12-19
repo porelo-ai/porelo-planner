@@ -224,7 +224,7 @@ public final class HandedIdeas {
         }
         // A refusal that may have written keeps the report pending, so no read again makes a
         // second idea.
-        throw RunSaves.passedOn(refused);
+        throw SaveOutcomes.passedOn(refused);
     }
 
     /** What the record's first step found of a report's idea. */

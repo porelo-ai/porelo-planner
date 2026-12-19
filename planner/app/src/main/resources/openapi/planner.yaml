@@ -5010,8 +5010,9 @@ components:
         group is a halted run's (SaveOfRun) or kept from another repository or branch (SaveFromElsewhere, naming
         that repository and, when there is one, its branch), or a target changed since the version the group was
         judged on (ItemChanged, naming each such target and answering it as it stands, or gone), or the group kept
-        no version for a target (BasisIncomplete, naming each), or a run's save is refused because the run keeps its
-        event no longer (RunChanged, naming the story and why). SaveNotHeld, SaveOfRun and SaveFromElsewhere name
+        no version for a target (BasisIncomplete, naming each), or a run's save is refused because the run dropped
+        its event while the resend waited (RunChanged, naming the story and why) or keeps none under this group any
+        more (SaveOfRun). SaveNotHeld, SaveOfRun and SaveFromElsewhere name
         the group as `save`.
       content:
         application/problem+json:

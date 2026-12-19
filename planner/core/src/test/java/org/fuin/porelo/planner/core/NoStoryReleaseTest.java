@@ -260,7 +260,7 @@ class NoStoryReleaseTest {
                         before.repositories());
         // The person hangs the issue into the story through the gate a story's issue list is
         // set through; no run owns it there, so nothing refuses it.
-        run.gate()
+        run.itemSaves()
                 .storyIssues(
                         "ST1",
                         List.of("AA1", ALONE),
@@ -307,7 +307,8 @@ class NoStoryReleaseTest {
         // new story is refused as if that run's story were gone.
         released(ALONE);
 
-        final String saved = run.gate().newStory(board -> "checked", (board, checked) -> checked);
+        final String saved =
+                run.itemSaves().newStory(board -> "checked", (board, checked) -> checked);
 
         assertThat(saved).as("the new story saved").isEqualTo("checked");
         final Run work = Objects.requireNonNull(run.work(ALONE), "the issue's run kept");
@@ -326,7 +327,8 @@ class NoStoryReleaseTest {
                         .offer();
         run.report("task", new Report(offer, Event.STARTED, "box", "workstation", null));
 
-        final String saved = run.gate().newStory(board -> "checked", (board, checked) -> checked);
+        final String saved =
+                run.itemSaves().newStory(board -> "checked", (board, checked) -> checked);
 
         assertThat(saved).as("the new story saved").isEqualTo("checked");
         assertThat(Objects.requireNonNull(run.work(ALONE), "the issue's run").offers())
@@ -348,7 +350,7 @@ class NoStoryReleaseTest {
                         before.issues().stream().filter(i -> !i.id().equals(ALONE)).toList(),
                         before.repositories());
 
-        run.gate().newStory(board -> "checked", (board, checked) -> checked);
+        run.itemSaves().newStory(board -> "checked", (board, checked) -> checked);
 
         assertThat(run.snapshot().runs())
                 .as("the gone issue's run dropped")
@@ -386,7 +388,7 @@ class NoStoryReleaseTest {
                         before.repositories());
 
         final Boolean saved =
-                run.gate()
+                run.itemSaves()
                         .storyIssues(
                                 "ST1",
                                 List.of("AA1", ALONE),

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,7 +73,7 @@ final class OutboxStates {
             final String group,
             final Command command,
             final String repository,
-            final String story,
+            final boolean settles,
             final String caller) {
         final Map<String, String> judged = new LinkedHashMap<>();
         command.basis().items().forEach((id, version) -> judged.put(id, version.value()));
@@ -272,7 +273,7 @@ final class OutboxStates {
                 State.QUEUED,
                 Why.NONE,
                 false,
-                story,
+                settles,
                 caller,
                 List.of());
     }
@@ -590,10 +591,12 @@ final class OutboxStates {
 
     static List<Group> groups(final Source source, final List<Entry> list, final boolean earlier) {
         final Map<String, List<Told>> byGroup = new LinkedHashMap<>();
-        final Map<String, String> stories = new HashMap<>();
+        final Set<String> settled = new HashSet<>();
         final Map<String, List<Try>> tries = new HashMap<>();
         for (final Entry entry : list) {
-            stories.put(entry.group(), entry.story());
+            if (entry.settles()) {
+                settled.add(entry.group());
+            }
             tries.computeIfAbsent(entry.group(), id -> new ArrayList<>()).addAll(entry.tries());
             byGroup.computeIfAbsent(entry.group(), id -> new ArrayList<>())
                     .add(
@@ -620,7 +623,7 @@ final class OutboxStates {
                                         id,
                                         told,
                                         earlier,
-                                        stories.getOrDefault(id, ""),
+                                        settled.contains(id),
                                         oldestFirst(tries.getOrDefault(id, List.of())))));
         return groups;
     }

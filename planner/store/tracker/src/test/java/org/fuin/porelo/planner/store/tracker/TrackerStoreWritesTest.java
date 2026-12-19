@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.junit.jupiter.api.Test;
@@ -242,6 +243,49 @@ class TrackerStoreWritesTest {
                                         .as("told as refused before writing")
                                         .isTrue());
         assertThat(boards.counting.executes()).as("executes of the save").isEmpty();
+    }
+
+    @Test
+    void whateverARuleThrowsRefusesTheSaveAsNotWritten() {
+        // Harm: a save of which nothing was sent held as possibly written, and the person asked
+        // what became of it.
+        for (final RuntimeException thrown :
+                List.of(
+                        new IllegalArgumentException("A rule broke."),
+                        new UnsupportedOperationException("A rule changed a fixed list."),
+                        new TextEdit.Refused(TrackerBoards.ISSUE_ID, "a rule refused its text"))) {
+            store.board();
+            boards.counting.reset();
+            final Command.Write breaking =
+                    new Command.Write(
+                            "move-" + TrackerBoards.ISSUE_ID,
+                            TrackerBoards.ISSUE_ID,
+                            new Writes(
+                                    Map.of(TrackerBoards.ISSUE_ID, "Backlog"),
+                                    Map.of(),
+                                    Map.of(),
+                                    Map.of()),
+                            Basis.none(),
+                            new Recheck(
+                                    Set.of(Recheck.Need.BLOCKERS),
+                                    Set.of(TrackerBoards.ISSUE_ID),
+                                    dependencies -> {
+                                        throw thrown;
+                                    }));
+
+            assertThatThrownBy(() -> save(breaking))
+                    .as("the save's refusal of %s", thrown.getClass().getSimpleName())
+                    .satisfies(
+                            refused -> {
+                                assertThat(StoreException.refusedBeforeWriting(refused))
+                                        .as("told as refused before writing")
+                                        .isTrue();
+                                assertThat(refused == thrown || refused.getCause() == thrown)
+                                        .as("what was thrown is told")
+                                        .isTrue();
+                            });
+            assertThat(boards.counting.executes()).as("executes of the save").isEmpty();
+        }
     }
 
     @Test

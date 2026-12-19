@@ -561,7 +561,7 @@ class ProjectsQueueTest {
         return CompletableFuture.supplyAsync(
                 () ->
                         projects.work("alpha")
-                                .gate()
+                                .itemSaves()
                                 .inTurn(
                                         board -> SaveNames.items(board, List.of(issue)),
                                         gate ->
@@ -1124,7 +1124,7 @@ class ProjectsQueueTest {
                 id,
                 List.of(new CommandOutbox.Told(id + "/0", "Write", "AA1", state, null, List.of())),
                 false,
-                "");
+                false);
     }
 
     /** A project's queue that records what the registry asks of it. */

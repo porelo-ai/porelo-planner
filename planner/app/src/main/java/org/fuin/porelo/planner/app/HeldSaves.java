@@ -1,7 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
@@ -15,16 +15,16 @@ import org.jspecify.annotations.Nullable;
 interface HeldSaves {
 
     /** Runs that keep no refused event: nothing of a run is saved again. */
-    RefusedEventResave NO_RUNS =
-            new RefusedEventResave() {
+    OwnerResave NO_RUNS =
+            new OwnerResave() {
                 @Override
-                public boolean resavable(final String story, final String group) {
+                public boolean resavable(final String group) {
                     return false;
                 }
 
                 @Override
-                public Board resave(final String story, final String group) {
-                    throw WorkRefusal.runChanged(story, "The run keeps no refused event.");
+                public Board resave(final String group) {
+                    throw WorkRefusal.saveOfRun(group);
                 }
             };
 
@@ -47,7 +47,7 @@ interface HeldSaves {
                 }
 
                 @Override
-                public RefusedEventResave runs() {
+                public OwnerResave runs() {
                     return NO_RUNS;
                 }
             };
@@ -331,5 +331,5 @@ interface HeldSaves {
      *
      * @return the runs
      */
-    RefusedEventResave runs();
+    OwnerResave runs();
 }

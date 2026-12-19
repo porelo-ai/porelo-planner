@@ -92,16 +92,20 @@ public final class WorkRecord implements AutoCloseable {
     /** The projects whose guard stays held until the planner ends, as a queue of them writes. */
     private final java.util.Set<String> kept = ConcurrentHashMap.newKeySet();
 
-    /** How long a caller waiting for the writer lock sleeps before it looks again for a close. */
-    private static final long WAIT_STEP = TimeUnit.MILLISECONDS.toNanos(50);
-
     /**
      * How long closing a record waits for its save in flight, and a stop of the planner for every
-     * save being written; the factor {@code services} shortens it and never lengthens it. It ends
-     * 15 s before systemd's fixed wait for the planner, so the planner says which save it leaves
-     * begun and closes its files before it would be killed.
+     * save being written; the factor {@code services} shortens it and never lengthens it. With the
+     * records' own part it ends 10 s before systemd's fixed wait of 90 s for the planner, so the
+     * planner says which save it leaves begun and closes its files before it would be killed.
      */
     static final Duration DRAIN = Duration.ofSeconds(75);
+
+    /**
+     * The part of {@link #DRAIN} a close's record has beside it, whatever the queue used: 5 s of
+     * 75, since the ending of the queue's last save still has to be recorded. The records of a stop
+     * share one such part, so 75 s and 5 s stay inside systemd's 90.
+     */
+    private static final int RECORDS_PART = 15;
 
     private static Duration drain(final LimitFactors limits) {
         final Duration scaled = limits.services(DRAIN);
@@ -318,7 +322,8 @@ public final class WorkRecord implements AutoCloseable {
 
     /**
      * Closes a project's writer as {@link #forget(String)} does, waiting no longer than the time
-     * given: what the project's queue left of the one time its close has.
+     * given, what the project's queue left of the one time its close has, or than the small part
+     * the record has of its own beside it.
      *
      * @param project the project
      * @param within the most time to wait
@@ -329,7 +334,9 @@ public final class WorkRecord implements AutoCloseable {
             final Entry entry = entries.get(project);
             if (entry != null) {
                 final Duration most = drainBound();
-                entry.drain(within.compareTo(most) < 0 ? within : most);
+                final Duration left = within.compareTo(most) < 0 ? within : most;
+                final Duration least = leastOfRecord();
+                entry.drain(left.compareTo(least) < 0 ? least : left);
                 entries.remove(project, entry);
             }
             kept.remove(project);
@@ -389,7 +396,7 @@ public final class WorkRecord implements AutoCloseable {
     /** Whether a caller holds the writer lock of an open project's record. */
     boolean held(final String project) {
         final Entry entry = entries.get(project);
-        return entry != null && entry.writers.isLocked();
+        return entry != null && entry.writers.held();
     }
 
     /** Whether a call waits for a save in flight of an open project's record to end. */
@@ -409,7 +416,7 @@ public final class WorkRecord implements AutoCloseable {
     /** Whether a thread waits for the writer lock of an open project's record. */
     boolean awaited(final String project, final Thread thread) {
         final Entry entry = entries.get(project);
-        return entry != null && entry.writers.hasQueuedThread(thread);
+        return entry != null && entry.writers.awaitedBy(thread);
     }
 
     /**
@@ -436,6 +443,18 @@ public final class WorkRecord implements AutoCloseable {
         }
         final Duration left = Duration.ofNanos(Math.max(0, end - System.nanoTime()));
         return left.compareTo(drain) < 0 ? left : drain;
+    }
+
+    /** What a close leaves its record at least: in a stop, what is left of the records' part. */
+    private Duration leastOfRecord() {
+        final Duration part = drain.dividedBy(RECORDS_PART);
+        final @Nullable Long end = endsAt;
+        if (end == null) {
+            return part;
+        }
+        final Duration left =
+                Duration.ofNanos(Math.max(0, end + part.toNanos() - System.nanoTime()));
+        return left.compareTo(part) < 0 ? left : part;
     }
 
     /**
@@ -543,7 +562,7 @@ public final class WorkRecord implements AutoCloseable {
         private final String project;
         private final String repository;
         private final @Nullable String branch;
-        private final ReentrantLock writers = new ReentrantLock();
+        private final RecordLock writers = new RecordLock();
         private final ReentrantLock mutex = new ReentrantLock();
 
         /** Signalled under the mutex whenever a mark ends, for a close waiting on the marks. */
@@ -648,9 +667,9 @@ public final class WorkRecord implements AutoCloseable {
             boolean counted = false;
             try {
                 // A call within a save takes the lock it holds; any other is refused once closing
-                // begins, and a caller already waiting looks again every step, so none waits for a
-                // save that closing gave up on.
-                final boolean within = writers.isHeldByCurrentThread();
+                // begins, and the close ends every wait, so none waits for a save that closing gave
+                // up on.
+                final boolean within = writers.heldByMe();
                 if (!enter(within, declined == null)) {
                     if (declined != null && !closing && !closed) {
                         declined[0] = true;
@@ -685,7 +704,7 @@ public final class WorkRecord implements AutoCloseable {
                     if (!within) {
                         expected = null;
                     }
-                    writers.unlock();
+                    writers.release();
                 }
             } finally {
                 if (!counted) {
@@ -701,26 +720,16 @@ public final class WorkRecord implements AutoCloseable {
 
         /** Takes the writer lock, or answers false once the record is closing. */
         private boolean enter(final boolean within, final boolean wait) {
-            if (within) {
-                writers.lock();
-                return true;
+            if (within || !wait) {
+                return writers.takeNow();
             }
-            if (!wait) {
-                return !closing && !closed && writers.tryLock();
+            try {
+                return writers.take();
+            } catch (final InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw unavailable(
+                        project, "The wait for the work record of " + project + " was stopped.");
             }
-            while (!closing && !closed) {
-                try {
-                    if (writers.tryLock(WAIT_STEP, TimeUnit.NANOSECONDS)) {
-                        return true;
-                    }
-                } catch (final InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw unavailable(
-                            project,
-                            "The wait for the work record of " + project + " was stopped.");
-                }
-            }
-            return false;
         }
 
         private WorkRefusal closedRefusal() {
@@ -734,9 +743,10 @@ public final class WorkRecord implements AutoCloseable {
          */
         private void drain(final Duration bound) {
             closing = true;
+            writers.close();
             final long deadline = System.nanoTime() + bound.toNanos();
             try {
-                if (!writers.tryLock(bound.toNanos(), TimeUnit.NANOSECONDS)) {
+                if (!writers.takeToClose(bound.toNanos())) {
                     throw notEnded(bound);
                 }
                 try {
@@ -756,7 +766,7 @@ public final class WorkRecord implements AutoCloseable {
                         mutex.unlock();
                     }
                 } finally {
-                    writers.unlock();
+                    writers.release();
                 }
             } catch (final InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -1039,7 +1049,9 @@ public final class WorkRecord implements AutoCloseable {
 
         /** Holds a whole record in memory, taking both locks in their order. */
         private void start(final Snapshot record) {
-            writers.lock();
+            if (!writers.takeNow()) {
+                throw closedRefusal();
+            }
             try {
                 mutex.lock();
                 try {
@@ -1049,7 +1061,7 @@ public final class WorkRecord implements AutoCloseable {
                     mutex.unlock();
                 }
             } finally {
-                writers.unlock();
+                writers.release();
             }
         }
 
@@ -1253,7 +1265,7 @@ public final class WorkRecord implements AutoCloseable {
          */
         @Override
         public void write(final Snapshot snapshot) {
-            final boolean writer = writers.isHeldByCurrentThread();
+            final boolean writer = writers.heldByMe();
             mutex.lock();
             try {
                 final Snapshot seen = expected;

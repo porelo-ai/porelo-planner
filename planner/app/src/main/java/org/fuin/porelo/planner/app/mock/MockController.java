@@ -38,8 +38,8 @@ public class MockController {
         @Override
         public void registerHints(final RuntimeHints hints, final @Nullable ClassLoader loader) {
             hints.resources().registerPattern(MockStore.BOARD);
-            hints.resources().registerPattern("mock/plan.json");
-            hints.resources().registerPattern("mock/plans.json");
+            hints.resources().registerPattern(MockPlans.PLAN);
+            hints.resources().registerPattern(MockPlans.PLANS);
             // The board's issues are read through Issue.read, named by this mix-in, which Jackson
             // finds and invokes only by reflection; its stories are records bound above.
             hints.reflection()

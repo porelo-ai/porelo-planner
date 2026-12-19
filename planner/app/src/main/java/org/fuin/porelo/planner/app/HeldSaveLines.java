@@ -289,7 +289,7 @@ final class HeldSaveLines {
             String target,
             String field,
             @Nullable String saved,
-            String story,
+            boolean settles,
             boolean earlier,
             String repository,
             String branch) {}
@@ -365,7 +365,7 @@ final class HeldSaveLines {
                 change.target(),
                 change.field(),
                 change.saved(),
-                group.story(),
+                group.settles(),
                 group.earlier(),
                 group.source().repository(),
                 group.source().branch());
@@ -492,11 +492,11 @@ final class HeldSaveLines {
                         .map(each -> tried(each, group))
                         .toList();
         final @Nullable HeldAnswer answer = tries.isEmpty() ? null : tries.getLast().answer();
-        final boolean run = !group.story().isEmpty();
+        final boolean run = group.settles();
         final boolean resendable =
                 !group.earlier()
                         && !refusedForContent(group)
-                        && (!run || saves.runs().resavable(group.story(), group.id()));
+                        && (!run || saves.runs().resavable(group.id()));
         return Optional.of(
                 new HeldSave(
                         group.id(),

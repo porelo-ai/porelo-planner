@@ -33,19 +33,8 @@ public final class PoreloProgram {
             return Path.of(check.checked(value));
         } catch (final IllegalStateException | IllegalArgumentException | UncheckedIOException e) {
             throw new IllegalStateException(
-                    "Porelo's executable is refused: " + GitRunner.scrubbed(e.getMessage()), e);
+                    "Porelo's executable is refused: " + ScrubbedText.of(e.getMessage()), e);
         }
-    }
-
-    /**
-     * Takes every secret form and every local path out of a text about a run of Porelo, such as its
-     * executable's path in a failure to start it, before the text is logged.
-     *
-     * @param text the text, if any
-     * @return the text, each secret and local path replaced
-     */
-    public static String scrubbed(final @Nullable String text) {
-        return GitRunner.scrubbed(text);
     }
 
     /**

@@ -266,6 +266,11 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public Placed place(final CommandGroup group) {
+            return runner.place(group);
+        }
+
+        @Override
         public CommandOutcome submit(final CommandGroup group) {
             return runner.submit(group);
         }

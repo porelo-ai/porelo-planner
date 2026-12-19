@@ -27,7 +27,6 @@ import org.fuin.porelo.planner.app.answers.PlanReleased;
 import org.fuin.porelo.planner.app.answers.PlanSpot;
 import org.fuin.porelo.planner.app.answers.PlanStory;
 import org.fuin.porelo.planner.app.answers.PlanStoryBound;
-import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -39,13 +38,9 @@ import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
-import tools.jackson.databind.node.ArrayNode;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Lists a project's plans, and reads, ends, renames and sets the inputs of the one a path names,
@@ -63,15 +58,9 @@ public class PlanService {
     private final Projects projects;
     private final ChangesRegistry changes;
 
-    /** The mock mode's fixed plan, its times counted from {@link #MOCK_START}. */
-    static final String MOCK_PLAN = "mock/plan.json";
-
-    /** The start of the mock plan's round, which a read moves to 90 minutes before its own time. */
-    private static final Instant MOCK_START = Instant.parse("2026-01-01T14:00:00Z");
-
     private JsonMapper json = JsonMapper.builder().build();
 
-    private @Nullable ObjectProvider<MockMode> mock;
+    private @Nullable FixedPlans fixed;
 
     /**
      * Makes the service.
@@ -86,14 +75,14 @@ public class PlanService {
 
     /**
      * Refuses every plan operation, a task's tool among them, without the Matrix homeserver, before
-     * its request is parsed or a plan is read; the mock mode answers as it always did.
+     * its request is parsed or a plan is read; fixed plans are answered without it.
      *
      * @param project the project's checked name
      * @throws WorkRefusal PlansNeedHomeserver without the homeserver, or InstallationUnreadable
      *     with the reason the fact cannot be read
      */
     public void requireInstallation(final String project) {
-        if (mock == null || mock.getIfAvailable() == null) {
+        if (FixedPlans.answered(fixed) == null) {
             projects.installationForPlans().requirePlans(project);
         }
     }
@@ -110,26 +99,14 @@ public class PlanService {
     }
 
     /**
-     * Takes the mock mode, which answers a fixed plan.
+     * Takes the plans answered in place of the projects' own in the mock mode.
      *
-     * @param mock present only when the planner was started with {@code --mock}
+     * @param plans the fixed plans
      */
     @Autowired
-    void mock(final ObjectProvider<MockMode> mock) {
-        this.mock = mock;
+    void fixed(final FixedPlans plans) {
+        this.fixed = plans;
     }
-
-    /**
-     * Takes the mock store, which keeps a rename of the mock plan until its reset.
-     *
-     * @param mockStore made only when the planner was started with {@code --mock}
-     */
-    @Autowired
-    void mockStore(final ObjectProvider<org.fuin.porelo.planner.app.mock.MockStore> mockStore) {
-        this.mockStore = mockStore;
-    }
-
-    private @Nullable ObjectProvider<org.fuin.porelo.planner.app.mock.MockStore> mockStore;
 
     /**
      * Gives a running plan the name the person chose and answers the plan, without its placements.
@@ -145,8 +122,9 @@ public class PlanService {
      *     written
      */
     public Plan rename(final String project, final String id, final long seen, final String name) {
-        if (mock != null && mock.getIfAvailable() != null && mockStore != null) {
-            requireMockPlan(project, id);
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
             // The mock reaches no store: it checks the name as a planner does and keeps it in
             // memory until the next reset.
             final String kept = org.fuin.porelo.planner.core.plan.PlanFold.checkedName(name);
@@ -154,8 +132,8 @@ public class PlanService {
                 throw WorkRefusal.invalidInput(
                         project, "A plan's name is 1 to 120 characters on one line.", null);
             }
-            mockStore.getObject().planName(kept);
-            return mockPlan(false);
+            mock.rename(kept);
+            return mock.plan(false);
         }
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
@@ -177,15 +155,16 @@ public class PlanService {
      * @throws WorkRefusal {@code WorkRecordUnavailable} when a plan's files cannot be read
      */
     public PlanList list(final String project) {
-        if (mock != null && mock.getIfAvailable() != null) {
-            final Plan plan = mockPlan(false);
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            final Plan plan = mock.plan(false);
             return new PlanList(
                     List.of(
                             new PlanListed(
                                     plan.id(),
                                     plan.name(),
                                     PlanListed.StateEnum.fromValue(plan.state().getValue()),
-                                    mockStarted().toString(),
+                                    mock.started().toString(),
                                     null)));
         }
         final List<PlanListed> listed = new java.util.ArrayList<>();
@@ -227,9 +206,10 @@ public class PlanService {
      *     WorkRecordUnavailable} when the plan's files cannot be read
      */
     public Plan plan(final String project, final String id, final boolean placements) {
-        if (mock != null && mock.getIfAvailable() != null) {
-            requireMockPlan(project, id);
-            return mockPlan(placements);
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            return mock.plan(placements);
         }
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
@@ -390,9 +370,10 @@ public class PlanService {
             final org.fuin.porelo.planner.core.plan.InputsChange change,
             final @Nullable String story,
             final boolean placements) {
-        if (mock != null && mock.getIfAvailable() != null) {
-            requireMockPlan(project, id);
-            return mockPreview(placements);
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            return unmoved(mock.plan(true), placements);
         }
         final org.fuin.porelo.planner.core.plan.PlanPreview preview;
         try {
@@ -434,13 +415,13 @@ public class PlanService {
     }
 
     /**
-     * The mock mode's preview: its fixed plan, nothing moved.
+     * The preview of a fixed plan, nothing moved.
      *
+     * @param plan the plan with its placements
      * @param placements whether the answer names every placement
      * @return the preview
      */
-    private PlanPreview mockPreview(final boolean placements) {
-        final Plan plan = mockPlan(true);
+    private static PlanPreview unmoved(final Plan plan, final boolean placements) {
         final List<PlanPlacement> placed =
                 java.util.Objects.requireNonNullElse(plan.placements(), List.of());
         return new PlanPreview(
@@ -647,7 +628,7 @@ public class PlanService {
 
     /** Refuses every draft path in the mock mode, which keeps no draft. */
     private void refuseMockDraft(final String project) {
-        if (mock != null && mock.getIfAvailable() != null) {
+        if (FixedPlans.answered(fixed) != null) {
             throw WorkRefusal.noPlan(project, "The mock mode keeps no draft.");
         }
     }
@@ -740,16 +721,11 @@ public class PlanService {
         return WorkRefusal.noPlan(project, "The project holds no such plan.");
     }
 
-    /** Refuses in the mock mode every id but its fixed plan's. */
-    private void requireMockPlan(final String project, final String id) {
-        if (!mockPlan(false).id().equals(id)) {
+    /** Refuses every id but the fixed plan's. */
+    private static void requireFixed(final FixedPlans mock, final String project, final String id) {
+        if (!mock.plan(false).id().equals(id)) {
             throw noSuchPlan(project);
         }
-    }
-
-    /** When the mock plan started: 90 minutes before the read, as its times are counted. */
-    private static Instant mockStarted() {
-        return Instant.now().minus(java.time.Duration.ofMinutes(90));
     }
 
     /**
@@ -870,58 +846,5 @@ public class PlanService {
 
     private static PlanReason reason(final Reason reason) {
         return new PlanReason(reason.code(), reason.text());
-    }
-
-    /**
-     * The mock mode's fixed plan, its times moved so that its round started 90 minutes before the
-     * read.
-     *
-     * @param placements whether the answer names the placements
-     * @return the plan
-     */
-    private Plan mockPlan(final boolean placements) {
-        final JsonNode tree;
-        try (var in =
-                new org.springframework.core.io.ClassPathResource(MOCK_PLAN).getInputStream()) {
-            tree = json.readTree(in);
-        } catch (final java.io.IOException unreadable) {
-            throw new java.io.UncheckedIOException(unreadable);
-        }
-        final java.time.Duration shift =
-                java.time.Duration.between(
-                        MOCK_START, Instant.now().minus(java.time.Duration.ofMinutes(90)));
-        moved(tree, shift);
-        final @Nullable String renamed =
-                mockStore == null ? null : mockStore.getObject().planName();
-        if (renamed != null && tree instanceof ObjectNode plan) {
-            plan.put("name", renamed);
-        }
-        if (!placements && tree instanceof ObjectNode plan) {
-            plan.remove("placements");
-        }
-        return json.treeToValue(tree, Plan.class);
-    }
-
-    /**
-     * Moves every time in a tree by a shift.
-     *
-     * @param node the tree
-     * @param shift how far
-     */
-    static void moved(final JsonNode node, final java.time.Duration shift) {
-        if (node instanceof ObjectNode object) {
-            for (final String name : List.copyOf(object.propertyNames())) {
-                final JsonNode value = object.get(name);
-                if (value.isString() && value.asString().matches("\\d{4}-\\d{2}-\\d{2}T.*Z")) {
-                    object.put(name, Instant.parse(value.asString()).plus(shift).toString());
-                } else {
-                    moved(value, shift);
-                }
-            }
-        } else if (node instanceof ArrayNode array) {
-            for (final JsonNode element : array) {
-                moved(element, shift);
-            }
-        }
     }
 }

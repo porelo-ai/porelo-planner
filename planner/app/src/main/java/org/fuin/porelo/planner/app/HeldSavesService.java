@@ -109,25 +109,24 @@ public class HeldSavesService {
             }
             final Board board;
             final Map<String, String> known;
-            if (!group.story().isEmpty()) {
-                if (!saves.runs().resavable(group.story(), newest)) {
+            if (group.settles()) {
+                if (!saves.runs().resavable(newest)) {
                     throw WorkRefusal.saveOfRun(newest);
                 }
-                board = saves.runs().resave(group.story(), newest);
+                board = saves.runs().resave(newest);
                 // The run answers a board read after its save, not the save's own: no version
                 // of it is vouched for.
                 known = Map.of();
             } else {
                 final BoardService.Saved saved =
-                        given.work()
-                                .gate()
+                        given.saves()
                                 .inTurn(
                                         on ->
                                                 Touched.restored(
                                                         OutboxStates.unwritten(group.commands()),
                                                         on),
-                                        gate ->
-                                                gate.free(
+                                        turn ->
+                                                turn.free(
                                                         () -> {
                                                             final Board before = store.board();
                                                             final var done =

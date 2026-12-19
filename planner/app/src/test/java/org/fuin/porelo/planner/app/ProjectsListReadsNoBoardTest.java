@@ -8,7 +8,7 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.app.answers.ProjectRow;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.porelo.FakePoreloProjects;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
@@ -164,7 +164,7 @@ class ProjectsListReadsNoBoardTest {
                                 new SaveFailure("Changed", "AA1", List.of()),
                                 List.of())),
                 false,
-                "");
+                false);
     }
 
     /** Held saves that give the groups and take no call. */
@@ -186,7 +186,7 @@ class ProjectsListReadsNoBoardTest {
             }
 
             @Override
-            public RefusedEventResave runs() {
+            public OwnerResave runs() {
                 return HeldSaves.NO_RUNS;
             }
         };

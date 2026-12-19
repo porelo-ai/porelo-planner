@@ -156,6 +156,53 @@ final class CommandRunner implements CommandQueue {
         this.waited = waited;
     }
 
+    /** The groups that have a place and are not submitted yet. Guarded by the gate. */
+    private final Set<String> placed = new HashSet<>();
+
+    @Override
+    public Placed place(final CommandGroup group) {
+        final String id = group.id();
+        final SaveOrder.Names names = names(group.commands(), List.of(), group.window());
+        synchronized (gate) {
+            if (order.holds(id)) {
+                // An earlier try of it still has its place, and is given up before it is sent
+                // again.
+                return Placed.NONE;
+            }
+            enters(id, names);
+            placed.add(id);
+            // Its turn at once where it can be: one that came earlier and still waits would else
+            // begin before it. In a stop it begins nothing, and its submit is refused.
+            if (!stopping) {
+                begins(id, names, false);
+            }
+        }
+        return () -> unplaced(id);
+    }
+
+    /** Gives up the place of a group that was not submitted. */
+    private void unplaced(final String group) {
+        synchronized (gate) {
+            if (placed.remove(group)) {
+                order.finished(group);
+                gate.notifyAll();
+            }
+        }
+    }
+
+    /** Puts a save whose caller waits for it into the order. Called under the gate. */
+    private void enters(final String group, final SaveOrder.Names names) {
+        final @Nullable String within = own.get();
+        if (within == null) {
+            // It waits for no earlier save the tracker limited either: this caller may hold the
+            // work record's lock meanwhile, and the check of the versions refuses what would
+            // overwrite.
+            order.admitAhead(group, names);
+        } else {
+            order.admitWithin(group, names, within);
+        }
+    }
+
     @Override
     public CommandOutcome submit(final CommandGroup group) {
         return submitted(group, true);
@@ -167,6 +214,15 @@ final class CommandRunner implements CommandQueue {
     }
 
     private CommandOutcome submitted(final CommandGroup group, final boolean read) {
+        try {
+            return entered(group, read);
+        } finally {
+            // Refused before it was sent: its place would hold others for ever.
+            unplaced(group.id());
+        }
+    }
+
+    private CommandOutcome entered(final CommandGroup group, final boolean read) {
         enter();
         try {
             if (!take(group.id())) {
@@ -1054,6 +1110,17 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
+     * Tells that a group whose turn it has been since its place goes on, refused as {@link #begins}
+     * refuses one once the stop has begun. Called under the gate.
+     */
+    private boolean goesOn(final boolean step) {
+        if (stopping && !step) {
+            throw new StoreException.Busy(outbox.source().repository());
+        }
+        return true;
+    }
+
+    /**
      * Runs a group whose caller waits for it and may hold the work record's lock, which other calls
      * wait for: it goes ahead of the waiting groups and waits only for those running now.
      *
@@ -1072,14 +1139,12 @@ final class CommandRunner implements CommandQueue {
         if (within != null) {
             tellUnnamed(within, names);
         }
+        boolean has = false;
         synchronized (gate) {
-            if (within == null) {
-                // It waits for no earlier save the tracker limited either: this
-                // caller may hold the work record's lock meanwhile, and the check of the versions
-                // refuses what would overwrite.
-                order.admitAhead(group, names);
+            if (placed.remove(group)) {
+                has = !order.waits(group);
             } else {
-                order.admitWithin(group, names, within);
+                enters(group, names);
             }
         }
         boolean interrupted = false;
@@ -1089,7 +1154,7 @@ final class CommandRunner implements CommandQueue {
             try {
                 while (!runs) {
                     synchronized (gate) {
-                        runs = begins(group, names, within != null);
+                        runs = has ? goesOn(within != null) : begins(group, names, within != null);
                         if (!runs) {
                             try {
                                 gate.wait();
@@ -1381,7 +1446,7 @@ final class CommandRunner implements CommandQueue {
     private CommandOutcome run(final String group, final boolean answered, final boolean read) {
         final String caller = outbox.caller(group);
         final String window = outbox.window(group);
-        final boolean ofRun = !outbox.story(group).isEmpty();
+        final boolean ofRun = outbox.settles(group);
         final List<String> items = new ArrayList<>();
         outbox.told(group).forEach(told -> items.add(told.target()));
         if (caller.isEmpty()) {
@@ -1661,7 +1726,7 @@ final class CommandRunner implements CommandQueue {
             return unjudged(group, answered, refused, done, left);
         }
         // A run's save is told by its run, so nobody asks where its items came from.
-        final boolean asked = outbox.story(group).isEmpty();
+        final boolean asked = !outbox.settles(group);
         final @Nullable Board before = naming != null || asked ? boardBefore(group) : null;
         if (naming != null) {
             naming.before(before, left);
@@ -1694,7 +1759,7 @@ final class CommandRunner implements CommandQueue {
                         done,
                         created,
                         naming,
-                        !outbox.story(group).isEmpty(),
+                        outbox.settles(group),
                         answered,
                         new ArrayList<>()),
                 read);
@@ -1705,7 +1770,7 @@ final class CommandRunner implements CommandQueue {
      * asks for no more than the shortest wait is waited for here, once, and told to nobody.
      */
     private Judgment judged(final String group, final List<Command> left) {
-        final CommandGroup of = new CommandGroup(group, left, outbox.story(group));
+        final CommandGroup of = new CommandGroup(group, left, outbox.settles(group));
         try {
             return store.judgment(of);
         } catch (final StoreException.RateLimited limited) {
@@ -1729,7 +1794,7 @@ final class CommandRunner implements CommandQueue {
             final List<Command> left) {
         final Command first = left.getFirst();
         final List<Command> rest = left.subList(1, left.size());
-        final boolean ofRun = !outbox.story(group).isEmpty();
+        final boolean ofRun = outbox.settles(group);
         final StoreException.@Nullable RateLimited limited =
                 !ofRun && refused instanceof StoreException.RateLimited limit ? limit : null;
         unforeseen(group, refused);

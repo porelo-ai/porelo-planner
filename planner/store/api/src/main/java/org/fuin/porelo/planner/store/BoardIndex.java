@@ -1,6 +1,8 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.ArrayDeque;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -172,6 +174,25 @@ public final class BoardIndex {
      */
     public List<Issue> children(final String parent) {
         return issueSide.index.values(BY_PARENT, parent);
+    }
+
+    /**
+     * An issue with every issue below it, since a sub-issue takes its parent's worker.
+     *
+     * @param issue the issue's id
+     * @return the ids, the issue's own among them also when the board lacks it
+     */
+    public Set<String> withSubIssues(final String issue) {
+        final Set<String> found = new HashSet<>(Set.of(issue));
+        final ArrayDeque<String> pending = new ArrayDeque<>(found);
+        while (!pending.isEmpty()) {
+            for (final Issue each : children(pending.remove())) {
+                if (found.add(each.id())) {
+                    pending.add(each.id());
+                }
+            }
+        }
+        return found;
     }
 
     /**

@@ -10,13 +10,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.ItemSaves;
 import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.junit.jupiter.api.Test;
 
 /**
- * The run takes the work record's lock for its flows alone; every other board write is the gate's.
+ * The run takes the work record's lock for its flows alone; every other board write is made beside
+ * the runs, through the ways of the board's own saves.
  */
 class WorkRunBoundaryTest {
 
@@ -68,7 +71,7 @@ class WorkRunBoundaryTest {
     }
 
     @Test
-    void aBoardWriteIsTheGatesAndNeverReachedThroughTheRun() {
+    void aBoardWriteIsMadeBesideTheRunsAndNeverReachedThroughTheRun() {
         // Harm: a caller that writes the board beside a run depends on the whole run, and the
         // write is counted under a name that hides that it is no run's flow.
         final JavaClasses classes = planner();
@@ -86,12 +89,15 @@ class WorkRunBoundaryTest {
                         .map(call -> call.getOrigin().getFullName())
                         .collect(Collectors.toCollection(TreeSet::new));
         final Set<String> offered =
-                List.of(WorkRecordGate.class.getDeclaredMethods()).stream()
+                Stream.of(ItemSaves.class, WorkRecordGate.class)
+                        .flatMap(type -> Stream.of(type.getDeclaredMethods()))
                         .map(method -> method.getName())
                         .collect(Collectors.toCollection(TreeSet::new));
 
         assertThat(declared).as("the board writes WorkRun declares").isEmpty();
         assertThat(callers).as("the callers of a board write through WorkRun").isEmpty();
-        assertThat(offered).as("the board writes the gate offers").containsAll(BOARD_WRITES);
+        assertThat(offered)
+                .as("the board writes offered beside the runs")
+                .containsAll(BOARD_WRITES);
     }
 }

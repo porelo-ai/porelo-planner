@@ -191,7 +191,7 @@ final class LentLogin {
             quoted(path);
             return new LentLogin(path, null, new HashMap<>(environment), limits);
         } catch (final IllegalStateException | IllegalArgumentException | UncheckedIOException e) {
-            final String why = GitRunner.scrubbed(e.getMessage());
+            final String why = ScrubbedText.of(e.getMessage());
             LOG.warn("Porelo's executable is refused, no login is lent: {}", LogText.of(why));
             return new LentLogin(null, why, Map.of(), limits);
         }

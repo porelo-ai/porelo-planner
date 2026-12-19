@@ -532,7 +532,7 @@ public class BoardController {
      * @return the answer
      */
     static Tracker tracker(final org.fuin.porelo.planner.store.Tracker tracker) {
-        return WorkViews.tracker(tracker);
+        return BoardAnswers.tracker(tracker);
     }
 
     /**
@@ -548,8 +548,8 @@ public class BoardController {
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
-            final WorkViews.Freshness freshness) {
-        return WorkViews.workflowOf(board, reasons, tracker, freshness);
+            final BoardAnswers.Freshness freshness) {
+        return BoardAnswers.workflowOf(board, reasons, tracker, freshness);
     }
 
     /**
@@ -565,8 +565,8 @@ public class BoardController {
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
-            final WorkViews.Freshness freshness) {
-        return WorkViews.boardOf(
+            final BoardAnswers.Freshness freshness) {
+        return BoardAnswers.boardOf(
                 board,
                 reasons,
                 tracker,

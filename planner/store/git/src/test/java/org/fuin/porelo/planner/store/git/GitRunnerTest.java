@@ -221,7 +221,7 @@ class GitRunnerTest {
     void aWindowsPathInAnyFormNeverReachesTheFailure(final String path) {
         // Git for Windows and Java name a directory by its drive or share, account name included.
         final String scrubbed =
-                GitRunner.scrubbed(
+                ScrubbedText.of(
                         "fatal: '"
                                 + path
                                 + "' does not appear to be a git repository; see"
@@ -269,7 +269,7 @@ class GitRunnerTest {
                 "fatal: could not read from 'alice:pa'ss@git.example.org:a/b.git': refused | pa'ss"
             })
     void aPasswordHoldingAQuoteNeverReachesTheFailure(final String text, final String secret) {
-        assertThat(GitRunner.scrubbed(text))
+        assertThat(ScrubbedText.of(text))
                 .as("a failure quoting %s", text)
                 .doesNotContain(secret)
                 .doesNotContain("alice")
@@ -281,7 +281,7 @@ class GitRunnerTest {
     void anAuthorizationHeaderGitEchoesLosesAllItsCredentialsToTheLineEnd() {
         // A Digest header carries its credential in its last field, not its first.
         final String scrubbed =
-                GitRunner.scrubbed(
+                ScrubbedText.of(
                         "> Authorization: Digest username=\"alice\", realm=\"forge\", nonce=\"n1\","
                                 + " uri=\"/r\", response=\"0123abcd\"\n"
                                 + "> Proxy-Authorization: Basic YWxpY2U6cHc=\n"
@@ -310,7 +310,7 @@ class GitRunnerTest {
     void anUnquotedWindowsPathWithASpaceIsTakenToTheLineEnd(final String path) {
         // Java names a file unquoted, so a space in the account's name does not end the path.
         final String scrubbed =
-                GitRunner.scrubbed(
+                ScrubbedText.of(
                         "could not open " + path + " (Access is denied)\nfatal: the next line");
 
         assertThat(scrubbed)

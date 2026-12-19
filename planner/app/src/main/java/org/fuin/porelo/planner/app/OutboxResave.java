@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -12,7 +13,7 @@ import org.slf4j.LoggerFactory;
  * under a new group, or saved meanwhile by the task's repeated report. Only a group the store
  * refused before writing anything leaves the outbox, so nothing that may stand in part is lost.
  */
-final class OutboxResave implements RefusedEventResave {
+final class OutboxResave implements OwnerResave {
 
     private static final Logger LOG = LoggerFactory.getLogger(OutboxResave.class);
 
@@ -31,36 +32,32 @@ final class OutboxResave implements RefusedEventResave {
     }
 
     @Override
-    public boolean resavable(final String story, final String group) {
-        return runs.resavable(story, group);
+    public boolean resavable(final String group) {
+        return runs.resavable(group);
     }
 
     @Override
-    public Board resave(final String story, final String group) {
+    public Board resave(final String group) {
         boolean saved = false;
         try {
-            final Board board = runs.resave(story, group, id -> outbox.refusedUnwritten(id, story));
+            final Board board = runs.resave(group, id -> outbox.refusedUnwritten(id));
             saved = true;
             return board;
         } finally {
             // The old group goes once the event is saved, or once the group its refusal names now
             // stands in the file, so the file keeps exactly one group for a kept event.
-            if (!runs.resavable(story, group)
-                    && outbox.refusedUnwritten(group, story)
-                    && (saved || keptElsewhere(story, group))) {
+            if (!runs.resavable(group)
+                    && outbox.refusedUnwritten(group)
+                    && (saved || keptElsewhere(group))) {
                 try {
                     outbox.drop(group);
-                    LOG.info(
-                            "The refused group {} of story {} left the outbox",
-                            LogText.of(group),
-                            LogText.of(story));
+                    LOG.info("The refused group {} left the outbox", LogText.of(group));
                 } catch (final RuntimeException kept) {
                     // The run's answer stands; the group stays refused in the file, where it
                     // writes nothing, and the owner account sees it.
                     LOG.warn(
-                            "The refused group {} of story {} could not leave the outbox: {}",
+                            "The refused group {} could not leave the outbox: {}",
                             LogText.of(group),
-                            LogText.of(story),
                             LogText.of(String.valueOf(kept.getMessage())));
                 }
             }
@@ -68,11 +65,11 @@ final class OutboxResave implements RefusedEventResave {
     }
 
     /** Whether the event's refusal names another group of the story that stands in the file. */
-    private boolean keptElsewhere(final String story, final String group) {
+    private boolean keptElsewhere(final String group) {
         return outbox.pending().stream()
-                .filter(each -> !each.earlier() && story.equals(each.story()))
+                .filter(each -> !each.earlier() && each.settles())
                 .map(CommandOutbox.Group::id)
                 .filter(id -> !id.equals(group))
-                .anyMatch(id -> outbox.refusedUnwritten(id, story) && runs.resavable(story, id));
+                .anyMatch(id -> outbox.refusedUnwritten(id) && runs.resavable(id));
     }
 }

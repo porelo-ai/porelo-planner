@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -23,6 +24,20 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** What a project's queue tells of a save by its id, after a stop of the planner too. */
 class KnownGroupsTest {
+
+    /** Runs that keep no refused event. */
+    private static final RefusedEventResave NO_RUNS =
+            new RefusedEventResave() {
+                @Override
+                public boolean resavable(final String group) {
+                    return false;
+                }
+
+                @Override
+                public Board resave(final String group) {
+                    throw new AssertionError("No refused event is sent again here");
+                }
+            };
 
     private static final Board BOARD =
             new Board(
@@ -194,7 +209,7 @@ class KnownGroupsTest {
 
         assertThat(after.letGo("g2")).as("one that may stand").isFalse();
         assertThat(after.letGo("g1")).as("one refused before it wrote").isTrue();
-        assertThat(after.held(HeldSaves.NO_RUNS).groups())
+        assertThat(after.held(NO_RUNS).groups())
                 .as("kept for the owner account")
                 .singleElement()
                 .satisfies(each -> assertThat(each.id()).isEqualTo("g2"));
@@ -259,7 +274,7 @@ class KnownGroupsTest {
                                         null,
                                         Basis.none(),
                                         Recheck.none())),
-                        "porelo-lib#1");
+                        true);
         assertThat(queue.submit(result)).isInstanceOf(CommandOutcome.Done.class);
 
         assertThat(queue.known("r1")).as("at once").isInstanceOf(Known.Written.class);
@@ -286,7 +301,7 @@ class KnownGroupsTest {
         queue.submit(idea("g1"));
 
         assertThat(queue.known("g1")).as("held").isEqualTo(new Known.Untold());
-        queue.held(HeldSaves.NO_RUNS).drop("g1");
+        queue.held(NO_RUNS).drop("g1");
         assertThat(queue.known("g1")).as("dropped").isEqualTo(new Known.Untold());
     }
 }

@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -250,6 +251,64 @@ class SavesBesideTheRecordTest {
                         .isIn("QUEUED", "SAVING", "SAVED", "HELD");
             }
         }
+    }
+
+    @Test
+    void aSaveThatComesWhileARunsSaveIsMarkedAndNotYetSentWaitsForIt() throws Exception {
+        // Harm: a person's save of an issue a task just ended on is written between the run's mark
+        // and its save, so the run's save is refused as changed and the run stops for nothing.
+        try (WritePathRig rig = WritePathRig.sideBySide(state.resolve("marked"))) {
+            final String offer = WritePaths.started(rig, "Building", 1);
+
+            assertAnEditAfterTheMarkWaits(
+                    rig,
+                    () ->
+                            rig.call(
+                                    "POST",
+                                    "/tasks/build/events",
+                                    List.of(),
+                                    WritePaths.event(offer, "ENDED", "Built")));
+        }
+    }
+
+    @Test
+    void aSaveThatComesWhileAStagesResultIsMarkedAndNotYetSentWaitsForIt() throws Exception {
+        // Harm: a person's save of an issue is written between the mark of a stage's result on it
+        // and the result's save, which is then judged anew each time and refused at last.
+        try (WritePathRig rig = WritePathRig.sideBySide(state.resolve("result"))) {
+            assertAnEditAfterTheMarkWaits(rig, WritePaths.stageResult(rig, "build", 1));
+        }
+    }
+
+    /** Edits an issue of the first story once the save of a call on it is marked and not sent. */
+    private static void assertAnEditAfterTheMarkWaits(
+            final WritePathRig rig, final WritePathRig.Call save) throws Exception {
+        final String body =
+                "{\"issues\":[{\"issue\":\"" + rig.issuesOf(1).getFirst() + "\",\"size\":\"M\"}]}";
+        final CompletableFuture<Void> edited = new CompletableFuture<>();
+        final AtomicReference<String> seen = new AtomicReference<>();
+        final AtomicBoolean first = new AtomicBoolean(true);
+        rig.atSubmit =
+                () -> {
+                    if (!first.compareAndSet(true, false)) {
+                        return;
+                    }
+                    final Thread edit =
+                            StandingSave.started(
+                                    () -> rig.call("PUT", "/fields", List.of(), body), edited);
+                    edit.start();
+                    try {
+                        seen.set(StandingSave.seen(rig, edit, edited, null));
+                    } catch (final Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                };
+
+        save.run();
+
+        assertThat(seen.get()).as("the edit that came after the mark").isEqualTo(StandingSave.TURN);
+        assertThat(rig.heldSaves()).as("the saves left to the person").isEmpty();
+        edited.get(20, TimeUnit.SECONDS);
     }
 
     /** Runs a step while another thread holds the project's work record. */

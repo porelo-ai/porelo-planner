@@ -73,7 +73,7 @@ class TrackerStoreLabelsTest {
     private static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
 
     /** The tracker's labels, of every repository's scope. */
-    private final MemoryTracker memory = new MemoryTracker(List.of("Idea"));
+    private final MemoryTracker memory = new MemoryTracker(List.of("Idea", "Finished"));
 
     /** The origins a token was asked for. */
     private final List<URI> origins = new ArrayList<>();
@@ -184,9 +184,14 @@ class TrackerStoreLabelsTest {
     }
 
     private TrackerStore store(final RepositoryLabels labels, final TokenSource tokens) {
+        return store(board, labels, tokens);
+    }
+
+    private static TrackerStore store(
+            final IssueTracker items, final RepositoryLabels labels, final TokenSource tokens) {
         final TrackerBoardReader reader =
                 new TrackerBoardReader(
-                        board, BOARD, issueStates -> issueStates.isEmpty() ? null : "Idea");
+                        items, BOARD, issueStates -> issueStates.isEmpty() ? null : "Idea");
         return new TrackerStore(
                 CONFIG,
                 () -> CONFIG,
@@ -579,6 +584,95 @@ class TrackerStoreLabelsTest {
         assertThat(warningOf(store.board(), OWN).calls())
                 .as("the correction offered as before, since nothing was written")
                 .isEqualTo(calls);
+    }
+
+    /** Sends a labels correction kept from before, whose only rule is the one a restart has. */
+    private org.fuin.porelo.planner.store.GroupWritten sentAgain(
+            final TrackerStore store, final List<RepositoryWarning.Call> calls) {
+        final List<org.fuin.porelo.planner.store.Command> kept =
+                List.of(new org.fuin.porelo.planner.store.Command.CorrectLabels("g/0", OWN, calls));
+        tracker.reset();
+        return store.write(
+                store.judgment(new org.fuin.porelo.planner.store.CommandGroup("g", kept)), kept);
+    }
+
+    private TrackerStore storeOfTheLabelsTracker() {
+        return store(
+                tracker,
+                new RepositoryLabels(
+                        tracker, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN),
+                origin -> TOKEN);
+    }
+
+    @Test
+    void aCorrectionSentAgainMakesOnlyTheCallsStillMissing() {
+        // Harm: a label a person created while the correction waited is created once more, which
+        // the forge refuses, so the whole correction is held though it had calls left to make.
+        final TrackerStore store = storeOfTheLabelsTracker();
+        final List<RepositoryWarning.Call> calls = warningOf(labelled(store), OWN).calls();
+        calls.stream().limit(calls.size() - 2).forEach(this::madeByHand);
+
+        final org.fuin.porelo.planner.store.GroupWritten written = sentAgain(store, calls);
+
+        assertThat(written.commands())
+                .singleElement()
+                .isInstanceOf(org.fuin.porelo.planner.store.CommandWritten.Done.class);
+        assertThat(writes())
+                .as("the calls still missing alone")
+                .containsExactly("create " + OWN + " macos", "update " + OWN + " tests");
+    }
+
+    @Test
+    void aCorrectionSentAgainWithNoCallMissingMakesNoneAndIsSaved() {
+        // Harm: a correction whose labels a person set right by hand stays held for good, as each
+        // call of it is refused.
+        final TrackerStore store = storeOfTheLabelsTracker();
+        final List<RepositoryWarning.Call> calls = warningOf(labelled(store), OWN).calls();
+        calls.forEach(this::madeByHand);
+
+        final org.fuin.porelo.planner.store.GroupWritten written = sentAgain(store, calls);
+
+        assertThat(written.commands())
+                .singleElement()
+                .isInstanceOfAny(
+                        org.fuin.porelo.planner.store.CommandWritten.Done.class,
+                        org.fuin.porelo.planner.store.CommandWritten.Unchanged.class);
+        assertThat(writes()).as("calls made").isEmpty();
+    }
+
+    @Test
+    void aCorrectionWhoseAnswerWasLostIsLookedUpOnLabelsReadAfresh() {
+        // Harm: a correction that was never made told as saved, since the board held from before
+        // shows no label to correct; or one that was made asked about for good.
+        final TrackerStore store = storeOfTheLabelsTracker();
+        final List<RepositoryWarning.Call> calls = warningOf(labelled(store), OWN).calls();
+        final org.fuin.porelo.planner.store.Command correction =
+                new org.fuin.porelo.planner.store.Command.CorrectLabels("g/0", OWN, calls);
+
+        calls.forEach(this::madeByHand);
+        assertThat(store.sought(correction))
+                .as("the labels stand, though the held board still shows them to correct")
+                .isNotNull()
+                .satisfies(sought -> assertThat(sought.stands()).isTrue());
+
+        reloaded(store);
+        calls.stream()
+                .filter(call -> call.action() == RepositoryWarning.Call.Action.CREATE)
+                .forEach(call -> memory.unlabel(scope(OWN), call.label()));
+        assertThat(store.sought(correction))
+                .as("labels are missing again, though the held board shows none to correct")
+                .isNotNull()
+                .satisfies(sought -> assertThat(sought.stands()).isFalse());
+    }
+
+    /** Makes a call's change at the forge as a person does, beside the planner. */
+    private void madeByHand(final RepositoryWarning.Call call) {
+        switch (call.action()) {
+            case DELETE -> memory.unlabel(scope(OWN), call.label());
+            case CREATE, UPDATE ->
+                    memory.label(
+                            scope(OWN), new Label(call.label(), call.color(), call.description()));
+        }
     }
 
     @Test

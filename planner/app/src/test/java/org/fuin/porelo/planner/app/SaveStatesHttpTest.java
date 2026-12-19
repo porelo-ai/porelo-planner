@@ -247,7 +247,7 @@ class SaveStatesHttpTest {
     private void whileTheirTurnIsTaken(final java.util.function.Supplier<Boolean> step) {
         projects.given("alpha")
                 .work()
-                .gate()
+                .itemSaves()
                 .inTurn(
                         board ->
                                 SaveNames.items(

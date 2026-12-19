@@ -17,7 +17,7 @@ import java.util.Optional;
 import org.fuin.porelo.planner.app.answers.HeldCommand;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.app.answers.HeldStanding;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -154,7 +154,7 @@ class UnknownOutcomesTest {
         }
 
         @Override
-        public RefusedEventResave runs() {
+        public OwnerResave runs() {
             return HeldSaves.NO_RUNS;
         }
     }
@@ -256,7 +256,7 @@ class UnknownOutcomesTest {
                                 List.of(),
                                 changes)),
                 false,
-                "",
+                false,
                 tries);
     }
 
@@ -875,7 +875,7 @@ class UnknownOutcomesTest {
             final List<CommandOutbox.Told> commands,
             final Map<String, org.fuin.porelo.planner.store.Sought> looks) {
         return UnknownOutcomes.judge(
-                new CommandOutbox.Group(OWN, SAVE, commands, false, "", List.of(untold(TRIED))),
+                new CommandOutbox.Group(OWN, SAVE, commands, false, false, List.of(untold(TRIED))),
                 board(issue("porelo-store#1", "Implementing")),
                 TRIED.plus(UnknownOutcomes.WAIT),
                 untold(TRIED),
@@ -994,7 +994,7 @@ class UnknownOutcomesTest {
                                                 Map.of("porelo-store#1", "Implementing"),
                                                 List.of()))),
                         false,
-                        "",
+                        false,
                         List.of(untold(TRIED))));
         final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board board =
@@ -1032,7 +1032,7 @@ class UnknownOutcomesTest {
                                                 List.of()),
                                         Map.of("porelo-store#1", "a version since replaced"))),
                         false,
-                        "",
+                        false,
                         List.of(untold(TRIED))));
         final Instant read = TRIED.plus(UnknownOutcomes.WAIT);
         final Board ready = board(issue("porelo-store#1", "Ready"));
@@ -1265,7 +1265,7 @@ class UnknownOutcomesTest {
                                         List.of(),
                                         held.commands().getFirst().changes())),
                         false,
-                        "",
+                        false,
                         List.of()));
         final Board board = board(titled("porelo-store#7", TITLE, TRIED.minusSeconds(2)));
 
@@ -1393,7 +1393,7 @@ class UnknownOutcomesTest {
                                         List.of(),
                                         create(List.of()).commands().getFirst().changes())),
                         false,
-                        "",
+                        false,
                         move.tries()));
         final Instant read = TRIED.plusSeconds(30);
         final Board board =

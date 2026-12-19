@@ -91,12 +91,15 @@ public abstract sealed class StoreException extends RuntimeException
      * Tells whether a write's failure is a refusal given before anything was written.
      *
      * @param cause what the write threw
-     * @return true only for a refusal of a kind in {@link #BEFORE_WRITING}
+     * @return true only for a refusal of a kind in {@link #BEFORE_WRITING}, a text refused for what
+     *     it holds and a write the store does not offer
      */
     public static boolean refusedBeforeWriting(final Throwable cause) {
         // A store that offers no such write says so before it calls anything.
         return cause instanceof UnsupportedOperationException none
                         && PlanningStore.NOT_OFFERED.equals(none.getMessage())
+                // A text is refused for what it holds, before any call.
+                || cause instanceof TextEdit.Refused
                 || cause instanceof StoreException refusal
                         && BEFORE_WRITING.contains(refusal.getClass().getSimpleName());
     }

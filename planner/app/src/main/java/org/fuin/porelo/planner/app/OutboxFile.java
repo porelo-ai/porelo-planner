@@ -25,7 +25,6 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.ForgeAnswer;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -109,7 +108,8 @@ final class OutboxFile {
                 || format.intValue() < 10 && !noteless(tree)
                 || format.intValue() < 11 && !unnumbered(tree)
                 || format.intValue() < 12 && holdsResult(tree)
-                || format.intValue() < FORMAT && !plansRead(tree)) {
+                || format.intValue() < 13 && !plansRead(tree)
+                || format.intValue() < FORMAT && !settled(tree)) {
             throw unavailable("The outbox does not have its form.");
         }
         landed(tree);
@@ -217,6 +217,36 @@ final class OutboxFile {
                 }
                 // A form before the caller wrote only the window's and the runs' saves.
                 command.put("caller", "");
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Reads a file of an earlier form as this form: a command that named the story whose run saved
+     * it is one its maker settles, found again by its group, and every other is not.
+     *
+     * @return false when the file holds what its form did not keep
+     */
+    static boolean settled(final JsonNode tree) {
+        final List<JsonNode> lists = new ArrayList<>();
+        lists.add(tree.get("entries"));
+        final JsonNode kept = tree.get("earlier");
+        if (kept != null && kept.isArray()) {
+            kept.values().forEach(each -> lists.add(each.get("entries")));
+        }
+        for (final JsonNode list : lists) {
+            if (list == null || !list.isArray()) {
+                return false;
+            }
+            for (final JsonNode entry : list.values()) {
+                if (!(entry instanceof ObjectNode command)
+                        || command.has("settles")
+                        || !(command.remove("story") instanceof final JsonNode story)
+                        || !story.isString()) {
+                    return false;
+                }
+                command.put("settles", !story.stringValue().isEmpty());
             }
         }
         return true;
@@ -654,9 +684,6 @@ final class OutboxFile {
                 before.clear();
             }
             final Command command = OutboxStates.command(entry);
-            if (!entry.story().isEmpty()) {
-                Ids.story(entry.story());
-            }
             if (!entry.caller().isEmpty()) {
                 CommandGroup.task(entry.caller());
             }
@@ -670,7 +697,7 @@ final class OutboxFile {
                 throw new IllegalArgumentException("a command behind no group");
             }
             if (!OutboxStates.entry(
-                            entry.group(), command, repository, entry.story(), entry.caller())
+                            entry.group(), command, repository, entry.settles(), entry.caller())
                     .to(entry.state(), entry.why())
                     .resumed(entry.resumed())
                     .tried(entry.tries())
@@ -684,7 +711,7 @@ final class OutboxFile {
             }
             if (!entry.gives().keySet().containsAll(entry.before().keySet())
                     || !entry.before().values().stream().allMatch(OutboxFile::state)
-                    || !entry.before().isEmpty() && !entry.story().isEmpty()) {
+                    || !entry.before().isEmpty() && entry.settles()) {
                 // A run's save is told by its run, never by the states it keeps here.
                 throw new IllegalArgumentException("a state before of no item it moves");
             }

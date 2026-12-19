@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -29,17 +28,7 @@ final class RunGuards {
 
     /** The issue and every issue below it, since a sub-issue takes its parent's worker. */
     static Set<String> withSubIssues(final Board board, final String issue) {
-        final Set<String> found = new HashSet<>(Set.of(issue));
-        final BoardIndex index = BoardIndex.of(board);
-        final java.util.ArrayDeque<String> pending = new java.util.ArrayDeque<>(found);
-        while (!pending.isEmpty()) {
-            for (final Issue each : index.children(pending.remove())) {
-                if (found.add(each.id())) {
-                    pending.add(each.id());
-                }
-            }
-        }
-        return found;
+        return BoardIndex.of(board).withSubIssues(issue);
     }
 
     /**

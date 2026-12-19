@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.fuin.porelo.planner.core.RefusedEventResave;
+import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Writes;
 
@@ -145,7 +145,7 @@ public final class MockHeldSaves {
             }
 
             @Override
-            public RefusedEventResave runs() {
+            public OwnerResave runs() {
                 return HeldSaves.NO_RUNS;
             }
 
@@ -224,7 +224,7 @@ public final class MockHeldSaves {
                     id,
                     told,
                     false,
-                    "",
+                    false,
                     List.of(
                             new CommandOutbox.Try(
                                     FIRST.plusSeconds(900),
@@ -257,7 +257,7 @@ public final class MockHeldSaves {
                                     List.of(),
                                     priority())),
                     false,
-                    "",
+                    false,
                     List.of(
                             new CommandOutbox.Try(
                                     FIRST.plusSeconds(1500),
@@ -311,7 +311,7 @@ public final class MockHeldSaves {
                                     List.of(),
                                     whyThisSize())),
                     false,
-                    "",
+                    false,
                     List.of(
                             new CommandOutbox.Try(
                                     FIRST.plusSeconds(1200),
@@ -335,7 +335,7 @@ public final class MockHeldSaves {
                                 List.of(),
                                 priority())),
                 false,
-                "",
+                false,
                 SAVE.equals(id) ? tries(held) : List.of(firstTry()));
     }
 
@@ -352,7 +352,7 @@ public final class MockHeldSaves {
                 told.id().substring(0, told.id().indexOf('/')),
                 List.of(told),
                 false,
-                "",
+                false,
                 List.of(
                         new CommandOutbox.Try(
                                 FIRST.plusSeconds(1800),

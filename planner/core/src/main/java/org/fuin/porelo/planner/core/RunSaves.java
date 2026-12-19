@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
@@ -709,27 +710,6 @@ final class RunSaves {
     }
 
     /**
-     * Writes an owner account's group through the queue, under the record's lock, and answers the
-     * board after it; a refused command's refusal reaches the caller as the store gave it.
-     */
-    Board written(final CommandGroup group) {
-        final @Nullable Board board = writtenBoard(group);
-        return board == null ? store.board() : board;
-    }
-
-    /** A completed write whose failed read-back stays unknown to callers that publish versions. */
-    @Nullable Board writtenBoard(final CommandGroup group) {
-        return switch (queue.submit(group)) {
-            case CommandOutcome.Done done -> done.board();
-            case CommandOutcome.Refused refused -> throw passedOn(refused.cause());
-            // Held with a part written, the group stands in part for the owner account; held with
-            // nothing written, it is refused before writing.
-            case CommandOutcome.Held held ->
-                    throw held.mayHaveWritten() ? heldInPart(held) : new StoreException.Busy("");
-        };
-    }
-
-    /**
      * A save's plan, made under the record's lock: either the run already written, since the save
      * writes nothing to the store, or the run marked pending and its commands still to be written.
      */
@@ -815,9 +795,11 @@ final class RunSaves {
     /**
      * Plans a run's save under the record's lock: a save that writes nothing is written at once;
      * any other is marked pending under its command group's id in one short step of the record, and
-     * {@link #land} writes its commands outside the lock and settles it. Writes are checked by the
-     * versions of their targets, the owner account's as it saw them and a task's as its judgment
-     * read them, and by the recheck's rule.
+     * {@link #land} writes its commands outside the lock and settles it. The save has its place
+     * among the saves before its mark can be seen, so a person's save that comes between the two
+     * waits for it instead of being written under it. Writes are checked by the versions of their
+     * targets, the owner account's as it saw them and a task's as its judgment read them, and by
+     * the recheck's rule.
      */
     Planned save(
             final Session session,
@@ -851,7 +833,7 @@ final class RunSaves {
         final CommandGroup group =
                 RunCommands.group(
                         UUID.randomUUID().toString(),
-                        draft.story,
+                        true,
                         writes.landed(base),
                         seen,
                         recheck,
@@ -861,9 +843,29 @@ final class RunSaves {
         draft.pending = pending;
         final Run marked = draft.freeze();
         preflight(session, replace(snapshot, marked), planned, issue);
-        final Mark mark = record.mark(group.id(), now -> replace(now, marked));
+        final CommandQueue.Placed place = queue.place(group);
+        final Mark mark =
+                markedIn(place, () -> record.mark(group.id(), now -> replace(now, marked)));
         draft.pending = null;
         return new Flight(mark, pending, group, owner, before, snapshot, draft, eventOffer, marked);
+    }
+
+    /**
+     * Marks a save that has its place among the saves already, so none of what it touches is
+     * written between its mark and its own write; a mark refused gives the place up.
+     */
+    static Mark markedIn(
+            final CommandQueue.Placed place, final java.util.function.Supplier<Mark> mark) {
+        boolean marked = false;
+        try {
+            final Mark made = mark.get();
+            marked = true;
+            return made;
+        } finally {
+            if (!marked) {
+                place.close();
+            }
+        }
     }
 
     /** Whether a refusal is the record's being full. */
@@ -891,11 +893,6 @@ final class RunSaves {
      * taken as refused before writing; any other failure halts the run, an {@code Error} too. Only
      * this save's mark is settled, on the record as it is then; a failure to settle it is added to
      * the store's refusal, which is thrown on as it is.
-     *
-     * <p>Two owner account writes still submit under the record's lock, each for a hold it needs
-     * there: a correction, since its check that no save in flight holds its targets stands only
-     * while no run save can mark one of them; and a labels correction, since its confirm checked
-     * against the labels read anew stands only until a second confirm of it reads them.
      */
     Run land(final Flight flight) {
         final CommandOutcome outcome;
@@ -926,7 +923,7 @@ final class RunSaves {
                 if (held.mayHaveWritten()) {
                     // Written in part, or perhaps, and held for the owner account: the run halts,
                     // as after a save that pushed only part.
-                    final StoreException partly = heldInPart(held);
+                    final StoreException partly = SaveOutcomes.heldInPart(held);
                     throw settledAfter(partly, () -> settle(flight, haltedBy(flight, partly)));
                 }
                 // Held with nothing written: refused before writing.
@@ -937,26 +934,10 @@ final class RunSaves {
     }
 
     /**
-     * A group the queue held after part of it was written, or may have been, as the save that
-     * pushed only part.
-     *
-     * @param held what the queue answered
-     * @return the failure, naming why the rest is held
-     */
-    static StoreException.PartlySaved heldInPart(final CommandOutcome.Held held) {
-        return new StoreException.PartlySaved(
-                "",
-                List.of(),
-                held.done().size()
-                        + " of the save's commands were written, and the rest may stand or is held"
-                        + " for the owner account: "
-                        + held.why());
-    }
-
-    /**
-     * Settles a save after its failure and answers the failure to throw on, as {@link #passedOn}
-     * does: a failure to settle is added to it as suppressed, so the log and the caller have both;
-     * an {@code Error} in settling is thrown instead, the failure added to it.
+     * Settles a save after its failure and answers the failure to throw on, as {@link
+     * SaveOutcomes#passedOn} does: a failure to settle is added to it as suppressed, so the log and
+     * the caller have both; an {@code Error} in settling is thrown instead, the failure added to
+     * it.
      *
      * @param failure what the store's save failed with
      * @param settling the settling of the save's mark
@@ -975,24 +956,7 @@ final class RunSaves {
                 failure.addSuppressed(unsettled);
             }
         }
-        return passedOn(failure);
-    }
-
-    /**
-     * A queue's refusal as it is thrown on: a runtime exception as it is and an {@code Error}
-     * thrown as it is, anything else wrapped, so no cause is lost.
-     *
-     * @param cause what the store's call threw
-     * @return the exception to throw
-     */
-    static RuntimeException passedOn(final Throwable cause) {
-        if (cause instanceof RuntimeException runtime) {
-            return runtime;
-        }
-        if (cause instanceof Error error) {
-            throw error;
-        }
-        return new IllegalStateException(cause.getMessage(), cause);
+        return SaveOutcomes.passedOn(failure);
     }
 
     /** Settles a flight nothing of which was written, as decision (b) says. */
@@ -1557,8 +1521,37 @@ final class RunSaves {
      * @throws WorkRefusal WorkRunning, naming the story and its tasks, while such a task works
      */
     static Snapshot withoutGoneRuns(final Snapshot snapshot, final Board board) {
+        final List<Run> gone = gone(snapshot, board);
+        return without(snapshot, gone::contains);
+    }
+
+    /**
+     * The runs whose story the board lacks, for a drop of exactly these.
+     *
+     * @param snapshot the record
+     * @param board the board as read after it
+     * @return each run's id by its story
+     */
+    static Map<String, String> goneRuns(final Snapshot snapshot, final Board board) {
+        final Map<String, String> gone = new LinkedHashMap<>();
+        gone(snapshot, board).forEach(run -> gone.put(run.story(), run.id()));
+        return gone;
+    }
+
+    /**
+     * The record without the runs told gone, as {@link #withoutGoneRuns} drops them.
+     *
+     * @param snapshot the record
+     * @param gone whether a run's story is gone
+     * @return the record without those runs, the one given when none is dropped or changed
+     * @throws WorkRefusal WorkRunning, naming the story and its tasks, while such a task works
+     */
+    static Snapshot without(final Snapshot snapshot, final Predicate<Run> gone) {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
-        for (final Run run : gone(snapshot, board)) {
+        for (final Run run : snapshot.runs().values()) {
+            if (!gone.test(run)) {
+                continue;
+            }
             // A run whose save is in flight is settled by that save alone.
             if (run.pending() != null) {
                 continue;

@@ -10,7 +10,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.git.PoreloProgram;
+import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -236,7 +236,7 @@ final class PlannedProjects implements ProjectRule.Plans {
                     "Project {} is not opened yet ({} {}); it is tried again every {} s",
                     LogText.of(name),
                     kind,
-                    LogText.of(PoreloProgram.scrubbed(String.valueOf(e.getMessage()))),
+                    LogText.of(ScrubbedText.of(String.valueOf(e.getMessage()))),
                     pause.toSeconds());
         }
         return kind;

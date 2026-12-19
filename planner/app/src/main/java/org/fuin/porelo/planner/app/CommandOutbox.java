@@ -62,9 +62,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * begin and no untold mark on its tries, one of form 9 or earlier with no note on a group kept
      * written, one of form 10 or earlier with no number, caller, reason or states on an ended
      * group, no class of an unexpected failure, and every command of a group waiting on each one
-     * before it, and one of form 11 or earlier with no stage's result among its commands.
+     * before it, one of form 11 or earlier with no stage's result among its commands, one of form
+     * 12 or earlier with the plan's events it had due, and one of form 13 or earlier with the story
+     * whose run settles a command.
      */
-    static final int FORMAT = 13;
+    static final int FORMAT = 14;
 
     /** The fixed id a Labels correction's command once had, before each had one of its own. */
     static final String LEGACY_LABELS_ID = "labels";
@@ -541,8 +543,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param why why it is refused or held; {@link Why#NONE} otherwise
      * @param resumed whether it was begun before and may stand in part, so a later refusal of it
      *     holds it instead of telling it unwritten
-     * @param story the story whose run saves its group, empty for a window's save; a run's group is
-     *     repaired by its run, never sent again by the owner account
+     * @param settles whether whoever made its group settles it in a record of its own, as a story's
+     *     run does: such a group is repaired there, never sent again by the owner account
      * @param caller the task whose call made its group, empty for the window's; a group resumed
      *     after a restart still names it on what it changes
      * @param tries the tries of its group that ended at it, oldest first
@@ -569,7 +571,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             State state,
             Why why,
             boolean resumed,
-            String story,
+            boolean settles,
             String caller,
             List<Try> tries,
             Instant notBefore,
@@ -602,13 +604,13 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final State state,
                 final Why why,
                 final boolean resumed,
-                final String story,
+                final boolean settles,
                 final String caller,
                 final List<Try> tries,
                 final Instant notBefore,
                 final Map<String, String> before) {
             this(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, notBefore, before, "", List.of(), NOW, List.of());
         }
 
@@ -623,12 +625,12 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final State state,
                 final Why why,
                 final boolean resumed,
-                final String story,
+                final boolean settles,
                 final String caller,
                 final List<Try> tries,
                 final Instant notBefore) {
             this(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, notBefore, Map.of());
         }
 
@@ -643,11 +645,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final State state,
                 final Why why,
                 final boolean resumed,
-                final String story,
+                final boolean settles,
                 final String caller,
                 final List<Try> tries) {
             this(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, NOW);
         }
 
@@ -666,7 +668,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     next,
                     because,
                     resumed,
-                    story,
+                    settles,
                     caller,
                     tries,
                     NOW,
@@ -679,27 +681,27 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
 
         Entry resumed(final boolean again) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, again, story, caller,
+                    group, id, kind, target, judged, changes, state, why, again, settles, caller,
                     tries, notBefore, before, window, behind, begun, needs);
         }
 
         Entry tried(final List<Try> all) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     all, notBefore, before, window, behind, begun, needs);
         }
 
         /** The entry waiting, as it stands, until the time given. */
         Entry until(final Instant time) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, time, before, window, behind, begun, needs);
         }
 
         /** The entry with the states its items stood in before it. */
         Entry from(final Map<String, String> states) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, notBefore, states, window, behind, begun, needs);
         }
 
@@ -716,28 +718,28 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
          */
         Entry queued(final String by, final List<String> after) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, notBefore, before, by, after, begun, needs);
         }
 
         /** The entry judged on the versions given, those it names no more kept as they were. */
         Entry judged(final Map<String, String> versions) {
             return new Entry(
-                    group, id, kind, target, versions, changes, state, why, resumed, story, caller,
-                    tries, notBefore, before, window, behind, begun, needs);
+                    group, id, kind, target, versions, changes, state, why, resumed, settles,
+                    caller, tries, notBefore, before, window, behind, begun, needs);
         }
 
         /** The entry begun at the time given. */
         Entry begun(final Instant time) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, notBefore, before, window, behind, time, needs);
         }
 
         /** The entry that cannot stand without the commands before it given. */
         Entry needing(final List<String> ids) {
             return new Entry(
-                    group, id, kind, target, judged, changes, state, why, resumed, story, caller,
+                    group, id, kind, target, judged, changes, state, why, resumed, settles, caller,
                     tries, notBefore, before, window, behind, begun, ids);
         }
 
@@ -1067,7 +1069,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param id the group's id
      * @param commands its commands in order, those done included
      * @param earlier whether it is kept from another source and never run
-     * @param story the story whose run saves it, empty for a window's save
+     * @param settles whether whoever made it settles it in a record of its own
      * @param tries every try of it kept, oldest first
      */
     record Group(
@@ -1075,7 +1077,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             String id,
             List<Told> commands,
             boolean earlier,
-            String story,
+            boolean settles,
             List<Try> tries) {
 
         /** Copies the commands and the tries. */
@@ -1090,8 +1092,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final String id,
                 final List<Told> commands,
                 final boolean earlier,
-                final String story) {
-            this(source, id, commands, earlier, story, List.of());
+                final boolean settles) {
+            this(source, id, commands, earlier, settles, List.of());
         }
     }
 
@@ -1253,7 +1255,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             entry.state(),
                             entry.why(),
                             entry.resumed(),
-                            entry.story(),
+                            entry.settles(),
                             entry.caller(),
                             entry.tries(),
                             entry.notBefore(),
@@ -1419,7 +1421,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             group.id(),
                             command,
                             source.repository(),
-                            group.story(),
+                            group.settles(),
                             group.caller()));
         }
         final List<String> behind = behind(group.window(), added);
@@ -1569,7 +1571,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
 
     /** Whether a command is a story's run's, which tells by itself how its group ended. */
     private static boolean ofRun(final Entry entry) {
-        return !entry.story().isEmpty() && entry.window().isEmpty() && entry.caller().isEmpty();
+        return entry.settles() && entry.window().isEmpty() && entry.caller().isEmpty();
     }
 
     /** The groups those still waiting or under way are judged behind. */
@@ -2082,7 +2084,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         for (final Entry entry : entries) {
             if (entry.goes()) {
                 open.addAll(entry.gives().keySet());
-            } else if (entry.story().isEmpty()
+            } else if (!entry.settles()
                     && !over.contains(entry.group())
                     && (entry.state() == State.DONE
                             || entry.state() == State.HELD
@@ -2846,13 +2848,13 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
     }
 
     /**
-     * The story whose run saves a group of this source.
+     * Whether whoever made a group of this source settles it in a record of its own.
      *
      * @param group the group's id
-     * @return the story's id, empty for a window's save
+     * @return false for a window's save
      */
-    synchronized String story(final String group) {
-        return group(group).getFirst().story();
+    synchronized boolean settles(final String group) {
+        return group(group).getFirst().settles();
     }
 
     /**
@@ -3053,12 +3055,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * writing such as a busy store, and the rest held unbegun behind it.
      *
      * @param group the group's id
-     * @param story the story whose run saved it
-     * @return true for such a group of that story
+     * @return true for such a group
      */
-    synchronized boolean refusedUnwritten(final String group, final String story) {
+    synchronized boolean refusedUnwritten(final String group) {
         final List<Entry> of = entries.stream().filter(e -> e.group().equals(group)).toList();
-        if (of.isEmpty() || !of.getFirst().story().equals(story)) {
+        if (of.isEmpty() || !of.getFirst().settles()) {
             return false;
         }
         final Entry first = of.getFirst();
@@ -3103,8 +3104,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         }
         final List<Entry> own = entries.stream().filter(e -> e.group().equals(group)).toList();
         final List<Entry> stand = own.stream().filter(e -> e.state() == State.DONE).toList();
-        if (stand.stream().anyMatch(e -> e.story().isEmpty())
-                && !Moved.by(stand).after().isEmpty()) {
+        if (stand.stream().anyMatch(e -> !e.settles()) && !Moved.by(stand).after().isEmpty()) {
             // What of it stands moved items: it ends as refused part way, so its moves are told.
             final Set<String> ids = new HashSet<>();
             own.forEach(e -> ids.add(e.id()));
@@ -3334,13 +3334,12 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             }
         }
         final List<Entry> of = group(group);
-        if (!of.getFirst().story().isEmpty()) {
+        if (of.getFirst().settles()) {
             throw new IllegalStateException(
                     "The group "
                             + group
-                            + " is saved by the run of "
-                            + of.getFirst().story()
-                            + ", which repairs it after its halt.");
+                            + " is settled by the run that made it, which repairs it after its"
+                            + " halt.");
         }
         if (of.stream().noneMatch(e -> e.state() == State.REFUSED || e.state() == State.HELD)) {
             throw new IllegalStateException("The group " + group + " is not held.");

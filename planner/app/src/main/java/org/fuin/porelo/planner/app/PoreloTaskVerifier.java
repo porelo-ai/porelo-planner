@@ -5,7 +5,7 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.TaskRecords;
-import org.fuin.porelo.planner.store.git.PoreloProgram;
+import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -137,7 +137,7 @@ final class PoreloTaskVerifier implements TaskVerifier {
      * to {@value #MOST_REASON} characters; empty when none has words.
      */
     static String line(final @Nullable String text) {
-        final String scrubbed = PoreloProgram.scrubbed(text);
+        final String scrubbed = ScrubbedText.of(text);
         for (final String line : scrubbed.split("\\R")) {
             final String plain =
                     line.codePoints()

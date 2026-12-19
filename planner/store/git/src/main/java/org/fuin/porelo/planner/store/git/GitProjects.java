@@ -160,7 +160,7 @@ public final class GitProjects {
             return opened(project, own, branch, path);
         } catch (final UncheckedIOException | IllegalStateException e) {
             // The cache directory or its lock refused: told as the store's fault, free of paths.
-            throw new StoreException.Unreadable(name, GitRunner.scrubbed(e.getMessage()));
+            throw new StoreException.Unreadable(name, ScrubbedText.of(e.getMessage()));
         }
     }
 

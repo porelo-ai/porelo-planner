@@ -126,7 +126,7 @@ class CorrectionsTest {
 
     private static Corrections.Preview preview(
             final CountingStore store, final Corrections.Asked asked) {
-        return run(store).gate().correctionPreview(asked);
+        return run(store).itemSaves().correctionPreview(asked);
     }
 
     @Test
@@ -236,7 +236,7 @@ class CorrectionsTest {
                                 new org.fuin.porelo.planner.store.CommandOutcome.Done(
                                         null, Map.of()));
         final boolean missing =
-                run.gate()
+                run.itemSaves()
                         .correction(
                                 asked,
                                 preview.basis(),
@@ -273,7 +273,7 @@ class CorrectionsTest {
                     .containsOnlyKeys("ST1");
 
             run(store)
-                    .gate()
+                    .itemSaves()
                     .correction(
                             asked,
                             preview.basis(),

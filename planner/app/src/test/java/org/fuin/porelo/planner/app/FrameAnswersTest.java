@@ -42,8 +42,8 @@ class FrameAnswersTest {
             new Workflow(STATES, List.of(new Workflow.Phase("All", STATES)), List.of("Finished"))
                     .marked(List.of("Implementing"), null);
 
-    private static final WorkViews.Freshness FRESH =
-            new WorkViews.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null);
+    private static final BoardAnswers.Freshness FRESH =
+            new BoardAnswers.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null);
 
     /** The board's stories and issues as a test changes them, each kept as it is until changed. */
     private final Map<String, Story> stories = new LinkedHashMap<>();
@@ -356,7 +356,7 @@ class FrameAnswersTest {
                         List.of());
         final org.fuin.porelo.planner.app.answers.Board laid = answer.board();
         final org.fuin.porelo.planner.app.answers.Board whole =
-                WorkViews.boardOf(
+                BoardAnswers.boardOf(
                         board,
                         false,
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,

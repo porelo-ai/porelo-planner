@@ -100,7 +100,7 @@ class FileRulesTest {
 
         assertThat(answer.faults()).as("nothing said of it").isEmpty();
         assertThat(answer.rules()).as("the one rule").hasSize(1);
-        assertThat(WorkViews.kind(workflow, "By hand")).as("its kind").isEqualTo("WORKING");
+        assertThat(BoardAnswers.kind(workflow, "By hand")).as("its kind").isEqualTo("WORKING");
     }
 
     private static DefaultFile read(final String text) {

@@ -811,6 +811,44 @@ class CommandRunnerTest {
     }
 
     @Test
+    void aSaveWithItsPlaceIsPassedByNoneAndOneNotSentAfterAllHoldsNoneBack() {
+        // Harm: a save that waited already begins between a run's mark and its save; or a run whose
+        // mark was refused holds every later save of its issue for ever.
+        final CommandRunner runner = new CommandRunner(outbox(), new Fake());
+        final CommandGroup group =
+                new CommandGroup(
+                        "g1",
+                        List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Building")));
+        try (var earlier = runner.turns().admit(on("AA1"))) {
+            final var place = runner.place(group);
+
+            assertThat(earlier.start(on("AA1"))).as("begun beside the place").isFalse();
+            place.close();
+            assertThat(earlier.start(on("AA1"))).as("begun once the place is given up").isTrue();
+        }
+
+        assertThat(runner.ordered()).as("the saves still in the order").isZero();
+    }
+
+    @Test
+    void aSaveWithItsPlaceIsNotSentOnceTheStopBeganAndLeavesTheOrder() {
+        // Harm: a stop writes a save it should leave, or waits for one that never comes.
+        final Fake store = new Fake();
+        final CommandOutbox outbox = outbox();
+        final CommandRunner runner = new CommandRunner(outbox, store);
+        final CommandGroup group = new CommandGroup("g1", List.of(move("c1", "AA1", "Building")));
+        final var place = runner.place(group);
+        runner.takeNoMore();
+
+        assertThatThrownBy(() -> runner.submit(group)).isInstanceOf(StoreException.Busy.class);
+
+        place.close();
+        assertThat(store.calls).as("sent").doesNotContain("write c1");
+        assertThat(outbox.waiting()).as("kept for the next start").isEmpty();
+        assertThat(runner.ordered()).as("the saves still in the order").isZero();
+    }
+
+    @Test
     void aStopEndsTheWaitOfASaveOnTheCallAtOnce() throws Exception {
         // Harm: a project that is closed waits for a save that can never start.
         final CommandRunner runner = new CommandRunner(outbox(), new Fake());
@@ -1939,12 +1977,12 @@ class CommandRunnerTest {
         }
 
         @Override
-        public boolean resavable(final String story, final String group) {
+        public boolean resavable(final String group) {
             return group.equals(this.group);
         }
 
         @Override
-        public Board resave(final String story, final String group) {
+        public Board resave(final String group) {
             return resave.apply(group);
         }
     }
@@ -1954,7 +1992,7 @@ class CommandRunnerTest {
      */
     private static void refusedEnd(final CommandOutbox outbox, final String group) {
         outbox.enqueue(
-                new CommandGroup(group, List.of(move(group + "/0", "AA1", "Building")), "ST1"));
+                new CommandGroup(group, List.of(move(group + "/0", "AA1", "Building")), true));
         outbox.begin(group + "/0");
         outbox.refused(group + "/0", new StoreException.NotSavable("AA1", "failed"), false, null);
     }
@@ -1980,7 +2018,7 @@ class CommandRunnerTest {
                     final CommandOutcome outcome =
                             runner.submit(
                                     new CommandGroup(
-                                            "g2", List.of(move("g2/0", "AA1", "Building")), "ST1"));
+                                            "g2", List.of(move("g2/0", "AA1", "Building")), true));
                     if (outcome instanceof CommandOutcome.Refused refused
                             && !refused.mayHaveWritten()) {
                         // The run keeps its event under the group the refusal names now.
@@ -1990,12 +2028,11 @@ class CommandRunnerTest {
                     throw new AssertionError("refused at its judgment: " + outcome);
                 };
 
-        assertThatThrownBy(() -> new OutboxResave(run, outbox).resave("ST1", "g1"))
-                .isSameAs(changed);
+        assertThatThrownBy(() -> new OutboxResave(run, outbox).resave("g1")).isSameAs(changed);
 
         assertThat(run.group).as("the kept refusal names the new group").isEqualTo("g2");
         assertThat(ids(outbox)).as("exactly the group the refusal names").containsExactly("g2");
-        assertThat(outbox.refusedUnwritten("g2", "ST1")).as("kept refused before writing").isTrue();
+        assertThat(outbox.refusedUnwritten("g2")).as("kept refused before writing").isTrue();
     }
 
     @Test
@@ -2014,7 +2051,7 @@ class CommandRunnerTest {
                                 List.of(
                                         move("g1/0", "AA1", "Building"),
                                         move("g1/1", "AB2", "Building")),
-                                "ST1"));
+                                true));
 
         assertThat(outcome)
                 .isInstanceOfSatisfying(
@@ -2022,7 +2059,7 @@ class CommandRunnerTest {
                         refused -> assertThat(refused.mayHaveWritten()).isFalse());
         assertThat(store.calls).as("nothing written").containsExactly("judge g1");
         assertThat(ids(outbox)).as("kept for the owner account").containsExactly("g1");
-        assertThat(outbox.refusedUnwritten("g1", "ST1")).as("kept refused before writing").isTrue();
+        assertThat(outbox.refusedUnwritten("g1")).as("kept refused before writing").isTrue();
     }
 
     @Test
@@ -2039,8 +2076,7 @@ class CommandRunnerTest {
                     throw changed;
                 };
 
-        assertThatThrownBy(() -> new OutboxResave(run, outbox).resave("ST1", "g1"))
-                .isSameAs(changed);
+        assertThatThrownBy(() -> new OutboxResave(run, outbox).resave("g1")).isSameAs(changed);
 
         assertThat(ids(outbox)).as("the old group stays").containsExactly("g1");
     }
@@ -2063,7 +2099,7 @@ class CommandRunnerTest {
         assertThat(
                         runner.submit(
                                 new CommandGroup(
-                                        "g1", List.of(move("g1/0", "AA1", "Building")), "ST1")))
+                                        "g1", List.of(move("g1/0", "AA1", "Building")), true)))
                 .isInstanceOf(CommandOutcome.Held.class);
         assertThat(
                         runner.submit(
@@ -2072,15 +2108,11 @@ class CommandRunnerTest {
                                         List.of(
                                                 move("g3/0", "AB2", "Building"),
                                                 move("g3/1", "AC3", "Building")),
-                                        "ST1")))
+                                        true)))
                 .isInstanceOf(CommandOutcome.Held.class);
 
-        assertThat(outbox.refusedUnwritten("g1", "ST1"))
-                .as("held unbegun: nothing written")
-                .isTrue();
-        assertThat(outbox.refusedUnwritten("g3", "ST1"))
-                .as("held after a command written")
-                .isFalse();
+        assertThat(outbox.refusedUnwritten("g1")).as("held unbegun: nothing written").isTrue();
+        assertThat(outbox.refusedUnwritten("g3")).as("held after a command written").isFalse();
 
         final Kept run = new Kept("g1");
         run.resave =
@@ -2088,7 +2120,7 @@ class CommandRunnerTest {
                     run.group = null;
                     return BEFORE;
                 };
-        assertThat(new OutboxResave(run, outbox).resave("ST1", "g1")).isSameAs(BEFORE);
+        assertThat(new OutboxResave(run, outbox).resave("g1")).isSameAs(BEFORE);
         assertThat(ids(outbox)).as("the saved end's group left the outbox").containsExactly("g3");
     }
 
@@ -2650,7 +2682,7 @@ class CommandRunnerTest {
         final CommandOutbox first = outbox();
 
         new CommandRunner(first, store)
-                .submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), "ST1"));
+                .submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building")), true));
 
         assertThat(first.since(0).saves())
                 .as("kept for its run alone")

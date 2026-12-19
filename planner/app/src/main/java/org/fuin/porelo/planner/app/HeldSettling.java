@@ -307,7 +307,7 @@ final class HeldSettling {
     /** Whether the board, read after the group's newest try, settles a window's held group. */
     private static boolean settles(
             final CommandOutbox.Group group, final Board board, final Instant readAt) {
-        if (!group.story().isEmpty() || group.earlier() || !HeldSaveLines.stopped(group)) {
+        if (group.settles() || group.earlier() || !HeldSaveLines.stopped(group)) {
             return false;
         }
         final Optional<Instant> tried =

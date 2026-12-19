@@ -28,7 +28,7 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Started;
 import org.fuin.porelo.planner.core.work.Waits;
 import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.git.PoreloProgram;
+import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -335,7 +335,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
 
     /** A failure's message for the log, with no local path or secret it may name. */
     private static String logged(final Throwable failure) {
-        return LogText.of(PoreloProgram.scrubbed(String.valueOf(failure.getMessage())));
+        return LogText.of(ScrubbedText.of(String.valueOf(failure.getMessage())));
     }
 
     /**
