@@ -82,8 +82,6 @@ final class StandInTracker implements IssueTracker {
 
     private static final List<String> PRIORITIES = List.of("Urgent", "High", "Medium", "Low");
 
-    private static final String COMMENTS = "COMMENTS";
-
     /**
      * One read or call, as it was made: a read named by its view, a write by {@link #EXECUTE} with
      * its batches' commands in its detail.
@@ -171,6 +169,16 @@ final class StandInTracker implements IssueTracker {
      * @param blockedBy its blockers
      */
     record Link(String issue, List<String> blockedBy) {}
+
+    /**
+     * One command as it stands, in the order written.
+     *
+     * @param call which call of execute wrote it, counted from 1: each is one turn of the board
+     * @param command the command
+     * @param item the planner's id of the issue it is on or made, empty for a label's
+     * @param changed the planner's ids of the issues it changed; none when all stood so already
+     */
+    record Written(int call, Command command, String item, Set<String> changed) {}
 
     /** Where a call or a save begins among the requests. */
     static final Request BEGIN = new Request("begin", false, false, "", List.of());
@@ -291,6 +299,12 @@ final class StandInTracker implements IssueTracker {
     private long sequence;
     private final Map<String, Held> byId = new LinkedHashMap<>();
     private final Set<String> unprioritized = new HashSet<>();
+
+    /** The calls of execute answered so far; guarded by this. */
+    private int calls;
+
+    /** What was written, in order; guarded by this. */
+    private final List<Written> written = new ArrayList<>();
 
     private final List<Request> requests = Collections.synchronizedList(new ArrayList<>());
     private final Map<String, long[]> spent = new TreeMap<>();
@@ -600,6 +614,11 @@ final class StandInTracker implements IssueTracker {
             spent.clear();
             return taken;
         }
+    }
+
+    /** Every command that stands, in the order written; one refused or left out is not in it. */
+    synchronized List<Written> written() {
+        return List.copyOf(written);
     }
 
     /** Notes that a call or a save begins. */
@@ -948,6 +967,7 @@ final class StandInTracker implements IssueTracker {
     }
 
     // ---- versions: each part's text, so an expectation on some parts is checked on those ----
+    // No comment is in a version, as in the GitHub adapter's: a comment is no part of its issue.
 
     private static Map<String, String> parts(final Entry e) {
         final Map<String, String> parts = new TreeMap<>();
@@ -964,8 +984,14 @@ final class StandInTracker implements IssueTracker {
         parts.put(Part.Own.COLUMN.name(), String.valueOf(e.column));
         e.fields.forEach(
                 (name, value) -> parts.put(key(new Part.BoardField(name)), value.toString()));
-        parts.put(COMMENTS, e.comments.toString());
         return parts;
+    }
+
+    /** What a command can change of an issue: its parts, and its comments beside them. */
+    private static Map<String, String> content(final Entry e) {
+        final Map<String, String> content = parts(e);
+        content.put("COMMENTS", e.comments.toString());
+        return content;
     }
 
     private static String key(final Part part) {
@@ -1010,19 +1036,15 @@ final class StandInTracker implements IssueTracker {
             expectation.parts().forEach(part -> keys.add(key(part)));
         }
         final Set<Part> differ = new LinkedHashSet<>();
-        boolean any = false;
         for (final String key : keys) {
             if (!Objects.equals(seen.get(key), now.get(key))) {
-                any = true;
-                if (!COMMENTS.equals(key)) {
-                    differ.add(
-                            key.startsWith("F:")
-                                    ? new Part.BoardField(new FieldName(key.substring(2)))
-                                    : Part.Own.valueOf(key));
-                }
+                differ.add(
+                        key.startsWith("F:")
+                                ? new Part.BoardField(new FieldName(key.substring(2)))
+                                : Part.Own.valueOf(key));
             }
         }
-        return any ? differ : null;
+        return differ.isEmpty() ? null : differ;
     }
 
     // ---- writes ----
@@ -1038,6 +1060,7 @@ final class StandInTracker implements IssueTracker {
                 500,
                 () -> {
                     synchronized (this) {
+                        calls++;
                         return batches.stream().map(this::run).toList();
                     }
                 });
@@ -1138,7 +1161,7 @@ final class StandInTracker implements IssueTracker {
                 continue;
             }
             final Map<IssueRef, Map<String, String>> before = new HashMap<>();
-            entries.values().forEach(e -> before.put(e.ref, parts(e)));
+            entries.values().forEach(e -> before.put(e.ref, content(e)));
             final Map<ScopeRef, Map<String, Label>> labelsBefore = labelsHeld();
             final List<IssueRef> orderBefore = List.copyOf(order);
             failed =
@@ -1152,15 +1175,18 @@ final class StandInTracker implements IssueTracker {
                 }
             }
             boolean wrote = !labelsBefore.equals(labelsHeld()) || !orderBefore.equals(order);
+            final Set<String> changes = new LinkedHashSet<>();
             for (final Entry entry : entries.values()) {
-                if (!parts(entry).equals(before.get(entry.ref))) {
+                if (!content(entry).equals(before.get(entry.ref))) {
                     entry.changedAt = ++sequence;
+                    changes.add(idOf(entry.ref.value()));
                     wrote = true;
                 }
             }
             if (failed != null) {
                 results.add(new CommandResult.Failed(command.id(), failed));
             } else {
+                written.add(new Written(calls, command, itemOf(command, created), changes));
                 results.add(
                         wrote
                                 ? new CommandResult.Done(command.id())
@@ -1181,6 +1207,17 @@ final class StandInTracker implements IssueTracker {
                         .filter(Objects::nonNull)
                         .map(this::issue)
                         .toList());
+    }
+
+    /** The issue a command is on or made, by the planner's id, or nothing for a label's. */
+    private static String itemOf(final Command command, final Map<LocalId, IssueRef> created) {
+        final IssueRef ref =
+                switch (command) {
+                    case Command.CreateIssue create -> created.get(create.as());
+                    case Command.OnIssue on -> resolved(on.issue(), created);
+                    default -> null;
+                };
+        return ref == null ? "" : idOf(ref.value());
     }
 
     /** Every scope's labels as held now, copied, so a later change is told by comparing. */

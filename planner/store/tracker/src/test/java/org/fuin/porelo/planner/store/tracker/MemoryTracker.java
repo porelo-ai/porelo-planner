@@ -60,9 +60,6 @@ import org.jspecify.annotations.Nullable;
  */
 public final class MemoryTracker implements IssueTracker {
 
-    /** The key in a version for what a part-less change, a comment, touches. */
-    private static final String COMMENTS = "COMMENTS";
-
     private static final String FIELD_PREFIX = "F:";
 
     /**
@@ -957,8 +954,17 @@ public final class MemoryTracker implements IssueTracker {
         hashes.put(key(Part.Own.ON_BOARD), hash(e.onBoard));
         hashes.put(key(Part.Own.COLUMN), hash(e.column));
         e.fields.forEach((name, value) -> hashes.put(key(new Part.BoardField(name)), hash(value)));
-        hashes.put(COMMENTS, hash(e.comments));
         return hashes;
+    }
+
+    /**
+     * What a command can change of an issue: its parts, and its comments beside them. No comment is
+     * in a version, as in the GitHub adapter's: a comment is no part of its issue.
+     */
+    private static String content(final Entry e) {
+        final Map<String, String> hashes = partHashes(e);
+        hashes.put("COMMENTS", hash(e.comments));
+        return encode(hashes);
     }
 
     private static String hash(final @Nullable Object value) {
@@ -1062,7 +1068,7 @@ public final class MemoryTracker implements IssueTracker {
         final List<CommandResult> results = new ArrayList<>();
         final Set<IssueRef> named = new LinkedHashSet<>();
         for (final Command command : batch.commands()) {
-            final Map<IssueRef, String> before = versions();
+            final Map<IssueRef, String> before = contents();
             final CommandResult result = apply(command, created, comments);
             if (answersCreated == Created.ANSWERED_AS_MADE
                     && command instanceof Command.CreateIssue create
@@ -1159,30 +1165,25 @@ public final class MemoryTracker implements IssueTracker {
             expectation.parts().forEach(p -> keys.add(key(p)));
         }
         final Set<Part> differ = new LinkedHashSet<>();
-        boolean any = false;
         for (final String key : keys) {
             if (!java.util.Objects.equals(seen.get(key), now.get(key))) {
-                any = true;
-                if (!COMMENTS.equals(key)) {
-                    differ.add(part(key));
-                }
+                differ.add(part(key));
             }
         }
-        return any ? differ : null;
+        return differ.isEmpty() ? null : differ;
     }
 
-    private Map<IssueRef, String> versions() {
+    private Map<IssueRef, String> contents() {
         final Map<IssueRef, String> all = new HashMap<>();
-        entries.values().forEach(e -> all.put(e.ref, encode(partHashes(e))));
+        entries.values().forEach(e -> all.put(e.ref, content(e)));
         return all;
     }
 
-    /** Moves the change log on for each issue whose version differs from before. */
+    /** Moves the change log on for each issue whose parts or comments differ from before. */
     private List<IssueRef> changedSince(final Map<IssueRef, String> before) {
         final List<IssueRef> changed = new ArrayList<>();
         for (final Entry entry : entries.values()) {
-            if (before.containsKey(entry.ref)
-                    && !encode(partHashes(entry)).equals(before.get(entry.ref))) {
+            if (before.containsKey(entry.ref) && !content(entry).equals(before.get(entry.ref))) {
                 changed.add(entry.ref);
             }
         }
@@ -1192,7 +1193,7 @@ public final class MemoryTracker implements IssueTracker {
     private boolean touchChanged(final Map<IssueRef, String> before) {
         boolean wrote = false;
         for (final Entry entry : entries.values()) {
-            if (!encode(partHashes(entry)).equals(before.get(entry.ref))) {
+            if (!content(entry).equals(before.get(entry.ref))) {
                 logged(entry);
                 wrote = true;
             }

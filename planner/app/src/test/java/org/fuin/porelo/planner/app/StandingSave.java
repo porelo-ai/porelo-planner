@@ -196,7 +196,7 @@ final class StandingSave implements AutoCloseable {
         if (inside(thread, ".WorkRecord$", "awaitEnded")) {
             return SAVE;
         }
-        if (inside(thread, ".CommandRunner", "awaitTurn")) {
+        if (waitsForItsTurn(thread)) {
             return TURN;
         }
         // The worker sleeps beside a group in its queue only while the group may not start. It is
@@ -205,13 +205,18 @@ final class StandingSave implements AutoCloseable {
     }
 
     /** Whether a thread waits for the one turn of the board that is under way. */
-    private static boolean waitsForTheBoard(final Thread thread) {
+    static boolean waitsForTheBoard(final Thread thread) {
         return thread.getState() == Thread.State.WAITING
                 && Arrays.stream(thread.getStackTrace())
                         .anyMatch(
                                 frame ->
                                         frame.getClassName().endsWith(".BoardTurns")
                                                 && frame.getMethodName().equals("await"));
+    }
+
+    /** Whether a thread waits in the table of saves, behind one that came before. */
+    static boolean waitsForItsTurn(final Thread thread) {
+        return inside(thread, ".CommandRunner", "awaitTurn");
     }
 
     /** Whether a thread waits, for a time at most, inside a method of a class. */

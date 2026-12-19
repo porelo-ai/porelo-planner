@@ -232,7 +232,7 @@ class BatchesRefusalsTest {
 
     // Harm: a readiness verdict resent posts why the issue is not ready twice.
     @Test
-    void aReadinessVerdictIsGuardedOnTheWholeIssueSoAResendConflicts() {
+    void aReadinessVerdictPlannedAgainDoesNotPostTheReasonItsCommentsShow() {
         final IssueRef x = rig.tracker.seed("X", "Doing");
         final StageResult result =
                 new StageResult(
@@ -242,10 +242,11 @@ class BatchesRefusalsTest {
         final Batch batch = BatchesRig.only(plans(x).planResult(result, null));
 
         rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
-        final BatchResult again = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        // A comment changes no version, so the comments read for the new plan tell it stands.
+        final Batches.Plan again = plans(x).planResult(result, null);
 
         assertThat(whole(batch, x)).as("the whole issue is expected as seen").isTrue();
-        assertThat(again).as("the resend conflicts").isInstanceOf(BatchResult.Conflict.class);
+        assertThat(again.batches()).as("what the second plan writes").isEmpty();
         assertThat(rig.tracker.read(new View.Comments(x)))
                 .as("the verdict's reason stands once")
                 .hasSize(1);

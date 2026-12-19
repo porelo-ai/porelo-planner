@@ -1487,6 +1487,11 @@ final class WritePaths {
         final String story = WritePathRig.story(storyOf(n));
         final List<String> seen = new ArrayList<>(rig.issuesOf(storyOf(n)));
         seen.add(story);
+        return order(story, to, rig.seen(seen));
+    }
+
+    /** The order of a story's work by an agent, with the versions seen. */
+    static String order(final String story, final String to, final String seen) {
         return "{\"project\":\""
                 + WritePathRig.PROJECT
                 + "\",\"story\":\""
@@ -1494,7 +1499,7 @@ final class WritePaths {
                 + "\",\"to\":\""
                 + to
                 + "\",\"mode\":\"AGENT\",\"readingRounds\":1,\"seen\":"
-                + rig.seen(seen)
+                + seen
                 + "}";
     }
 
@@ -1538,9 +1543,14 @@ final class WritePaths {
 
     /** The result of {@link #stageResult} with the plan given. */
     static String resultOf(final WritePathRig rig, final int n, final String plan) {
+        return resultOf(rig.issuesOf(storyOf(n)), plan);
+    }
+
+    /** The result of an analysis of the issues given, each with the plan given. */
+    static String resultOf(final List<String> issues, final String plan) {
         final ObjectNode result = WritePathRig.JSON.createObjectNode();
         result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
-        for (final String id : rig.issuesOf(storyOf(n))) {
+        for (final String id : issues) {
             final ObjectNode issue = result.withArray("issues").addObject();
             issue.put("id", id).put("plan", plan).put("size", "L");
             issue.put("sizeWhy", "Two modules.").putArray("toBeChecked").add("The bound.");
