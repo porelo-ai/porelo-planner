@@ -1349,7 +1349,9 @@ class CommandRunnerTest {
             until(() -> writes(store, "c" + limited) == 1);
             until(() -> runner.ordered() == limited);
             for (int at = 0; at <= limited; at++) {
-                assertThat(runner.working("g" + at)).as("a thread for save %s", at).isEmpty();
+                // A limited save stays in the order, which tells nothing of its thread's end.
+                final String save = "g" + at;
+                until(() -> runner.working(save).isEmpty());
             }
         } finally {
             assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
