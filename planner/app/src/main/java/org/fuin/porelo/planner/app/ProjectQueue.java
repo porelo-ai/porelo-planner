@@ -80,6 +80,12 @@ interface ProjectQueue extends CommandQueue {
     Thread resumeAside(SaveOwners owners);
 
     /**
+     * Tells that the project is given from now on: what the thread that opened it saves after this
+     * is a new save as anybody's.
+     */
+    default void given() {}
+
+    /**
      * Begins no other group: one waiting, or queued from now on, stays in the outbox for the next
      * open, and a save on the call that waits for its turn is told at once that it was not sent.
      * What runs ends as ever. It waits for nothing; {@link #drain} follows it.

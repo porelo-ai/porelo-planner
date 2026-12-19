@@ -537,6 +537,25 @@ class ProjectsQueueTest {
                 .containsExactly(first + "/0", second + "/0", "new/0");
     }
 
+    @Test
+    void theThreadThatOpenedTheProjectSavesAfterWhatAStopLeftToo() throws Exception {
+        // Harm: the call that opens a project first writes its own save before an older one.
+        final String left = "00000000-0000-0000-0000-0000000000d6";
+        opening = staging();
+        queuedBefore(new CommandGroup(left, List.of(stage(left, "AA1", "Ready"))));
+        final CountDownLatch begin = new CountDownLatch(1);
+        final Projects projects = resumedAfter(durable(Duration.ofSeconds(10)), begin);
+        projects.put("alpha", A, null);
+        final List<String> order = Collections.synchronizedList(new ArrayList<>());
+        stores.getLast().onWrite = command -> order.add(command.id());
+        CompletableFuture.delayedExecutor(300, TimeUnit.MILLISECONDS).execute(begin::countDown);
+
+        projects.queue("alpha", projects.store("alpha"))
+                .submit(new CommandGroup("new", List.of(new Command.Comment("new/0", "AC3", "x"))));
+
+        assertThat(order).containsExactly(left + "/0", "new/0");
+    }
+
     @org.junit.jupiter.params.ParameterizedTest(name = "in its order {0}")
     @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
     void aSaveLeftBegunOrWaitingForTheTrackerDelaysNoNewSaveOfAnotherIssue(final boolean inTurn)
@@ -714,6 +733,11 @@ class ProjectsQueueTest {
         ResumedAfter(final ProjectQueue queue, final CountDownLatch begin) {
             this.queue = queue;
             this.begin = begin;
+        }
+
+        @Override
+        public void given() {
+            queue.given();
         }
 
         @Override

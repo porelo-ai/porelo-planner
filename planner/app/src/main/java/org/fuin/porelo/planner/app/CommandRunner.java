@@ -696,6 +696,7 @@ final class CommandRunner implements CommandQueue {
             }
             if (!take(group)) {
                 // Resent or submitted meanwhile: the thread that took it runs it alone.
+                owesNoMore(List.of(group), List.of());
                 continue;
             }
             try {
@@ -723,8 +724,7 @@ final class CommandRunner implements CommandQueue {
                 throw failed;
             } finally {
                 hand(group);
-                owesNoMore(List.of(group));
-                tried.accept(group);
+                owesNoMore(List.of(group), List.of(group));
             }
         }
         return true;
@@ -1236,28 +1236,50 @@ final class CommandRunner implements CommandQueue {
     private final Set<String> owed = new java.util.LinkedHashSet<>();
 
     /**
+     * The groups tried whose try is still to be told: whoever is told may wait for a save that
+     * waits for what is owed, so it is told once nothing is. Guarded by the gate.
+     */
+    private final List<String> untold = new java.util.ArrayList<>();
+
+    /**
      * The thread that opens the project and then the one that runs what is owed: what it saves
      * itself waits for nothing owed, since nobody else would run that. Guarded by the gate.
      */
     private @Nullable Thread settler;
+
+    /** Tells that the project is given, so the thread that opened it is a caller as any other. */
+    void given() {
+        synchronized (gate) {
+            settler = null;
+        }
+    }
 
     /** Whether a new save of this thread waits for what a stop left. Called under the gate. */
     private boolean waitsForOwed(final String group) {
         return !owed.isEmpty() && !owed.contains(group) && Thread.currentThread() != settler;
     }
 
-    /** Ends the wait for groups a stop left, tried or given up. */
-    private void owesNoMore(final java.util.Collection<String> groups) {
+    /**
+     * Ends the wait for groups a stop left, tried or given up, and tells the groups tried once none
+     * is owed any more.
+     */
+    private void owesNoMore(
+            final java.util.Collection<String> groups, final List<String> triedNow) {
+        final List<String> told;
         synchronized (gate) {
+            untold.addAll(triedNow);
             if (owed.removeAll(groups)) {
                 gate.notifyAll();
             }
+            told = owed.isEmpty() ? List.copyOf(untold) : List.of();
+            untold.removeAll(told);
         }
+        told.forEach(tried);
     }
 
     /** Ends every wait for what a stop left, as when nothing can run it any more. */
     void owesNothing() {
-        owesNoMore(owed());
+        owesNoMore(owed(), List.of());
     }
 
     private List<String> owed() {

@@ -660,16 +660,23 @@ public final class Projects implements WorkProjects {
             }
             throw e;
         }
+        if (kept != null) {
+            kept.given();
+        }
         projects.put(project, entry);
         if (stopping) {
             // Opened while the stop began, which may have passed it by.
             takesNoMore(entry);
         }
         // Read again now that the entry is found: it may have been said while this one opened.
-        place.hostedHere(hostedHere.contains(project));
-        place.soon();
-        if (kept != null) {
-            kept.resumeAside(entry.work());
+        try {
+            place.hostedHere(hostedHere.contains(project));
+            place.soon();
+        } finally {
+            // Whatever the look meets: every new save waits for what this runs.
+            if (kept != null) {
+                kept.resumeAside(entry.work());
+            }
         }
     }
 

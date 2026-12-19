@@ -1748,6 +1748,50 @@ class CommandRunnerTest {
     }
 
     @Test
+    void whoIsToldOfATryAfterARestartMayWaitForANewSave() throws Exception {
+        // Harm: the end of a run's save needs the record a new save's caller holds, and that save
+        // waits for the next one left: both stand until the caller is refused.
+        final Fake store = new Fake();
+        final CommandOutbox first = outbox();
+        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
+        first.close();
+        final CommandOutbox again = outbox();
+        final CommandRunner runner = new CommandRunner(again, store);
+        final List<String> atOpen = again.waiting();
+        runner.opened();
+        runner.given();
+        final CountDownLatch written = new CountDownLatch(1);
+        final List<String> told = Collections.synchronizedList(new ArrayList<>());
+        runner.onTried(
+                group -> {
+                    try {
+                        told.add(group + " " + written.await(3, TimeUnit.SECONDS));
+                    } catch (final InterruptedException e) {
+                        throw new IllegalStateException(e);
+                    }
+                });
+        final Thread caller =
+                Thread.ofPlatform()
+                        .start(
+                                () -> {
+                                    runner.submit(
+                                            new CommandGroup(
+                                                    "g3", List.of(move("c3", "AC3", "Building"))));
+                                    written.countDown();
+                                });
+        until(
+                () ->
+                        caller.getState() == Thread.State.WAITING
+                                || caller.getState() == Thread.State.TIMED_WAITING);
+
+        runner.resume(atOpen);
+        caller.join(TimeUnit.SECONDS.toMillis(5));
+
+        assertThat(told).containsExactly("g1 true", "g2 true");
+    }
+
+    @Test
     void aSaveHeldForAPersonHoldsNoLaterOneBackAfterARestart() throws Exception {
         // Harm: every later save of an issue waits until a person has looked at an older one.
         final Fake store = new Fake();
