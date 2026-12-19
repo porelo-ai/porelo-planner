@@ -302,4 +302,30 @@ void main() {
     expect(block.panels.value.whereType<NeedsYouProjectItem>(), isEmpty);
     expect(secondReads(), hasLength(3), reason: 'a count of none clears the rows without a read');
   });
+
+  // Harm: "Open" on an issue of no story leads to a story the board does not hold, an empty page.
+  test('an issue of no story opens from Needs you as the issue alone, one of a story under its story', () async {
+    final source = _Source()
+      ..needs['second'] = [
+        {'issue': 'I9', 'story': 'I9', 'reason': 'NEEDS_REVIEW'},
+        {'issue': 'I8', 'story': 'S8', 'reason': 'NEEDS_REVIEW'},
+      ];
+    final client = FakePlanningClient([_listed(source)]);
+    final host = FakeBlockHost();
+    final block = BothBlocks(host, client: client);
+    addTearDown(() async {
+      block.dispose();
+      host.dispose();
+      client.dispose();
+      await source.close();
+    });
+    await pumpEventQueue();
+    final opened = <String?, String?>{};
+    for (final row in block.panels.value.whereType<NeedsYouProjectItem>()) {
+      row.open();
+      final place = PlansPlace.of(host.place!.place);
+      opened[place.issue] = place.story;
+    }
+    expect(opened, {'I9': '', 'I8': 'S8'});
+  });
 }

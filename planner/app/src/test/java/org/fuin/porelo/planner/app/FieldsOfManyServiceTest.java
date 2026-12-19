@@ -124,7 +124,7 @@ class FieldsOfManyServiceTest {
                         return current;
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store, records);
+        projects = TestProjects.of((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -139,8 +139,10 @@ class FieldsOfManyServiceTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
-        service = new FieldsOfManyService(projects, changes, CommandQueues.DIRECT, Problems.ITEMS);
+        changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
+        service =
+                new FieldsOfManyService(
+                        projects.tracker(), changes, CommandQueues.DIRECT, Problems.ITEMS);
     }
 
     @AfterEach
@@ -281,7 +283,7 @@ class FieldsOfManyServiceTest {
         // person is asked to resend a save the call answered SAVED.
         final ForgettingQueues queues = new ForgettingQueues();
         final FieldsOfManyService forgetting =
-                new FieldsOfManyService(projects, changes, queues, Problems.ITEMS);
+                new FieldsOfManyService(projects.tracker(), changes, queues, Problems.ITEMS);
         changedWrites = 1;
 
         final BatchSaved saved =
@@ -299,7 +301,7 @@ class FieldsOfManyServiceTest {
         // Harm: no held save left of a write that did not stand, or two of one call.
         final ForgettingQueues queues = new ForgettingQueues();
         final FieldsOfManyService forgetting =
-                new FieldsOfManyService(projects, changes, queues, Problems.ITEMS);
+                new FieldsOfManyService(projects.tracker(), changes, queues, Problems.ITEMS);
         changedWrites = 2;
 
         final Throwable refused =
@@ -321,7 +323,7 @@ class FieldsOfManyServiceTest {
         final ForgettingQueues queues = new ForgettingQueues();
         queues.busy = true;
         final FieldsOfManyService forgetting =
-                new FieldsOfManyService(projects, changes, queues, Problems.ITEMS);
+                new FieldsOfManyService(projects.tracker(), changes, queues, Problems.ITEMS);
         changedWrites = 1;
 
         final Throwable busy =

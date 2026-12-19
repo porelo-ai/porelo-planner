@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.core.work.Offered;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -116,7 +115,7 @@ class ChangesTest {
         // Harm: dropping a held save changes no item and keeps the revision, so every window kept
         // offering a save that no longer exists.
         final List<String> kept = new java.util.ArrayList<>(List.of("a held save"));
-        final Changes holding = new Changes(store, idle::incrementAndGet, null, board -> kept);
+        final Changes holding = new Changes(store, idle::incrementAndGet, board -> kept);
         final Changes.Subscription one = holding.subscribe();
         assertThat(one.firstFrame().held()).as("the held save at once").hasSize(1);
 
@@ -143,10 +142,7 @@ class ChangesTest {
                 };
         final Changes holding =
                 new Changes(
-                        moving,
-                        idle::incrementAndGet,
-                        null,
-                        board -> List.of(board.revision().value()));
+                        moving, idle::incrementAndGet, board -> List.of(board.revision().value()));
 
         final Changes.Frame frame = holding.subscribe().firstFrame();
 
@@ -214,7 +210,7 @@ class ChangesTest {
         // GitHub while the changes' own monitor is held, so no window opens or hears of a change.
         final WorkRunTest.Fixture f = new WorkRunTest.Fixture();
         final Offered offer = f.order().tasks().getFirst();
-        final Changes held = new Changes(f.store, idle::incrementAndGet, f.run);
+        final Changes held = new Changes(f.store, idle::incrementAndGet);
         final Changes.Subscription early = held.subscribe();
         final Board before = f.store.current;
         final java.util.concurrent.CountDownLatch saving =
@@ -239,7 +235,6 @@ class ChangesTest {
             assertThat(saving.await(5, java.util.concurrent.TimeUnit.SECONDS))
                     .as("the task's save is at GitHub")
                     .isTrue();
-            final Snapshot recorded = f.run.snapshot();
             f.store.current =
                     new Board(
                             new Revision("outside"),
@@ -261,9 +256,6 @@ class ChangesTest {
             assertThat(first.board().revision().value())
                     .as("a new subscription's first board, while the save is at GitHub")
                     .isEqualTo("outside");
-            assertThat(first.work())
-                    .as("the run as the record holds it while its save is in flight")
-                    .isEqualTo(recorded);
             assertThat(revision(early.next(NOW)))
                     .as("the poll's board, told while the save is at GitHub")
                     .isEqualTo("outside");
@@ -272,10 +264,25 @@ class ChangesTest {
             save.join(Duration.ofSeconds(5));
         }
         assertThat(save.isAlive()).as("the save ended").isFalse();
-        held.saved();
-        assertThat(early.nextFrame(NOW).map(frame -> frame.work().generation()))
-                .as("the save's own tell, with the work it wrote")
-                .contains(f.run.snapshot().generation());
+    }
+
+    @Test
+    void aTellThatBringsNoNewBoardIsHeardOnceAndBringsNoFrame() throws Exception {
+        // Harm: a run that changed without the board never reaches a window, or the tracker tells
+        // its board again for it.
+        final Changes.Subscription one = changes.subscribe();
+        assertThat(one.nextTold(NOW)).as("not told yet").isEqualTo(new Changes.Told(null, false));
+
+        changes.saved();
+        assertThat(one.nextTold(NOW)).isEqualTo(new Changes.Told(null, true));
+        assertThat(one.nextTold(NOW)).as("heard once").isEqualTo(new Changes.Told(null, false));
+
+        store.board = boardAt("r2");
+        changes.saved();
+        changes.saved();
+        final Changes.Told told = one.nextTold(NOW);
+        assertThat(told.frame()).as("the new board, kept by a later tell").isNotNull();
+        assertThat(told.frame().board().revision().value()).isEqualTo("r2");
     }
 
     @Test
@@ -503,34 +510,6 @@ class ChangesTest {
         assertThat(ended.map(Board::faults))
                 .as("the board once the wait ended")
                 .contains(List.of());
-    }
-
-    @Test
-    void workRulesEditedAtTheSameRevisionReachEachSubscriberOnce() throws Exception {
-        // Harm: the rules are no part of the board, so an edit of them alone reaches no window,
-        // which goes on offering starts by the rules the project had before.
-        final java.util.concurrent.atomic.AtomicReference<Work> rules =
-                new java.util.concurrent.atomic.AtomicReference<>(
-                        new Work(java.util.Map.of(), List.of()));
-        final Changes ruled =
-                new Changes(
-                        store,
-                        () -> {},
-                        new WorkRun(
-                                store,
-                                rules::get,
-                                new WorkRunSupport.Memory(),
-                                java.time.Clock.systemUTC()));
-        final Changes.Subscription one = ruled.subscribe();
-
-        rules.set(new Work(java.util.Map.of(), List.of("a rule at fault")));
-        ruled.poll();
-
-        assertThat(revision(one.next(NOW)))
-                .as("the same board, told for its rules")
-                .isEqualTo("r1");
-        ruled.poll();
-        assertThat(one.next(NOW)).as("told once").isEmpty();
     }
 
     private static String revision(final Optional<Board> board) {

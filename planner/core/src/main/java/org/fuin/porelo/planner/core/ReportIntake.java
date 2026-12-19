@@ -375,6 +375,20 @@ final class ReportIntake {
         return !run.halted() && refusal != null && BEFORE_WRITING.contains(refusal.name());
     }
 
+    /** The saves a run takes to save again, each once in its offers' order. */
+    static List<String> resavable(final Run run) {
+        if (run.pending() != null) {
+            return List.of();
+        }
+        return run.offers().stream()
+                .map(Offer::refusal)
+                .filter(Objects::nonNull)
+                .map(SaveFailure::group)
+                .filter(group -> kept(run, group) != null)
+                .distinct()
+                .toList();
+    }
+
     boolean resavable(final String group) {
         return record.latest().runs().values().stream()
                 .anyMatch(run -> run.pending() == null && kept(run, group) != null);

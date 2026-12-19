@@ -329,7 +329,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues",
                         "createStory",
-                        "StandingRuns.drop",
+                        "",
                         (rig, n) -> {
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();
                             story(idea.putObject("story"));
@@ -348,7 +348,7 @@ final class WritePaths {
                 path(
                         "createStory, from issues",
                         "createStory",
-                        "StandingRuns.drop",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             story(body.putObject("story"));
@@ -379,7 +379,7 @@ final class WritePaths {
                 path(
                         "createStory, with new issues left out of the answer",
                         "createStory",
-                        "StandingRuns.drop",
+                        "",
                         (rig, n) -> {
                             rig.tracker.leaveMadeOut();
                             final ObjectNode idea = WritePathRig.JSON.createObjectNode();
@@ -511,7 +511,7 @@ final class WritePaths {
                         }));
         all.add(
                 path(
-                        "resendSave, of a call",
+                        "resendSave",
                         "resendSave",
                         "",
                         (rig, n) -> {
@@ -520,8 +520,8 @@ final class WritePaths {
                         }));
         all.add(
                 path(
-                        "resendSave, of a run",
-                        "resendSave",
+                        "resaveWork",
+                        "resaveWork",
                         "ReportIntake.resave ReportIntake.keptUnder",
                         (rig, n) -> {
                             final String offer = started(rig, "Building", n);
@@ -534,7 +534,12 @@ final class WritePaths {
                                     null);
                             rig.tracker.gate(null);
                             final String save = rig.heldSaves().getFirst();
-                            return () -> rig.call("POST", "/saves/{id}/resend", List.of(save), "");
+                            return () ->
+                                    rig.call(
+                                            "POST",
+                                            "/stories/{id}/work/resave",
+                                            List.of(WritePathRig.story(storyOf(n))),
+                                            "{\"save\":\"" + save + "\"}");
                         }));
         all.add(
                 path(
@@ -952,7 +957,7 @@ final class WritePaths {
                 path(
                         "opening, nothing waits, and the first read",
                         "",
-                        "Projects.replace RunSaves.repair",
+                        "Projects.opened RunSaves.repair",
                         (rig, n) -> rig::giveAnew));
         all.add(
                 path(
@@ -1143,8 +1148,8 @@ final class WritePaths {
                         Set.of(),
                         null,
                         "No operation makes it: a board read past the tracker's lag after a window's"
-                                + " save held untold sends that save again once, as resendSave of"
-                                + " a call sends it, through the same runner; its counts are"
+                                + " save held untold sends that save again once, as resendSave"
+                                + " sends it, through the same runner; its counts are"
                                 + " that entry's. Keeping such a save written when the board shows it"
                                 + " is a write of the outbox alone, as a held save leaving on its own"
                                 + " is."));

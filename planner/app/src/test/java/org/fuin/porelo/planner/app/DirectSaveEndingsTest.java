@@ -22,7 +22,6 @@ import org.fuin.porelo.planner.store.DirectQueue;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Recheck;
-import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Workflow;
@@ -76,12 +75,7 @@ class DirectSaveEndingsTest {
                         states -> states.isEmpty() ? "Idea" : states.getFirst());
         store =
                 new LocalDirectoryStore(
-                        items,
-                        PrivateFiles.ofSystem(),
-                        project,
-                        () -> project,
-                        StageMetrics.NONE,
-                        CLOCK);
+                        items, PrivateFiles.ofSystem(), project, () -> project, CLOCK);
         issue =
                 store.createIssue(
                                 store.board().revision(),
@@ -89,13 +83,13 @@ class DirectSaveEndingsTest {
                         .id();
         saves = new DirectSaves("alpha", new DirectQueue(store), CLOCK, store::board);
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
-        final Projects projects = new Projects((name, repository, branch) -> store, records);
+        final Projects projects = TestProjects.of((name, repository, branch) -> store, records);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
-        service = new HeldSavesService(projects, changes, name -> saves);
+        service = new HeldSavesService(projects.tracker(), changes, name -> saves);
         GivenInTests.give(
                 projects, "alpha", "{\"repository\": \"git@example.org:example-org/engine.git\"}");
     }
@@ -108,11 +102,7 @@ class DirectSaveEndingsTest {
 
     private CommandGroup moving(final Board seen, final String state) {
         return CommandGroups.of(
-                new Writes(Map.of(issue, state), Map.of()),
-                Basis.of(seen),
-                Recheck.none(),
-                seen,
-                Map.of());
+                new Writes(Map.of(issue, state), Map.of()), Basis.of(seen), Recheck.none(), seen);
     }
 
     @Test

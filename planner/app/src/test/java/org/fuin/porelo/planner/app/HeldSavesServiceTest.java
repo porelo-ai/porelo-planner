@@ -17,7 +17,6 @@ import java.util.concurrent.TimeoutException;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.fuin.porelo.planner.app.answers.EditSaved;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
@@ -171,28 +170,13 @@ class HeldSavesServiceTest {
                     public java.util.Optional<CommandOutbox.Saved> written(final String group) {
                         return java.util.Optional.ofNullable(written.get(group));
                     }
-
-                    @Override
-                    public OwnerResave runs() {
-                        return new OwnerResave() {
-                            @Override
-                            public boolean resavable(final String group) {
-                                return false;
-                            }
-
-                            @Override
-                            public Board resave(final String group) {
-                                throw new AssertionError("a halted run's save is never resent");
-                            }
-                        };
-                    }
                 };
         records =
                 new WorkRecord(
                         Map.of("XDG_STATE_HOME", directory.toString()),
                         false,
                         Duration.ofSeconds(3));
-        projects = new Projects((project, repository, branch) -> store, records);
+        projects = TestProjects.of((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -209,13 +193,13 @@ class HeldSavesServiceTest {
                 });
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         scheduler,
                         Duration.ofHours(1),
                         project -> saves);
-        service = new HeldSavesService(projects, changes, project -> saves);
+        service = new HeldSavesService(projects.tracker(), changes, project -> saves);
     }
 
     @AfterEach
@@ -372,9 +356,9 @@ class HeldSavesServiceTest {
                 Map.of("save", ELSEWHERE, "repository", "porelo-store"));
         refused(
                 () -> service.resend("alpha", RUN),
-                "SaveOfRun",
+                "SaveSettledByMaker",
                 HttpStatus.CONFLICT,
-                "The save is a halted run's; the run's Stop or Start decides it.",
+                "Whoever made the save settles it; it is not sent again from here.",
                 Map.of("save", RUN));
         assertThat(resent).as("nothing resent").isEmpty();
         assertThat(dropped).as("nothing dropped").isEmpty();
@@ -508,14 +492,10 @@ class HeldSavesServiceTest {
                     public void drop(final String group) {
                         throw new AssertionError("no drop");
                     }
-
-                    @Override
-                    public OwnerResave runs() {
-                        throw new AssertionError("no run");
-                    }
                 };
         final org.fuin.porelo.planner.app.answers.SaveState state =
-                new HeldSavesService(projects, changes, project -> ending).state("alpha", QUEUED);
+                new HeldSavesService(projects.tracker(), changes, project -> ending)
+                        .state("alpha", QUEUED);
         assertThat(state.state())
                 .as("a save the worker kept written between the reads")
                 .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
@@ -563,13 +543,9 @@ class HeldSavesServiceTest {
                     public void drop(final String group) {
                         throw new AssertionError("no drop");
                     }
-
-                    @Override
-                    public OwnerResave runs() {
-                        throw new AssertionError("no run");
-                    }
                 };
-        final HeldSavesService asked = new HeldSavesService(projects, changes, project -> ending);
+        final HeldSavesService asked =
+                new HeldSavesService(projects.tracker(), changes, project -> ending);
 
         assertThat(asked.state("alpha", QUEUED).state())
                 .as("while the worker is on it")

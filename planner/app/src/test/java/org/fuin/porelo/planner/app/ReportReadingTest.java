@@ -172,7 +172,7 @@ class ReportReadingTest {
         // Harm: a retired project logged as a failed read and kept as failing for the planner's
         // life.
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (p, r, b) ->
                                 (PlanningStore)
                                         java.lang.reflect.Proxy.newProxyInstance(
@@ -181,7 +181,7 @@ class ReportReadingTest {
                                                 (proxy, method, args) -> null));
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         final TaskRecords records =

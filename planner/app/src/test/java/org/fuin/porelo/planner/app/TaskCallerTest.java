@@ -150,27 +150,28 @@ class TaskCallerTest {
                         return onGitHub ? Tracker.GITHUB : PlanningStore.super.tracker();
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = TestProjects.of((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
-                                        new StoreConfiguration().commandQueues(projects)),
-                                new HeldSavesController(projects, changes, projects::held),
+                                        new StoreConfiguration().commandQueues(projects.tracker())),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held),
                                 new EditsController(
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }
@@ -195,19 +196,23 @@ class TaskCallerTest {
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         final PlanningStore served = store;
         projects =
-                new Projects((project, repository, branch) -> served, records, new RunnerQueues());
+                TestProjects.of(
+                        (project, repository, branch) -> served, records, new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         final StoreConfiguration configuration = new StoreConfiguration();
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects, changes, configuration.commandQueues(projects)),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                        projects.tracker(),
+                                        changes,
+                                        configuration.commandQueues(projects.tracker())),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

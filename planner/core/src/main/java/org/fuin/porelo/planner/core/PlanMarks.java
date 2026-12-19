@@ -222,8 +222,16 @@ final class PlanMarks {
         return switch (queue.known(group)) {
             case CommandQueue.Known.Written _ -> true;
             case CommandQueue.Known.NeverTaken _ -> true;
+            case CommandQueue.Known.Waiting _ -> false;
             case CommandQueue.Known.Untold _ -> queue.letGo(group);
         };
+    }
+
+    /** Whether a group of a noted release still waits for its turn. */
+    boolean waits() {
+        return record.latest().markings().values().stream()
+                .flatMap(note -> note.groups().stream())
+                .anyMatch(group -> queue.known(group) instanceof CommandQueue.Known.Waiting);
     }
 
     /**
@@ -466,15 +474,7 @@ final class PlanMarks {
      */
     private @Nullable Board written(final String id, final Writes writes, final Board board) {
         final CommandGroup group =
-                RunCommands.group(
-                        id,
-                        false,
-                        writes,
-                        Basis.of(board),
-                        Recheck.none(),
-                        board,
-                        // A mark moves no issue, so it ends no building.
-                        java.util.Map.of());
+                RunCommands.group(id, false, writes, Basis.of(board), Recheck.none(), board);
         return switch (queue.submit(group)) {
             case CommandOutcome.Done done -> done.board();
             case CommandOutcome.Refused refused -> throw SaveOutcomes.passedOn(refused.cause());

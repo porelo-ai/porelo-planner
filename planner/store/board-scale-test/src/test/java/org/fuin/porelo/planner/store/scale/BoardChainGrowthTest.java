@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.app.AgentReadsController;
 import org.fuin.porelo.planner.app.BoardController;
 import org.fuin.porelo.planner.app.ChangesRegistry;
 import org.fuin.porelo.planner.app.Projects;
+import org.fuin.porelo.planner.app.ScaleProjects;
 import org.fuin.porelo.planner.app.answers.Outline;
 import org.fuin.porelo.planner.app.answers.StoryList;
 import org.fuin.porelo.planner.store.Board;
@@ -299,15 +300,15 @@ class BoardChainGrowthTest {
 
         Pages(final PlanningStore store) {
             this.store = store;
-            this.projects = new Projects((project, repository, branch) -> store);
+            this.projects = ScaleProjects.of(store);
             projects.put(PROJECT, "https://example.org/fake-org/repo-01.git", null);
             this.changes =
                     new ChangesRegistry(
-                            projects,
+                            projects.tracker(),
                             Duration.ofSeconds(30),
                             Executors.newSingleThreadScheduledExecutor());
-            this.board = new BoardController(projects, changes);
-            this.agents = new AgentReadsController(projects);
+            this.board = new BoardController(projects.tracker(), changes);
+            this.agents = new AgentReadsController(projects.tracker());
         }
 
         private static MockHttpServletRequest page() {

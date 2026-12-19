@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -97,10 +96,6 @@ class HeldSavesEndpointTest {
 
         private final List<String> dropped = new ArrayList<>();
 
-        private final List<String> resaved = new ArrayList<>();
-
-        private final Set<String> resavable = new HashSet<>();
-
         /** The groups whose drop the outbox refuses, as while it drains. */
         private final Set<String> undroppable = new HashSet<>();
 
@@ -132,24 +127,6 @@ class HeldSavesEndpointTest {
             }
             dropped.add(group);
             kept.removeIf(each -> each.id().equals(group));
-        }
-
-        @Override
-        public OwnerResave runs() {
-            return new OwnerResave() {
-                @Override
-                public boolean resavable(final String group) {
-                    return resavable.contains(group);
-                }
-
-                @Override
-                public Board resave(final String group) {
-                    resaved.add(group);
-                    kept.removeIf(each -> each.id().equals(group));
-                    current = board("r3");
-                    return current;
-                }
-            };
         }
     }
 
@@ -232,6 +209,21 @@ class HeldSavesEndpointTest {
                     }
 
                     @Override
+                    public java.util.Optional<Revision> held() {
+                        return boardFailure instanceof StoreException.Loading
+                                ? java.util.Optional.empty()
+                                : java.util.Optional.of(current.revision());
+                    }
+
+                    @Override
+                    public java.util.Optional<org.fuin.porelo.planner.store.ReadProgress>
+                            reading() {
+                        return boardFailure instanceof StoreException.Loading loading
+                                ? java.util.Optional.of(loading.progress())
+                                : java.util.Optional.empty();
+                    }
+
+                    @Override
                     public Board refresh() {
                         return current;
                     }
@@ -261,11 +253,11 @@ class HeldSavesEndpointTest {
                         return PlanningStore.super.writeAlone(command);
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         final HeldSavesOf held = project -> given;
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
@@ -273,11 +265,11 @@ class HeldSavesEndpointTest {
                         held);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 new EventsController(
                                         projects, changes, Duration.ofSeconds(1), new TaskHelds()),
-                                new HeldSavesController(projects, changes, held))
-                        .setControllerAdvice(new Problems(projects))
+                                new HeldSavesController(projects.tracker(), changes, held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }
@@ -303,6 +295,22 @@ class HeldSavesEndpointTest {
         final List<String> ids = new ArrayList<>();
         held.forEach(each -> ids.add(each.path("id").asText()));
         return ids;
+    }
+
+    @Test
+    void theHeldSavesAnswerBoardLoadingWhileNoBoardIsRead() throws Exception {
+        // Harm: a board still being read is shown as a fault of the planner's own files.
+        boardFailure =
+                new StoreException.Loading(
+                        "porelo-store",
+                        new org.fuin.porelo.planner.store.ReadProgress(
+                                READ, 3, 9, "porelo-store#3", "GitHub"));
+
+        mvc.perform(get("/projects/alpha/saves"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:BoardLoading"))
+                .andExpect(jsonPath("$.parameters.project").value("alpha"))
+                .andExpect(jsonPath("$.parameters.read").value(3));
     }
 
     @Test
@@ -610,7 +618,7 @@ class HeldSavesEndpointTest {
                 false,
                 null);
         final CommandRunner runner = new CommandRunner(outbox, store);
-        given = new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS);
+        given = new OutboxHeldSaves(outbox, runner);
         return runner;
     }
 
@@ -1107,17 +1115,16 @@ class HeldSavesEndpointTest {
     }
 
     @Test
-    void aRunsLineIsResentOnlyWhenItsNewestIsResavable() throws Exception {
-        // Harm: a halted run's newest save is resent around its run's Stop or Start.
+    void aLineItsMakerSettlesIsNeverResent() throws Exception {
+        // Harm: a save its maker still settles is sent again around it, and written twice.
         saves.kept.add(setting(OLDER, OWN, false, true, "MANUAL", Map.of(), 1));
         saves.kept.add(setting(NEWER, OWN, false, true, "MANUAL", Map.of(), 2));
-        saves.resavable.add(OLDER);
 
         mvc.perform(post("/projects/alpha/saves/" + OLDER + "/resend"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:SaveOfRun"))
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:SaveSettledByMaker"))
                 .andExpect(jsonPath("$.parameters.save").value(NEWER));
-        assertThat(saves.resaved).as("nothing saved again").isEmpty();
+        assertThat(saves.resent).as("nothing sent again").isEmpty();
     }
 
     @Test
@@ -1260,35 +1267,27 @@ class HeldSavesEndpointTest {
     }
 
     @Test
-    void aRunsGroupIsNotResent() throws Exception {
-        // Harm: a halted run's save written behind its halt, or a run's refused task end resent
-        // through the outbox instead of its run, which then never clears its refusal.
+    void aGroupItsMakerSettlesIsNotResent() throws Exception {
+        // Harm: a save sent again through the tracker that its maker saves again itself, so it is
+        // written twice or the maker never learns that it stands.
         saves.kept.add(refused(RUN, true));
-        final JsonNode halted = held(changes.subscribe("alpha").firstFrame());
-        assertThat(halted.path(0).path("byPlanner").asBoolean()).as("a run's group").isTrue();
-        assertThat(halted.path(0).path("resendable").asBoolean())
-                .as("a halted run's group is not offered to resend")
+        final JsonNode told = held(changes.subscribe("alpha").firstFrame());
+        assertThat(told.path(0).path("settledByMaker").asBoolean()).as("its maker's").isTrue();
+        assertThat(told.path(0).path("resendable").asBoolean())
+                .as("not offered to send again")
                 .isFalse();
 
         mvc.perform(post("/projects/alpha/saves/" + RUN + "/resend"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:SaveOfRun"))
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:SaveSettledByMaker"))
                 .andExpect(jsonPath("$.parameters.save").value(RUN));
-        assertThat(saves.resent).as("not resent through the runner").isEmpty();
-        assertThat(saves.resaved).as("not saved again by the halted run").isEmpty();
-
-        saves.resavable.add(RUN);
-        mvc.perform(post("/projects/alpha/saves/" + RUN + "/resend"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.revision").value("r3"));
-        assertThat(saves.resaved).as("saved again once, by its run").containsExactly(RUN);
-        assertThat(saves.resent).as("never through the runner").isEmpty();
+        assertThat(saves.resent).as("not sent again").isEmpty();
     }
 
     @Test
-    void aHaltedRunsGroupInTheOutboxAnswersSaveOfRun() throws Exception {
-        // Harm: a halted run's save the outbox keeps is offered to resend and written through the
-        // runner behind the run's halt, as if it were a window's.
+    void aSettledGroupInTheOutboxAnswersSaveSettledByMaker() throws Exception {
+        // Harm: a save of the outbox its maker settles is offered to send again and written as if
+        // it were a window's.
         final CommandOutbox outbox = outbox();
         outbox.open(ids -> current);
         final Command.Write move =
@@ -1302,16 +1301,18 @@ class HeldSavesEndpointTest {
         outbox.begin(move.id());
         outbox.refused(
                 move.id(), new StoreException.Unreachable("porelo-store", "timed out"), true, null);
-        given = new OutboxHeldSaves(outbox, new CommandRunner(outbox, store), HeldSaves.NO_RUNS);
+        given = new OutboxHeldSaves(outbox, new CommandRunner(outbox, store));
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
         assertThat(ids(shown)).as("the run's group").containsExactly(RUN);
-        assertThat(shown.path(0).path("byPlanner").asBoolean()).as("told as a run's").isTrue();
+        assertThat(shown.path(0).path("settledByMaker").asBoolean())
+                .as("told as its maker's")
+                .isTrue();
         assertThat(shown.path(0).path("resendable").asBoolean()).as("not resendable").isFalse();
 
         mvc.perform(post("/projects/alpha/saves/" + RUN + "/resend"))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.type").value("urn:porelo-planner:SaveOfRun"))
+                .andExpect(jsonPath("$.type").value("urn:porelo-planner:SaveSettledByMaker"))
                 .andExpect(jsonPath("$.parameters.save").value(RUN));
         assertThat(outbox.pending())
                 .as("kept for the run's Stop or Start")

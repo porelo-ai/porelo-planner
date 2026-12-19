@@ -634,10 +634,14 @@ class PlanningPassOver {
 class StoryWorkStatus {
   /// Reads the fields reported by the daemon.
   StoryWorkStatus.from(Map<String, dynamic> map)
-    : work = map['work'] is Map<String, dynamic> ? StoryRun.from(map['work'] as Map<String, dynamic>) : null;
+    : work = map['work'] is Map<String, dynamic> ? StoryRun.from(map['work'] as Map<String, dynamic>) : null,
+      resavable = List.unmodifiable(readStrings(map['resavable']));
 
   /// The work record returned by the daemon.
   final StoryRun? work;
+
+  /// The held saves the run saves again when the person asks.
+  final List<String> resavable;
 
   /// The first recorded outcome requiring attention, if any.
   WorkEnded? get ended => work?.ended;

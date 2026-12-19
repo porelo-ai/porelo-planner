@@ -152,10 +152,10 @@ class WindowCommandsTest {
                         return new NewIssue.Added("CD03", made);
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         // A queue that writes on the call keeps how each group ended, as the app's does for a store
@@ -184,12 +184,12 @@ class WindowCommandsTest {
                 };
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 new HeldSavesController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
                                         project -> java.util.Objects.requireNonNull(ends)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

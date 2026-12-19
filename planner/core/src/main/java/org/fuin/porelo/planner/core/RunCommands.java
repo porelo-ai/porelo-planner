@@ -11,7 +11,7 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Writes;
 
-/** Builds the command group one save of a run, a correction or a reading choice writes. */
+/** Builds the command group of one save whose commands all carry the versions it was judged on. */
 final class RunCommands {
 
     private RunCommands() {}
@@ -23,7 +23,7 @@ final class RunCommands {
      * checks its own item, which the commands before it never change.
      *
      * @param id the group's id, which the run's pending mark names too
-     * @param settles whether a run saves the group, so the outbox leaves its settling to the run
+     * @param settles whether its maker settles the group, so the outbox leaves that to the maker
      *     and never sends it again for the owner account
      * @param writes the writes, not none
      * @param basis the versions the save was judged on
@@ -38,8 +38,7 @@ final class RunCommands {
             final Writes writes,
             final Basis basis,
             final Recheck recheck,
-            final Board board,
-            final java.util.Map<String, Set<String>> ends) {
+            final Board board) {
         final Set<String> order = new LinkedHashSet<>();
         order.addAll(writes.issues().keySet());
         order.addAll(writes.workers().keySet());
@@ -58,7 +57,7 @@ final class RunCommands {
                             basis,
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
-        commands.addAll(FreedBlockers.of(board, writes, id, commands.size(), ends));
+        commands.addAll(FreedBlockers.of(board, writes, id, commands.size()));
         return new CommandGroup(id, commands, settles);
     }
 }

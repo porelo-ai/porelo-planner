@@ -18,6 +18,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.HandlerMapping;
@@ -29,6 +30,9 @@ import org.springframework.web.servlet.HandlerMapping;
  * core's, a body nobody can read and a fault nobody foresaw.
  */
 public abstract class RefusalAnswers {
+
+    /** Marks a request of which a group is written, or may be. */
+    private static final String WROTE = RefusalAnswers.class.getName() + ".wrote";
 
     /** The prefix of every problem type; the window reads the name after it. */
     static final String TYPE = "urn:porelo-planner:";
@@ -109,13 +113,41 @@ public abstract class RefusalAnswers {
         return refused(WorkRefusal.invalidSettings());
     }
 
+    /** Notes on the request this thread serves that a group of it is written, or may be. */
+    static void wrote() {
+        final @Nullable RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes != null) {
+            attributes.setAttribute(WROTE, true, RequestAttributes.SCOPE_REQUEST);
+        }
+    }
+
+    /**
+     * A refusal as its whole call stands: one that says nothing was saved is told otherwise where
+     * an earlier group of the same call is written, or may be.
+     *
+     * @param refusal the refusal
+     * @return the refusal to answer
+     */
+    private static WorkRefusal whole(final WorkRefusal refusal) {
+        final @Nullable RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (!Boolean.TRUE.equals(refusal.parameters().get("nothingSaved"))
+                || attributes == null
+                || attributes.getAttribute(WROTE, RequestAttributes.SCOPE_REQUEST) == null) {
+            return refusal;
+        }
+        return WorkRefusal.savesUnavailable(
+                String.valueOf(refusal.parameters().get("project")),
+                String.valueOf(refusal.parameters().get("reason")),
+                false);
+    }
+
     /**
      * Answers a core refusal with its typed parameters, including the reason Porelo gives for an
      * installation it cannot read, whose words pass through without replacement.
      */
     @ExceptionHandler(WorkRefusal.class)
     public ResponseEntity<ProblemDetail> refused(final WorkRefusal refusal) {
-        return refused(Refusal.work(refusal));
+        return refused(Refusal.work(whole(refusal)));
     }
 
     /**

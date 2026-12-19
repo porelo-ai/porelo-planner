@@ -1348,7 +1348,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           'tries': [
             {'at': DateTime.now().toUtc().toIso8601String(), 'result': 'HELD', 'reason': reason},
           ],
-          'byPlanner': false,
+          'settledByMaker': false,
           'earlier': false,
           'resendable': true,
           'commands': [
@@ -2078,6 +2078,30 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       endTask(project, story, task['task'] as String, task['containerId'] as String? ?? '');
     }
     return StoryWorkStatus.from({'work': answer['work']});
+  }
+
+  /// Takes the held save [save], which the story's `resavable` names, off the list as its run saved it again; any other
+  /// is refused as SaveOfRun.
+  @override
+  Future<StoryWorkStatus> resaveWork(String project, String story, String save) async {
+    final current = board(project);
+    final stories = (current['stories'] as List).cast<Map<String, dynamic>>();
+    final named = stories.where((each) => each['id'] == story).firstOrNull;
+    final saves = (named?['resavable'] as List? ?? const []).cast<String>();
+    if (!saves.contains(save)) throw mockRefusal('SaveOfRun', {'save': save});
+    _held.remove(save);
+    final left = [
+      for (final each in saves)
+        if (each != save) each,
+    ];
+    boards[project] = {
+      ..._withoutHeld(current, save),
+      'stories': [
+        for (final each in stories) each['id'] == story ? {...each, 'resavable': left} : each,
+      ],
+    };
+    _announce(project);
+    return StoryWorkStatus.from({'work': named?['work'], 'resavable': left});
   }
 
   /// Ends [task] of a stopped run in its [container], as the planner ends it through Porelo; does nothing here. A

@@ -102,6 +102,18 @@ public final class StoryState {
     }
 
     /**
+     * Whether a move ends an issue's building: it leaves F for a later open state, up to R.
+     *
+     * @param from the state the issue stands in
+     * @param to the state it is moved into
+     * @return whether its building ends with the move
+     */
+    public boolean endsBuilding(final String from, final String to) {
+        final int at = states.indexOf(to);
+        return from.equals(building()) && at > backlog + 1 && at <= review && !closed.contains(to);
+    }
+
+    /**
      * @return R, the state a story waits in for the person's review
      */
     public String review() {

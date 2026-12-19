@@ -343,18 +343,20 @@ paths:
         Streams the project's board as Server-Sent Events: event `board`, its `id` the board's revision and its
         `data` one `Board` object, first on each connection as implicit frame 0. Each later changed answer is event
         `change`, its `id` the new revision and its `data` one `BoardDelta`, taken against the last answer sent on
-        this connection. Saves, polls and `refresh` publish the current board and work snapshot. An identical answer
+        this connection. Saves, polls and `refresh` publish the current board. An identical answer
         sends no event.
         A comment line `: keep-alive` comes every 15 s while nothing changes; a reader that falls behind gets one
         delta covering every skipped frame. Only sent board changes count as a `change`'s frames; work events, saves
         events, load events and comments do not count.
         Event `work`, its `id` the board's revision and its `data` one `WorkFrame`, tells the runs beside the board:
-        each story's recorded run, each issue's work, the running plan and this computer's installation. It is made from
-        the same read as the board's frame and comes after it, with frames of its own. The first follows the first
+        each story's recorded run, each issue's work, the running plan, this computer's installation and `rules`, a
+        digest of the work rules. It has frames of its own, and the event of the board may come before the `work` that
+        shows a run's answer to the same save. The first follows the first
         `board` on each connection and carries every story with a run and every issue with work; a later one carries
-        only what changed. A change of a run alone sends `work` and no `change`. A `board` or `change` that moved the
-        revision is always followed by a `work` that names the new revision, also when no run changed, which then
-        carries no stories or issues; so a reader joins the work it holds to its board only while both name one
+        only what changed. A change of a run alone, or of the work rules, sends `work` and no `change`. After each
+        event that names a new board revision, an event `work` that names the same revision follows, also when no run
+        changed and when the work record cannot be read; with no run changed it
+        carries no stories or issues. So a reader joins the work it holds to its board only while both name one
         revision, and until then shows the work as that of an older board. A `board` sent whole again at the revision
         held leaves the work held as it is. While the work record cannot be read, `work` carries `unavailable` with the
         reason instead, and the board's events go on. A read that ends with `work` alone is told by `load` `{"state":
@@ -413,7 +415,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -451,7 +453,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -490,7 +492,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -590,7 +592,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
     post:
@@ -604,14 +606,13 @@ paths:
         discussion's reported idea is saved; it changes no item that stands, so its `seen` may be empty and is not checked.
         The idea is checked against the idea format before
         anything is saved, and a malformed idea makes nothing (IdeaRefused). A save that stops after a part of it
-        stands answers PartlySaved, naming the repositories that hold their part; a run whose story is gone is dropped
-        first, so the new story never takes it over. A StoryFromIssuesRequest makes a story over issues that stand on
+        stands answers PartlySaved, naming the repositories that hold their part. A StoryFromIssuesRequest makes a story over issues that stand on
         the board: each must be an open issue of the workflow and no sub-issue of another issue, and is refused
         otherwise, each refused id named in the IdeaRefused answer; a story priority below the highest priority of those
         open issues is refused the same way, as a fault on `story.priority` naming the issue. An issue another story holds leaves that story in
         the same save, as setStoryIssues moves it, and the story it leaves stays, if need be without issues, while an
         issue another story holds only under Also needs in its body is refused, since this call never changes that body;
-        work at an issue goes on with it: the run that started on it keeps it, as setStoryIssues says. The issues
+        work at the issue refuses nothing, as setStoryIssues says. The issues
         become the story's issues in the order named and keep their own fields, and the story's state follows theirs. Every issue named is a target: it is checked against the version `seen` holds
         for it, read again from the tracker where the store keeps one, before anything is written; an issue changed
         since is ItemChanged, one without a version BasisIncomplete, and one hung under another parent there is
@@ -623,9 +624,7 @@ paths:
         person within a day and holding no issue but those named, is taken, never made twice, an issue it already
         holds is not linked again, and it keeps the priority it holds. A story a person made, or one another request
         made, is never taken. A store that makes no story from issues that stand answers NotOffered before the body
-        is checked. A run whose story is gone is dropped before the new story is written, so the new story never
-        takes it over; a gone story's run with a task still at work refuses the call
-        (WorkRunning). A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
+        is checked. A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
         65536 bytes. The changes stream announces the new board as it does after any
         save.
       tags: [tracker]
@@ -673,8 +672,8 @@ paths:
       summary: Read one story
       description: >-
         Answers one story with its issues and its description. An id two stories share answers NoSuchStory, since
-        no one story is meant. The id of an issue of no story whose run a released plan works answers the story of
-        that one issue the run is worked under, with the issue's title.
+        no one story is meant. The id of an issue answers NoSuchStory, whatever works it; `getStoryWork` answers a run
+        of an issue of no story, and `getIssue` the issue.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [tracker]
@@ -696,7 +695,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -709,8 +708,7 @@ paths:
       x-mcp: true
       summary: List a story's issues
       description: >-
-        Answers exactly the issues of one story; for the id of an issue of no story whose run a released plan works,
-        that one issue.
+        Answers exactly the issues of one story.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [tracker]
@@ -732,7 +730,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
     put:
@@ -750,10 +748,8 @@ paths:
         story holds only under Also needs in its body is refused, since this call never changes that body. A
         list is refused (EditNotAllowed) for a story the board
         shows only in part, since a list written whole would drop the issue not shown, and a list that hangs in or
-        takes out an issue a warning holds back; one kept in the list may be reordered. An issue a started task works,
-        or one of its sub-issues, may be taken out or hung into another story: the run that started on it keeps it, and
-        its results and the stages after them are written to the issue wherever it stands. An offer of that run not
-        started yet, on an issue it never worked, is no longer its to start. On GitHub an issue becomes the story's
+        takes out an issue a warning holds back; one kept in the list may be reordered. Work at an issue refuses
+        nothing: it may be taken out or hung into another story all the same. On GitHub an issue becomes the story's
         sub-issue,
         and one the story's body names under Also needs keeps its place after the sub-issues and is not taken out by
         this call. An issue hung in that has a higher priority than the story's raises the story to it in the same save,
@@ -1192,7 +1188,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -1244,8 +1240,8 @@ paths:
       description: >-
         Writes the issue's worker into its head, checked against the version `seen` holds for the issue, saved as a
         move is saved, under the person's own account. A worker equal to the issue's is saved as
-        nothing. A sub-issue takes its parent's worker and is refused one of its own; an issue a task of a running work
-        owns, itself or through one of its sub-issues, is refused, as a move of it is. An issue a person works is
+        nothing. A sub-issue takes its parent's worker and is refused one of its own. Whether work goes on at the issue
+        refuses nothing: the planner reads the change and has the run ask the person. An issue a person works is
         refused an agent while it or one of its sub-issues stands in a working state, which no task entered.
       tags: [tracker]
       requestBody:
@@ -1276,7 +1272,7 @@ paths:
         '502':
           $ref: '#/components/responses/SaveRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -1296,7 +1292,7 @@ paths:
         the story to it in the same save, and the answer's versions include the story; a story the planner cannot set,
         such as one the board holds back, refuses the issue's priority instead (MoveNotAllowed). Values equal to the
         issue's save nothing and answer the current revision. The JSON body is at most 65536 bytes. The changes stream announces
-        the new board as it does after any save. A task at work on the issue never refuses the edit.
+        the new board as it does after any save. Work at the issue refuses nothing.
       tags: [tracker]
       requestBody:
         required: true
@@ -1540,7 +1536,7 @@ paths:
         '502':
           $ref: '#/components/responses/SaveRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -1559,9 +1555,8 @@ paths:
         the last work leads to, or closed after the batch, and takes its issues and sub-issues that stood in Review
         on the board before the batch, and only those no earlier story move of the batch took, to the completed state
         with it; a working state is entered only by work, except by an issue a person works (worker
-        MANUAL), which a person moves into and through the working states by hand, and by an issue an agent works
-        while no run in this planner's record works it or a story holding it, whose work then reads noRunHere as work
-        started elsewhere; a story enters one only by its work. The body carries the digest of
+        MANUAL), which a person moves into and through the working states by hand, and by an issue an agent works;
+        a story enters one only by its work. The body carries the digest of
         the batch's preview: before the batch is queued, the preview is computed again, and a
         batch whose preview answers another digest is refused (PreviewChanged), so a confirmation counts only for the
         batch and the repository the person was shown. The digest is judged against the board as previewed
@@ -1616,7 +1611,7 @@ paths:
         '501':
           $ref: '#/components/responses/NotOffered'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
 
   /projects/{project}/moves/preview:
     parameters:
@@ -1668,7 +1663,7 @@ paths:
         '501':
           $ref: '#/components/responses/NotOffered'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -1726,7 +1721,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -1785,7 +1780,7 @@ paths:
         '502':
           $ref: '#/components/responses/SaveRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -1840,7 +1835,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
     post:
@@ -1854,7 +1849,6 @@ paths:
         lacks is refused with StateNotAllowed (422) before anything is created, and is never repeated. For a GitHub
         store, the requested state and fields are written in the create's single save, with one revision, and the
         state is checked as a move is before anything is created: a closed state is refused with StateNotAllowed
-        (422), a working state while a run in this planner's record works the issue's story with EnteredOnlyByWork
         (422), and other move checks answer 422 with the
         move's refusal, never PartlySaved; the item parameter is empty because no issue exists yet. A store without
         creation in a state keeps the create followed by a move, whose failure is PartlySaved. The JSON body is at
@@ -1982,7 +1976,7 @@ paths:
         and is answered the board read from the directory now kept. A write the old store took before the swap ends
         first; one based on the old store's board that reaches the store after it is refused as Busy, as a save
         that lost to another, and the window reads the board again. A choice that cannot be written to the
-        planner's state directory is refused as WorkRecordUnavailable, and the project stays as it was. When the
+        planner's state directory is refused as SavesUnavailable, and the project stays as it was. When the
         directory kept is taken but the project's reads stay refused, as for a default directory outside the rule
         an ItemsDirectory follows, the choice is kept and the call answers ItemsDirectoryRefused with 409.
       tags: [tracker]
@@ -2012,7 +2006,7 @@ paths:
         '501':
           $ref: '#/components/responses/NotOffered'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
 
   /projects/{project}/saves:
     parameters:
@@ -2031,11 +2025,11 @@ paths:
         written make is a state, worker, priority, size or estimate that board already holds, or an issue's
         state the issue has passed in the workflow's order after it changed since the group was judged, so a
         move back the person saved is never taken as passed; a group folded into a line leaves only with
-        every group of its line. A run's group, one kept from another source, and one with a comment, a reason,
+        every group of its line. A group its maker settles, one kept from another source, and one with a comment, a reason,
         a new item, a text or any other change still open never leave on their own. The lines are told against
         the board the planner holds, as the changes stream's frames are, and the stream tells each change of the
         list as event `saves`. Before the planner holds a board of the project, the read answers
-        WorkRecordUnavailable (503) and starts no read of the board.
+        BoardLoading (503) and starts no read of the board.
       tags: [tracker]
       responses:
         '200':
@@ -2053,7 +2047,7 @@ paths:
         '404':
           $ref: '#/components/responses/NoSuchProject'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
 
   /projects/{project}/saves/{save}/resend:
     parameters:
@@ -2067,16 +2061,13 @@ paths:
         Sends a group of `GET /projects/{project}/saves` that is `resendable` again; a text refused as not savable for its
         own words is refused again as `NotSavable` and stays held to be dropped. A window's save turns back to queued
         and runs again, judged on the versions it was judged on when first sent, never on the board as it stands
-        now; its commands already written are not written again. A run's group, whose task end was refused before
-        it wrote and whose run is not halted, is saved again by its run: the run lands the event it kept against
-        the board as it stands now, once only however often it is sent, as a repeated report is. Either is
+        now; its commands already written are not written again. It is
         answered as a move: the revision once the group is written, and the group then leaves `GET /projects/{project}/saves`; refused
-        again, it stays there with the new reason, and the refusal is answered. While a save in flight, a stage
-        result's among them, writes one of the group's items, the resend waits until that save ends and then sends
+        again, it stays there with the new reason, and the refusal is answered. While a save in flight writes one of the group's items, the resend waits until that save ends and then sends
         the group; when that save still flies after the wait, the group stays held and the resend is answered as Busy.
         Takes no body. A group that is not
-        refused or held, because it runs or another window resent it, is refused as SaveNotHeld; a halted run's
-        group as SaveOfRun, since the run's own Stop or Start decides it; a group kept from another repository or
+        refused or held, because it runs or another window resent it, is refused as SaveNotHeld; a group
+        its maker settles (`settledByMaker`) as SaveSettledByMaker; a group kept from another repository or
         branch as SaveFromElsewhere, naming that source, since it was never judged against this one. Of a line of
         folded saves, named by any of its `saves`, the newest group is sent, once; once it is written, the others
         of the line are dropped, since they would write the same. A save the planner dropped on its own because the
@@ -2106,7 +2097,7 @@ paths:
         '502':
           $ref: '#/components/responses/SaveRefused'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -2154,7 +2145,7 @@ paths:
       x-mcp: false a held save is the person's to drop
       summary: Drop a held save
       description: >-
-        Removes a group of `GET /projects/{project}/saves` from the outbox, a halted run's and one kept from another source
+        Removes a group of `GET /projects/{project}/saves` from the outbox, one its maker settles and one kept from another source
         among them, writing nothing to the store; what its commands wrote before they were held stays written. The
         planner's log names the group's id and its commands' targets. Beside this call only the planner itself
         removes a held group, a window's whose every change the board already holds, as `GET /projects/{project}/saves` says; a save it
@@ -2175,7 +2166,7 @@ paths:
         '409':
           $ref: '#/components/responses/SaveConflict'
         '503':
-          $ref: '#/components/responses/RecordUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
 
   /projects/{project}/tasks/{task}/events:
     parameters:
@@ -2359,6 +2350,54 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/stories/{story}/work/resave:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Story'
+    post:
+      operationId: resaveWork
+      x-mcp: false a run's held save is the person's to have saved again
+      summary: Save a task's refused end again
+      description: >-
+        Has the run save the task's end again that the store refused before it wrote, against the board as it stands
+        now; once only, however often it is sent. The run notes the new save before it sends it, and once the end is
+        saved, or refused again under the new save, the save named leaves `GET /projects/{project}/saves`. Refused as
+        SaveOfRun when the run is halted or keeps no such save. `resavable` names the saves this call takes.
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResaveRequest'
+      responses:
+        '200':
+          description: The end is saved, and the work as it stands after it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoryWorkReply'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoSuchWork'
+        '409':
+          $ref: '#/components/responses/RunConflict'
+        '422':
+          $ref: '#/components/responses/MoveRefused'
+        '501':
+          $ref: '#/components/responses/NotOffered'
+        '502':
+          $ref: '#/components/responses/SaveRefused'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
   /projects/{project}/issues/{issue}/reading:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2489,7 +2528,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -2528,7 +2567,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -2581,7 +2620,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -2666,7 +2705,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -2724,7 +2763,7 @@ paths:
         '502':
           $ref: '#/components/responses/StoreRefused'
         '503':
-          $ref: '#/components/responses/BoardLoadingOrUnavailable'
+          $ref: '#/components/responses/TrackerUnavailable'
         '504':
           $ref: '#/components/responses/Unreachable'
 
@@ -3680,8 +3719,8 @@ components:
       description: >-
         ItemChanged(changed[],items[]), BasisIncomplete(missing[]), PreviewChanged for the `move` of a stop,
         WorkRunning(story,tasks[]), ReadingNotStopped(issue), ReadingRoundChanged(issue,rounds), ReworkNeedsFindings(issue),
-        TaskEventConflict(task,event,reason) or RunChanged(story,reason). Subjects are checked before echoing. On a
-        local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
+        TaskEventConflict(task,event,reason), RunChanged(story,reason) or, from `resaveWork`, SaveOfRun(save).
+        Subjects are checked before echoing. On a local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
         default directory, can no longer be used, as that response says.
       content:
         application/problem+json:
@@ -3737,7 +3776,8 @@ components:
         planner cannot build now, as durations when Porelo does not answer. The record reason says why in words: fixed
         words and, where a directory or file was refused, that path named relative to the home directory (~/...)
         or to the state directory ($XDG_STATE_HOME/...), never as an absolute path, and
-        never the record's content. A task's call may answer VerifierBusy instead, as that response says.
+        never the record's content. A call that saves to the tracker may answer SavesUnavailable(project,reason,
+        nothingSaved), as the response TrackerUnavailable says. A task's call may answer VerifierBusy instead, as that response says.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
         `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
@@ -4226,9 +4266,8 @@ components:
               reason: The warning no longer stands on it.
     MoveRefused:
       description: >-
-        A move is refused: its state is entered only by work and the item is a story, or an issue an agent works
-        while a run in this planner's record works it or a story holding it (EnteredOnlyByWork), is no waiting or
-        closed state
+        A move is refused: its state is entered only by work and the item is a story (EnteredOnlyByWork), is no
+        waiting or closed state
         (StateNotAllowed), or the move is not allowed (MoveNotAllowed): it names no item or one twice, closes a parent
         over an open sub-issue, completes a story while an issue of it stands neither in Review nor closed (its reason
         naming each such issue with its state), a story's priority is set below the highest of its open issues
@@ -4245,10 +4284,9 @@ components:
                 type: urn:porelo-planner:EnteredOnlyByWork
                 title: EnteredOnlyByWork
                 status: 422
-                detail: >-
-                  Building is entered only by its work while a run of this planner works the issue or its story.
+                detail: Building is entered only by its work.
                 parameters:
-                  item: PL1
+                  item: ST7
                   to: Building
             StateNotAllowed:
               value:
@@ -4330,8 +4368,7 @@ components:
         a local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or
         its default directory, can no longer be used, as that response says. A new issue also refuses a line of its
         title or mustBeTrue that names who asked for it while the body does not carry `confirm: true`
-        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says). A call that sets who works an
-        issue also answers WorkRunning, naming the story, while a started task owns the issue.
+        (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says).
         A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
         is written.
       content:
@@ -4368,20 +4405,11 @@ components:
                   item: new
                   warnings:
                     - 'title line 1: Retry asked for by a reviewer'
-            WorkRunning:
-              value:
-                type: urn:porelo-planner:WorkRunning
-                title: WorkRunning
-                status: 409
-                detail: The story already has active work.
-                parameters:
-                  story: ST7
     EditConflict:
       description: >-
         A target of the write changed since the version `seen` holds for it, on the tracker too where the store keeps
         one (ItemChanged, naming each such target and answering it as it stands, or gone), `seen` holds no version for a
-        target (BasisIncomplete, naming each), or, for a new story, a run whose story is gone still has a task at work
-        (WorkRunning, naming the story), or an issue a new story would take belongs to another story (IssueInStory,
+        target (BasisIncomplete, naming each), or, for a new story, an issue a new story would take belongs to another story (IssueInStory,
         naming the issue, the story holding it - by its id on the board, by its tracker reference when the board does
         not hold it, or empty when neither is known - and the field of the request that named the issue). On a local
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
@@ -4424,14 +4452,6 @@ components:
                   item: PL3
                   warnings:
                     - 'Plan line 1: Built at the request of a reviewer.'
-            WorkRunning:
-              value:
-                type: urn:porelo-planner:WorkRunning
-                title: WorkRunning
-                status: 409
-                detail: The story already has active work.
-                parameters:
-                  story: ST7
             IssueInStory:
               value:
                 type: urn:porelo-planner:IssueInStory
@@ -4449,8 +4469,7 @@ components:
         priority, story, confirm or labels, a name outside the topic labels among them), or the store cannot write it in its repository, such as a repository whose
         issues give no prefix (field empty) or a body longer than GitHub takes (field mustBeTrue, final: the same
         text is refused again). A GitHub create's initial placement is refused before creation with
-        StateNotAllowed for an unknown or closed state, EnteredOnlyByWork for an agent's issue entering a working
-        state while a run in this planner's record works its story, or
+        StateNotAllowed for an unknown or closed state, or
         MoveNotAllowed for another move refusal; item is empty. A state the workflow lacks is refused with
         StateNotAllowed on every store before anything is created. What was sent is never repeated, but for a line
         of the title or mustBeTrue that carries a date, refused before anything is created (TextDated, item `new`,
@@ -4891,6 +4910,8 @@ components:
         does not send that save again, and the held saves view does not offer it while it waits. In
         applyBoardChange's results it is that item's refusal, with the same parameters. Without `until`, Busy asks
         the caller to try again.
+        SavesUnavailable(project,reason,nothingSaved) when the tracker's own files cannot be read or written, as the
+        response TrackerUnavailable says.
         While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
         VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
         `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
@@ -4946,6 +4967,40 @@ components:
               total: 2322
               since: '2026-11-30T08:54:00Z'
               from: GitHub
+    TrackerUnavailable:
+      description: >-
+        BoardLoading(project,read,total,since,from), with a Retry-After header in seconds, while the planner reads the
+        project's board whole and holds none to answer from, as the response BoardLoading says; Busy(repository); or
+        SavesUnavailable(project,reason,nothingSaved) when the tracker's own files, its queue of saves, the keys of the
+        calls or the choice of directory, cannot be read or written. The reason says why in words: fixed words and,
+        where a directory or file was refused, that path named relative to the home directory (~/...) or to the state
+        directory ($XDG_STATE_HOME/...), never as an absolute path. `nothingSaved` true: nothing of the call was
+        written to the tracker nor will be, and its `requestKey` is free, so the same call may be sent again with the
+        same key; a read answers true. False: it may stand or still be written; the caller asks `getSave` by the key,
+        or reads the items, before it sends anything again, and the same key never writes it twice.
+        A task's call may answer VerifierBusy instead, as that response says.
+        While the Porelo-Vault the planner takes the forge token from is locked, a call that needs the tracker answers
+        VaultLocked(project,retryAfter) instead, with the same seconds in its Retry-After header and in
+        `parameters.retryAfter`; a read the board held in memory can answer is answered from it.
+      headers:
+        Retry-After:
+          description: The seconds to wait before asking again, sent with BoardLoading and VaultLocked.
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/TrackerProblem'
+          example:
+            type: urn:porelo-planner:SavesUnavailable
+            title: SavesUnavailable
+            status: 503
+            detail: The outbox has no room for this save.
+            parameters:
+              project: example
+              reason: The outbox has no room for this save.
+              nothingSaved: true
     BoardLoadingOrUnavailable:
       description: >-
         BoardLoading(project,read,total,since,from), with a Retry-After header in seconds, while the planner reads the
@@ -5059,12 +5114,10 @@ components:
     SaveConflict:
       description: >-
         The group is not refused or held, because it runs or another window resent it (SaveNotHeld); on a resend, the
-        group is a halted run's (SaveOfRun) or kept from another repository or branch (SaveFromElsewhere, naming
+        group is one its maker settles (SaveSettledByMaker) or kept from another repository or branch (SaveFromElsewhere, naming
         that repository and, when there is one, its branch), or a target changed since the version the group was
         judged on (ItemChanged, naming each such target and answering it as it stands, or gone), or the group kept
-        no version for a target (BasisIncomplete, naming each), or a run's save is refused because the run dropped
-        its event while the resend waited (RunChanged, naming the story and why) or keeps none under this group any
-        more (SaveOfRun). SaveNotHeld, SaveOfRun and SaveFromElsewhere name
+        no version for a target (BasisIncomplete, naming each). SaveNotHeld, SaveSettledByMaker and SaveFromElsewhere name
         the group as `save`.
       content:
         application/problem+json:
@@ -5079,12 +5132,12 @@ components:
                 detail: The save is not held; it runs or was sent again.
                 parameters:
                   save: 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c
-            SaveOfRun:
+            SaveSettledByMaker:
               value:
-                type: urn:porelo-planner:SaveOfRun
-                title: SaveOfRun
+                type: urn:porelo-planner:SaveSettledByMaker
+                title: SaveSettledByMaker
                 status: 409
-                detail: The save is a halted run's; the run's Stop or Start decides it.
+                detail: Whoever made the save settles it; it is not sent again from here.
                 parameters:
                   save: 3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c
             SaveFromElsewhere:
@@ -5108,16 +5161,6 @@ components:
                   items:
                     - id: PL3
                       gone: true
-            RunChanged:
-              value:
-                type: urn:porelo-planner:RunChanged
-                title: RunChanged
-                status: 409
-                detail: The run keeps no refused event.
-                parameters:
-                  story: ST7
-                  reason: The run keeps no refused event.
-
   schemas:
     Name:
       description: The name of a project or a repository.
@@ -5816,12 +5859,12 @@ components:
         One save the outbox keeps for the person, a group of commands not written whole: refused by the store before
         it wrote, or held after a command that may stand in part. Every group can be dropped; one that is
         `resendable` can also be resent. Groups each of whose one command not yet written makes exactly one change, to
-        the same field of the same item and the same value, with the same byPlanner and earlier flags, repository and branch,
+        the same field of the same item and the same value, with the same settledByMaker and earlier flags, repository and branch,
         fold into one line, told by its newest group: its id, reason, changes, commands and flags, with the tries of
         every group folded. A group with more than one command not yet written, or whose one command makes no
         change or more than one, stays a line of its own.
       type: object
-      required: [id, saves, byPlanner, earlier, resendable, reason, changes, tries, commands]
+      required: [id, saves, settledByMaker, earlier, resendable, reason, changes, tries, commands]
       properties:
         id:
           $ref: '#/components/schemas/SaveId'
@@ -5885,12 +5928,11 @@ components:
             left out. Empty for a save kept before its tries were.
           items:
             $ref: '#/components/schemas/HeldTry'
-        byPlanner:
+        settledByMaker:
           type: boolean
           description: >-
-            Whether the planner made the group for work it follows, not the person: either a halted run's, which the run's own Stop or Start decides, or one
-            whose task end was refused before it wrote while its run goes on, which its run saves again on a
-            resend.
+            Whether whoever made the group settles it, so that it is not sent again through this list; `resendable`
+            is then false.
         earlier:
           type: boolean
           description: >-
@@ -5899,10 +5941,9 @@ components:
         resendable:
           type: boolean
           description: >-
-            Whether the group can be resent, as the planner judges it: true for a window's save, and for a run's
-            group whose task end was refused before it wrote while the run is not halted; false for a halted run's
-            group, for one kept from another source, and for a text the store refused as not savable for its own
-            words, which sent again could never pass. A window offers Resend only when true.
+            Whether the group can be sent again by `resendSave`: false for one its maker settles, for one kept from
+            another source, and for a text the store refused as not savable for its own words, which sent again could
+            never pass. A window offers Resend only when true.
         repository:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -6371,8 +6412,7 @@ components:
         issue:
           description: >-
             An issue of the board. One warned StateOutsideWorkflow moves from the state it stands in into a state of
-            the workflow, which repairs it, under the same rules as any issue (a working state only for an issue a
-            person works or one no run in this planner's record works).
+            the workflow, which repairs it, under the same rules as any issue.
           allOf:
             - $ref: '#/components/schemas/IssueId'
         to:
@@ -8785,14 +8825,29 @@ components:
         mode: [agent, model]
         agent: [mode, model]
         model: [mode, agent]
+    ResaveRequest:
+      type: object
+      required: [save]
+      properties:
+        save:
+          $ref: '#/components/schemas/SaveId'
+    Resavable:
+      type: array
+      description: >-
+        The held saves of the run that `resaveWork` takes: each keeps a task's end the store refused before it wrote
+        while the run is not halted; empty for none.
+      items:
+        $ref: '#/components/schemas/SaveId'
     StoryWorkReply:
       type: object
-      required: [work]
+      required: [work, resavable]
       properties:
         work:
           oneOf:
             - $ref: '#/components/schemas/PlanWork'
             - type: 'null'
+        resavable:
+          $ref: '#/components/schemas/Resavable'
     IssueWorkReply:
       description: One issue's work at one revision.
       type: object
@@ -8877,22 +8932,24 @@ components:
     StoryWork:
       description: One story's recorded run; an issue of no story a released plan works has its run under its own id.
       type: object
-      required: [story, work]
+      required: [story, work, resavable]
       properties:
         story:
           $ref: '#/components/schemas/StoryId'
         work:
           $ref: '#/components/schemas/PlanWork'
+        resavable:
+          $ref: '#/components/schemas/Resavable'
     WorkFrame:
       description: >-
         What the runs of a project are or changed, as the event `work` of the stream carries it, read with the board
-        at `revision`. Frame 0 is whole: it replaces all work held, a story or issue it leaves out has none, and an
-        absent `plan` means that none runs. The first on each connection is frame 0, and so is one that no change can
+        at `revision` or, for a change of a run or the rules alone, with the board told last. Frame 0 is whole: it
+        replaces all work held, a story or issue it leaves out has none, and an absent `plan` means that none runs. The first on each connection is frame 0, and so is one that no change can
         express: one with `unavailable`, the first after it, and one whose running plan went away. Each other frame
         follows the one before by one and tells what changed: `stories` and `issues` replace the work of each id they
         name, the removed lists name those that have none any more, and an absent member left the work held as it was;
-        a frame with none of them moves only `revision`. A frame that does not follow the one held is not applied:
-        reconnect instead. A frame with `unavailable` tells that the work record cannot be read: all work and the
+        a frame with none of them moves only `revision`. `rules` is told in each frame 0 and when it changed, also
+        with `unavailable`. A frame that does not follow the one held is not applied: reconnect instead. A frame with `unavailable` tells that the work record cannot be read: all work and the
         running plan are unknown, never none, until the next frame 0 without it.
       type: object
       required: [frame, revision]
@@ -8951,6 +9008,13 @@ components:
           description: This computer's installation, in frame 0 and when it changed.
           allOf:
             - $ref: '#/components/schemas/Installation'
+        rules:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: >-
+            A digest of the work rules as read, in frame 0 and when it changed; `getWorkRules` is read anew only when
+            it differs from the one held. Absent in frame 0 when the rules could not be read.
     ProjectWorkReply:
       type: object
       required: [runs, needsYou]
@@ -9565,6 +9629,11 @@ components:
           description: >-
             The seconds a VaultLocked refusal asks the caller to wait before asking again, the same as its
             Retry-After header, so a caller reading either is told the same.
+        nothingSaved:
+          type: boolean
+          description: >-
+            For SavesUnavailable, whether nothing of the call was written to the tracker nor will be, so it may be sent
+            again with the same `requestKey`; false when it may stand or still be written.
         until:
           type: string
           format: date-time

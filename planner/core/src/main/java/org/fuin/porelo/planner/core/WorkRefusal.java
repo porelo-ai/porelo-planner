@@ -184,7 +184,21 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses a resend of a halted run's held save, which the run's Stop or Start decides.
+     * Refuses to send a held save again that whoever made it settles.
+     *
+     * @param save the held save's id
+     * @return the refusal
+     */
+    public static WorkRefusal saveSettledByMaker(final String save) {
+        return new WorkRefusal(
+                "SaveSettledByMaker",
+                "Whoever made the save settles it; it is not sent again from here.",
+                Map.of("save", save));
+    }
+
+    /**
+     * Refuses to save a task's end again that the run does not keep: a halted run's, which its Stop
+     * or Start decides, or a save that is none of its.
      *
      * @param save the held save's id
      * @return the refusal
@@ -192,7 +206,7 @@ public final class WorkRefusal extends RuntimeException {
     public static WorkRefusal saveOfRun(final String save) {
         return new WorkRefusal(
                 "SaveOfRun",
-                "The save is a halted run's; the run's Stop or Start decides it.",
+                "The run keeps no such save to save again; a halted run's Stop or Start decides it.",
                 Map.of("save", save));
     }
 
@@ -311,6 +325,24 @@ public final class WorkRefusal extends RuntimeException {
                 "ReadingRoundChanged",
                 "The completed reading changed.",
                 Map.of("issue", issue, "rounds", rounds));
+    }
+
+    /**
+     * Refuses a call whose save the tracker's own files cannot take or tell, saying why without an
+     * absolute path.
+     *
+     * @param project the project
+     * @param reason why
+     * @param nothingSaved true only where nothing of the call was written to the tracker nor will
+     *     be; false where it may stand or still be written
+     * @return the refusal
+     */
+    public static WorkRefusal savesUnavailable(
+            final String project, final String reason, final boolean nothingSaved) {
+        return new WorkRefusal(
+                "SavesUnavailable",
+                reason,
+                Map.of("project", project, "reason", reason, "nothingSaved", nothingSaved));
     }
 
     /**

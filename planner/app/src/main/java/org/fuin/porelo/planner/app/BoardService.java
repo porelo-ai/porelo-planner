@@ -239,8 +239,7 @@ public class BoardService {
      * @param shape the faults of the idea's shape its reader found
      * @param confirm whether the caller confirmed the lines that name who asked for them
      * @return the story's and its issues' ids and the board after the save
-     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} for a malformed idea,
-     *     {@code WorkRunning} while a task of a gone story's run still works
+     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} for a malformed idea
      * @throws Refusal {@code TextDated} for a line that carries a date, {@code TextNeedsConfirm}
      *     for one that names who asked for it while not confirmed
      * @throws UnsupportedOperationException when the store adds no ideas
@@ -266,8 +265,7 @@ public class BoardService {
 
     /**
      * Makes a story over issues that stand on the board, against the versions the caller saw of
-     * them and of the story an earlier attempt made; a started task at work on one of them refuses
-     * it.
+     * them and of the story an earlier attempt made.
      *
      * @param project the project's checked name
      * @param seen the versions the caller saw
@@ -277,8 +275,7 @@ public class BoardService {
      * @param confirm whether the caller confirmed the lines that name who asked for them
      * @return the story's and its issues' ids and the board after the save
      * @throws org.fuin.porelo.planner.core.WorkRefusal {@code IdeaRefused} naming each issue that
-     *     cannot be taken, {@code IssueInStory} for one another story holds, {@code WorkRunning}
-     *     while a task works one of them, naming it, or a gone story's run
+     *     cannot be taken, {@code IssueInStory} for one another story holds
      * @throws UnsupportedOperationException when the store makes no story from issues
      */
     public Added createStoryFromIssues(
@@ -389,7 +386,7 @@ public class BoardService {
 
     /**
      * Sets a story's or an issue's title and named parts, against the version the caller saw of it;
-     * a text equal to the item's writes nothing. A task at work on the issue does not refuse it.
+     * a text equal to the item's writes nothing.
      *
      * @param project the project's checked name
      * @param id the item's checked id
@@ -401,8 +398,6 @@ public class BoardService {
      *     or the store refuses
      * @throws Refusal {@code TextDated} for a line added or changed that carries a date, {@code
      *     TextNeedsConfirm} for one that names who asked for it while not confirmed
-     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code WorkRunning} while a save in flight,
-     *     a stage result's among them, writes the item
      */
     public Saved setText(
             final String project,
@@ -590,10 +585,7 @@ public class BoardService {
     }
 
     /**
-     * Sets a story's priority, saved as a move is saved, under the project's lock: the priority
-     * touches no issue, so a started task does not hold it back, but a save in flight that writes
-     * the story or one of its issues, a stage result's among them, refuses it as WorkRunning. The
-     * project's windows are told of it.
+     * Sets a story's priority, saved as a move is saved. The project's windows are told of it.
      *
      * @param name the project's checked name
      * @param story the story's checked id
@@ -603,6 +595,16 @@ public class BoardService {
     public PrioritySaved setPriority(
             final String name, final String story, final TrackerRequests.PriorityRequest body) {
         return edits.setPriority(name, story, body);
+    }
+
+    /**
+     * Reads the project from its tracker now and tells every stream of it a new revision.
+     *
+     * @param name the project's checked name
+     * @return the revision after the read, or the one held as a read that goes on began
+     */
+    public @Nullable String refresh(final String name) {
+        return changes.refresh(name);
     }
 
     /**

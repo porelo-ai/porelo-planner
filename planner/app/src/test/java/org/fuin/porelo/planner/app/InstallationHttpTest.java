@@ -112,7 +112,7 @@ class InstallationHttpTest {
 
     private MockMvc serve() {
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             throw new AssertionError("a refused plan operation reaches no store");
                         },
@@ -122,7 +122,7 @@ class InstallationHttpTest {
                         installation::get);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         java.time.Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         return MockMvcBuilders.standaloneSetup(
@@ -134,7 +134,7 @@ class InstallationHttpTest {
                                             throw new AssertionError(
                                                     "a refused list asks Porelo of no task");
                                         })))
-                .setControllerAdvice(new Problems(projects))
+                .setControllerAdvice(new Problems(projects.tracker()))
                 .addFilters(new AccessFilter(PlannerRun.random()))
                 .build();
     }

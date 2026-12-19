@@ -986,7 +986,7 @@ abstract class WorkRunSupport {
     }
 
     /** The run with a save's mark set. */
-    static Run marked(final Run run, final PendingSave mark) {
+    static Run marked(final Run run, final @Nullable PendingSave mark) {
         // The run keeps the plan it belongs to, so a plan's test sees its own run marked.
         return new Run(
                 run.id(),
@@ -1308,7 +1308,7 @@ abstract class WorkRunSupport {
             final java.util.function.Supplier<T> save) {
         final MovePreview preview = f.run.itemSaves().batches().preview(moves, LaidBoard.NONE);
         final Board before = f.store.current;
-        final T saved = saved(f, moves, preview, runs -> save.get());
+        final T saved = saved(f, moves, preview, save);
         f.queue.saves.moved(before, f.store.current);
         f.run.savesEnded();
         return saved;
@@ -1319,7 +1319,7 @@ abstract class WorkRunSupport {
             final Fixture f,
             final List<Moves.Move> moves,
             final MovePreview preview,
-            final java.util.function.Function<Moves.Runs, T> save) {
+            final java.util.function.Supplier<T> save) {
         return f.run.itemSaves()
                 .batches()
                 .moves(
@@ -1329,7 +1329,7 @@ abstract class WorkRunSupport {
                         "https://example.org/own.git",
                         null,
                         LaidBoard.NONE,
-                        (board, held) -> {
+                        board -> {
                             throw new AssertionError("a move that changes nothing");
                         },
                         save);

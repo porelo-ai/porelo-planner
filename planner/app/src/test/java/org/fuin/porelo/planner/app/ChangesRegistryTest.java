@@ -54,11 +54,13 @@ class ChangesRegistryTest {
     private volatile @Nullable String asideRevision;
 
     private final Projects projects =
-            new Projects((project, repository, branch) -> store(repository));
+            TestProjects.of((project, repository, branch) -> store(repository));
 
     private final ChangesRegistry registry =
             new ChangesRegistry(
-                    projects, Duration.ofHours(1), Executors.newSingleThreadScheduledExecutor());
+                    projects.tracker(),
+                    Duration.ofHours(1),
+                    Executors.newSingleThreadScheduledExecutor());
 
     @AfterEach
     void close() {
@@ -88,11 +90,11 @@ class ChangesRegistryTest {
                         return java.util.Optional.empty();
                     }
                 };
-        final Projects opened = new Projects((project, repository, branch) -> unread);
+        final Projects opened = TestProjects.of((project, repository, branch) -> unread);
         opened.put("alpha", "git@example.org:a/porelo-store.git", null);
         try (ChangesRegistry saves =
                 new ChangesRegistry(
-                        opened,
+                        opened.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             saves.saved("alpha");
@@ -155,12 +157,14 @@ class ChangesRegistryTest {
                     }
                 };
         final Projects several =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> project.equals("alpha") ? first : second);
         final Duration interval = Duration.ofSeconds(1);
         try (ChangesRegistry polled =
                 new ChangesRegistry(
-                        several, interval, Executors.newSingleThreadScheduledExecutor())) {
+                        several.tracker(),
+                        interval,
+                        Executors.newSingleThreadScheduledExecutor())) {
             several.put("alpha", "one", null);
             several.put("beta", "two", null);
             polled.subscribe("alpha");
@@ -184,10 +188,10 @@ class ChangesRegistryTest {
     void aHeldPollSchedulesItsNextPollOnlyAfterItEnds() throws Exception {
         // Harm: a slow project's timed polls pile up behind its read and keep fetching afterward.
         final HeldPoll store = new HeldPoll();
-        final Projects several = new Projects((project, repository, branch) -> store);
+        final Projects several = TestProjects.of((project, repository, branch) -> store);
         final PollTimers timers = new PollTimers();
         final Duration interval = Duration.ofMillis(50);
-        try (ChangesRegistry polled = new ChangesRegistry(several, interval, timers)) {
+        try (ChangesRegistry polled = new ChangesRegistry(several.tracker(), interval, timers)) {
             several.put("alpha", "one", null);
             polled.subscribe("alpha");
             final DuePoll first = timers.take();
@@ -222,9 +226,10 @@ class ChangesRegistryTest {
             throws Exception {
         // Harm: a due callback starts a read after the last window left or the planner stopped.
         final HeldPoll store = new HeldPoll();
-        final Projects several = new Projects((project, repository, branch) -> store);
+        final Projects several = TestProjects.of((project, repository, branch) -> store);
         final PollTimers timers = new PollTimers();
-        try (ChangesRegistry polled = new ChangesRegistry(several, Duration.ofMillis(50), timers)) {
+        try (ChangesRegistry polled =
+                new ChangesRegistry(several.tracker(), Duration.ofMillis(50), timers)) {
             several.put("alpha", "one", null);
             final Changes.Subscription subscription = polled.subscribe("alpha");
             final DuePoll due = timers.take();
@@ -252,9 +257,10 @@ class ChangesRegistryTest {
         // Harm: a cancelled project polled again once the poll under way ends, or a planner that
         // stops while a read it no longer needs goes on.
         final HeldPoll store = new HeldPoll();
-        final Projects several = new Projects((project, repository, branch) -> store);
+        final Projects several = TestProjects.of((project, repository, branch) -> store);
         final PollTimers timers = new PollTimers();
-        try (ChangesRegistry polled = new ChangesRegistry(several, Duration.ofMillis(50), timers)) {
+        try (ChangesRegistry polled =
+                new ChangesRegistry(several.tracker(), Duration.ofMillis(50), timers)) {
             several.put("alpha", "one", null);
             final Changes.Subscription subscription = polled.subscribe("alpha");
             timers.take().dispatch();
@@ -286,9 +292,10 @@ class ChangesRegistryTest {
         // Harm: two timed polls of one project at once, after its last window left and a new one
         // came while the old poll still read.
         final HeldPoll store = new HeldPoll();
-        final Projects several = new Projects((project, repository, branch) -> store);
+        final Projects several = TestProjects.of((project, repository, branch) -> store);
         final PollTimers timers = new PollTimers();
-        try (ChangesRegistry polled = new ChangesRegistry(several, Duration.ofMillis(50), timers)) {
+        try (ChangesRegistry polled =
+                new ChangesRegistry(several.tracker(), Duration.ofMillis(50), timers)) {
             several.put("alpha", "one", null);
             final Changes.Subscription window = polled.subscribe("alpha");
             timers.take().dispatch();
@@ -408,35 +415,18 @@ class ChangesRegistryTest {
     }
 
     @Test
-    void aFollowerIsToldWhileAWindowFollowsAProjectAndOfItsTasksEvents() throws Exception {
+    void aListenerIsToldWhileAWindowFollowsAProject() throws Exception {
         // Harm: where work waits is read for a project no window follows any more, or never
-        // read while one does; or a task's event is not followed by a read.
+        // read while one does.
         final java.util.List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
-        registry.addFollower(
-                new ChangesRegistry.Follower() {
-                    @Override
-                    public void followed(final String project) {
-                        told.add("followed " + project);
-                    }
-
-                    @Override
-                    public void left(final String project) {
-                        told.add("left " + project);
-                    }
-
-                    @Override
-                    public void reported(final String project) {
-                        told.add("reported " + project);
-                    }
-                });
+        projects.onFollowed((project, by) -> told.add((by ? "followed " : "left ") + project));
         projects.put("alpha", "one", null);
         final Changes.Subscription one = registry.subscribe("alpha");
         final Changes.Subscription two = registry.subscribe("alpha");
-        registry.taskReported("alpha");
         one.close();
         assertThat(told)
                 .as("followed once, a second window changes nothing")
-                .containsExactly("followed alpha", "reported alpha");
+                .containsExactly("followed alpha");
         two.close();
         assertThat(told).as("the last window left").endsWith("left alpha");
         final Changes.Subscription three = registry.subscribe("alpha");
@@ -539,7 +529,7 @@ class ChangesRegistryTest {
         // A push elsewhere would never show, or Git would be called for nobody forever.
         try (ChangesRegistry polled =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofMillis(50),
                         Executors.newSingleThreadScheduledExecutor())) {
             projects.put("alpha", "one", null);
@@ -568,7 +558,7 @@ class ChangesRegistryTest {
         // the stream.
         try (ChangesRegistry polled =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofMillis(20),
                         Executors.newSingleThreadScheduledExecutor())) {
             projects.put("alpha", "one", null);

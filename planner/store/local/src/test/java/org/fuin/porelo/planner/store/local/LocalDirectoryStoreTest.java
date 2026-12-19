@@ -31,7 +31,6 @@ import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StageEntry;
-import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -43,6 +42,7 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -98,16 +98,11 @@ class LocalDirectoryStoreTest {
     }
 
     private LocalDirectoryStore store() {
-        return store(StageMetrics.NONE);
-    }
-
-    private LocalDirectoryStore store(final StageMetrics metrics) {
-        return new LocalDirectoryStore(items, files, PROJECT, () -> PROJECT, metrics, CLOCK);
+        return new LocalDirectoryStore(items, files, PROJECT, () -> PROJECT, CLOCK);
     }
 
     private LocalDirectoryStore store(final TrackedProject project) {
-        return new LocalDirectoryStore(
-                items, files, project, () -> project, StageMetrics.NONE, CLOCK);
+        return new LocalDirectoryStore(items, files, project, () -> project, CLOCK);
     }
 
     private static TrackedProject ruledBy(final TrackedProject.StoryStates states) {
@@ -249,8 +244,7 @@ class LocalDirectoryStoreTest {
     }
 
     private LocalDirectoryStore store(final PrivateFiles hooked) {
-        return new LocalDirectoryStore(
-                items, hooked, PROJECT, () -> PROJECT, StageMetrics.NONE, CLOCK);
+        return new LocalDirectoryStore(items, hooked, PROJECT, () -> PROJECT, CLOCK);
     }
 
     private static NewIssue.Added issue(final LocalDirectoryStore store) {
@@ -274,7 +268,6 @@ class LocalDirectoryStoreTest {
                         files,
                         PROJECT,
                         () -> PROJECT,
-                        StageMetrics.NONE,
                         CLOCK,
                         java.time.Duration.ofMillis(50));
         final var save = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire();
@@ -300,7 +293,6 @@ class LocalDirectoryStoreTest {
                         files,
                         PROJECT,
                         () -> PROJECT,
-                        StageMetrics.NONE,
                         CLOCK,
                         java.time.Duration.ofMillis(50),
                         said::add);
@@ -333,7 +325,6 @@ class LocalDirectoryStoreTest {
                         files,
                         PROJECT,
                         () -> PROJECT,
-                        StageMetrics.NONE,
                         CLOCK,
                         java.time.Duration.ofMillis(50));
         final var save = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire();
@@ -424,7 +415,6 @@ class LocalDirectoryStoreTest {
                             nanos.addAndGet(11_000);
                             return PROJECT;
                         },
-                        StageMetrics.NONE,
                         CLOCK);
         final NewIssue.Added added = issue(store);
         final CallPhases phases = CallPhases.open(nanos::get);
@@ -511,7 +501,7 @@ class LocalDirectoryStoreTest {
                         7,
                         2,
                         Map.of("codex_input_tokens", 100L));
-        final LocalDirectoryStore store = store((id, result) -> Optional.of(stage));
+        final LocalDirectoryStore store = store();
         final NewIssue.Added added = issue(store);
         store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
         final StageResult result =
@@ -528,10 +518,10 @@ class LocalDirectoryStoreTest {
                                         null,
                                         List.of(),
                                         List.of())));
-        saved(store, result);
+        saved(store, result, stage);
         // The issue is moved back by hand, so the same result can be handed in again.
         store.save(store.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
-        saved(store, result);
+        saved(store, result, stage);
 
         final String text = Files.readString(items.resolve("engine-1.md"));
         assertThat(store().issue(added.id()).minutes())
@@ -547,13 +537,13 @@ class LocalDirectoryStoreTest {
     void aResultSentAgainOnceItsIssueMovedWritesNothingMore() throws Exception {
         // Harm: a result whose answer was lost is refused when it is sent again, since its issue
         // stands in the state it moved it to, or counts its stage twice.
-        final LocalDirectoryStore store = store((id, result) -> Optional.of(STAGE));
+        final LocalDirectoryStore store = store();
         final NewIssue.Added added = issue(store);
         store.save(added.board().revision(), new Writes(Map.of(added.id(), "Analyzing"), Map.of()));
-        saved(store, analysis(added.id()));
+        saved(store, analysis(added.id()), STAGE);
         final String written = Files.readString(items.resolve("engine-1.md"));
 
-        saved(store, analysis(added.id()));
+        saved(store, analysis(added.id()), STAGE);
 
         assertThat(Files.readString(items.resolve("engine-1.md")))
                 .as("the issue after the second save")
@@ -612,11 +602,11 @@ class LocalDirectoryStoreTest {
                                 new StageResult.Verdict(added.id(), "Analyzing", "Idea", why),
                                 new StageResult.Verdict(ready.id(), "Analyzing", "Backlog", null)));
 
-        saved(store, back);
+        saved(store, back, null);
         store.save(
                 store.board().revision(),
                 new Writes(Map.of(added.id(), "Analyzing", ready.id(), "Analyzing"), Map.of()));
-        saved(store, back);
+        saved(store, back, null);
 
         final Issue read = store().issue(added.id());
         assertThat(read.state()).as("moved back").isEqualTo("Idea");
@@ -972,12 +962,12 @@ class LocalDirectoryStoreTest {
     @Test
     void storiesFieldsLinksAndTextAreSavedTogether() throws Exception {
         // Harm: an edit by hand in the window is lost on reopening, or the stages are edited.
-        final LocalDirectoryStore store = store((id, result) -> Optional.of(STAGE));
+        final LocalDirectoryStore store = store();
         final NewIssue.Added first = issue(store);
         final NewIssue.Added second = issue(store);
         store.save(
                 second.board().revision(), new Writes(Map.of(first.id(), "Analyzing"), Map.of()));
-        saved(store, analysis(first.id()));
+        saved(store, analysis(first.id()), STAGE);
         final String stages = stages("engine-1.md");
         final NewIdea.Added story =
                 store.createStoryFromIssues(
@@ -1201,7 +1191,7 @@ class LocalDirectoryStoreTest {
     @Test
     void unreadableStagesAreKeptThroughEveryWriteAndNoStageIsSavedOverThem() throws Exception {
         // Harm: a typo in the stages by hand, then a move, erases every recorded stage for good.
-        final LocalDirectoryStore store = store((id, result) -> Optional.of(STAGE));
+        final LocalDirectoryStore store = store();
         final NewIssue.Added added = issue(store);
         final String broken =
                 "\n"
@@ -1228,7 +1218,7 @@ class LocalDirectoryStoreTest {
                 .as("the board still warns")
                 .extracting(Warning::kind)
                 .contains("LocalStagesUnclear");
-        assertThatThrownBy(() -> saved(store, analysis(added.id())))
+        assertThatThrownBy(() -> saved(store, analysis(added.id()), STAGE))
                 .as("a stage is refused in fixed words")
                 .isInstanceOf(StoreException.NotSavable.class)
                 .hasMessageContaining("its stages cannot be read, so no stage is saved over them");
@@ -1465,11 +1455,11 @@ class LocalDirectoryStoreTest {
         assertThat(hooked.directoryChecks).as("a write").hasValue(1);
     }
 
-    /** Saves a stage's result, with the stage the store's figures give. */
-    private static Board saved(final LocalDirectoryStore store, final StageResult result) {
-        return store.saveResult(
-                store.board().revision(),
-                result,
-                store.stage(result.ids().getFirst(), result).orElse(null));
+    /** Saves a stage's result, with the stage's figures given. */
+    private static Board saved(
+            final LocalDirectoryStore store,
+            final StageResult result,
+            final @Nullable StageEntry stage) {
+        return store.saveResult(store.board().revision(), result, stage);
     }
 }

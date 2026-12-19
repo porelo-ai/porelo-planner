@@ -10,14 +10,11 @@ import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
 
 class FreedBlockersTest {
-
-    /** Each state a building works in, with the states its work leaves for. */
-    private static final Map<String, java.util.Set<String>> ENDS =
-            WorkRules.buildingEnds(board().workflow(), NextStepTest.rules());
 
     @Test
     void aBlockerWhoseBuildingEndsFreesEveryIssueItBlocksInTheSameGroup() {
@@ -25,8 +22,7 @@ class FreedBlockersTest {
         // rework and the person's review before its own work may start.
         for (final String to : List.of("Reading", "Review")) {
             final List<Command> commands =
-                    FreedBlockers.of(
-                            board(), new Writes(Map.of("AA1", to), Map.of()), "g", 1, ENDS);
+                    FreedBlockers.of(board(), new Writes(Map.of("AA1", to), Map.of()), "g", 1);
             assertThat(commands)
                     .as("a move of the blocker from Building into %s", to)
                     .containsExactly(
@@ -47,12 +43,14 @@ class FreedBlockersTest {
                 Map.of(
                         "into Backlog", building,
                         "into Finished from Building", building,
+                        "into Reworking from Building, which stands after the review", building,
                         "out of Reading into Review", reading,
                         "back into Building", reading);
         final Map<String, String> targets =
                 Map.of(
                         "into Backlog", "Backlog",
                         "into Finished from Building", "Finished",
+                        "into Reworking from Building, which stands after the review", "Reworking",
                         "out of Reading into Review", "Review",
                         "back into Building", "Building");
         for (final String name : boards.keySet()) {
@@ -61,20 +59,53 @@ class FreedBlockersTest {
                                     boards.get(name),
                                     new Writes(Map.of("AA1", targets.get(name)), Map.of()),
                                     "g",
-                                    0,
-                                    ENDS))
+                                    0))
                     .as("a move %s", name)
                     .isEmpty();
         }
         assertThat(
                         FreedBlockers.of(
-                                building,
-                                new Writes(Map.of("AA2", "Building"), Map.of()),
-                                "g",
-                                0,
-                                ENDS))
+                                building, new Writes(Map.of("AA2", "Building"), Map.of()), "g", 0))
                 .as("a move of an issue that blocks nothing")
                 .isEmpty();
+    }
+
+    @Test
+    void aWorkflowWithoutAMeasuredStateOrWithoutAReviewRemovesNoLink() {
+        // Harm: a link removed where the workflow does not say when building ends.
+        final Workflow whole = board().workflow();
+        for (final Workflow told :
+                List.of(
+                        new Workflow(
+                                whole.states(),
+                                whole.phases(),
+                                whole.closed(),
+                                List.of(),
+                                whole.boxes(),
+                                whole.working(),
+                                whole.review()),
+                        new Workflow(
+                                whole.states(),
+                                whole.phases(),
+                                whole.closed(),
+                                whole.measured(),
+                                whole.boxes(),
+                                whole.working(),
+                                null))) {
+            assertThat(
+                            FreedBlockers.of(
+                                    with(board(), told),
+                                    new Writes(Map.of("AA1", "Review"), Map.of()),
+                                    "g",
+                                    0))
+                    .as("measured %s, review %s", told.measured(), told.review())
+                    .isEmpty();
+        }
+    }
+
+    private static Board with(final Board board, final Workflow workflow) {
+        return new Board(
+                board.revision(), workflow, board.stories(), board.issues(), board.repositories());
     }
 
     @Test
@@ -91,8 +122,7 @@ class FreedBlockersTest {
                         new Writes(Map.of("AA1", "Review", "AA2", "Building"), Map.of()),
                         org.fuin.porelo.planner.store.Basis.of(judged),
                         Recheck.none(),
-                        judged,
-                        ENDS);
+                        judged);
 
         assertThat(group.commands())
                 .extracting(Command::id)
@@ -117,9 +147,17 @@ class FreedBlockersTest {
     /** AA1 in Building blocks AA2 and AA3; AA3 is blocked by AA9 as well. */
     private static Board board() {
         final Board source = NextStepTest.board("Backlog", "Finished");
+        final Workflow given = source.workflow();
         return new Board(
                 source.revision(),
-                source.workflow(),
+                new Workflow(
+                        given.states(),
+                        given.phases(),
+                        given.closed(),
+                        List.of("Building", "Reading", "Review"),
+                        given.boxes(),
+                        given.working(),
+                        given.review()),
                 List.of(
                         new Story(
                                 "ST1",

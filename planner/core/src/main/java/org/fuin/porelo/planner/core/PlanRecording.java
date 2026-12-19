@@ -43,7 +43,11 @@ final class PlanRecording implements WorkRun.Record {
     private final PlanSetup setup;
     private final PlanWrites writes;
     private final Map<String, Plans> plans = new LinkedHashMap<>();
-    private final List<Map<Plans, Runnable>> writing = new ArrayList<>();
+
+    /** The writes of calls that may save, open now; a plan made meanwhile counts them too. */
+    private final java.util.concurrent.atomic.AtomicInteger writing =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     private final Clock clock;
     private final Supplier<Board> board;
     private final Supplier<EndedSaves> ended;
@@ -134,13 +138,7 @@ final class PlanRecording implements WorkRun.Record {
         }
         synchronized (plans) {
             return plans.computeIfAbsent(
-                    id,
-                    key -> {
-                        final Plans made = new Plans(key, record, setup, clock, board, ended);
-                        // A write open across the project's plans holds a plan made meanwhile too.
-                        writing.forEach(open -> open.put(made, made.writing()));
-                        return made;
-                    });
+                    id, key -> new Plans(key, record, setup, clock, board, ended, writing));
         }
     }
 
@@ -283,30 +281,12 @@ final class PlanRecording implements WorkRun.Record {
 
     /**
      * Opens a write of a call that may save in every plan of the project, a plan made while it is
-     * open included.
+     * open included. It waits for nothing; closing it reads the plans.
      *
      * @return closes the write; called once
      */
     Runnable writing() {
-        // The record's lock is never asked while the plans' is held: a write of the record asks
-        // the plans' lock under its own.
-        allPlans();
-        final Map<Plans, Runnable> open = new LinkedHashMap<>();
-        synchronized (plans) {
-            plans.values().forEach(each -> open.put(each, each.writing()));
-            writing.add(open);
-        }
-        return () -> {
-            final List<Runnable> close;
-            synchronized (plans) {
-                // By identity: two writes open on no plan hold equal maps.
-                if (!writing.removeIf(each -> each == open)) {
-                    return;
-                }
-                close = List.copyOf(open.values());
-            }
-            close.forEach(Runnable::run);
-        };
+        return Plans.writing(writing, () -> allPlans().forEach(Plans::flush));
     }
 
     @Override

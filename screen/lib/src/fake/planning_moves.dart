@@ -43,15 +43,14 @@ Map<String, dynamic> applyPlanningMove(Map<String, dynamic> source, Map<String, 
     if (!isStory && issue == null) refuse('NoSuchIssue', {'issue': id});
     final from = (isStory ? story! : issue!)['state'];
     final target = states.where((state) => state['name'] == to).firstOrNull;
-    // An agent's issue no run works enters work by hand as work started elsewhere, as the planner allows it.
-    final byHand = !isStory && (issue!['worker'] == 'MANUAL' || !_runHolds(stories, issue));
     // A closed story's reopen enters the first state whatever its kind, carrying none of its issues.
     final reopen =
         isStory &&
         states.any((state) => state['name'] == from && state['kind'] == 'CLOSED') &&
         to == states.firstOrNull?['name'];
-    if (target?['kind'] == 'WORKING' && !byHand && !reopen) refuse('EnteredOnlyByWork', {'item': id, 'to': to});
-    if (target == null || !{'WAITING', 'REVIEW', 'CLOSED', if (byHand || reopen) 'WORKING'}.contains(target['kind'])) {
+    if (target?['kind'] == 'WORKING' && isStory && !reopen) refuse('EnteredOnlyByWork', {'item': id, 'to': to});
+    if (target == null ||
+        !{'WAITING', 'REVIEW', 'CLOSED', if (!isStory || reopen) 'WORKING'}.contains(target['kind'])) {
       refuse('StateNotAllowed', {
         'item': id,
         'from': from,
@@ -491,18 +490,6 @@ void settleStoryPriorities(Map<String, dynamic> board) {
   }
 }
 
-/// Whether a run works [issue], at work on it or recorded for a story holding it or its parent, as the planner's work
-/// record holds runs per story.
-bool _runHolds(List<Map<String, dynamic>> stories, Map<String, dynamic> issue) =>
-    issue['atWork'] == true ||
-    stories.any(
-      (story) =>
-          _working(story['work']) &&
-          (story['issues'] as List? ?? const []).whereType<Map<dynamic, dynamic>>().any(
-            (each) => each['id'] == issue['id'] || issue['parent'] is String && each['id'] == issue['parent'],
-          ),
-    );
-
 /// Adds an issue the board offers as made outside the project, on a copy: it leaves the offer and stands in no story
 /// in the first state, as the planner adds it.
 Map<String, dynamic> applyPlanningAddUnlisted(Map<String, dynamic> source, String issue, Map<String, String> seen) {
@@ -603,12 +590,6 @@ Map<String, dynamic> applyPlanningStoryIssues(
   board.remove('rules');
   return board;
 }
-
-/// Whether a story's run has a task at work or not ended, as the planner holds a run that works now.
-bool _working(Object? work) =>
-    work is Map &&
-    (work['atWork'] != false ||
-        (work['tasks'] as List? ?? const []).whereType<Map<dynamic, dynamic>>().any((task) => task['ended'] == null));
 
 /// The topic labels every repository of a project carries, each with its color and description, in their order.
 const planningTopicLabelStyles = <String, ({String color, String description})>{

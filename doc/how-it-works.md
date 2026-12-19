@@ -10,9 +10,15 @@ for, and how to install it, are on the [overview](index.md).
   on the person's computer.
 - **It writes state changes straight to the store**, with the person's own login on GitHub or into the local
   directory.
-- **A blocker frees the issues it blocks when its building ends**: the move out of the building rule's working state
-  into that rule's next state, by a run or by hand, removes the blocked-by link from every issue of the board it
-  blocks, in the same save, so their work can start at once. A blocker sent back to building gets no link back.
+- **A blocker frees the issues it blocks when its building ends**: the move out of the workflow's building state, its
+  first measured open state, forward into a later open state up to the review state removes the blocked-by link from
+  every issue of the board it blocks, in the same save, so their work can start at once. It goes by the workflow alone,
+  the same for a person, an agent and a run. A move back or into a closed state removes none, nor does a workflow
+  without a measured state or a review state. A blocker sent back to building gets no link back.
+- **The board never waits for the work**: a project's board, its saves and their queue open first, and its runs and
+  plans beside them. No save, move or read asks whether a task works; the runs read what was saved and answer it
+  afterwards. A work record that cannot be read or is held by another process keeps the runs and plans away, with the
+  reason, and is tried again; the board goes on.
 - **It answers the open issues that are no items of a GitHub-tracked project**, as one made by hand on GitHub is, in
   the board's `unlisted`, which the window shows apart from the board; the local directory store and the mock mode
   answer it empty.
@@ -109,8 +115,8 @@ Prepare rejection, and whose Backlog carries Straight to Backlog:
 The work rules, `stories/work.yml`, are the one file read elsewhere: always from the planning repository's default
 branch, whichever branch the project names. The board is read without them: a default branch that cannot be read is a
 fault of the work rules, the project and its board stand, and no work starts until it can be read. `getWorkRules`
-answers the rules and their faults; the board's event stream carries neither, and sends the workflow again when the
-project's files changed, so the window then reads the rules anew. They define the roles of the project's tasks, as
+answers the rules and their faults; the event stream carries neither, and names a digest of the rules in its event
+`work`, so the window reads the rules anew only when that digest is another. They define the roles of the project's tasks, as
 [Task roles in the work rules](task-roles.md) shows.
 
 ## The work tools

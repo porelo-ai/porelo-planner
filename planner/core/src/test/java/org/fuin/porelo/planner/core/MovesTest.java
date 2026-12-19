@@ -26,12 +26,6 @@ class MovesTest {
 
     private static final List<String> CLOSED = List.of("Finished", "Rejected");
 
-    /** The work record holds no run of this planner. */
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
-
-    /** The work record holds a run of ST1, as it keeps one run per story. */
-    private static final Moves.Runs ST1_RUNS = (issue, stories) -> stories.contains("ST1");
-
     private final Board board = board();
 
     private static Board board() {
@@ -113,7 +107,7 @@ class MovesTest {
                         board.workflow(),
                         List.of(story("ST1", "Finished", "PL5")),
                         List.of(issue("PL5", "Finished", null)));
-        final Moves.Planned planned = Moves.check(closed, List.of(story("ST1", "Idea")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(closed, List.of(story("ST1", "Idea")));
         assertThat(planned.stories()).containsExactly(entry("ST1", "Idea"));
         assertThat(planned.issues()).as("its issues stay closed").isEmpty();
     }
@@ -142,7 +136,7 @@ class MovesTest {
                         board.workflow().marked(List.of("Idea"), "Review"),
                         List.of(story("ST1", "Finished", "PL5"), storyOf("ST2", "Backlog")),
                         List.of(issue("PL5", "Finished", null)));
-        final Moves.Planned planned = Moves.check(working, List.of(story("ST1", "Idea")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(working, List.of(story("ST1", "Idea")));
         assertThat(planned.stories()).containsExactly(entry("ST1", "Idea"));
         assertThat(planned.issues()).as("its issues stay closed").isEmpty();
         assertThat(refused(working, List.of(story("ST2", "Idea"))).name())
@@ -184,8 +178,7 @@ class MovesTest {
                                 issue("PL1", "Estimated", null),
                                 issue("PL1.1", "New", "PL1"),
                                 issue("PL2", "Review", null)));
-        final Moves.Planned planned =
-                Moves.check(estimated, List.of(story("ST1", "Backlog")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(estimated, List.of(story("ST1", "Backlog")));
         assertThat(planned.stories()).containsExactly(entry("ST1", "Backlog"));
         assertThat(planned.issues())
                 .as("its issues carried past the check, which no move runs")
@@ -213,7 +206,7 @@ class MovesTest {
                                 .marked(List.of("Building", "Reading"), "Review"),
                         List.of(story("ST1", "Idea", "PL9")),
                         List.of(issue("PL9", "Rejected", null), issue("PL9.1", "Idea", "PL9")));
-        final Moves.Planned planned = Moves.check(own, List.of(story("ST1", "Backlog")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(own, List.of(story("ST1", "Backlog")));
         assertThat(planned.stories())
                 .as("the story's own state")
                 .containsExactly(entry("ST1", "Backlog"));
@@ -274,8 +267,7 @@ class MovesTest {
                                 issue("PL1.1", "Idea", "PL1"),
                                 issue("PL3", "Review", null)));
         final Moves.Planned planned =
-                Moves.check(
-                        boxed, List.of(story("ST1", "Backlog"), story("ST2", "Backlog")), NO_RUNS);
+                Moves.check(boxed, List.of(story("ST1", "Backlog"), story("ST2", "Backlog")));
         assertThat(planned.stories())
                 .as("both stories taken by the box")
                 .containsExactly(entry("ST1", "Backlog"), entry("ST2", "Backlog"));
@@ -293,8 +285,7 @@ class MovesTest {
     @Test
     void aStoryRejectedClosesItAndEachOfItsOpenIssuesAsRejected() {
         // Harm: a rejected story that leaves its open work open, or refused over it.
-        final Moves.Planned planned =
-                Moves.check(board, List.of(story("ST1", "Rejected")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(board, List.of(story("ST1", "Rejected")));
         assertThat(planned.issues())
                 .as("the Backlog and the Review issue")
                 .containsExactly(entry("PL1", "Rejected"), entry("PL2", "Rejected"));
@@ -312,7 +303,7 @@ class MovesTest {
                         board.workflow(),
                         List.of(story("ST1", "Backlog", "PL1", "XX9", "PL2")),
                         List.of(issue("PL1", "Backlog", null), issue("PL2", "Review", null)));
-        assertThat(Moves.check(missing, List.of(story("ST1", "Rejected")), NO_RUNS).issues())
+        assertThat(Moves.check(missing, List.of(story("ST1", "Rejected"))).issues())
                 .as("only the issues the board holds")
                 .containsOnlyKeys("PL1", "PL2");
     }
@@ -326,16 +317,14 @@ class MovesTest {
                         board.workflow(),
                         List.of(story("ST1", "Backlog", "XX9")),
                         List.of(issue("PL1", "Backlog", null)));
-        final Moves.Planned planned =
-                Moves.check(elsewhere, List.of(story("ST1", "Rejected")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(elsewhere, List.of(story("ST1", "Rejected")));
         assertThat(planned.stories()).containsExactly(entry("ST1", "Rejected"));
         assertThat(planned.issues()).as("no issue of the board moves").isEmpty();
     }
 
     @Test
     void aStoryWithoutIssuesIsClosedByItself() {
-        final Moves.Planned planned =
-                Moves.check(board, List.of(story("ST2", "Rejected")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(board, List.of(story("ST2", "Rejected")));
         assertThat(planned.stories()).containsExactly(entry("ST2", "Rejected"));
         assertThat(planned.issues()).isEmpty();
     }
@@ -343,39 +332,28 @@ class MovesTest {
     @Test
     void anAgentsIssueNoRunWorksIsMovedIntoAWorkingStateByHandAsWorkStartedElsewhere() {
         // An agent's issue held out of the working states hides work begun outside this planner.
-        assertThat(Moves.check(board, List.of(issue("PL1", "Building")), NO_RUNS).issues())
+        assertThat(Moves.check(board, List.of(issue("PL1", "Building"))).issues())
                 .as("into the working state, with no run of its story")
                 .containsExactly(entry("PL1", "Building"));
         final Board building = board("Building");
-        assertThat(Moves.check(building, List.of(issue("PL1", "Reading")), NO_RUNS).issues())
+        assertThat(Moves.check(building, List.of(issue("PL1", "Reading"))).issues())
                 .as("on to the next working state")
                 .containsExactly(entry("PL1", "Reading"));
     }
 
     @Test
-    void anAgentsIssueIsRefusedAWorkingStateWhileARunOfThisPlannerWorksItOrItsStory() {
-        // Harm: a hand move beside a running task, two workers on one issue.
-        final Moves.Refused refused = refused(board, List.of(issue("PL1", "Building")), ST1_RUNS);
-        assertThat(refused.name())
-                .as("refused while a run works its story")
-                .isEqualTo("EnteredOnlyByWork");
+    void anAgentsIssueIsMovedIntoAWorkingStateByHandAndAStoryIsNot() {
+        // Harm: the tracker asks whether a run works an issue before it saves a person's move; or
+        // a story shows work begun that nothing does.
+        assertThat(Moves.check(board, List.of(issue("PL2", "Building"))).issues())
+                .as("an agent's issue")
+                .containsExactly(entry("PL2", "Building"));
+        final Moves.Refused refused = refused(board, List.of(story("ST2", "Reading")));
+        assertThat(refused.name()).as("a story").isEqualTo("EnteredOnlyByWork");
         assertThat(refused.parameters())
                 .as("the item and its target")
-                .containsExactly(entry("item", "PL1"), entry("to", "Building"));
-        assertThat(refused.getMessage())
-                .as("the reason names the run")
-                .contains("a run of this planner works the issue or its story");
-        assertThat(
-                        refused(
-                                        board,
-                                        List.of(issue("PL4.1", "Building")),
-                                        (issue, stories) -> issue.equals("PL4.1"))
-                                .name())
-                .as("refused while a run works the issue itself")
-                .isEqualTo("EnteredOnlyByWork");
-        assertThat(refused(List.of(story("ST2", "Reading"))).name())
-                .as("a story with no run is still refused")
-                .isEqualTo("EnteredOnlyByWork");
+                .containsExactly(entry("item", "ST2"), entry("to", "Reading"));
+        assertThat(refused.getMessage()).contains("a story is never moved there by hand");
     }
 
     @Test
@@ -383,27 +361,24 @@ class MovesTest {
         // A person's issue held out of the working states could never show its work on the board.
         final Board manual = ManualIssues.of(board, "PL1");
 
-        assertThat(Moves.check(manual, List.of(issue("PL1", "Building")), NO_RUNS).issues())
+        assertThat(Moves.check(manual, List.of(issue("PL1", "Building"))).issues())
                 .as("into the working state")
                 .containsExactly(entry("PL1", "Building"));
         final Board building = ManualIssues.of(board("Building"), "PL1");
-        assertThat(Moves.check(building, List.of(issue("PL1", "Reading")), NO_RUNS).issues())
+        assertThat(Moves.check(building, List.of(issue("PL1", "Reading"))).issues())
                 .as("on to the next working state")
                 .containsExactly(entry("PL1", "Reading"));
-        assertThat(Moves.check(building, List.of(issue("PL1", "Review")), NO_RUNS).issues())
+        assertThat(Moves.check(building, List.of(issue("PL1", "Review"))).issues())
                 .as("and out of the work")
                 .containsExactly(entry("PL1", "Review"));
     }
 
     @Test
-    void anAgentsIssueBesideARunAndAStoryStillEnterAWorkingStateOnlyByWork() {
-        // A hand move into Building would show work begun that no agent's task does.
+    void aStoryWithAPersonsIssueStillEntersAWorkingStateOnlyByWork() {
+        // A hand move of the story into Building would show work begun that no task does.
         final Board manual = ManualIssues.of(board, "PL1");
 
-        final Moves.Refused agents = refused(manual, List.of(issue("PL2", "Building")), ST1_RUNS);
-        assertThat(agents.name()).as("an agent's issue").isEqualTo("EnteredOnlyByWork");
         assertThat(refused(manual, List.of(story("ST1", "Building"))).name())
-                .as("a story, even one with a person's issue")
                 .isEqualTo("EnteredOnlyByWork");
     }
 
@@ -444,10 +419,7 @@ class MovesTest {
                 .contains("PL4.1", "Backlog");
 
         final Moves.Planned planned =
-                Moves.check(
-                        board,
-                        List.of(issue("PL4", "Finished"), issue("PL4.1", "Rejected")),
-                        NO_RUNS);
+                Moves.check(board, List.of(issue("PL4", "Finished"), issue("PL4.1", "Rejected")));
         assertThat(planned.issues())
                 .as("closed together in one batch")
                 .containsExactly(entry("PL4", "Finished"), entry("PL4.1", "Rejected"));
@@ -459,11 +431,10 @@ class MovesTest {
         // create on the board until someone finds and mends it.
         final Board left = withClosedParentOverOpenWork();
 
-        final Moves.Planned moved = Moves.check(left, List.of(issue("PL1", "Review")), NO_RUNS);
+        final Moves.Planned moved = Moves.check(left, List.of(issue("PL1", "Review")));
         assertThat(moved.issues()).as("an issue's move").containsExactly(entry("PL1", "Review"));
 
-        final Moves.Planned finished =
-                Moves.check(left, List.of(story("ST3", "Finished")), NO_RUNS);
+        final Moves.Planned finished = Moves.check(left, List.of(story("ST3", "Finished")));
         assertThat(finished.issues())
                 .as("a story finished over its issue")
                 .containsExactly(entry("PL3", "Finished"));
@@ -472,8 +443,7 @@ class MovesTest {
         final Moves.Planned created =
                 Moves.check(
                         withIssue(left, issue("porelo-planner#900", "Idea", null)),
-                        List.of(issue("porelo-planner#900", "Backlog")),
-                        NO_RUNS);
+                        List.of(issue("porelo-planner#900", "Backlog")));
         assertThat(created.issues())
                 .as("a new issue in its state")
                 .containsExactly(entry("porelo-planner#900", "Backlog"));
@@ -512,10 +482,7 @@ class MovesTest {
     void storyMovesApplyBeforeIssueMovesAsTheWindowSendsThem() {
         // The window shows an explicit issue move made after a story move as the one that wins.
         final Moves.Planned planned =
-                Moves.check(
-                        board,
-                        List.of(issue("PL1", "Finished"), story("ST1", "Rejected")),
-                        NO_RUNS);
+                Moves.check(board, List.of(issue("PL1", "Finished"), story("ST1", "Rejected")));
         assertThat(planned.issues())
                 .as("the issue's own move wins")
                 .containsEntry("PL1", "Finished")
@@ -527,7 +494,7 @@ class MovesTest {
     void aRefusedBatchPlansNothing() {
         // One refused move must leave every other move of the batch unsaved.
         final Moves.Refused refused =
-                refused(board, List.of(issue("PL1", "Review"), issue("PL2", "Building")), ST1_RUNS);
+                refused(board, List.of(issue("PL1", "Review"), story("ST2", "Reading")));
         assertThat(refused.name()).isEqualTo("EnteredOnlyByWork");
     }
 
@@ -551,8 +518,7 @@ class MovesTest {
                         board.workflow(),
                         List.of(story("ST3", "Rejected", "PL3")),
                         List.of(issue("PL3", "Review", null)));
-        final Moves.Planned planned =
-                Moves.check(closed, List.of(story("ST3", "Rejected")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(closed, List.of(story("ST3", "Rejected")));
         assertThat(planned.issues()).containsExactly(entry("PL3", "Rejected"));
         assertThat(planned.stories()).as("the story stands closed already").isEmpty();
     }
@@ -586,8 +552,7 @@ class MovesTest {
                                 issue("PL1.1", "Review", "PL1"),
                                 issue("PL2", "Rejected", null),
                                 issue("PL5", "Finished", null)));
-        final Moves.Planned planned =
-                Moves.check(ready, List.of(story("ST1", "Finished")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(ready, List.of(story("ST1", "Finished")));
         assertThat(planned.issues())
                 .as("the issue in Review and its sub-issue in Review finish with the story")
                 .containsExactly(entry("PL1", "Finished"), entry("PL1.1", "Finished"));
@@ -598,8 +563,7 @@ class MovesTest {
                 .as("the story is closed")
                 .containsExactly(entry("ST1", "Finished"));
 
-        final MovePreview preview =
-                Moves.preview(ready, List.of(story("ST1", "Finished")), NO_RUNS);
+        final MovePreview preview = Moves.preview(ready, List.of(story("ST1", "Finished")));
         assertThat(preview.warnings())
                 .as("only the issues carried along are asked about")
                 .extracting(MovePreview.Warning::kind)
@@ -622,8 +586,7 @@ class MovesTest {
                                 story("ST1", "Review", "PL1"),
                                 story("ST2", "Backlog", "PL1", "PL2")),
                         List.of(issue("PL1", "Review", null), issue("PL2", "Backlog", null)));
-        final MovePreview preview =
-                Moves.preview(shared, List.of(story("ST1", "Finished")), NO_RUNS);
+        final MovePreview preview = Moves.preview(shared, List.of(story("ST1", "Finished")));
         assertThat(preview.warnings())
                 .as("the carried issue is named for ST1's move")
                 .filteredOn(warning -> MovePreview.ISSUES_ALONG.equals(warning.kind()))
@@ -725,7 +688,7 @@ class MovesTest {
                         board.workflow(),
                         List.of(story("ST1", "Review", "PL1")),
                         List.of(issue("PL1", "Review", null), issue("PL1.1", "Backlog", "PL1")));
-        assertThatThrownBy(() -> Moves.check(nested, List.of(story("ST1", "Finished")), NO_RUNS))
+        assertThatThrownBy(() -> Moves.check(nested, List.of(story("ST1", "Finished"))))
                 .as("the sub-issue keeps the story open")
                 .isInstanceOf(Moves.Refused.class)
                 .satisfies(
@@ -739,8 +702,7 @@ class MovesTest {
     void onlyIssuesWhoseStateChangesAreWrittenButEveryMovedIssueIsNamed() {
         // A write of an unchanged head would make a commit that changes nothing.
         final Moves.Planned planned =
-                Moves.check(
-                        board, List.of(issue("PL2", "Review"), story("ST1", "Rejected")), NO_RUNS);
+                Moves.check(board, List.of(issue("PL2", "Review"), story("ST1", "Rejected")));
         assertThat(planned.issues())
                 .as("PL2 stays in Review")
                 .containsExactly(entry("PL1", "Rejected"));
@@ -759,14 +721,12 @@ class MovesTest {
                         outside("PL7", "ST1", null, Worker.AGENT),
                         outside("PL8", null, null, Worker.MANUAL));
 
-        final Moves.Planned planned =
-                Moves.check(outside, List.of(issue("PL7", "Backlog")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(outside, List.of(issue("PL7", "Backlog")));
         assertThat(planned.issues())
                 .as("its state written")
                 .containsExactly(entry("PL7", "Backlog"));
         assertThat(planned.moved()).as("the window's expected issues").containsExactly("PL7");
-        final MovePreview preview =
-                Moves.preview(outside, List.of(issue("PL7", "Backlog")), NO_RUNS);
+        final MovePreview preview = Moves.preview(outside, List.of(issue("PL7", "Backlog")));
         assertThat(preview.issues())
                 .as("the preview moves it from the state it stands in")
                 .containsExactly(
@@ -775,15 +735,10 @@ class MovesTest {
                 .as("its story's running work is the work it moves under")
                 .containsExactly("ST1");
 
-        final Moves.Refused agents = refused(outside, List.of(issue("PL7", "Building")), ST1_RUNS);
-        assertThat(agents.name())
-                .as("an agent's issue beside its story's run is refused, as on the board")
-                .isEqualTo("EnteredOnlyByWork");
-        assertThat(agents.getMessage())
-                .as("with the words a board issue is refused with")
-                .isEqualTo(
-                        refused(board, List.of(issue("PL1", "Building")), ST1_RUNS).getMessage());
-        assertThat(Moves.check(outside, List.of(issue("PL8", "Building")), NO_RUNS).issues())
+        assertThat(Moves.check(outside, List.of(issue("PL7", "Building"))).issues())
+                .as("an agent's issue moved into a working state by hand, as on the board")
+                .containsExactly(entry("PL7", "Building"));
+        assertThat(Moves.check(outside, List.of(issue("PL8", "Building"))).issues())
                 .as("a person's issue moved into a working state by hand")
                 .containsExactly(entry("PL8", "Building"));
         assertThat(refused(outside, List.of(issue("PL9", "Backlog"))).name())
@@ -800,7 +755,7 @@ class MovesTest {
         final Moves.Refused refused = refused(outside, List.of(issue("PL5.2", "Backlog")));
         assertThat(refused.name()).isEqualTo("MoveNotAllowed");
         assertThat(refused.parameters()).containsEntry("item", "PL5");
-        assertThat(Moves.check(outside, List.of(issue("PL5.2", "Finished")), NO_RUNS).issues())
+        assertThat(Moves.check(outside, List.of(issue("PL5.2", "Finished"))).issues())
                 .as("closed beside its parent")
                 .containsExactly(entry("PL5.2", "Finished"));
     }
@@ -863,8 +818,7 @@ class MovesTest {
                                         List.of(
                                                 story("ST3", "Finished"),
                                                 issue("PL7", "Finished"),
-                                                issue("PL3.1", "Finished")),
-                                        NO_RUNS)
+                                                issue("PL3.1", "Finished")))
                                 .issues())
                 .as("finished with its issues the same batch moves into the workflow")
                 .containsEntry("PL7", "Finished")
@@ -934,7 +888,7 @@ class MovesTest {
     }
 
     private Moves.Refused refused(final List<Moves.Move> moves) {
-        return refused(board, moves, NO_RUNS);
+        return refused(board, moves);
     }
 
     /** A board of the given story and issues, over the project's one repository and another. */
@@ -969,8 +923,7 @@ class MovesTest {
                         List.of(
                                 issue("PL1", "Backlog"),
                                 issue("PL2", "Finished"),
-                                issue("PL3", "Backlog")),
-                        NO_RUNS);
+                                issue("PL3", "Backlog")));
 
         assertThat(planned.issues())
                 .as("the two whose tracker disagrees written, the third unchanged")
@@ -988,10 +941,10 @@ class MovesTest {
                         issue("PL1", "Backlog", null)
                                 .withWarnings(List.of(Warning.closedUnderOpenState())));
 
-        assertThat(Moves.check(board, List.of(issue("PL1", "Rejected")), NO_RUNS).issues())
+        assertThat(Moves.check(board, List.of(issue("PL1", "Rejected"))).issues())
                 .as("its own move into a closed state")
                 .containsOnly(entry("PL1", "Rejected"));
-        assertThat(Moves.check(board, List.of(story("ST1", "Rejected")), NO_RUNS).issues())
+        assertThat(Moves.check(board, List.of(story("ST1", "Rejected"))).issues())
                 .as("carried by its story's rejection")
                 .containsOnly(entry("PL1", "Rejected"));
         assertThat(refused(board, List.of(story("ST1", "Finished"))).getMessage())
@@ -1007,7 +960,7 @@ class MovesTest {
                         story("ST1", "Backlog", "PL1"),
                         issue("PL1", "Parked", null)
                                 .withWarnings(List.of(Warning.stateOutsideWorkflow())));
-        final Moves.Planned planned = Moves.check(board, List.of(issue("PL1", "Backlog")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(board, List.of(issue("PL1", "Backlog")));
         assertThat(planned.issues())
                 .as("the issue is written into the state picked")
                 .containsExactly(entry("PL1", "Backlog"));
@@ -1022,7 +975,7 @@ class MovesTest {
                         issue("PL1", "Finished", null),
                         issue("PL2", "Parked", null)
                                 .withWarnings(List.of(Warning.stateOutsideWorkflow())));
-        assertThatThrownBy(() -> Moves.check(board, List.of(story("ST1", "Finished")), NO_RUNS))
+        assertThatThrownBy(() -> Moves.check(board, List.of(story("ST1", "Finished"))))
                 .as("the story stays open")
                 .isInstanceOf(Moves.Refused.class)
                 .hasMessage("PL2: " + Warning.stateOutsideWorkflow().text())
@@ -1040,7 +993,7 @@ class MovesTest {
                 new Story("ST1", "A story", "Review", "High", null, List.of("PL1"), "", null, false)
                         .withWarnings(List.of(Warning.issueOutsideProject()));
         final Board board = warnedBoard(partial, issue("PL1", "Review", null));
-        assertThatThrownBy(() -> Moves.check(board, List.of(story("ST1", "Finished")), NO_RUNS))
+        assertThatThrownBy(() -> Moves.check(board, List.of(story("ST1", "Finished"))))
                 .as("the story stays open")
                 .isInstanceOf(Moves.Refused.class)
                 .hasMessage(
@@ -1050,7 +1003,7 @@ class MovesTest {
                         error ->
                                 assertThat(((Moves.Refused) error).name())
                                         .isEqualTo("MoveNotAllowed"));
-        assertThat(Moves.check(board, List.of(story("ST1", "Rejected")), NO_RUNS).issues())
+        assertThat(Moves.check(board, List.of(story("ST1", "Rejected"))).issues())
                 .as("rejecting it finishes nothing and is still the person's to do")
                 .containsExactly(entry("PL1", "Rejected"));
     }
@@ -1064,8 +1017,7 @@ class MovesTest {
                         issue("PL1", "Parked", null)
                                 .withWarnings(List.of(Warning.stateOutsideWorkflow())),
                         issue("PL2", "Backlog", null));
-        final Moves.Planned planned =
-                Moves.check(board, List.of(story("ST1", "Rejected")), NO_RUNS);
+        final Moves.Planned planned = Moves.check(board, List.of(story("ST1", "Rejected")));
         assertThat(planned.issues())
                 .as("only the issue in a state of the workflow is carried")
                 .containsExactly(entry("PL2", "Rejected"));
@@ -1096,7 +1048,7 @@ class MovesTest {
                 .isEqualTo(
                         "PL1 names an issue in porelo-planner and porelo; it can be neither"
                                 + " worked nor moved until one id is changed.");
-        assertThat(Moves.check(board, List.of(story("ST1", "Rejected")), NO_RUNS).issues())
+        assertThat(Moves.check(board, List.of(story("ST1", "Rejected"))).issues())
                 .as("its story's rejection closes neither copy")
                 .isEmpty();
     }
@@ -1169,8 +1121,7 @@ class MovesTest {
                                     issue("PL1", from, null).withPriority("Highest"),
                                     issue("PL2", "Backlog", null).withPriority("Low")));
 
-            final Moves.Planned planned =
-                    Moves.check(closed, List.of(issue("PL1", "Backlog")), NO_RUNS);
+            final Moves.Planned planned = Moves.check(closed, List.of(issue("PL1", "Backlog")));
 
             assertThat(planned.priorities())
                     .as("from %s", from)
@@ -1188,10 +1139,8 @@ class MovesTest {
         // Harm: a story rewritten by a move that gives it no new open issue.
         final Board board = reviewed(null);
 
-        assertThat(Moves.check(board, List.of(issue("PL2", "Finished")), NO_RUNS).priorities())
-                .isEmpty();
-        assertThat(Moves.check(board, List.of(issue("PL2", "Idea")), NO_RUNS).priorities())
-                .isEmpty();
+        assertThat(Moves.check(board, List.of(issue("PL2", "Finished"))).priorities()).isEmpty();
+        assertThat(Moves.check(board, List.of(issue("PL2", "Idea"))).priorities()).isEmpty();
     }
 
     @Test
@@ -1212,58 +1161,49 @@ class MovesTest {
                 Carried.board(
                         List.of(story("ST1", "Backlog", "PL1"), story("ST3", "Review", "PL3")),
                         List.of(issue("PL1", "Backlog", null), issue("PL3", "Review", null)));
-        // Of each target: an issue by itself, the same under a run of its story, a story in Backlog
-        // and one in Review.
+        // Of each target: an issue, a story in Backlog and one in Review.
         final List<String> table = new ArrayList<>();
         for (final String to : Carried.WORKFLOW.states()) {
             table.add(
                     to
                             + " | "
-                            + answer(board, issue("PL1", to), NO_RUNS)
+                            + answer(board, issue("PL1", to))
                             + " | "
-                            + answer(board, issue("PL1", to), ST1_RUNS)
+                            + answer(board, story("ST1", to))
                             + " | "
-                            + answer(board, story("ST1", to), NO_RUNS)
-                            + " | "
-                            + answer(board, story("ST3", to), NO_RUNS));
+                            + answer(board, story("ST3", to)));
         }
-        final String work =
-                " | {PL1=%1$s} | EnteredOnlyByWork | EnteredOnlyByWork | EnteredOnlyByWork";
+        final String work = " | {PL1=%1$s} | EnteredOnlyByWork | EnteredOnlyByWork";
         assertThat(table)
                 .containsExactly(
-                        "New | {PL1=New} | {PL1=New} | MoveNotAllowed | MoveNotAllowed",
-                        "Accepted | {PL1=Accepted} | {PL1=Accepted} | MoveNotAllowed | MoveNotAllowed",
+                        "New | {PL1=New} | MoveNotAllowed | MoveNotAllowed",
+                        "Accepted | {PL1=Accepted} | MoveNotAllowed | MoveNotAllowed",
                         "In analysis" + work.formatted("In analysis"),
-                        "Analyzed | {PL1=Analyzed} | {PL1=Analyzed} | MoveNotAllowed | MoveNotAllowed",
+                        "Analyzed | {PL1=Analyzed} | MoveNotAllowed | MoveNotAllowed",
                         "Under estimation" + work.formatted("Under estimation"),
-                        "Estimated | {PL1=Estimated} | {PL1=Estimated} | MoveNotAllowed | MoveNotAllowed",
+                        "Estimated | {PL1=Estimated} | MoveNotAllowed | MoveNotAllowed",
                         "Backlog check" + work.formatted("Backlog check"),
-                        "Backlog | {} | {} | {} | MoveNotAllowed",
+                        "Backlog | {} | {} | MoveNotAllowed",
                         "Implementing" + work.formatted("Implementing"),
                         "Reading" + work.formatted("Reading"),
                         "Reworking" + work.formatted("Reworking"),
-                        "Review | {PL1=Review} | {PL1=Review} | MoveNotAllowed | {}",
-                        "Finished | {PL1=Finished} | {PL1=Finished} | MoveNotAllowed | {PL3=Finished}",
-                        "Rejected | {PL1=Rejected} | {PL1=Rejected} | {PL1=Rejected} | {PL3=Rejected}");
+                        "Review | {PL1=Review} | MoveNotAllowed | {}",
+                        "Finished | {PL1=Finished} | MoveNotAllowed | {PL3=Finished}",
+                        "Rejected | {PL1=Rejected} | {PL1=Rejected} | {PL3=Rejected}");
     }
 
     /** The issues a move writes, or the name of its refusal. */
-    private static String answer(final Board board, final Moves.Move move, final Moves.Runs runs) {
+    private static String answer(final Board board, final Moves.Move move) {
         try {
-            return Moves.check(board, List.of(move), runs).issues().toString();
+            return Moves.check(board, List.of(move)).issues().toString();
         } catch (final Moves.Refused refused) {
             return refused.name();
         }
     }
 
     private static Moves.Refused refused(final Board board, final List<Moves.Move> moves) {
-        return refused(board, moves, NO_RUNS);
-    }
-
-    private static Moves.Refused refused(
-            final Board board, final List<Moves.Move> moves, final Moves.Runs runs) {
         final Moves.Refused refused =
-                catchThrowableOfType(Moves.Refused.class, () -> Moves.check(board, moves, runs));
+                catchThrowableOfType(Moves.Refused.class, () -> Moves.check(board, moves));
         assertThat(refused).as("refused: " + moves).isNotNull();
         return refused;
     }

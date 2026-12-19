@@ -2720,7 +2720,8 @@ class CommandRunnerTest {
                     throw new AssertionError("refused at its judgment: " + outcome);
                 };
 
-        assertThatThrownBy(() -> new OutboxResave(run, outbox).resave("g1")).isSameAs(changed);
+        final OutboxResave again = new OutboxResave(run, new OutboxHeldSaves(outbox, runner));
+        assertThatThrownBy(() -> again.resave("g1")).isSameAs(changed);
 
         assertThat(run.group).as("the kept refusal names the new group").isEqualTo("g2");
         assertThat(ids(outbox)).as("exactly the group the refusal names").containsExactly("g2");
@@ -2758,7 +2759,9 @@ class CommandRunnerTest {
     void aResaveWhoseNewGroupTheOutboxDoesNotKeepLeavesTheOldGroup() {
         // Harm: the old group of a kept end dropped although no other group stands in the outbox,
         // so the owner account has nothing left to send the end again.
+        final Fake store = new Fake();
         final CommandOutbox outbox = outbox();
+        final CommandRunner runner = new CommandRunner(outbox, store);
         refusedEnd(outbox, "g1");
         final Kept run = new Kept("g1");
         final StoreException.Changed changed = new StoreException.Changed(List.of("AA1"));
@@ -2768,7 +2771,8 @@ class CommandRunnerTest {
                     throw changed;
                 };
 
-        assertThatThrownBy(() -> new OutboxResave(run, outbox).resave("g1")).isSameAs(changed);
+        final OutboxResave again = new OutboxResave(run, new OutboxHeldSaves(outbox, runner));
+        assertThatThrownBy(() -> again.resave("g1")).isSameAs(changed);
 
         assertThat(ids(outbox)).as("the old group stays").containsExactly("g1");
     }
@@ -2812,7 +2816,8 @@ class CommandRunnerTest {
                     run.group = null;
                     return BEFORE;
                 };
-        assertThat(new OutboxResave(run, outbox).resave("g1")).isSameAs(BEFORE);
+        assertThat(new OutboxResave(run, new OutboxHeldSaves(outbox, runner)).resave("g1"))
+                .isSameAs(BEFORE);
         assertThat(ids(outbox)).as("the saved end's group left the outbox").containsExactly("g3");
     }
 
@@ -3619,7 +3624,8 @@ class CommandRunnerTest {
                 new Workflow(
                                 List.of("Ready", "Building", "Review", "Done"),
                                 List.of(),
-                                List.of("Done"))
+                                List.of("Done"),
+                                List.of("Building", "Review"))
                         .marked(List.of("Building"), "Review"),
                 List.of(),
                 List.of(
@@ -3654,13 +3660,7 @@ class CommandRunnerTest {
 
         final CommandOutcome outcome =
                 new CommandRunner(outbox(), store)
-                        .submit(
-                                CommandGroups.of(
-                                        writes,
-                                        Basis.of(judged),
-                                        Recheck.none(),
-                                        judged,
-                                        Map.of("Building", Set.of("Review"))));
+                        .submit(CommandGroups.of(writes, Basis.of(judged), Recheck.none(), judged));
 
         assertThat(outcome).as("written whole").isInstanceOf(CommandOutcome.Done.class);
         assertThat(sent.getLast())
@@ -3878,7 +3878,8 @@ class CommandRunnerTest {
                         });
         assertThat(state(outbox, "g1", "c1")).as("kept as not written").isEqualTo(State.QUEUED);
         assertThat(set).as("its next run set").isNotEmpty();
-        assertThat(outbox.nextWait()).contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
+        assertThat(outbox.nextWait(group -> true))
+                .contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
 
         clock.pass(Duration.ofSeconds(59));
         assertThat(runner.resumeDue()).isTrue();
@@ -4041,7 +4042,7 @@ class CommandRunnerTest {
         runner.resumeDue();
 
         assertThat(writes(store, "c1")).as("not sent before the wait").isEqualTo(1);
-        assertThat(again.nextWait())
+        assertThat(again.nextWait(group -> true))
                 .as("the wait kept across the restart")
                 .contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
 

@@ -106,7 +106,7 @@ public class HeldSavesController {
         return ResponseEntity.noContent().build();
     }
 
-    private static String saveId(final String project, final String save) {
+    static String saveId(final String project, final String save) {
         if (!HeldSaveLines.names(save)) {
             throw Refusal.invalidName("The save id is invalid.", Map.of("project", project));
         }

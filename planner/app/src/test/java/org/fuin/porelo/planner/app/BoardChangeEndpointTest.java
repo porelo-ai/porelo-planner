@@ -366,26 +366,26 @@ class BoardChangeEndpointTest {
                         return board();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
-        final BoardController window = new BoardController(projects, changes);
+        final BoardController window = new BoardController(projects.tracker(), changes);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 window,
                                 new BoardChangeController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

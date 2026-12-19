@@ -14,7 +14,6 @@ import java.util.Set;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -380,10 +379,5 @@ final class DirectSaves implements CommandQueue, HeldSaves {
     @Override
     public void drop(final String group) {
         throw new IllegalStateException("The project keeps no group " + group + ".");
-    }
-
-    @Override
-    public OwnerResave runs() {
-        return NO_RUNS;
     }
 }

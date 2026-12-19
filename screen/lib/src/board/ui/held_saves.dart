@@ -182,6 +182,7 @@ class BoardHeldSavesView extends StatelessWidget {
                 project: project,
                 machine: machine,
                 actions: (save) => _actions(context, save),
+                resaved: (save) => board.work.storyResaving(save.id) != null,
                 linkOf: _linkOf,
                 openLink: openLink,
               ),
@@ -316,6 +317,13 @@ class BoardHeldSavesView extends StatelessWidget {
             onPressed: unavailable == null ? () => unawaited(_resend(context, save)) : null,
             child: Text(back ? 'Resend anyway' : 'Resend'),
           ),
+        // A run's save is sent by its run alone, which saves the task's end it stands for anew.
+        if (board.work.storyResaving(save.id) != null)
+          TextButton(
+            key: Key('held-save-resave ${save.id}'),
+            onPressed: unavailable == null ? () => unawaited(board.resaveSave(save.id)) : null,
+            child: const Text('Save again'),
+          ),
         if (back)
           FilledButton.tonal(key: Key('held-save-drop ${save.id}'), onPressed: drop, child: const Text('Drop'))
         else
@@ -435,6 +443,7 @@ class BoardHeldSaveLines extends StatefulWidget {
     required this.project,
     this.machine,
     this.actions,
+    this.resaved,
     this.linkOf,
     this.openLink,
     super.key,
@@ -451,6 +460,9 @@ class BoardHeldSaveLines extends StatefulWidget {
 
   /// A line's Resend and Drop, or null for a line that offers none; null for lines that are only read.
   final Widget? Function(HeldSave save)? actions;
+
+  /// Whether the run that made a line's save saves it again when the person asks; null where that is not known.
+  final bool Function(HeldSave save)? resaved;
 
   /// The page of a story or issue by its id, or null where none is known.
   final Uri? Function(String target)? linkOf;
@@ -499,6 +511,7 @@ class _BoardHeldSaveLinesState extends State<BoardHeldSaveLines> {
           onShowAllTries: () => setState(() => _allTries.add(_line(save))),
           actions: widget.actions?.call(save),
           readOnly: widget.actions == null,
+          resaved: widget.resaved?.call(save) ?? false,
           link: _issueLink(save),
           openLink: widget.openLink,
         ),
@@ -528,6 +541,7 @@ class BoardHeldSaveLine extends StatelessWidget {
     this.machine,
     this.actions,
     this.readOnly = false,
+    this.resaved = false,
     this.link,
     this.openLink,
     super.key,
@@ -559,6 +573,9 @@ class BoardHeldSaveLine extends StatelessWidget {
 
   /// Whether it is only read, so that no Resend or Drop is ever offered for it.
   final bool readOnly;
+
+  /// Whether the run that made it saves it again when the person asks.
+  final bool resaved;
 
   /// The page of its issue, or null where none is known.
   final Uri? link;
@@ -636,7 +653,7 @@ class BoardHeldSaveLine extends StatelessWidget {
                 key: Key('held-save-moves-back $id ${change.target}'),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
               ),
-          if (save.earlier || save.byPlanner || save.correctsLabels)
+          if (save.earlier || save.settledByMaker || save.correctsLabels)
             Text(
               planningHeldSaveSource(save),
               key: Key('held-save-source $id'),
@@ -953,6 +970,14 @@ class BoardHeldSaveLine extends StatelessWidget {
       return 'The planner refused this save for what it would write, so sending it again cannot pass. Drop it: the '
           'board then shows GitHub\'s value again, and the change can be made anew.';
     }
+    if (resaved) {
+      return 'A run made this save, and nothing of it was written. Save again has the run save it once more, checked '
+          'against the board as it stands now. Drop it to leave the board as it is.';
+    }
+    if (save.settledByMaker) {
+      return 'A run made this save and settles it: stop the work of its story or start it again. Drop it only once you '
+          'have checked the issue on GitHub: the board then shows GitHub\'s value again.';
+    }
     if (!save.resendable) {
       return 'The planner does not send this save again. Drop it once you have checked the issue on GitHub: the '
           'board then shows GitHub\'s value again.';
@@ -1185,7 +1210,7 @@ String planningHeldTryLine(HeldSave save, int at, HeldTry tried, {DateTime? now}
       : at == 0
       ? (save.earlier
             ? 'saved elsewhere'
-            : save.byPlanner
+            : save.settledByMaker
             ? 'saved by a run'
             : 'saved on the board')
       : at < saves
@@ -1236,7 +1261,7 @@ String planningHeldSaveSource(HeldSave save) {
       multiline: false,
     );
   }
-  if (save.byPlanner) return 'A save of a run.';
+  if (save.settledByMaker) return 'A save of a run.';
   for (final command in save.commands) {
     if (command.kind == 'CORRECT_LABELS' && command.state != 'DONE') {
       return planningShown(

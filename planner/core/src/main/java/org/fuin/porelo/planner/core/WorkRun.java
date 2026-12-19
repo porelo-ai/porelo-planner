@@ -24,7 +24,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
 
 /** Runs story work under one project record lock; only the window starts and stops tasks. */
-public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside {
+public final class WorkRun implements RefusedEventResave {
 
     private final RunParts parts;
     private final ItemSaves itemSaves;
@@ -146,6 +146,20 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
             final CommandQueue queue,
             final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan,
             final org.fuin.porelo.planner.core.features.FeatureHolder.Place features) {
+        this(store, rules, given, clock, told, queue, plan, features, StageMetrics.NONE);
+    }
+
+    /** Supplies everything above and the source of a stage's numbers. */
+    WorkRun(
+            final PlanningStore store,
+            final ProjectRules rules,
+            final Record given,
+            final Clock clock,
+            final java.util.function.Consumer<String> told,
+            final CommandQueue queue,
+            final org.fuin.porelo.planner.core.plan.@Nullable PlanSetup plan,
+            final org.fuin.porelo.planner.core.features.FeatureHolder.Place features,
+            final StageMetrics metrics) {
         this.rules = rules;
         final PlanRecording recording =
                 plan == null
@@ -180,9 +194,9 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
                         p -> new ReportIntake(p, store, record, clock, waiting),
                         p -> new ReadingPlaces(p, store, rules, record, told),
                         p -> new RunSaves(p, store, rules, record, told, queue));
-        this.results = new StageResults(store, record, told, parts.saves);
+        this.results = new StageResults(store, record, told, parts.saves, metrics);
         this.choices = new ReadingChoices(store, rules, parts.saves);
-        this.itemSaves = new ItemSaves(new StandingRuns(parts.saves, record), store, queue);
+        this.itemSaves = new ItemSaves(store, queue);
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
         this.takes =
@@ -238,17 +252,6 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
      */
     public ProjectRules rules() {
         return rules;
-    }
-
-    /**
-     * What the runs read of the project's files beside the board, for whoever tells an answer made
-     * from it and must tell it again once a file changed; opaque, compared by equality alone.
-     *
-     * @return what was read
-     */
-    @Override
-    public Object filesRead() {
-        return rules.current();
     }
 
     /**
@@ -316,11 +319,39 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
     }
 
     /**
-     * Has the runs answer the moves of the saves that ended since the last look; called after a
-     * save, and never waits for the work record's lock.
+     * Takes what became of the saves that ended since the last look: the run or the result of a
+     * save a stop left waiting is settled, the marks of each draft whose release a stop cut off are
+     * cleared once no save of them waits any more, and the runs answer the moves. It waits for the
+     * work record's lock only while a save from before the opening is still to be settled.
+     *
+     * @throws RuntimeException when a save from before could not be settled; the next call tries
+     *     again
      */
     public void savesEnded() {
-        reactions.ended();
+        try {
+            parts.saves.settleLeft();
+            final @Nullable PlanMarks own = marks;
+            if (own != null && !marksSettled && !own.waits()) {
+                marksSettled = true;
+                own.settle();
+            }
+        } finally {
+            reactions.ended();
+        }
+    }
+
+    /** Whether the marks of the releases a stop cut off were looked at since the opening. */
+    private volatile boolean marksSettled;
+
+    /**
+     * Has the runs look at the board, told after each save that ended and after each read of the
+     * tracker: an issue a person works while a task does asks the person, and the run of a story
+     * two complete reads in a row lacked goes. It never waits for the work record's lock.
+     *
+     * @param read the board a read of the tracker found, or null after a save
+     */
+    public void looked(final org.fuin.porelo.planner.store.@Nullable Board read) {
+        reactions.looked(read);
     }
 
     /**
@@ -362,19 +393,6 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
         }
         own.settle();
         return own.clearEnded(plans.allPlans());
-    }
-
-    /**
-     * Clears the marks of each draft whose release a stop of the planner cut off before it ran:
-     * called once the saves waiting at the planner's start ended, so no mark is written after its
-     * clear. It never throws; what is left is tried again at {@link #clearEndedMarks()}.
-     */
-    @Override
-    public void settleMarks() {
-        final @Nullable PlanMarks own = marks;
-        if (own != null) {
-            own.settle();
-        }
     }
 
     /**
@@ -620,6 +638,29 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
      */
     public Answer report(final String task, final Report report) {
         return parts.intake.report(task, report);
+    }
+
+    /**
+     * The held saves a run takes to save again: each keeps a task's end the store refused before it
+     * wrote, while the run is not halted and no save of it is in flight.
+     *
+     * @param run the run
+     * @return the saves' ids
+     */
+    public static List<String> resavable(final Run run) {
+        return ReportIntake.resavable(run);
+    }
+
+    /**
+     * Whether a run keeps a task's end under a held save, also while another save of it is in
+     * flight.
+     *
+     * @param run the run
+     * @param group the save's id
+     * @return false for a halted run
+     */
+    public static boolean keeps(final Run run, final String group) {
+        return ReportIntake.kept(run, group) != null;
     }
 
     @Override
@@ -926,35 +967,24 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
     }
 
     /**
-     * Repairs the record once, as a project opens, for a queue that sends nothing left from before;
-     * see {@link #repair(Set)}.
-     */
-    public void repair() {
-        repair(Set.of());
-    }
-
-    /**
      * Repairs the record once, as a project opens and its queue settled what a stop cut off: a run
      * or a result a save left pending, which only a save that died midway leaves, is settled by
      * what the queue knows of that save, and readers of an older record are named their builds. One
-     * whose save still waits stays pending until {@link #saveEnded}. Neither readers nor writers
-     * repair, since a run pending while they read is a save's own in flight.
-     *
-     * @param waiting the ids of the saves the queue still sends
+     * whose save still waits stays pending until {@link #savesEnded} finds it ended. Neither
+     * readers nor writers repair, since a run pending while they read is a save's own in flight.
      */
-    public void repair(final Set<String> waiting) {
-        parts.saves.repair(waiting);
+    public void repair() {
+        parts.saves.repair();
     }
 
     /**
-     * Settles the run or the result whose save waited as the project opened, now that the queue
-     * ended it, written or not.
+     * The ids of the saves the record marks, of runs and of results.
      *
-     * @param save the save's id, one of those {@link #repair(Set)} was given
+     * @param snapshot the record as it stands
+     * @return the ids
      */
-    @Override
-    public void saveEnded(final String save) {
-        parts.saves.ended(save);
+    public static Set<String> marked(final Snapshot snapshot) {
+        return RunSaves.marked(snapshot).collect(java.util.stream.Collectors.toSet());
     }
 
     /**
@@ -994,7 +1024,6 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
     }
 
     /** Reads the last complete written generation for board decoration, without waiting. */
-    @Override
     public Snapshot snapshot() {
         return parts.saves.snapshot();
     }
@@ -1235,7 +1264,8 @@ public final class WorkRun implements RefusedEventResave, SaveOwners, WorkBeside
      * @param snapshot the work record
      * @return the runs that hold an issue now
      */
-    public static Moves.Runs held(final Snapshot snapshot) {
+    public static java.util.function.BiPredicate<String, Set<String>> held(
+            final Snapshot snapshot) {
         return RunGuards.held(snapshot);
     }
 }

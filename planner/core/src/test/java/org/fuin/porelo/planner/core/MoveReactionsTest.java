@@ -10,6 +10,8 @@ import java.util.Objects;
 import java.util.Set;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Worker;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -463,5 +465,235 @@ class MoveReactionsTest extends WorkRunSupport {
         final String from = f.store.current.issue(issue).orElseThrow().state();
         f.store.current = RunSaves.staged(f.store.current, Map.of(issue, to));
         f.queue.saves.moved(issue, from, to);
+    }
+
+    @Test
+    void anIssueGivenToAPersonWhileATaskWorksOnItIsSavedAndTheRunAsksThePerson() {
+        // Harm: a person and an agent's task work on one issue, and neither is told.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        f.start(f.order().tasks().getFirst());
+
+        final boolean saved =
+                f.run.itemSaves()
+                        .free(
+                                () -> {
+                                    f.store.current = byHand(f.store.current, "AA1");
+                                    return true;
+                                });
+        f.run.looked(null);
+
+        assertThat(saved).as("the change is saved").isTrue();
+        assertAsksForTheHand(f, f.run);
+    }
+
+    @Test
+    void anIssueGivenToAPersonIsSeenAfterAStartAndForAChangeMadeOnTheTracker() {
+        // Harm: the planner stops right after the save, or the issue is given to the person on
+        // GitHub, and the task works on beside them with nobody told.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        f.start(f.order().tasks().getFirst());
+        f.store.current = byHand(f.store.current, "AA1");
+
+        final WorkRun restarted = restarted(f);
+        restarted.looked(f.store.current);
+
+        assertAsksForTheHand(f, restarted);
+    }
+
+    @Test
+    void anAskForAnIssueAPersonWorksIsWrittenOnceHoweverOftenTheBoardIsLookedAt() {
+        // Harm: every read of the tracker writes the record and tells every window again.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        f.start(f.order().tasks().getFirst());
+        f.store.current = byHand(f.store.current, "AA1");
+        f.run.looked(f.store.current);
+        final int writes = f.record.writes;
+        final int locks = f.record.locks;
+
+        f.run.looked(f.store.current);
+        f.run.looked(null);
+
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(f.record.writes).as("the writes").isEqualTo(writes);
+        assertThat(f.record.locks).as("the locks taken").isEqualTo(locks);
+    }
+
+    private static void assertAsksForTheHand(final Fixture f, final WorkRun run) {
+        assertThat(work(run).issues().get("AA1").reason()).isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(work(run).issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(run.active("ST1")).as("its task is still at work").hasSize(1);
+        assertThat(f.told)
+                .as("the line that names the issue and who works it")
+                .anyMatch(line -> line.contains("AA1") && line.contains("a person works it"));
+    }
+
+    @Test
+    void theRunOfAGoneStoryIsDroppedOnceTwoReadsInARowLackTheStory() {
+        // Harm: a story saved later under the same id takes the gone one's run over; or one bad
+        // read of the tracker loses a run.
+        final Fixture f = new Fixture();
+        f.order();
+        final Board whole = f.store.current;
+        final Board gone = without(whole, "ST1", List.of());
+        f.store.current = gone;
+
+        f.run.looked(gone);
+        f.run.looked(null);
+        assertThat(f.run.work("ST1")).as("after one read and a save").isNotNull();
+        f.run.looked(whole);
+        f.run.looked(gone);
+        assertThat(f.run.work("ST1")).as("a read between them showed it").isNotNull();
+
+        f.run.looked(gone);
+
+        assertThat(f.run.work("ST1")).as("after two reads in a row").isNull();
+    }
+
+    @Test
+    void aReadWithFaultsDropsNoRun() {
+        // Harm: a board read in part takes the runs of every story it could not read.
+        final Fixture f = new Fixture();
+        f.order();
+        final Board faulty = without(f.store.current, "ST1", List.of("alpha was not read"));
+        final Board gone = without(f.store.current, "ST1", List.of());
+        f.store.current = faulty;
+
+        f.run.looked(faulty);
+        f.run.looked(faulty);
+        assertThat(f.run.work("ST1")).as("after two reads with faults").isNotNull();
+        f.store.current = gone;
+        f.run.looked(gone);
+        f.store.current = faulty;
+        f.run.looked(faulty);
+        f.store.current = gone;
+        f.run.looked(gone);
+
+        assertThat(f.run.work("ST1")).as("a faulty read between two others").isNotNull();
+    }
+
+    @Test
+    void aGoneStorysRunWithATaskAtWorkStaysAndAsksAndStopsNoOthersDrop() {
+        // Harm: the task of a gone story is left with no run that could stop it; or one such run
+        // keeps every other gone story's run for good.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        f.start(f.order().tasks().getFirst());
+        final Run atWork = work(f.run);
+        f.record.value =
+                withRun(
+                        withRun(f.record.value, atWorkUnder(atWork, "ST8")),
+                        withOffers(otherStory(atWork, "ST9", null), List.of()));
+        final Board read = f.store.current;
+
+        f.run.looked(read);
+        f.run.looked(read);
+
+        assertThat(f.run.work("ST9")).as("the idle run of a gone story").isNull();
+        final Run kept = Objects.requireNonNull(f.run.work("ST8"), "the run with a task at work");
+        assertThat(kept.offers()).as("its task").anyMatch(o -> o.status().equals("STARTED"));
+        assertThat(kept.issues().values())
+                .as("what it asks")
+                .anyMatch(p -> p.needsYou() && p.reason().equals("NEXT_STEP_UNAVAILABLE"));
+        assertThat(f.run.work("ST1")).as("the run of a story that stands").isEqualTo(atWork);
+    }
+
+    @Test
+    void aGoneStorysRunWithASaveUnderWayWaitsForTheNextLook() {
+        // Harm: a run dropped while its save is at the tracker, so the save's end finds no run.
+        final Fixture f = new Fixture();
+        f.order();
+        final Run flying = withOffers(otherStory(work(f.run), "ST9", pendingMark()), List.of());
+        f.record.value = withRun(f.record.value, flying);
+
+        f.run.looked(f.store.current);
+        f.run.looked(f.store.current);
+        assertThat(f.run.work("ST9")).as("while its save is under way").isEqualTo(flying);
+        f.record.value = withRun(f.record.value, marked(flying, null));
+        f.run.looked(f.store.current);
+
+        assertThat(f.run.work("ST9")).as("once it ended").isNull();
+    }
+
+    @Test
+    void aRunOrderedAfterTheReadsThatLackedItsStoryIsKept() {
+        // Harm: a run ordered for a story that came back is dropped with the one before it.
+        final Fixture f = new Fixture();
+        final var none = f.record.value;
+        final Board whole = f.store.current;
+        f.order();
+        final Board gone = without(whole, "ST1", List.of());
+        f.run.looked(gone);
+        f.record.value = none;
+        f.order();
+        final String second = work(f.run).id();
+
+        f.run.looked(gone);
+
+        assertThat(work(f.run).id()).as("the run ordered since").isEqualTo(second);
+    }
+
+    @Test
+    void aHandMoveIntoAWorkingStateIsSavedBesideARunAndTheRunAsksThePerson() {
+        // Harm: the tracker refuses a move for a run it must not know of; or the task goes on from
+        // where the issue no longer stands with nobody told.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+
+        moved(
+                f,
+                List.of(new Moves.Move(false, "AA1", "Reading")),
+                () -> {
+                    f.store.current = RunSaves.staged(f.store.current, Map.of("AA1", "Reading"));
+                    return true;
+                });
+
+        assertThat(f.store.current.issue("AA1").orElseThrow().state()).isEqualTo("Reading");
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+    }
+
+    @Test
+    void aHandMoveOutOfAWorkingStateIsSavedBesideARunAndTheRunAsksThePerson() {
+        // Harm: as above, for a move that takes the issue away from its task.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        assertThat(f.store.current.issue("AA1").orElseThrow().state()).isEqualTo("Building");
+
+        moved(
+                f,
+                List.of(new Moves.Move(false, "AA1", "Review")),
+                () -> {
+                    f.store.current = RunSaves.staged(f.store.current, Map.of("AA1", "Review"));
+                    return true;
+                });
+
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+    }
+
+    private static Board byHand(final Board board, final String id) {
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                board.stories(),
+                board.issues().stream()
+                        .map(
+                                i ->
+                                        i.id().equals(id)
+                                                ? i.withWorkerAndRisk(Worker.MANUAL, i.risk())
+                                                : i)
+                        .toList(),
+                board.repositories());
+    }
+
+    private static Board without(final Board board, final String story, final List<String> faults) {
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                board.stories().stream().filter(s -> !s.id().equals(story)).toList(),
+                board.issues(),
+                board.repositories(),
+                faults);
     }
 }

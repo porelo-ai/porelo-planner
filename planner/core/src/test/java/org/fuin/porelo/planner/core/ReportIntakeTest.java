@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.time.Instant;
 import java.util.List;
@@ -3007,27 +3006,20 @@ class ReportIntakeTest extends WorkRunSupport {
     }
 
     @Test
-    void anAgentsIssueIsMovedIntoAWorkingStateByHandOnlyInAStoryNoRunOfThisPlannerWorks() {
-        // Harm: a hand move beside a running task of this planner, two workers on one issue.
+    void anIssueNoTaskWorksOnIsMovedIntoAWorkingStateByHandAndNobodyIsAsked() {
+        // Harm: a person's move of one issue is refused, or asks about another, because a task
+        // works in the same story.
         final Fixture f = new Fixture();
         f.start(role(f.order().tasks(), "MAIN"));
         withSecondIssueAndOtherStory(f);
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
 
-        final Moves.Refused refused =
-                catchThrowableOfType(
-                        Moves.Refused.class,
-                        () ->
-                                moved(
-                                        f,
-                                        List.of(new Moves.Move(false, "AA2", "Building")),
-                                        () -> saved.getAndSet(true)));
-        assertThat(refused).as("refused beside the run of its story").isNotNull();
-        assertThat(refused.name()).as("the refusal").isEqualTo("EnteredOnlyByWork");
-        assertThat(saved).as("nothing reaches the store").isFalse();
+        moved(f, List.of(new Moves.Move(false, "AA2", "Building")), () -> saved.getAndSet(true));
 
-        moved(f, List.of(new Moves.Move(false, "AA3", "Building")), () -> saved.getAndSet(true));
-        assertThat(saved).as("saved in the story no run works").isTrue();
+        assertThat(saved).as("saved beside the run of its story").isTrue();
+        assertThat(f.run.work("ST1").issues().values())
+                .as("what the run asks")
+                .noneMatch(NextStep.Progress::needsYou);
     }
 
     @Test

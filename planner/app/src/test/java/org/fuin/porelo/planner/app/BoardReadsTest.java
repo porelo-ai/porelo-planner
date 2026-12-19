@@ -143,7 +143,7 @@ class BoardReadsTest {
                     }
                 };
         projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             if (repository.startsWith("/")) {
                                 throw new Refusal(
@@ -159,12 +159,12 @@ class BoardReadsTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         new ChangesRegistry(
-                                                projects,
+                                                projects.tracker(),
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
 

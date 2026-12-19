@@ -82,30 +82,30 @@ class BoardChangeGivenAnewTest {
         final PlanningStore old = store("old", true);
         final PlanningStore fresh = store("new", false);
         projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) ->
                                 repository.contains("porelo-new") ? fresh : old);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         try {
-            final BoardController window = new BoardController(projects, changes);
+            final BoardController window = new BoardController(projects.tracker(), changes);
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(
                                     window,
                                     new BoardChangeController(
-                                            projects,
+                                            projects.tracker(),
                                             changes,
                                             BoardService.of(
-                                                    projects,
+                                                    projects.tracker(),
                                                     changes,
                                                     CommandQueues.DIRECT,
                                                     Problems.ITEMS,
                                                     CallBudget.DEFAULT)))
-                            .setControllerAdvice(new Problems(projects))
+                            .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             armed = true;
             final org.springframework.mock.web.MockHttpServletResponse answer =

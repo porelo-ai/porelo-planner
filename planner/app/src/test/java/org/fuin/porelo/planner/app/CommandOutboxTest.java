@@ -454,7 +454,15 @@ class CommandOutboxTest {
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         final String before = Files.readString(file());
 
-        assertThatThrownBy(() -> outbox.begin("c1")).isInstanceOf(WorkRefusal.class);
+        assertThatThrownBy(() -> outbox.begin("c1"))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("SavesUnavailable");
+                            assertThat(refused.parameters())
+                                    .as("told unsaved only where nothing will be written")
+                                    .containsEntry("nothingSaved", false);
+                        });
 
         assertThat(state(outbox, "c1")).as("memory follows the file only").isEqualTo(State.QUEUED);
         assertThat(Files.readString(file())).as("the file before").isEqualTo(before);
@@ -1241,7 +1249,15 @@ class CommandOutboxTest {
                                 outbox.enqueue(
                                         new CommandGroup(
                                                 "g1", List.of(move("c1", "AA1", "Building")))))
-                .isInstanceOf(WorkRefusal.class)
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("SavesUnavailable");
+                            assertThat(refused.parameters())
+                                    .as("what may stand is never told as unsaved")
+                                    .containsEntry("project", "planning")
+                                    .containsEntry("nothingSaved", false);
+                        })
                 .hasMessageContaining("may stand");
 
         assertThat(state(outbox, "c1")).as("memory follows the file").isEqualTo(State.QUEUED);
@@ -1488,6 +1504,23 @@ class CommandOutboxTest {
         }
     }
 
+    private static OutboxResave resaves(final Resaves runs, final CommandOutbox outbox) {
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public Board board() {
+                        return BEFORE;
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return BEFORE;
+                    }
+                };
+        return new OutboxResave(
+                runs, new OutboxHeldSaves(outbox, new CommandRunner(outbox, store)));
+    }
+
     @Test
     void aRunsGroupRefusedBeforeWritingLeavesTheOutboxOnceItsEndIsSavedAgain() {
         // Harm: a run's refused group kept in the outbox after its event was saved again, shown
@@ -1502,7 +1535,7 @@ class CommandOutboxTest {
         outbox.begin("c1");
         outbox.refused("c1", new StoreException.NotSavable("AA1", "failed"), false, null);
         final Resaves runs = new Resaves();
-        final OutboxResave resaves = new OutboxResave(runs, outbox);
+        final OutboxResave resaves = resaves(runs, outbox);
         runs.refusal = new StoreException.Busy("porelo-lib");
 
         assertThatThrownBy(() -> resaves.resave("g1")).isSameAs(runs.refusal);
@@ -1528,7 +1561,7 @@ class CommandOutboxTest {
         runs.kept = false;
         runs.refusal = WorkRefusal.runChanged("ST1", "No event is kept.");
 
-        assertThatThrownBy(() -> new OutboxResave(runs, outbox).resave("g1"))
+        assertThatThrownBy(() -> resaves(runs, outbox).resave("g1"))
                 .isInstanceOf(WorkRefusal.class);
         assertThat(outbox.pending()).extracting(CommandOutbox.Group::id).containsExactly("g1");
     }

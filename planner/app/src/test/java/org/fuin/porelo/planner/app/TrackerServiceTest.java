@@ -72,7 +72,7 @@ class TrackerServiceTest {
                 new LocalDirectoryStores(
                         PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories);
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             opened.add(project);
                             return project.equals("github")
@@ -82,7 +82,7 @@ class TrackerServiceTest {
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         projects.put("github", "git@example.org:a/porelo-store.git", null);
         opened.clear();
-        service = new TrackerService(projects, directories);
+        service = new TrackerService(projects.tracker(), directories);
     }
 
     private static PlanningStore github() {

@@ -139,7 +139,7 @@ class SavesBesideTheRecordTest {
                 "previewCorrection, labels (four: 4 calls)",
                 "saveCorrection, a priority (four: 4 calls)",
                 "saveCorrection, labels (four: 4 calls)",
-                "resendSave, of a call"
+                "resendSave"
             })
     void aCallEndsWhileTheWorkRecordIsLocked(final String path) throws Exception {
         // Harm: a person's correction or resend hangs behind every save and reading of the

@@ -1,165 +1,111 @@
 package org.fuin.porelo.planner.app;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
-import java.util.UUID;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
-import org.fuin.porelo.planner.core.ItemSaves;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.ProjectRules;
-import org.fuin.porelo.planner.core.WorkBeside;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;
-import org.fuin.porelo.planner.core.work.PendingSave;
-import org.fuin.porelo.planner.core.work.Run;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandQueue;
-import org.fuin.porelo.planner.store.DirectQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
 
-/** The projects the planner plans, each with its store, while the planner runs. */
-public final class Projects implements WorkProjects {
+/**
+ * The work of the projects the tracker has open: each one's runs and plans over its own work
+ * record, opened beside the tracker's part once that is open. What fails or hangs here leaves the
+ * tracker's part as it is, and is tried again after a pause and at each call that needs it.
+ */
+public final class Projects implements WorkProjects, TrackerListener {
 
     private static final Logger LOG = LoggerFactory.getLogger(Projects.class);
 
-    /** Opens a project's store from its own repository. */
+    /** The pause before a work part that could not be opened, or a save of it, is tried again. */
+    static final Duration PAUSE = Duration.ofSeconds(10);
+
+    /** How long a call waits for a work part another thread opens. */
+    static final Duration WAIT = Duration.ofSeconds(10);
+
+    /** Reads the work rules of a project the tracker has open. */
     @FunctionalInterface
-    public interface Opener {
+    interface RulesOf {
 
         /**
-         * Opens a store.
+         * Answers a project's work rules.
          *
          * @param project the project's name
-         * @param repository its own repository's clone URL
-         * @param branch the own repository's branch, or null for the remote's default
-         * @return the store
-         * @throws Refusal if the URL or the branch is refused
+         * @param given the project as the tracker has it open
+         * @return its rules
          */
-        PlanningStore open(String project, String repository, @Nullable String branch);
-
-        /**
-         * Opens a store with the project's work rules, which the planner holds beside it.
-         *
-         * @param project the project's name
-         * @param repository its own repository's clone URL
-         * @param branch the own repository's branch, or null for the remote's default
-         * @return the store and the rules; no rules from an opener that reads none
-         * @throws Refusal if the URL or the branch is refused
-         */
-        default Opened opened(
-                final String project, final String repository, final @Nullable String branch) {
-            return new Opened(open(project, repository, branch), ProjectRules.NONE);
-        }
-
-        /**
-         * An opener that reads a project's work rules too.
-         *
-         * @param opener opens the store with the rules
-         * @return the opener
-         */
-        static Opener ruled(final Ruled opener) {
-            return new Opener() {
-                @Override
-                public PlanningStore open(
-                        final String project,
-                        final String repository,
-                        final @Nullable String branch) {
-                    return opener.open(project, repository, branch).store();
-                }
-
-                @Override
-                public Opened opened(
-                        final String project,
-                        final String repository,
-                        final @Nullable String branch) {
-                    return opener.open(project, repository, branch);
-                }
-            };
-        }
+        ProjectRules of(String project, TrackerProjects.Given given);
     }
 
-    /** Opens a project's store together with its work rules. */
-    @FunctionalInterface
-    public interface Ruled {
-
-        /**
-         * Opens a store with the project's work rules.
-         *
-         * @param project the project's name
-         * @param repository its own repository's clone URL
-         * @param branch the own repository's branch, or null for the remote's default
-         * @return the store and the rules
-         * @throws Refusal if the URL or the branch is refused
-         */
-        Opened open(String project, String repository, @Nullable String branch);
-    }
-
-    /**
-     * An opened project: what its tracker keeps and the rules its work follows.
-     *
-     * @param store the project's store
-     * @param rules the project's work rules
-     */
-    public record Opened(PlanningStore store, ProjectRules rules) {}
-
+    /** A project's source, as given or last seen. */
     private record Source(String repository, @Nullable String branch) {}
 
     /**
-     * One given project.
+     * One project's work part.
      *
-     * @param source where it is read from
-     * @param store its store
+     * @param given the tracker's part it was opened beside
      * @param work its work service
-     * @param queue the queue its saves are handed to
-     * @param kept the same queue when it keeps the saves in an outbox, or null
      * @param features its place among the holds on this computer's features
      */
-    private record Entry(
-            Source source,
-            PlanningStore store,
-            WorkRun work,
-            CommandQueue queue,
-            @Nullable ProjectQueue kept,
-            FeatureHolder.Place features) {}
+    private record Part(TrackerProjects.Given given, WorkRun work, FeatureHolder.Place features) {}
 
-    private final Map<String, Entry> projects = new ConcurrentHashMap<>();
+    /** One project's way through its opens and closes, one thread at a time. */
+    private static final class Lane {
 
-    /** Whether the planner's stop began. */
-    private volatile boolean stopping;
+        /** Held while a part opens or closes. */
+        private final ReentrantLock lock = new ReentrantLock();
 
-    private final Map<String, Object> locks = new ConcurrentHashMap<>();
+        private volatile @Nullable Part part;
 
-    private final List<Consumer<String>> retired = new CopyOnWriteArrayList<>();
+        /** Whether the thread that has the lock opens a part now; guarded by the lock. */
+        private boolean opening;
 
-    private final List<Consumer<String>> saved = new CopyOnWriteArrayList<>();
+        /** Whether the project left for good. */
+        private volatile boolean gone;
 
-    private final List<Consumer<String>> changed = new CopyOnWriteArrayList<>();
+        /** The writes of calls that ended, closed once the saves of those calls were taken. */
+        private final java.util.Queue<Runnable> closings =
+                new java.util.concurrent.ConcurrentLinkedQueue<>();
 
-    /**
-     * The queues of projects no longer given whose drain did not end in time, drained again before
-     * the project's next outbox opens; changed only under the project's lock.
-     */
-    private final Map<String, ProjectQueue> draining = new ConcurrentHashMap<>();
+        /** What the kept record of a project not open holds meanwhile; guarded by the lock. */
+        private volatile FeatureHolder.@Nullable Place unopened;
 
-    private final ProjectQueues queues;
+        /** Whether a later try is set. */
+        private final java.util.concurrent.atomic.AtomicBoolean later =
+                new java.util.concurrent.atomic.AtomicBoolean();
 
-    private final Opener opener;
+        /** What the last failure said, so one that stays fills no log. */
+        private volatile String said = "";
+
+        /** Why the work is not open, as a refusal says it; null for any other reason or none. */
+        private volatile @Nullable WorkRefusal refused;
+    }
+
+    private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
+
+    private final TrackerProjects tracker;
+
+    private final RulesOf rules;
 
     private final WorkRecord records;
 
@@ -171,119 +117,67 @@ public final class Projects implements WorkProjects {
 
     private final FeatureHolder features;
 
+    /** The pause before a failed step is tried again, or null where only a call tries it. */
+    private final @Nullable Duration pause;
+
+    private final Duration wait;
+
     /** The projects this computer hosts, as Porelo's list says, open here or not. */
-    private final java.util.Set<String> hostedHere = ConcurrentHashMap.newKeySet();
+    private final Set<String> hostedHere = ConcurrentHashMap.newKeySet();
+
+    private final List<Consumer<String>> opened = new CopyOnWriteArrayList<>();
+
+    private final List<Consumer<String>> reacted = new CopyOnWriteArrayList<>();
+
+    private final List<Consumer<String>> reported = new CopyOnWriteArrayList<>();
+
+    private final List<java.util.function.BiConsumer<String, Boolean>> followed =
+            new CopyOnWriteArrayList<>();
+
+    private volatile boolean stopping;
 
     /**
-     * What the kept records of projects not open hold meanwhile; changed only under the project's
-     * lock.
-     */
-    private final Map<String, FeatureHolder.Place> unopened = new ConcurrentHashMap<>();
-
-    private volatile @Nullable Source opensUnknown;
-
-    /**
-     * Makes a registry that keeps every project it is given.
+     * Creates the work beside the tracker's projects given.
      *
-     * @param opener opens a project's store
-     */
-    public Projects(final Opener opener) {
-        this(opener, new WorkRecord(Map.of(), true));
-    }
-
-    /** Creates a registry using the supplied durable or mock work records. */
-    public Projects(final Opener opener, final WorkRecord records) {
-        this(opener, records, new RunnerQueues());
-    }
-
-    /**
-     * Creates a registry using the supplied work records, a GitHub project's saves kept in an
-     * outbox beside its durable record by the given queues.
-     *
-     * @param opener opens a project's store
+     * @param tracker the projects the tracker has open
+     * @param rules reads each project's work rules
      * @param records the durable or mock work records
-     * @param queues makes the queue of a project whose saves are kept in an outbox
-     */
-    Projects(final Opener opener, final WorkRecord records, final ProjectQueues queues) {
-        this(opener, records, queues, PlanVelocities.NONE);
-    }
-
-    /**
-     * Creates a registry whose plans read the velocity samples given.
-     *
-     * @param opener opens a project's store
-     * @param records the durable or mock work records
-     * @param queues makes the queue of a project whose saves are kept in an outbox
-     * @param velocities makes the velocity samples each project's plan reads
-     */
-    Projects(
-            final Opener opener,
-            final WorkRecord records,
-            final ProjectQueues queues,
-            final PlanVelocities velocities) {
-        this(opener, records, queues, velocities, Installation.READY);
-    }
-
-    /**
-     * Creates projects whose work reads the installation before writing plan events, under a host
-     * id drawn for this registry alone, as for a planner that keeps no state folder.
-     */
-    Projects(
-            final Opener opener,
-            final WorkRecord records,
-            final ProjectQueues queues,
-            final PlanVelocities velocities,
-            final Installation installation) {
-        this(opener, records, queues, velocities, installation, UUID.randomUUID().toString());
-    }
-
-    /**
-     * Creates projects whose work reads the installation before writing plan events and marks its
-     * plans' issues with the host id given.
-     *
-     * @param opener opens a project's store
-     * @param records the durable or mock work records
-     * @param queues makes the queue of a project whose saves are kept in an outbox
-     * @param velocities makes the velocity samples each project's plan reads
-     * @param installation reads the installation
-     * @param host the planner's own host id, as its state folder keeps it
-     */
-    Projects(
-            final Opener opener,
-            final WorkRecord records,
-            final ProjectQueues queues,
-            final PlanVelocities velocities,
-            final Installation installation,
-            final String host) {
-        this(opener, records, queues, velocities, installation, host, FeatureHolder.none());
-    }
-
-    /**
-     * Creates projects as above whose plans hold the features of this computer they need.
-     *
-     * @param opener opens a project's store
-     * @param records the durable or mock work records
-     * @param queues makes the queue of a project whose saves are kept in an outbox
      * @param velocities makes the velocity samples each project's plan reads
      * @param installation reads the installation
      * @param host the planner's own host id, as its state folder keeps it
      * @param features holds the features
+     * @param pause the pause before a failed step is tried again, or null for none
+     * @param wait how long a call waits for a work part another thread opens
      */
     Projects(
-            final Opener opener,
+            final TrackerProjects tracker,
+            final RulesOf rules,
             final WorkRecord records,
-            final ProjectQueues queues,
             final PlanVelocities velocities,
             final Installation installation,
             final String host,
-            final FeatureHolder features) {
-        this.features = features;
-        this.opener = opener;
+            final FeatureHolder features,
+            final @Nullable Duration pause,
+            final Duration wait) {
+        this.tracker = tracker;
+        this.rules = rules;
         this.records = records;
-        this.queues = queues;
         this.velocities = velocities;
         this.installation = installation;
         this.host = host;
+        this.features = features;
+        this.pause = pause;
+        this.wait = wait;
+        tracker.tells(this);
+    }
+
+    @Override
+    public TrackerProjects tracker() {
+        return tracker;
+    }
+
+    private Lane lane(final String project) {
+        return lanes.computeIfAbsent(project, any -> new Lane());
     }
 
     /**
@@ -310,25 +204,14 @@ public final class Projects implements WorkProjects {
         } else {
             hostedHere.remove(project);
         }
-        final Entry open = projects.get(project);
+        final Lane lane = lane(project);
+        final @Nullable Part open = lane.part;
         if (open != null) {
             open.features().hostedHere(here);
         }
-        final FeatureHolder.Place waiting = unopened.get(project);
+        final FeatureHolder.@Nullable Place waiting = lane.unopened;
         if (waiting != null) {
             waiting.hostedHere(here);
-        }
-    }
-
-    /**
-     * Looks again, on another thread, at which features a project's plans need, as after a save.
-     *
-     * @param project the project's name
-     */
-    void featuresSoon(final String project) {
-        final Entry open = projects.get(project);
-        if (open != null) {
-            open.features().soon();
         }
     }
 
@@ -353,28 +236,21 @@ public final class Projects implements WorkProjects {
     }
 
     /**
-     * Gives the planner a project; the same source again changes nothing, another replaces it,
-     * retiring the old one first once its save in flight ended, so a failure leaves the project
-     * unknown. Projects are given one at a time each, never waiting on another.
+     * Gives the tracker a project, as {@link TrackerProjects#put} does. What the project's kept
+     * record needs is held before its repository is asked for and as long as it is not open.
      *
      * @param project the project's name, already checked
      * @param repository its own repository's clone URL
      * @param branch the own repository's branch, or null
      */
     public void put(final String project, final String repository, final @Nullable String branch) {
-        final Source source = new Source(repository, branch);
-        synchronized (locks.computeIfAbsent(project, any -> new Object())) {
-            final Entry known = projects.get(project);
-            if (known == null || !known.source().equals(source)) {
-                openAnew(project, source, known);
-            }
-        }
+        wanted(project, new Source(repository, branch));
+        tracker.put(project, repository, branch);
     }
 
     /**
-     * Opens a project the planner kept, unless it is no longer wanted once the project's lock is
-     * held: a removal or a give of another source that ended before wins, and none comes between
-     * the check and the open. A project given from the same source meanwhile stays as it is.
+     * Opens a project the planner kept, as {@link TrackerProjects#openKept} does, holding what its
+     * kept record needs meanwhile.
      *
      * @param project the project's name, already checked
      * @param repository its own repository's clone URL
@@ -390,115 +266,118 @@ public final class Projects implements WorkProjects {
             final @Nullable String branch,
             final BooleanSupplier wanted,
             final Runnable opened) {
-        final Source source = new Source(repository, branch);
-        synchronized (locks.computeIfAbsent(project, any -> new Object())) {
-            if (!wanted.getAsBoolean()) {
-                return false;
-            }
-            final Entry known = projects.get(project);
-            if (known == null) {
-                openAnew(project, source, null);
-            } else if (!known.source().equals(source)) {
-                return false;
-            }
-            try {
-                opened.run();
-            } catch (final RuntimeException | Error failed) {
-                if (known == null) {
-                    unknownAfter(project, failed);
-                }
-                throw failed;
-            }
-            return true;
+        if (wanted.getAsBoolean()) {
+            wanted(project, new Source(repository, branch));
         }
+        return tracker.openKept(project, repository, branch, wanted, opened);
     }
 
-    /** Makes a project unknown after a failure, which keeps whatever closing it refuses. */
-    private void unknownAfter(final String project, final Throwable failure) {
-        final Entry open = projects.get(project);
-        if (open == null) {
-            return;
-        }
-        try {
-            closed(project, open);
-        } catch (final RuntimeException notClosed) {
-            failure.addSuppressed(notClosed);
+    /**
+     * Holds what the kept record of a project about to be opened needs; its open waits for none.
+     */
+    private void wanted(final String project, final Source source) {
+        final Lane lane = lane(project);
+        lane.gone = false;
+        aside(
+                () -> {
+                    if (!lane.lock.tryLock()) {
+                        // Another thread opens its work, which holds what it needs.
+                        return;
+                    }
+                    try {
+                        if (lane.part == null && !lane.opening && !lane.gone && !stopping) {
+                            holdUnopened(project, lane, source);
+                        }
+                    } finally {
+                        lane.lock.unlock();
+                    }
+                });
+    }
+
+    /** Runs a step no call waits for; on the thread itself where tells are taken there too. */
+    private void aside(final Runnable step) {
+        if (pause == null) {
+            step.run();
+        } else {
+            Thread.ofVirtual().name("planner-work-aside").start(step);
         }
     }
 
     /**
-     * Answers whether the planner was given the project.
+     * Opens a write of a call that may save in every plan of a project whose work is open. The call
+     * waits for nothing of it, neither here nor as it closes.
      *
      * @param project the project's name
-     * @return true when it is given
+     * @return closes the write once the saves of the call were taken, called once; or null for a
+     *     project whose work is not open
      */
-    @Override
-    public boolean known(final String project) {
-        return projects.containsKey(project);
+    @Nullable Runnable writing(final String project) {
+        final @Nullable Lane lane = lanes.get(project);
+        final @Nullable Part part = lane == null ? null : lane.part;
+        if (lane == null || part == null) {
+            return null;
+        }
+        final Runnable close = part.work().writingPlans();
+        return () -> {
+            lane.closings.add(close);
+            tracker.savesEnded(project);
+        };
     }
 
     /**
-     * The names of every project the planner was given, sorted.
-     *
-     * @return the names
-     */
-    @Override
-    public java.util.List<String> names() {
-        return projects.keySet().stream().sorted().toList();
-    }
-
-    /**
-     * Opens a known project's store anew from the same source, after a change the store reads only
-     * when it is opened, such as the directory a local project's items are kept in; the change is
-     * made under the project's lock, so no call opens the store meanwhile. A failure after the
-     * change leaves the project unknown, as a project given anew does.
+     * Removes one given project, as {@link TrackerProjects#remove} does, then closes its work.
      *
      * @param project the project's name, already checked
-     * @param change the change, made before the old store is retired; a change that fails leaves
-     *     the project as it was
-     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
+     * @param removed run first under the project's lock, so no give of it comes between; told
+     *     whether the project is open; when it fails, the project stays as it is
+     * @return false when the project is neither open nor known to {@code removed}
+     * @throws WorkRefusal when a save of it did not end in time; the project is removed
      */
-    @Override
-    public void reopen(final String project, final Runnable change) {
-        synchronized (locks.computeIfAbsent(project, any -> new Object())) {
-            final Entry known = projects.get(project);
-            if (known == null) {
-                store(project);
-                throw new IllegalStateException("The project was retired");
-            }
-            change.run();
-            openAnew(project, known.source(), known);
+    public boolean remove(final String project, final Predicate<Boolean> removed) {
+        final boolean known;
+        try {
+            known = tracker.remove(project, removed);
+        } catch (final WorkRefusal saving) {
+            leaves(project);
+            throw saving;
         }
+        if (!leaves(project)) {
+            throw WorkRefusal.recordUnavailable(
+                    project,
+                    "A save of "
+                            + project
+                            + " did not end in time; the project is removed and the save goes on"
+                            + " alone.");
+        }
+        return known;
     }
 
-    /**
-     * Opens the project from the source in place of the one known, if any, whose features stay held
-     * until the new one holds what its plans need; held under the project's lock. What its kept
-     * record needs is held before its repository is asked for and as long as it cannot be opened.
-     */
-    private void openAnew(final String project, final Source source, final @Nullable Entry known) {
-        boolean opened = false;
+    /** Closes the work of a project that left for good; false when it did not end in time. */
+    private boolean leaves(final String project) {
+        final Lane lane = lane(project);
+        // First: whoever opens it now holds nothing more for it once it ended.
+        lane.gone = true;
+        if (!locked(lane, records.drainBound())) {
+            LOG.warn("The work of project {} is left while it opens", LogText.of(project));
+            return false;
+        }
         try {
-            if (known == null) {
-                holdUnopened(project, source);
-            }
-            replace(project, source, known);
-            opened = true;
+            closes(project, lane);
+            return true;
+        } catch (final WorkRefusal refused) {
+            LOG.warn(
+                    "Project {} is left while a save of its work goes on: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(refused.getMessage())));
+            return false;
         } finally {
-            if (opened) {
-                letGoUnopened(project);
-            } else {
-                holdUnopened(project, source);
-            }
-            // Last, so the features its plans need stay held while it is opened anew.
-            if (known != null) {
-                known.features().close();
-            }
+            letGoUnopened(lane);
+            lane.lock.unlock();
         }
     }
 
     /** Holds what the kept record of a project not open needs; it never fails. */
-    private void holdUnopened(final String project, final Source source) {
+    private void holdUnopened(final String project, final Lane lane, final Source source) {
         final FeatureHolder.Place place = features.place(project, hostedHere.contains(project));
         final org.fuin.porelo.planner.core.plan.PlanSetup setup =
                 planSetup(
@@ -514,11 +393,10 @@ public final class Projects implements WorkProjects {
                                 project,
                                 source.repository(),
                                 source.branch(),
-                                record ->
-                                        WorkRun.plansNow(
-                                                record, setup, java.time.Clock.systemUTC())));
+                                record -> WorkRun.plansNow(record, setup, Clock.systemUTC())));
         place.look();
-        final FeatureHolder.@Nullable Place before = unopened.put(project, place);
+        final FeatureHolder.@Nullable Place before = lane.unopened;
+        lane.unopened = place;
         // Read again now that it is found: it may have been said meanwhile.
         place.hostedHere(hostedHere.contains(project));
         if (before != null) {
@@ -526,103 +404,167 @@ public final class Projects implements WorkProjects {
         }
     }
 
-    private void letGoUnopened(final String project) {
-        final FeatureHolder.@Nullable Place waiting = unopened.remove(project);
+    private static void letGoUnopened(final Lane lane) {
+        final FeatureHolder.@Nullable Place waiting = lane.unopened;
+        lane.unopened = null;
         if (waiting != null) {
             waiting.close();
         }
     }
 
-    /**
-     * Closes the project's work record, retires its store, if any, and opens it from the source;
-     * held under the project's lock alone. The record is closed first, while the project is still
-     * given, since a save holding it reaches its store through this registry; and always, so a
-     * record left by a save that outlasted an earlier try is waited for before the source's clones
-     * are touched.
-     *
-     * @throws org.fuin.porelo.planner.core.WorkRefusal {@code WorkRecordUnavailable} when the
-     *     record's save did not end in time; the project is then unknown, as after any failure
-     */
-    private void replace(final String project, final Source source, final @Nullable Entry known) {
+    private static boolean locked(final Lane lane, final Duration within) {
         try {
-            // The old queue first: its groups end, or are refused, before the record they settle
-            // in closes and before a new outbox of the project can open.
-            final Closing time = new Closing(records.drainBound());
-            drained(project, known, time);
-            records.forget(project, time.left());
+            return lane.lock.tryLock(within.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Answers the project's work part beside the tracker's part given, opening it when it is not
+     * open yet.
+     */
+    private Part part(final String project, final TrackerProjects.Given given) {
+        final Lane lane = lane(project);
+        final @Nullable Part open = lane.part;
+        if (open != null && open.given() == given) {
+            return open;
+        }
+        if (!locked(lane, wait)) {
+            throw opens(project);
+        }
+        final Part brought;
+        final boolean anew;
+        try {
+            if (lane.opening) {
+                throw opens(project);
+            }
+            final @Nullable Part before = lane.part;
+            final @Nullable Part now = brought(project, lane);
+            if (now == null) {
+                tracker.given(project);
+                throw opens(project);
+            }
+            anew = now != before;
+            brought = now;
         } finally {
-            if (known != null) {
-                retired(project, known);
+            lane.lock.unlock();
+        }
+        if (anew) {
+            begins(project, brought);
+        }
+        return brought;
+    }
+
+    private static WorkRefusal opens(final String project) {
+        return WorkRefusal.recordUnavailable(
+                project, "The work of " + project + " is being opened; try again.");
+    }
+
+    /**
+     * Brings the project's work part to the tracker's part as it stands: the old one closes, and a
+     * new one opens beside the present one. Held under the lane's lock.
+     *
+     * @return the part, or null when the tracker has the project open no more
+     */
+    private @Nullable Part brought(final String project, final Lane lane) {
+        while (true) {
+            final TrackerProjects.@Nullable Given given = tracker.open(project);
+            final @Nullable Part known = lane.part;
+            if (known != null && known.given() == given) {
+                return known;
+            }
+            if (given == null) {
+                if (known != null && !lane.gone && !stopping) {
+                    // Its plans' needs stay held while it is opened anew.
+                    holdUnopened(
+                            project,
+                            lane,
+                            new Source(known.given().repository(), known.given().branch()));
+                }
+                closes(project, lane);
+                return null;
+            }
+            if (stopping) {
+                throw WorkRefusal.recordUnavailable(project, "The planner is stopping.");
+            }
+            lane.opening = true;
+            try {
+                final FeatureHolder.@Nullable Place before =
+                        known == null ? null : known.features();
+                // The record is read from its file anew, whoever opened it before.
+                records.forget(project, records.drainBound());
+                lane.part = null;
+                try {
+                    lane.part = opened(project, given);
+                } finally {
+                    // Last, so the features its plans need stay held while it is opened anew.
+                    if (before != null) {
+                        if (lane.part == null) {
+                            holdUnopened(
+                                    project, lane, new Source(given.repository(), given.branch()));
+                        }
+                        before.close();
+                    }
+                }
+                letGoUnopened(lane);
+                lane.said = "";
+                lane.refused = null;
+            } finally {
+                lane.opening = false;
             }
         }
-        final Opened given = opener.opened(project, source.repository(), source.branch());
-        final ProjectRules rules = given.rules();
-        final PlanningStore store =
-                new LoggedStore(project, Objects.requireNonNull(given.store(), "store"));
-        // Before its first read: the labels that read begins are told when read.
-        store.whenChanged(() -> changed.forEach(listener -> listener.accept(project)));
+    }
+
+    /** Closes the part that is open, if any: its record refuses new writes first. */
+    private void closes(final String project, final Lane lane) {
+        final @Nullable Part known = lane.part;
+        if (known == null) {
+            return;
+        }
+        records.forget(project, records.drainBound());
+        lane.part = null;
+        known.features().close();
+    }
+
+    /** Opens the work beside the tracker's part given; a failure leaves nothing of it open. */
+    private Part opened(final String project, final TrackerProjects.Given given) {
+        final PlanningStore store = given.store();
+        final ProjectRules ruled = rules.of(project, given);
         final FeatureHolder.Place place = features.place(project, hostedHere.contains(project));
-        @Nullable ProjectQueue kept = null;
-        boolean opened = false;
-        final Entry entry;
+        boolean recorded = false;
         try {
             // The record's file guard first: a second planner on the same state directory is
-            // refused here, before anything reads or writes the outbox beside it.
-            final WorkRun.Record record =
-                    records.open(project, source.repository(), source.branch());
-            opened = true;
-            final CommandQueue queue;
-            java.util.Set<String> waiting = java.util.Set.of();
-            if (records.durable() && store.tracker().kind() == Tracker.Kind.GITHUB) {
-                final ProjectQueue opening =
-                        queues.queue(records.place(project), store, () -> told(project));
-                kept = opening;
-                opening.open(
-                        named -> {
-                            // The board is read from the adapter's cache, then the named items
-                            // are read afresh over it: a command
-                            // written before the stop shows only on the tracker.
-                            final org.fuin.porelo.planner.store.Board held = store.board();
-                            if (named.isEmpty()) {
-                                return held;
-                            }
-                            return store.lookUp(named);
-                        });
-                waiting = reconciled(kept, record.locked(WorkRun.Session::read));
-                queue = kept;
-            } else {
-                // The Git and the local store write a group under their own lock, all or none,
-                // on the call; how each ended is kept for the save's state.
-                queue =
-                        new DirectSaves(
-                                project,
-                                new DirectQueue(store),
-                                java.time.Clock.systemUTC(),
-                                store::board);
-            }
+            // refused here.
+            final WorkRun.Record record = records.open(project, given.repository(), given.branch());
+            recorded = true;
             final WorkRun work =
                     new WorkRun(
                             store,
-                            rules,
+                            ruled,
                             record,
-                            java.time.Clock.systemUTC(),
+                            Clock.systemUTC(),
                             why ->
                                     LOG.info(
                                             "No next step in project {}: {}",
                                             LogText.of(project),
                                             LogText.of(why)),
-                            // Its corrections are a call's saves, which name a task's call.
-                            new CallerQueue(project, queue),
-                            planSetup(project, store::board, rules, velocities.of(project, store)),
+                            // Its saves name the task whose call made them.
+                            new CallerQueue(project, given.queue()),
+                            planSetup(project, store::board, ruled, velocities.of(project, store)),
                             place);
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
             work.opened();
             // What its plans need is held again before anything else of it goes on.
             place.look();
+            final List<String> sendable =
+                    reconciled(given.left(), record.locked(WorkRun.Session::read));
             // Readers no longer repair, so a save that died midway is settled here, once; one the
             // queue still sends when it ended.
-            work.repair(waiting);
+            work.repair();
+            sendable.forEach(given.left()::release);
             // A released plan whose orders a stop cut off orders each story it left, once; a
             // failure of that is told, and the project opens all the same.
             try {
@@ -633,51 +575,27 @@ public final class Projects implements WorkProjects {
                         LogText.of(project),
                         LogText.of(unresumed.toString()));
             }
-            entry = new Entry(source, store, work, queue, kept, place);
-        } catch (final RuntimeException | Error e) {
-            place.close();
-            try {
-                boolean drained = true;
-                if (kept != null) {
-                    try {
-                        drainedOrKept(project, kept, Duration.ZERO);
-                    } catch (final RuntimeException notDrained) {
-                        // Its guard stays held while a command of it may be at the store.
-                        drained = false;
-                        e.addSuppressed(notDrained);
-                    }
-                }
-                if (opened && drained) {
-                    try {
-                        records.forget(project);
-                    } catch (final RuntimeException unforgotten) {
-                        e.addSuppressed(unforgotten);
-                    }
-                }
-            } finally {
-                // The store is kept nowhere, so it is retired here or never.
-                store.retire();
-            }
-            throw e;
-        }
-        if (kept != null) {
-            kept.given();
-        }
-        projects.put(project, entry);
-        if (stopping) {
-            // Opened while the stop began, which may have passed it by.
-            takesNoMore(entry);
-        }
-        // Read again now that the entry is found: it may have been said while this one opened.
-        try {
+            // Read again now that the part stands: it may have been said while it opened.
             place.hostedHere(hostedHere.contains(project));
             place.soon();
-        } finally {
-            // Whatever the look meets: every new save waits for what this runs.
-            if (kept != null) {
-                kept.resumeAside(entry.work());
+            return new Part(given, work, place);
+        } catch (final RuntimeException | Error failed) {
+            place.close();
+            if (recorded) {
+                try {
+                    records.forget(project, records.drainBound());
+                } catch (final RuntimeException unforgotten) {
+                    failed.addSuppressed(unforgotten);
+                }
             }
+            throw failed;
         }
+    }
+
+    /** Looks once for the saves that ended while a part opened, then tells that it is open. */
+    private void begins(final String project, final Part part) {
+        tell(project, opened);
+        reacts(project, part, null, false);
     }
 
     /**
@@ -706,406 +624,272 @@ public final class Projects implements WorkProjects {
     }
 
     /**
-     * Sorts each save of a run or of a stage's result that the work record still marks, once the
-     * outbox settled what was begun. The queue sends on a run's save whose every command is written
-     * or waits, as judged before the stop, and what waits of a result, whose issues are saved each
-     * for itself. Any other is held whole for the owner account, since a part of it was refused or
-     * may stand unseen. A stop after this leaves the marks, and the next open does the same again.
+     * Sorts each save of a run or of a stage's result a stop left. One whose every command is
+     * written or waits, as judged before the stop, goes on, and so does what waits of a result,
+     * whose issues are saved each for itself. Any other the work record still marks is held whole
+     * for the owner account, since a part of it was refused or may stand unseen. A stop after this
+     * leaves the marks, and the next open does the same again.
      *
-     * @param queue the project's queue, its outbox open
+     * @param left the groups left
      * @param snapshot the work record as it stands, a save's pending marks included
-     * @return the ids of the saves the queue still sends, whose marks stay until they ended
+     * @return the ids of the saves that go on, to be released once the record is repaired
      */
-    static java.util.Set<String> reconciled(final ProjectQueue queue, final Snapshot snapshot) {
-        final java.util.Set<String> marked = new java.util.HashSet<>();
-        for (final Run run : snapshot.runs().values()) {
-            final @Nullable PendingSave pending = run.pending();
-            if (pending != null) {
-                marked.add(pending.id());
-            }
-        }
-        final java.util.Set<String> results = new java.util.HashSet<>();
+    static List<String> reconciled(
+            final LeftGroups left, final org.fuin.porelo.planner.core.work.Snapshot snapshot) {
+        final Set<String> marked = WorkRun.marked(snapshot);
+        final Set<String> results = new java.util.HashSet<>();
         snapshot.results().values().forEach(result -> results.add(result.save()));
-        marked.addAll(results);
-        final java.util.Set<String> waiting = new java.util.HashSet<>();
-        for (final CommandOutbox.Group group : queue.pending()) {
-            if (group.earlier() || !marked.contains(group.id())) {
-                continue;
-            }
-            final java.util.function.Predicate<CommandOutbox.Told> waits =
+        final List<String> on = new java.util.ArrayList<>();
+        for (final CommandOutbox.Group group : left.left()) {
+            final Predicate<CommandOutbox.Told> waits =
                     told -> told.state() == CommandOutbox.State.QUEUED;
-            if (results.contains(group.id())
-                    ? group.commands().stream().anyMatch(waits)
-                    : group.commands().stream()
-                            .allMatch(waits.or(told -> told.state() == CommandOutbox.State.DONE))) {
-                waiting.add(group.id());
+            final boolean goes =
+                    results.contains(group.id())
+                            ? group.commands().stream().anyMatch(waits)
+                            : group.commands().stream()
+                                    .allMatch(
+                                            waits.or(
+                                                    told ->
+                                                            told.state()
+                                                                    == CommandOutbox.State.DONE));
+            if (goes || !marked.contains(group.id())) {
+                on.add(group.id());
             } else {
-                queue.hold(
+                left.hold(
                         group.id(),
                         new StoreException.PartlySaved(
                                 "", List.of(), "The run's save stopped; a new Start goes on."));
             }
         }
-        queue.resumesMarked(waiting);
-        return waiting;
+        return on;
+    }
+
+    @Override
+    public void openedOrLeft(final String project) {
+        told(project, null, false);
+    }
+
+    /** Has a project's runs and plans take the saves that ended. */
+    @Override
+    public void savesEnded(final String project) {
+        told(project, null, true);
+    }
+
+    /** Has a project's runs and plans take the board a read of the tracker found. */
+    @Override
+    public void boardRead(final String project, final Board board) {
+        told(project, board, true);
+    }
+
+    @Override
+    public void followed(final String project, final boolean by) {
+        followed.forEach(listener -> listener.accept(project, by));
     }
 
     /**
-     * Begins the planner's stop, before any project is drained and while requests still end: no
-     * queue begins another save, so what waits stays in its outbox for the next start, and the
-     * saves being written share the one time a stop has.
+     * Tells whoever reads the places of a project's work that a task of it reported an event.
+     *
+     * @param project the project's name
+     */
+    @Override
+    public void taskReported(final String project) {
+        tell(project, reported);
+    }
+
+    /** Brings the part to the tracker's as it stands, then has it react; it never throws. */
+    private void told(final String project, final @Nullable Board read, final boolean reacts) {
+        final Lane lane = lane(project);
+        @Nullable Part now = null;
+        boolean anew = false;
+        boolean fails = false;
+        lane.lock.lock();
+        try {
+            if (lane.opening) {
+                // Told by the opening itself, which looks once it ended.
+                return;
+            }
+            final @Nullable Part before = lane.part;
+            now = brought(project, lane);
+            anew = now != null && now != before;
+        } catch (final RuntimeException | Error failed) {
+            fails = failed(project, lane, failed);
+        } finally {
+            lane.lock.unlock();
+        }
+        if (fails) {
+            // The windows told that it is being opened hear why it is not.
+            tell(project, reacted);
+        }
+        if (now == null) {
+            return;
+        }
+        if (anew) {
+            begins(project, now);
+        }
+        if (reacts) {
+            reacts(project, now, read, true);
+        }
+    }
+
+    /** Has the runs and the plans of a part take what ended and, where given, the board read. */
+    private void reacts(
+            final String project,
+            final Part part,
+            final @Nullable Board read,
+            final boolean notes) {
+        // Taken first: what a call saved ended before its write was added here.
+        final List<Runnable> closings = new java.util.ArrayList<>();
+        if (notes) {
+            final java.util.Queue<Runnable> ended = lane(project).closings;
+            for (Runnable each = ended.poll(); each != null; each = ended.poll()) {
+                closings.add(each);
+            }
+        }
+        try {
+            part.work().savesEnded();
+            if (notes) {
+                part.work().looked(read);
+                part.work()
+                        .allPlans()
+                        .forEach(read == null ? Plans::saved : plans -> plans.polled(read));
+            }
+        } catch (final RuntimeException | Error unsettled) {
+            failed(project, lane(project), unsettled);
+        } finally {
+            closings.forEach(Runnable::run);
+        }
+        // A save may start or end a plan, or a task of one.
+        part.features().soon();
+        tell(project, reacted);
+    }
+
+    private static void tell(final String project, final List<Consumer<String>> listeners) {
+        for (final Consumer<String> listener : listeners) {
+            try {
+                listener.accept(project);
+            } catch (final RuntimeException failed) {
+                LOG.warn(
+                        "A listener to the work of project {} failed: {}",
+                        LogText.of(project),
+                        LogText.of(failed.toString()));
+            }
+        }
+    }
+
+    /**
+     * Logs a failure once per kind and sets one later try, where a pause is given.
+     *
+     * @return whether it is another failure than the last
+     */
+    private boolean failed(final String project, final Lane lane, final Throwable failed) {
+        final String words =
+                failed instanceof WorkRefusal refused
+                        ? String.valueOf(refused.getMessage())
+                        : failed.toString();
+        final boolean other = !words.equals(lane.said);
+        if (other) {
+            lane.said = words;
+            lane.refused = failed instanceof WorkRefusal refused ? refused : null;
+            LOG.warn(
+                    "The work of project {} is tried again later, its board stays: {}",
+                    LogText.of(project),
+                    LogText.of(words));
+        }
+        final @Nullable Duration after = pause;
+        if (after == null || stopping || !lane.later.compareAndSet(false, true)) {
+            return other;
+        }
+        Thread.ofVirtual()
+                .name("planner-work-later")
+                .start(
+                        () -> {
+                            try {
+                                Thread.sleep(after);
+                            } catch (final InterruptedException stopped) {
+                                Thread.currentThread().interrupt();
+                                return;
+                            } finally {
+                                lane.later.set(false);
+                            }
+                            if (!stopping) {
+                                told(project, null, true);
+                            }
+                        });
+        return other;
+    }
+
+    /**
+     * Tells a listener each project whose work part was opened.
+     *
+     * @param listener takes the project's name
+     */
+    void onOpened(final Consumer<String> listener) {
+        opened.add(listener);
+    }
+
+    /**
+     * Tells a listener each project whose runs and plans took what the tracker told, once they did.
+     *
+     * @param listener takes the project's name
+     */
+    void onReacted(final Consumer<String> listener) {
+        reacted.add(listener);
+    }
+
+    /**
+     * Tells a listener each project a window begins to follow or the last one leaves.
+     *
+     * @param listener takes the project's name and whether a window follows it
+     */
+    void onFollowed(final java.util.function.BiConsumer<String, Boolean> listener) {
+        followed.add(listener);
+    }
+
+    /**
+     * Tells a listener each project a task of which reported an event.
+     *
+     * @param listener takes the project's name
+     */
+    void onTaskReported(final Consumer<String> listener) {
+        reported.add(listener);
+    }
+
+    /**
+     * Begins the planner's stop: no queue begins another save, no work part opens any more, and the
+     * records share the one time a stop has.
      */
     public void stopping() {
         stopping = true;
+        tracker.stopping();
         records.ending(WorkRecord.DRAIN);
-        projects.values().forEach(Projects::takesNoMore);
-    }
-
-    private static void takesNoMore(final Entry entry) {
-        final @Nullable ProjectQueue kept = entry.kept();
-        if (kept != null) {
-            kept.takeNoMore();
-        }
     }
 
     /**
-     * The one time a project's close has, which its queue and then its record wait within: the
-     * record last, since a save that ends writes into it.
-     */
-    private static final class Closing {
-
-        private final long end;
-
-        Closing(final Duration within) {
-            end = System.nanoTime() + within.toNanos();
-        }
-
-        /** What is left of it, never less than none. */
-        Duration left() {
-            return Duration.ofNanos(Math.max(0, end - System.nanoTime()));
-        }
-    }
-
-    /** Drains the project's queue left from before, then the one of the project as given. */
-    private void drained(final String project, final @Nullable Entry known, final Closing time) {
-        final ProjectQueue left = draining.get(project);
-        if (left != null) {
-            drainedOrKept(project, left, time.left());
-            draining.remove(project, left);
-        }
-        final @Nullable ProjectQueue kept = known == null ? null : known.kept();
-        if (kept != null) {
-            drainedOrKept(project, kept, time.left());
-        }
-    }
-
-    /**
-     * Drains a queue; one whose groups did not end in time is kept to drain again before the
-     * project's next outbox opens, since a command of it may still be at the store.
-     */
-    private void drainedOrKept(
-            final String project, final ProjectQueue queue, final Duration within) {
-        if (!queue.drain(within)) {
-            draining.put(project, queue);
-            throw WorkRefusal.recordUnavailable(
-                    project,
-                    "A save of "
-                            + project
-                            + " did not end in time; the project was not given anew.");
-        }
-    }
-
-    /** Tells the listeners a save of the project's queue that no window's call answers. */
-    private void told(final String project) {
-        saved.forEach(listener -> listener.accept(project));
-    }
-
-    /** Makes a given project unknown for good, letting go what its plans hold. */
-    private void retire(final String project, final Entry known) {
-        try {
-            retired(project, known);
-        } finally {
-            known.features().close();
-        }
-    }
-
-    /** Makes a given project unknown, retires its store and tells the listeners. */
-    private void retired(final String project, final Entry known) {
-        projects.remove(project, known);
-        known.store().retire();
-        retired.forEach(listener -> listener.accept(project));
-    }
-
-    /**
-     * Forgets every project, retiring its store, each under its own lock as a project given anew
-     * is; the mock mode's reset and the planner's shutdown, which drains every queue before the
-     * work record releases its file guards. A project whose save does not end in time is forgotten
-     * all the same and logged, its record left to that save; one whose queue did not drain keeps
-     * its record's guard until the planner ends, since a command of it may still be at the store.
+     * Forgets every project: the tracker's part first, whose saves end, then each one's work; the
+     * mock mode's reset and the planner's shutdown. Work whose save does not end in time is logged
+     * and left to it.
      */
     public void forgetAll() {
-        for (final String project : List.copyOf(unopened.keySet())) {
-            synchronized (locks.computeIfAbsent(project, any -> new Object())) {
-                letGoUnopened(project);
-            }
-        }
-        for (final String project : List.copyOf(projects.keySet())) {
-            synchronized (locks.computeIfAbsent(project, any -> new Object())) {
-                final Entry known = projects.get(project);
-                if (known == null) {
-                    continue;
-                }
-                final Closing time = new Closing(records.drainBound());
-                try {
-                    drained(project, known, time);
-                } catch (final org.fuin.porelo.planner.core.WorkRefusal refused) {
-                    LOG.warn(
-                            "Project {} is forgotten while its queue still writes; its record's"
-                                    + " guard stays held until the planner ends: {}",
-                            LogText.of(project),
-                            LogText.of(String.valueOf(refused.getMessage())));
-                    records.keep(project);
-                    retire(project, known);
-                    continue;
-                }
-                try {
-                    records.forget(project, time.left());
-                } catch (final org.fuin.porelo.planner.core.WorkRefusal refused) {
-                    LOG.warn(
-                            "Project {} is forgotten while a save of it goes on: {}",
-                            LogText.of(project),
-                            LogText.of(String.valueOf(refused.getMessage())));
-                }
-                retire(project, known);
-            }
-        }
+        tracker.close();
+        lanes.keySet().forEach(this::leaves);
     }
 
     /**
-     * Removes one given project under its lock, as a project given anew retires the old one: its
-     * queue drains, its work record closes and its store is retired. A save that does not end in
-     * time leaves the project removed all the same, its record's guard held until the planner ends
-     * since a command of it may still be at the store, and is answered as a refusal.
+     * One given project: the tracker's part and its work.
      *
-     * @param project the project's name, already checked
-     * @param removed run first under the project's lock, so no give of it comes between; told
-     *     whether the planner has the project open; when it fails, the project stays as it is
-     * @return false when the project is neither open nor known to {@code removed}
-     * @throws WorkRefusal {@code WorkRecordUnavailable} when its save did not end in time; the
-     *     project is removed
-     */
-    public boolean remove(
-            final String project, final java.util.function.Predicate<Boolean> removed) {
-        synchronized (locks.computeIfAbsent(project, any -> new Object())) {
-            final Entry known = projects.get(project);
-            final boolean keptElsewhere = removed.test(known != null);
-            letGoUnopened(project);
-            if (known == null) {
-                return keptElsewhere;
-            }
-            closed(project, known);
-            return true;
-        }
-    }
-
-    /**
-     * Drains a given project's queue, closes its work record and retires its store; held under the
-     * project's lock. The project is unknown afterwards also when it throws.
-     *
-     * @throws WorkRefusal {@code WorkRecordUnavailable}, in the removal's words, when a save of the
-     *     project did not end in time
-     */
-    private void closed(final String project, final Entry known) {
-        final Closing time = new Closing(records.drainBound());
-        try {
-            drained(project, known, time);
-        } catch (final WorkRefusal refused) {
-            records.keep(project);
-            retire(project, known);
-            throw removedWhileSaving(project, refused);
-        }
-        try {
-            records.forget(project, time.left());
-        } catch (final WorkRefusal refused) {
-            throw removedWhileSaving(project, refused);
-        } finally {
-            retire(project, known);
-        }
-    }
-
-    private static WorkRefusal removedWhileSaving(final String project, final WorkRefusal cause) {
-        final WorkRefusal removed =
-                WorkRefusal.recordUnavailable(
-                        project,
-                        "A save of "
-                                + project
-                                + " did not end in time; the project is removed and the save"
-                                + " goes on alone.");
-        removed.addSuppressed(cause);
-        return removed;
-    }
-
-    /**
-     * Tells a listener each project whose store is retired, given anew or forgotten.
-     *
-     * @param listener takes the project's name
-     */
-    @Override
-    public void onRetired(final Consumer<String> listener) {
-        retired.add(listener);
-    }
-
-    /**
-     * Tells a listener each project a save was made in that no window's call answers, such as a
-     * group its queue ran again after the planner started.
-     *
-     * @param listener takes the project's name
-     */
-    @Override
-    public void onSaved(final Consumer<String> listener) {
-        saved.add(listener);
-    }
-
-    /**
-     * Tells a listener each project whose store's board changed outside every call to it, such as
-     * by its repositories' labels read after its first board; told on the store's own thread.
-     *
-     * @param listener takes the project's name
-     */
-    @Override
-    public void onChanged(final Consumer<String> listener) {
-        changed.add(listener);
-    }
-
-    /**
-     * Answers the saves a project's outbox keeps for the owner account: for a project whose saves
-     * go through no outbox only how its newest saves ended, and none for one not given.
-     *
-     * @param project the project's name
-     * @return its held saves
-     */
-    @Override
-    public HeldSaves held(final String project) {
-        final Entry entry = projects.get(project);
-        if (entry == null) {
-            return HeldSaves.NONE;
-        }
-        final @Nullable ProjectQueue kept = entry.kept();
-        if (kept != null) {
-            return kept.held(outbox -> new OutboxResave(entry.work(), outbox));
-        }
-        return entry.queue() instanceof DirectSaves direct ? direct : HeldSaves.NONE;
-    }
-
-    /**
-     * Answers the saves kept of a project a save is sent to, as {@link #held} does, once the
-     * project is open: the first call that names it opens it. One that cannot be opened answers
-     * none, and the save's own operation says why.
-     *
-     * @param project the project's name
-     * @return its held saves
-     */
-    HeldSaves opened(final String project) {
-        try {
-            store(project);
-        } catch (final RuntimeException unopened) {
-            LOG.debug("A keyed save's project is not open: {}", unopened.getClass().getName());
-        }
-        return held(project);
-    }
-
-    /**
-     * Answers the queue a project's saves are handed to, the one its work service writes through.
-     *
-     * @param project the project's name
-     * @param store the store the caller read the project's board from
-     * @return the queue
-     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
-     * @throws StoreException.Busy when the project was given anew since the caller read its store,
-     *     so the caller's judgment is not handed to the new project's queue
-     */
-    public CommandQueue queue(final String project, final PlanningStore store) {
-        final Entry entry = projects.get(project);
-        if (entry == null) {
-            store(project);
-            throw new IllegalStateException("The project was retired");
-        }
-        if (entry.store() != store) {
-            throw new StoreException.Busy("");
-        }
-        return entry.queue();
-    }
-
-    /**
-     * One given project as one entry: its source, its store and its work, read together, so a call
-     * that reads them never mixes a project given anew with the one before.
-     *
-     * @param repository its own repository's clone URL
-     * @param branch its branch, or null for the remote's default
-     * @param store its store
-     * @param saves the ways its board is written beside its runs
+     * @param board the tracker's part
      * @param work its work service
      */
-    public record Given(
-            String repository,
-            @Nullable String branch,
-            PlanningStore store,
-            ItemSaves saves,
-            WorkRun work)
-            implements WorkProjects.Given {
-
-        /**
-         * The work its board is told with.
-         *
-         * @return the work
-         */
-        @Override
-        public WorkBeside beside() {
-            return work;
-        }
-    }
+    public record Given(BoardProjects.Given board, WorkRun work) implements WorkProjects.Given {}
 
     /**
-     * Makes the registry open a project it is asked for and does not plan, from one source: the
-     * mock mode, where any name has a board and no Porelo lists projects.
+     * Has the tracker open a project it is asked for and does not know, from one source.
      *
      * @param repository the clone URL every such project is opened from
      * @param branch its branch
      */
     public void opensUnknown(final String repository, final String branch) {
-        opensUnknown = new Source(repository, branch);
-    }
-
-    private @Nullable Entry entry(final String project) {
-        final Entry entry = projects.get(project);
-        final Source from = opensUnknown;
-        if (entry != null || from == null) {
-            return entry;
-        }
-        put(project, from.repository(), from.branch());
-        return projects.get(project);
-    }
-
-    /**
-     * Answers a known project's source, store and work from one entry.
-     *
-     * @param project the project's name
-     * @return the project as given
-     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
-     */
-    @Override
-    public Given given(final String project) {
-        final Entry entry = entry(project);
-        if (entry == null) {
-            store(project);
-            throw new IllegalStateException("The project was retired");
-        }
-        return new Given(
-                entry.source().repository(),
-                entry.source().branch(),
-                entry.store(),
-                entry.work().itemSaves(),
-                entry.work());
+        tracker.opensUnknown(repository, branch);
     }
 
     /**
@@ -1125,51 +909,62 @@ public final class Projects implements WorkProjects {
         }
     }
 
-    /** Has a project's runs answer the moves of the saves that ended. */
     @Override
-    public void savesEnded(final String project) {
-        work(project).savesEnded();
+    public boolean known(final String project) {
+        return tracker.known(project);
     }
 
-    /** Has a project's plans note the board a save of the planner left. */
     @Override
-    public void planNotesSaved(final String project) {
-        work(project).allPlans().forEach(Plans::saved);
+    public List<String> names() {
+        return tracker.names();
     }
 
-    /** Has a project's plans note the board a read of the tracker found. */
+    /**
+     * Answers a known project's parts, its work opened when it is not open yet.
+     *
+     * @param project the project's name
+     * @return the project as given
+     * @throws Refusal {@code NoSuchProject} when the planner does not plan it
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when its work cannot be opened
+     */
     @Override
-    public void planNotesRead(final String project, final Board board) {
-        work(project).allPlans().forEach(plans -> plans.polled(board));
+    public Given given(final String project) {
+        final TrackerProjects.Given board = tracker.given(project);
+        final Part part = part(project, board);
+        return new Given(part.given(), part.work());
     }
 
     /** Answers a known project's work service with the same lifetime as its store. */
     @Override
     public WorkRun work(final String project) {
-        final Entry entry = entry(project);
-        if (entry == null) {
-            store(project);
-            throw new IllegalStateException("The project was retired");
+        return given(project).work();
+    }
+
+    @Override
+    public WorkRun openWork(final String project) {
+        final TrackerProjects.Given given = tracker.given(project);
+        final Lane lane = lane(project);
+        final @Nullable Part open = lane.part;
+        if (open != null && open.given() == given) {
+            return open.work();
         }
-        return entry.work();
+        final @Nullable WorkRefusal refused = lane.refused;
+        throw refused == null ? opens(project) : refused;
+    }
+
+    @Override
+    public PlanningStore store(final String project) {
+        return tracker.store(project);
     }
 
     /**
-     * Answers a known project's store.
+     * Answers the queue a project's saves are handed to, as {@link TrackerProjects#queue} does.
      *
      * @param project the project's name
-     * @return its store
+     * @param store the store the caller read the project's board from
+     * @return the queue
      */
-    @Override
-    public PlanningStore store(final String project) {
-        final Entry entry = entry(project);
-        if (entry == null) {
-            throw new Refusal(
-                    "NoSuchProject",
-                    HttpStatus.NOT_FOUND,
-                    "The planner does not plan project " + project,
-                    Map.of("project", project));
-        }
-        return entry.store();
+    CommandQueue queue(final String project, final PlanningStore store) {
+        return tracker.queue(project, store);
     }
 }

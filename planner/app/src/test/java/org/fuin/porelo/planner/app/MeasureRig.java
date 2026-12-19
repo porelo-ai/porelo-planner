@@ -97,44 +97,45 @@ final class MeasureRig implements AutoCloseable {
                         new RealClock(held), StandInBoard.WORKFLOW.states(), () -> false);
         StandInBoard.fill(tracker);
         projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(this::open, StandInBoard::rules), records, tree.queues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
                         ChangesRegistry.LONGEST_WAIT,
-                        projects::held);
-        saves = new HeldSavesService(projects, changes, projects::held);
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+                        projects.tracker()::held);
+        saves = new HeldSavesService(projects.tracker(), changes, projects.tracker()::held);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, clock::planned);
         final BoardService service =
-                BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
+                BoardService.of(projects.tracker(), changes, queues, Problems.ITEMS, budget);
         final var builder =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 new EditsController(service),
-                                new FieldsOfManyController(projects, changes, queues),
+                                new FieldsOfManyController(projects.tracker(), changes, queues),
                                 new BoardChangeController(
                                         new BoardChangeService(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 service,
                                                 Problems.ITEMS,
                                                 budget)),
-                                new HeldSavesController(projects, changes, projects::held),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held),
                                 new EventsController(
                                         projects, changes, Duration.ofHours(1), new TaskHelds()),
-                                new AgentReadsController(projects),
-                                new TrackerQueryController(new BoardReads(projects)),
+                                new AgentReadsController(projects.tracker()),
+                                new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
                                         new PlanQueries(
                                                 projects::work,
                                                 new TaskHelds(),
                                                 QueryRecords.none())))
-                        .setControllerAdvice(new Problems(projects));
+                        .setControllerAdvice(new Problems(projects.tracker()));
         final jakarta.servlet.Filter log = tree.callLog(clock);
         if (log != null) {
             builder.addFilters(log);

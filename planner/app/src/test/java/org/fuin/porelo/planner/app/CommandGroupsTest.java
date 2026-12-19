@@ -99,8 +99,7 @@ class CommandGroupsTest {
                                 "ST1", version("ST1"),
                                 "EF01", version("EF01"))),
                 RECHECK,
-                BOARD,
-                Map.of());
+                BOARD);
     }
 
     private static final Recheck RECHECK =
@@ -170,8 +169,7 @@ class CommandGroupsTest {
                                 Map.of()),
                         new Basis(Map.of("AB01", version("AB01"))),
                         Recheck.none(),
-                        BOARD,
-                        Map.of());
+                        BOARD);
 
         assertThat(group.commands()).extracting(c -> write(c).target()).containsExactly("AB01");
     }

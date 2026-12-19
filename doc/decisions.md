@@ -24,6 +24,10 @@ What holds and why: one row per decision, and its full text below.
 | Work | [A move is saved at once, warned where it can do harm](#a-move-is-saved-at-once-warned-where-it-can-do-harm) |
 | Store | [The adapter owns the board's cache; the planner keeps no board content on disk](#the-adapter-owns-the-boards-cache-the-planner-keeps-no-board-content-on-disk) |
 | Screen | [A store's text is shown in its own format, never reaching out](#a-stores-text-is-shown-in-its-own-format-never-reaching-out) |
+| Work | [A run's refused save is saved again by its run](#a-runs-refused-save-is-saved-again-by-its-run) |
+| Store | [The stream tells the board first and the runs after it](#the-stream-tells-the-board-first-and-the-runs-after-it) |
+| Store | [The tracker never asks the planner](#the-tracker-never-asks-the-planner) |
+| Store | [A tracker that cannot keep a save says whether it stands](#a-tracker-that-cannot-keep-a-save-says-whether-it-stands) |
 
 ## A store takes a change at once
 
@@ -397,6 +401,46 @@ once in the log with the save's id and are told to no window.
 
 A store that writes a save under its own lock, whole or not at all, knows only saved, refused and needless, and keeps
 no outbox: how its saves ended is told until the planner stops.
+
+## A run's refused save is saved again by its run
+
+A task's end that the tracker refused before anything of it was written stays with the run that made it and is listed
+among the held saves as settled by its maker. The tracker does not send it again (`SaveSettledByMaker`): only the run
+knows what the save stands for, and a tracker that asked it would call the planner. The run says in its work which of
+these saves it takes again (`resavable`), and `resaveWork` has it save the end anew against the board as it stands. It
+notes the new save in the work record before it sends it, so a repeat after a stop writes nothing twice, and drops the
+old save through the tracker afterwards. A halted run takes none again; its Stop or Start decides.
+
+## The stream tells the board first and the runs after it
+
+The tracker tells its board, its reasons and its held saves without asking the planner, and the planner tells its runs
+in an event of its own with the revision they were read at. After each event that names a new revision a `work` with the
+same one follows, also when no run changed or the work record cannot be read. A window joins the two by that revision:
+between them it shows the board with the runs of before, starts no work and shows no fault. So a work record that cannot
+be read never keeps a board from the window.
+
+## The tracker never asks the planner
+
+The planner may call the tracker, the tracker never the planner: it asks for no run, plan or task, neither directly nor
+through an interface the planner fills. It tells one listener that a project opened or left, that saves ended, that a
+board was read and whether a window follows, in their order for each project, on a thread no save, read or close waits
+for; what the listener throws is logged. The runs then read the ended saves from the queue and answer them, so a hand
+move or a change of the worker at an issue a task works on is saved, and the run asks the person afterwards.
+
+Each side guards its own files: `saves.lock` the outbox and its keys, `work.lock` the runs and plans. A second planner
+on the same state folder is refused by the first. A save a run settles itself that a stop left in the outbox is held
+back, without a place in the order, until the runs are open and say whether it goes on; a person's save of the same
+issue goes ahead of it.
+
+`sides.txt` gives every class its side, and a test refuses a use against the direction, an interface of the tracker the
+planner fills, and a wiring that hands the tracker what reaches the planner. Another test drives every operation the
+description tags `tracker` with no class of the planner to be found.
+
+## A tracker that cannot keep a save says whether it stands
+
+When the tracker's own files cannot be written, a save is refused as `SavesUnavailable` with `nothingSaved`: true only
+when nothing of the call was written to the tracker nor will be, so it may be sent again at once. It is false when the
+save may stand in the outbox though its write was not confirmed, and the caller then reads the save's state first.
 
 ## A caller's key makes a save once
 

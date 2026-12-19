@@ -143,8 +143,8 @@ public class IssueCreation {
                                             java.util.Collections.singleton(body.repository()),
                                             body.story() == null ? Set.of() : Set.of(body.story())),
                             turn ->
-                                    turn.withRuns(
-                                            runs ->
+                                    turn.free(
+                                            () ->
                                                     createIssue(
                                                             name,
                                                             given.store(),
@@ -154,7 +154,6 @@ public class IssueCreation {
                                                                     given.store(),
                                                                     seen),
                                                             body,
-                                                            runs,
                                                             textConfirmed,
                                                             parts,
                                                             told)));
@@ -173,7 +172,6 @@ public class IssueCreation {
             final PlanningStore store,
             final Basis seen,
             final TrackerRequests.IssueRequest body,
-            final Moves.Runs runs,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,
             final java.util.function.Consumer<String> told) {
@@ -216,7 +214,7 @@ public class IssueCreation {
         }
         final boolean createsInState = store.createsInState();
         if (createsInState) {
-            checkInitialState(board, issue, story, state, body.confirm(), store, runs);
+            checkInitialState(board, issue, story, state, body.confirm(), store);
         }
         final NewIssue asked =
                 new NewIssue(
@@ -264,12 +262,11 @@ public class IssueCreation {
                 || made.issue(added.id()).map(Issue::state).filter(state::equals).isPresent()) {
             return added;
         }
-        // A new issue has no task at work, so its move is saved as the window's move without
-        // a preview.
+        // Nobody saw the new issue yet, so its move is saved as the window's without a preview.
         final BoardService.Saved moved;
         try {
             final List<Moves.Move> move = List.of(new Moves.Move(false, added.id(), state));
-            final Moves.Planned planned = Moves.check(made, move, runs);
+            final Moves.Planned planned = Moves.check(made, move);
             // Judged on the new issue's version on the board its create answered, as a window's
             // move is judged on the versions it saw, never on the board's revision.
             final Basis judged =
@@ -287,12 +284,10 @@ public class IssueCreation {
                             new Recheck(
                                     Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
                                     from,
-                                    dependencies -> Rules.moves(dependencies, move, runs)),
+                                    dependencies -> Rules.moves(dependencies, move)),
                             made,
                             targets,
-                            seen,
-                            // A new issue was built nowhere, so its move ends no building.
-                            Map.of());
+                            seen);
         } catch (final RuntimeException e) {
             final String stands = made.issue(added.id()).map(Issue::state).orElse("");
             throw new StoreException.PartlySaved(
@@ -322,8 +317,7 @@ public class IssueCreation {
             final @Nullable String storyId,
             final @Nullable String state,
             final boolean confirm,
-            final PlanningStore store,
-            final Moves.Runs runs) {
+            final PlanningStore store) {
         final String first = board.workflow().states().get(0);
         if (state == null) {
             return;
@@ -391,7 +385,7 @@ public class IssueCreation {
                         board.owner(),
                         board.unlisted());
         try {
-            Moves.check(withNew, List.of(new Moves.Move(false, placeholder, state)), runs);
+            Moves.check(withNew, List.of(new Moves.Move(false, placeholder, state)));
         } catch (final Moves.Refused refused) {
             final Map<String, String> parameters = new LinkedHashMap<>(refused.parameters());
             parameters.put("item", "");

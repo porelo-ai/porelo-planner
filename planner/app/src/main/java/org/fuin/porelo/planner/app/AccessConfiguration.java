@@ -202,7 +202,7 @@ public class AccessConfiguration {
      */
     @Bean
     public FilterRegistrationBean<KeyedSaves> keyedSaves(
-            final Projects projects, final ObjectProvider<LimitFactors> limits) {
+            final TrackerProjects projects, final ObjectProvider<LimitFactors> limits) {
         final FilterRegistrationBean<KeyedSaves> registration =
                 new FilterRegistrationBean<>(
                         new KeyedSaves(

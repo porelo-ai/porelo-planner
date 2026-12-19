@@ -1,10 +1,12 @@
-package org.fuin.porelo.planner.store;
+package org.fuin.porelo.planner.core;
 
 import java.util.Optional;
+import org.fuin.porelo.planner.store.StageEntry;
+import org.fuin.porelo.planner.store.StageResult;
 
 /** Gives a stage's numbers from Porelo's record of the task that handed the result back. */
 @FunctionalInterface
-public interface StageMetrics {
+interface StageMetrics {
 
     /** Knows no numbers; the stage comment then holds the result alone. */
     StageMetrics NONE = (issue, result) -> Optional.empty();

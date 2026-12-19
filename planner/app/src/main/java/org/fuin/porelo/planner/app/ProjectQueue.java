@@ -5,8 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import org.fuin.porelo.planner.core.OwnerResave;
-import org.fuin.porelo.planner.core.SaveOwners;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandQueue;
@@ -15,11 +13,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * One project's command queue as the registry opens, recovers, resumes and drains it: the command
  * runner over the project's outbox. The registry calls {@link #open} once, before any group is
- * submitted, then {@link #fresh}, {@link #unqueue} and {@link #hold} for a run's groups, then
- * {@link #resumeAside} once the project is given, and {@link #drain} before the project is given
- * anew or forgotten. Each method is the outbox's or the runner's of the same name.
+ * submitted, then {@link #resumeAside} once the project is given, and {@link #drain} before the
+ * project is given anew or forgotten. Each method is the outbox's or the runner's of the same name.
  */
-interface ProjectQueue extends CommandQueue {
+interface ProjectQueue extends CommandQueue, LeftGroups {
 
     /**
      * Opens the project's outbox and settles every command a stopped planner left begun, reading
@@ -38,22 +35,12 @@ interface ProjectQueue extends CommandQueue {
     List<CommandOutbox.Group> pending();
 
     /**
-     * Holds a group for the owner account: each command of it waiting or begun is held; those done
-     * stay done, and one held already stays as it is.
+     * Has a listener told each time the try of a group ended, written or not, once no thread runs
+     * the group any more.
      *
-     * @param group the group's id
-     * @param why why it is held
+     * @param told is told; it throws nothing
      */
-    void hold(String group, Throwable why);
-
-    /**
-     * Names the groups waiting at open that the work record marks as a run's or a result's save.
-     * Each runs by {@link #resumeAside} as the others do, and its run or result is settled by
-     * {@link SaveOwners#saveEnded} once it ended.
-     *
-     * @param groups the groups' ids
-     */
-    void resumesMarked(Set<String> groups);
+    default void onTried(final Runnable told) {}
 
     /**
      * Takes a group into the outbox and hands it to the project's worker, which writes it after
@@ -74,10 +61,11 @@ interface ProjectQueue extends CommandQueue {
      * runs each group {@link #queue} takes, the same way, those of different items at once, until
      * {@link #drain}.
      *
-     * @param owners settle the runs and results whose saves waited
+     * <p>The groups their maker settles are none of them: see {@link LeftGroups}.
+     *
      * @return the thread that runs the groups left waiting, which ends once they ran
      */
-    Thread resumeAside(SaveOwners owners);
+    Thread resumeAside();
 
     /**
      * Tells that the project is given from now on: what the thread that opened it saves after this
@@ -103,11 +91,9 @@ interface ProjectQueue extends CommandQueue {
     boolean drain(Duration within);
 
     /**
-     * Answers the saves the outbox keeps for the owner account, a run's refused event saved again
-     * by its owner.
+     * Answers the saves the outbox keeps for the owner account.
      *
-     * @param resave makes what saves a refused event again, from the project's outbox, open
      * @return the held saves
      */
-    HeldSaves held(Function<CommandOutbox, OwnerResave> resave);
+    HeldSaves held();
 }

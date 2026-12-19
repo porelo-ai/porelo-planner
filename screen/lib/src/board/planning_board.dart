@@ -641,6 +641,8 @@ class ProjectBoard extends ChangeNotifier {
     } catch (error) {
       if (!_sameBoard(source, name) || generation != _generation || serial != _heldSavesRead) return;
       _heldSavesReadAgain = true;
+      // The planner holds no board yet: the list is read with the first one, and until then nothing is wrong.
+      if (planningRefused(error, 'BoardLoading')) return;
       final words = planningFailureWords(error);
       // A list that cannot be read keeps no card saving: a save the board shows ended ends, now or on a later board,
       // unsaid as written until a read of the list succeeds, and the held saves' problem says why the window cannot
@@ -1564,6 +1566,11 @@ String _failureWords(Object error) {
           '${repository is String && repository.isNotEmpty ? ' in $repository' : ''}: the account may not set labels '
           'there.';
     }
+    if (error.name == 'SavesUnavailable') {
+      final why = error.parameters['reason'];
+      return '${why is String && why.trim().isNotEmpty ? why : error.description} '
+          '${error.parameters['nothingSaved'] == true ? 'Nothing of it was saved.' : 'It may have been saved: look at the board before you send it again.'}';
+    }
     // The planning header names the directory and the planner's words; the board says only what it means for it.
     if (error.name == 'ItemsDirectoryRefused') return 'The board is not read while its planning directory is refused.';
     final words = [
@@ -1577,7 +1584,7 @@ String _failureWords(Object error) {
       return '${error.parameters['error']}: ${error.parameters['parameters']}';
     }
     if (error.name == 'EnteredOnlyByWork') {
-      return '${error.parameters['to']} is entered by hand only by an issue no run of this planner works.';
+      return '${error.parameters['to']} is entered only by work: no story is moved there by hand.';
     }
     if (error.name == 'ItemChanged') {
       final changed = planningChangedItems(error);
@@ -1594,6 +1601,9 @@ String _failureWords(Object error) {
     if (error.name == 'NoSuchSave') return 'The save is no longer held. Look at the board again.';
     if (error.name == 'SaveNotHeld') return 'The save is not held: it runs, or was sent again.';
     if (error.name == 'SaveOfRun') return 'The save is a halted run\'s: its run\'s Stop or Start decides it.';
+    if (error.name == 'SaveSettledByMaker') {
+      return 'The save is a run\'s, which settles it itself, so it is not sent again from here.';
+    }
     if (error.name == 'SaveFromElsewhere') {
       final repository = error.parameters['repository'];
       final branch = error.parameters['branch'];

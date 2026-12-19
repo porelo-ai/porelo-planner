@@ -348,7 +348,6 @@ class FrameAnswersTest {
         final Board board = board();
         final FrameAnswers.Answer answer =
                 frames.board(
-                        "the files",
                         board,
                         false,
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,

@@ -209,11 +209,11 @@ class WindowEditsTest {
                         return new NewIdea.Added("ST3", story.existing(), moved());
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         final CommandQueues queues =
@@ -225,10 +225,12 @@ class WindowEditsTest {
                                     ? chosen.apply(group)
                                     : new DirectQueue(given).submit(group);
                         };
-        edits = BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
+        edits =
+                BoardService.of(
+                        projects.tracker(), changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
         mvc =
                 MockMvcBuilders.standaloneSetup(new EditsController(edits))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
 

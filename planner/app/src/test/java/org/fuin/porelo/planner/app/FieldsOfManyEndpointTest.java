@@ -212,17 +212,17 @@ class FieldsOfManyEndpointTest {
                         return current;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
-                                new FieldsOfManyController(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
+                                new BoardController(projects.tracker(), changes),
+                                new FieldsOfManyController(projects.tracker(), changes))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

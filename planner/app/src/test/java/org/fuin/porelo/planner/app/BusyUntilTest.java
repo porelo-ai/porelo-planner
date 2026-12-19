@@ -44,11 +44,12 @@ class BusyUntilTest {
             MockMvcBuilders.standaloneSetup(new Busy())
                     .setControllerAdvice(
                             new Problems(
-                                    new Projects(
-                                            (project, repository, branch) -> {
-                                                throw new UnsupportedOperationException(
-                                                        "No store here.");
-                                            })))
+                                    TestProjects.of(
+                                                    (project, repository, branch) -> {
+                                                        throw new UnsupportedOperationException(
+                                                                "No store here.");
+                                                    })
+                                            .tracker()))
                     .build();
 
     @Test

@@ -49,11 +49,9 @@ final class BoardSaves {
             final Writes writes,
             final Basis seen,
             final Recheck recheck,
-            final Board board,
-            final java.util.Map<String, java.util.Set<String>> ends) {
+            final Board board) {
         return CommandGroups.saved(
-                queues.queue(name, store)
-                        .submit(CommandGroups.of(writes, seen, recheck, board, ends)),
+                queues.queue(name, store).submit(CommandGroups.of(writes, seen, recheck, board)),
                 store);
     }
 
@@ -71,8 +69,7 @@ final class BoardSaves {
             final Recheck recheck,
             final Board before,
             final Set<String> targets,
-            final Basis named,
-            final java.util.Map<String, java.util.Set<String>> ends) {
+            final Basis named) {
         return submitted(
                 queues,
                 name,
@@ -83,7 +80,6 @@ final class BoardSaves {
                 before,
                 targets,
                 named,
-                ends,
                 Again.NOT,
                 stood -> {});
     }
@@ -108,11 +104,10 @@ final class BoardSaves {
             final Board before,
             final Set<String> targets,
             final Basis named,
-            final java.util.Map<String, java.util.Set<String>> ends,
             final Again again,
             final java.util.function.Consumer<Set<String>> stood) {
         final CommandQueue queue = queues.queue(name, store);
-        final CommandGroup group = CommandGroups.of(writes, seen, recheck, before, ends);
+        final CommandGroup group = CommandGroups.of(writes, seen, recheck, before);
         final CommandOutcome outcome = queue.submit(group);
         if (outcome instanceof CommandOutcome.Refused refused) {
             stood.accept(CommandGroups.written(refused.done()));

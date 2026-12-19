@@ -83,6 +83,7 @@ final class PlannedProjects implements ProjectRule.Plans {
         this.changes = changes;
         this.pause = pause;
         this.stopWait = stopWait;
+        projects.onOpened(this::worked);
     }
 
     @Override
@@ -193,7 +194,7 @@ final class PlannedProjects implements ProjectRule.Plans {
                         entry.repository,
                         null,
                         () -> !stopped && planned.get(name) == entry,
-                        () -> followed(name, entry))) {
+                        () -> stillWanted(name, entry))) {
                     entry.state = State.OPEN;
                     LOG.info("Project {} is opened and followed", LogText.of(name));
                 }
@@ -242,17 +243,26 @@ final class PlannedProjects implements ProjectRule.Plans {
         return kind;
     }
 
-    /**
-     * Follows a project just opened while a run of the planner works in it, so its work goes on
-     * with no window; a project with no such run is read and polled only while a window shows it.
-     * Opening it leaves none open when the planner stops or drops it meanwhile.
-     */
-    private void followed(final String name, final Planned entry) {
+    /** Leaves no project open that the planner's stop or a drop came upon meanwhile. */
+    private void stillWanted(final String name, final Planned entry) {
         if (stopped || planned.get(name) != entry) {
             throw new IllegalStateException("The project is no longer wanted");
         }
-        if (working(projects.work(name).snapshot())) {
-            changes.keep(name);
+    }
+
+    /**
+     * Follows a planned project whose work was just opened while a run of the planner works in it,
+     * so its work goes on with no window; a project with no such run is read and polled only while
+     * a window shows it.
+     */
+    private void worked(final String name) {
+        if (stopped || !planned.containsKey(name) || !working(projects.work(name).snapshot())) {
+            return;
+        }
+        changes.keep(name);
+        if (stopped || !planned.containsKey(name)) {
+            // Dropped meanwhile.
+            changes.unkeep(name);
         }
     }
 

@@ -17,7 +17,6 @@ import java.util.Optional;
 import org.fuin.porelo.planner.app.answers.HeldCommand;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.app.answers.HeldStanding;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -151,11 +150,6 @@ class UnknownOutcomesTest {
         @Override
         public void drop(final String group) {
             throw new AssertionError("nothing is dropped unseen here");
-        }
-
-        @Override
-        public OwnerResave runs() {
-            return HeldSaves.NO_RUNS;
         }
     }
 
@@ -565,7 +559,7 @@ class UnknownOutcomesTest {
                         clock);
         outbox.open(ids -> before);
         final CommandRunner runner = new CommandRunner(outbox, store);
-        return new Rig(outbox, runner, new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS));
+        return new Rig(outbox, runner, new OutboxHeldSaves(outbox, runner));
     }
 
     /** Submits the move of issue 1 to Implementing judged on the board given; it ends untold. */

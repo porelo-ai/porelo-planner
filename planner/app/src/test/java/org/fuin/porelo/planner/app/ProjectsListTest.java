@@ -22,14 +22,16 @@ class ProjectsListTest {
     private final FakePoreloProjects porelo = new FakePoreloProjects();
 
     private final Projects projects =
-            new Projects(
+            TestProjects.of(
                     (project, repository, branch) -> {
                         throw new org.fuin.porelo.planner.store.StoreException.VaultLocked("x");
                     });
 
     private final ChangesRegistry changes =
             new ChangesRegistry(
-                    projects, Duration.ofHours(1), Executors.newSingleThreadScheduledExecutor());
+                    projects.tracker(),
+                    Duration.ofHours(1),
+                    Executors.newSingleThreadScheduledExecutor());
 
     private final PlannedProjects planned =
             new PlannedProjects(projects, changes, Duration.ofMillis(20), Duration.ofSeconds(1));
@@ -41,7 +43,11 @@ class ProjectsListTest {
 
     private final ProjectsController controller =
             new ProjectsController(
-                    rule, planned, new WorkService(projects, changes), projects::held, null);
+                    rule,
+                    planned,
+                    new WorkService(projects, changes),
+                    projects.tracker()::held,
+                    null);
 
     @AfterEach
     void close() {
@@ -124,7 +130,7 @@ class ProjectsListTest {
                             assertThat(refusal.status())
                                     .as("service unavailable")
                                     .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-                            assertThat(new Problems(projects).refused(refusal).getBody())
+                            assertThat(new Problems(projects.tracker()).refused(refusal).getBody())
                                     .as("the description gives this refusal no parameters")
                                     .extracting(problem -> problem.getProperties())
                                     .isNull();

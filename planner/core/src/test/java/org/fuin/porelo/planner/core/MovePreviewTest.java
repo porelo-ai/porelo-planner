@@ -3,10 +3,8 @@ package org.fuin.porelo.planner.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
@@ -29,9 +27,6 @@ class MovePreviewTest {
                     "Rejected");
 
     private static final List<String> CLOSED = List.of("Finished", "Rejected");
-
-    /** The work record holds no run of this planner. */
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
     private static final String OWN = "porelo-planner";
 
@@ -124,34 +119,10 @@ class MovePreviewTest {
     }
 
     @Test
-    void anAgentsIssueIsPreviewedIntoAWorkingStateOnlyWhileNoRunWorksItsStory() {
-        // Harm: a hand move confirmed beside a running task of the issue's story.
-        final List<Moves.Move> moves = List.of(issue("PL2", "Implementing"));
-        final List<Set<String>> asked = new ArrayList<>();
-
-        assertThat(
-                        Moves.preview(
-                                        board,
-                                        moves,
-                                        (issue, stories) -> {
-                                            asked.add(Set.of(issue));
-                                            asked.add(stories);
-                                            return false;
-                                        })
-                                .issues())
-                .as("previewed into the working state with no run")
+    void anAgentsIssueIsPreviewedIntoAWorkingState() {
+        // Harm: the preview asks whether a run works the issue, so the tracker needs the planner.
+        assertThat(Moves.preview(board, List.of(issue("PL2", "Implementing"))).issues())
                 .containsExactly(new MovePreview.MovedIssue("PL2", OWN, "Backlog", "Implementing"));
-        assertThat(asked)
-                .as("the issue and its story are asked about")
-                .containsExactly(Set.of("PL2"), Set.of("ST2"));
-        final Moves.Refused refused =
-                catchThrowableOfType(
-                        Moves.Refused.class,
-                        () ->
-                                Moves.preview(
-                                        board, moves, (issue, stories) -> stories.contains("ST2")));
-        assertThat(refused).as("refused while a run works its story").isNotNull();
-        assertThat(refused.name()).as("the refusal").isEqualTo("EnteredOnlyByWork");
     }
 
     @Test
@@ -201,10 +172,10 @@ class MovePreviewTest {
         // Harm: a Finished over rejected work refused, or reopening and finishing the rejected
         // work with it.
         final List<Moves.Move> moves = List.of(story("ST4", "Finished"));
-        final MovePreview preview = Moves.preview(finishing, moves, NO_RUNS);
+        final MovePreview preview = Moves.preview(finishing, moves);
 
         assertThat(preview.warnings()).as("nothing to ask").isEmpty();
-        final Moves.Planned planned = Moves.check(finishing, moves, NO_RUNS);
+        final Moves.Planned planned = Moves.check(finishing, moves);
         assertThat(planned.stories())
                 .as("the save closes the story as Finished")
                 .containsExactly(Map.entry("ST4", "Finished"));
@@ -215,10 +186,10 @@ class MovePreviewTest {
     void aStoryWithoutIssuesFinishedIsSavedUnasked() {
         // Harm: a Finished of a story without issues asked about, or refused by its save.
         final List<Moves.Move> moves = List.of(story("ST5", "Finished"));
-        final MovePreview preview = Moves.preview(finishing, moves, NO_RUNS);
+        final MovePreview preview = Moves.preview(finishing, moves);
 
         assertThat(preview.warnings()).as("nothing to ask").isEmpty();
-        assertThat(Moves.check(finishing, moves, NO_RUNS).stories())
+        assertThat(Moves.check(finishing, moves).stories())
                 .as("saved unasked")
                 .containsExactly(Map.entry("ST5", "Finished"));
     }
@@ -230,7 +201,7 @@ class MovePreviewTest {
         final Moves.Refused refused =
                 catchThrowableOfType(
                         Moves.Refused.class,
-                        () -> Moves.preview(finishing, List.of(story("ST7", "Finished")), NO_RUNS));
+                        () -> Moves.preview(finishing, List.of(story("ST7", "Finished"))));
 
         assertThat(refused).as("refused by the preview").isNotNull();
         assertThat(refused.name()).isEqualTo("MoveNotAllowed");
@@ -241,13 +212,13 @@ class MovePreviewTest {
         final Moves.Refused saved =
                 catchThrowableOfType(
                         Moves.Refused.class,
-                        () -> Moves.check(finishing, List.of(story("ST7", "Finished")), NO_RUNS));
+                        () -> Moves.check(finishing, List.of(story("ST7", "Finished"))));
         assertThat(saved).as("refused by the save alike").isNotNull();
         assertThat(saved.getMessage()).as("in the same words").isEqualTo(refused.getMessage());
     }
 
     private MovePreview preview(final List<Moves.Move> moves) {
-        return Moves.preview(board, moves, NO_RUNS);
+        return Moves.preview(board, moves);
     }
 
     private static List<String> kinds(final MovePreview preview) {

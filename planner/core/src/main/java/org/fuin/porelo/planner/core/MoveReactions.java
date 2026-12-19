@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -7,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
@@ -25,7 +27,8 @@ import org.jspecify.annotations.Nullable;
  * issues: a move is an ordinary save that knows no run, and the runs read it from the saves that
  * ended. It answers what the issue asked, lifts a halt, drops a refused start and frees what a run
  * had taken; an issue a task still works on asks the person instead. A run's own saves are not
- * among those read.
+ * among those read. The board itself tells the rest, so a change made on the tracker or before a
+ * restart is seen too: an issue a person works now while a task does, and a story that is gone.
  *
  * <p>Every write of the record carries the number of the last save read, so each move is answered
  * once, also when the planner stops between the save and the answer. Whoever takes the record's
@@ -41,6 +44,15 @@ final class MoveReactions implements WorkRun.Record {
 
     /** Whether a move ended that nobody has answered yet. */
     private final AtomicBoolean due = new AtomicBoolean();
+
+    /** Whether the board is to be looked at by whoever takes the lock next. */
+    private final AtomicBoolean look = new AtomicBoolean();
+
+    /** The runs, each id by its story, whose story the last complete read lacked. */
+    private Map<String, String> lacked = Map.of();
+
+    /** The runs whose story two complete reads in a row lacked. */
+    private volatile Map<String, String> gone = Map.of();
 
     /**
      * The newest save as the project was opened: what a record that keeps no count yet has read; -1
@@ -111,6 +123,99 @@ final class MoveReactions implements WorkRun.Record {
         settleDue();
     }
 
+    /**
+     * Looks at the board, after a save ended and after a read of the tracker: an issue a person
+     * works while a task of a run does asks the person, and the run of a story that two complete
+     * reads in a row lacked goes. The lock is not asked for while there is nothing to do, and never
+     * waited for.
+     *
+     * @param read the board a read of the tracker found, or null after a save
+     */
+    void looked(final @Nullable Board read) {
+        try {
+            final Snapshot now = record.standing();
+            if (read != null) {
+                lacking(now, read);
+            }
+            if (now.runs().isEmpty()) {
+                return;
+            }
+            // A store that holds no board reads it here, never with the record locked.
+            if (atBoard(now, board.get(), line -> {}).runs().equals(now.runs())) {
+                return;
+            }
+        } catch (final RuntimeException unread) {
+            told.accept("The runs did not look at the board: " + unread.getMessage());
+            return;
+        }
+        look.set(true);
+        due.set(true);
+        settleDue();
+    }
+
+    /** Notes which runs a read lacks the story of; one with faults ends every row of reads. */
+    private synchronized void lacking(final Snapshot now, final Board read) {
+        final Map<String, String> lacks =
+                read.faults().isEmpty() ? RunSaves.goneRuns(now, read) : Map.of();
+        final Map<String, String> twice = new LinkedHashMap<>(lacks);
+        twice.entrySet().retainAll(lacked.entrySet());
+        lacked = lacks;
+        gone = twice;
+    }
+
+    /** The record as the board has it: what a person works asks, and gone stories' runs go. */
+    private Snapshot atBoard(final Snapshot now, final Board shown, final Consumer<String> lines) {
+        // A story saved again since the reads has its run back.
+        final Map<String, String> still = new LinkedHashMap<>(gone);
+        still.entrySet().retainAll(RunSaves.goneRuns(now, shown).entrySet());
+        Snapshot next = now;
+        for (final Run run : now.runs().values()) {
+            if (run.pending() != null || run.stopped() || still.containsKey(run.story())) {
+                continue;
+            }
+            final Run asking = asking(run, issue -> RunGuards.manual(shown, issue));
+            if (asking != run) {
+                next = RunSaves.replace(next, asking);
+                asked(run, asking)
+                        .forEach(
+                                issue ->
+                                        lines.accept(
+                                                issue
+                                                        + ": a person works it now while a task of "
+                                                        + run.story()
+                                                        + " is at work on it."));
+            }
+        }
+        final Snapshot left = RunSaves.without(next, still);
+        for (final String story : still.keySet()) {
+            final Run before = Objects.requireNonNull(next.runs().get(story));
+            final Run after = left.runs().get(story);
+            if (after == null) {
+                lines.accept(story + ": its run goes, as the story is gone from the board.");
+            } else if (!asked(before, after).isEmpty()) {
+                lines.accept(
+                        story
+                                + ": the story is gone from the board while "
+                                + String.join(", ", RunSaves.atWork(after))
+                                + " is at work for it.");
+            }
+        }
+        return left;
+    }
+
+    /** The issues that ask the person in the second state of a run and did not in the first. */
+    private static List<String> asked(final Run before, final Run after) {
+        return after.issues().entrySet().stream()
+                .filter(each -> each.getValue().needsYou())
+                .filter(
+                        each -> {
+                            final var was = before.issues().get(each.getKey());
+                            return was == null || !was.needsYou();
+                        })
+                .map(Map.Entry::getKey)
+                .toList();
+    }
+
     /** Takes the lock while it is free and a move waits for its answer; never throws. */
     private void settleDue() {
         if (held.get() != null) {
@@ -148,7 +253,10 @@ final class MoveReactions implements WorkRun.Record {
             final EndedSaves.Since unread = unread(now);
             final boolean lost = unread.lost() && !now.runs().isEmpty();
             final Snapshot noted = now.withMoves(noted(now, unread));
-            final Snapshot settled = settled(noted);
+            final List<String> lines = new ArrayList<>();
+            final Snapshot answered = settled(noted);
+            final Snapshot settled =
+                    look.getAndSet(false) ? atBoard(answered, board.get(), lines::add) : answered;
             if (!settled.runs().equals(now.runs())
                     || !settled.moves().waiting().equals(now.moves().waiting())
                     || now.moves().number() < 0 && !now.runs().isEmpty()
@@ -159,6 +267,7 @@ final class MoveReactions implements WorkRun.Record {
             if (lost) {
                 tellLost();
             }
+            lines.forEach(this::tell);
             return settled.moves();
         } catch (final RuntimeException unanswered) {
             // Nothing is taken as read, so the next look answers it.
@@ -168,12 +277,17 @@ final class MoveReactions implements WorkRun.Record {
         }
     }
 
-    /** Tells that moves may have passed unread; a failure to tell changes nothing. */
+    /** Tells that moves may have passed unread. */
     private void tellLost() {
+        tell(
+                "Some ended saves are kept no more though the runs had not read them: each issue a"
+                        + " task works on is judged by where it stands now.");
+    }
+
+    /** Tells a line; a failure to tell changes nothing. */
+    private void tell(final String line) {
         try {
-            told.accept(
-                    "Some ended saves are kept no more though the runs had not read them: each"
-                            + " issue a task works on is judged by where it stands now.");
+            told.accept(line);
         } catch (final RuntimeException untold) {
             // The written record stands; only its line is lost.
         }
@@ -391,19 +505,25 @@ final class MoveReactions implements WorkRun.Record {
         }
         changed |= letGo(draft, itself);
         if (!run.stopped()) {
-            changed |= askAtWork(draft, moved.keySet());
+            changed |= askAtWork(draft, moved::containsKey);
         }
         return changed ? draft.freeze() : run;
     }
 
-    /** Has each issue moved that a task of the run works on ask the person. */
-    private static boolean askAtWork(final Draft draft, final Set<String> moved) {
+    /** The run with each such issue a task of it works on asking the person; the same if none. */
+    static Run asking(final Run run, final Predicate<String> which) {
+        final Draft draft = new Draft(run);
+        return askAtWork(draft, which) ? draft.freeze() : run;
+    }
+
+    /** Has each such issue that a task of the run works on ask the person. */
+    private static boolean askAtWork(final Draft draft, final Predicate<String> which) {
         boolean changed = false;
         final List<String> atWork =
                 draft.offers.stream()
                         .filter(offer -> offer.status().equals("STARTED"))
                         .flatMap(offer -> offer.binding().issues().stream())
-                        .filter(moved::contains)
+                        .filter(which)
                         .distinct()
                         .toList();
         for (final String issue : atWork) {

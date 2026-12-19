@@ -452,6 +452,14 @@ extension BoardCommands on ProjectBoard {
     return _heldSaveCall(save, 'resent', (source, name) => source.resendSave(name, save));
   }
 
+  /// Has the run that made the held save [save] save it again; answers whether it did. The list that follows no longer
+  /// holds it; a refusal's words stand in [actionProblem].
+  Future<bool> resaveSave(String save) => _heldSaveCall(save, 'saved again', (_, _) async {
+    final story = work.storyResaving(save);
+    if (story == null) throw PlanningRefusal('SaveOfRun', {'save': save}, '');
+    await work.resave(story, save);
+  });
+
   /// Drops the held save [save], writing nothing, and reads the held list after the answer.
   Future<bool> dropSave(String save) => _heldSaveCall(save, 'dropped', (source, name) => source.dropSave(name, save));
 

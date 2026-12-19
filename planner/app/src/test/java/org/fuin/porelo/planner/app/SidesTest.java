@@ -7,6 +7,8 @@ import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.instruction.InvokeDynamicInstruction;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -19,6 +21,7 @@ import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.app.sidesplant.PlantedQuestions;
 import org.fuin.porelo.planner.app.sidesplant.PlantedTrackerUse;
 import org.fuin.porelo.planner.app.sidesplant.PlantedUnassigned;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -41,6 +44,25 @@ class SidesTest {
 
     /** Where the rule writes the breaches it found, to be read beside the frozen list. */
     private static final Path FOUND = Path.of("target/side-breaches.txt");
+
+    /** Where the rule writes the questions it found, to be read beside the lists below. */
+    private static final Path ASKED = Path.of("target/side-questions.txt");
+
+    /** The one interface of the tracker's side the planner fills: it is told, never asked. */
+    private static final String LISTENER = "TrackerListener";
+
+    /**
+     * The wiring's methods that hand a tracker class something to call and use the planner's side
+     * too, each with why the tracker asks the planner nothing through it.
+     */
+    private static final Map<String, String> WIRED =
+            Map.of(
+                    "app.EventsController.send",
+                    "the stream lays the runs beside the board it was told; the tracker is handed"
+                            + " its own saves and frames alone",
+                    "app.ProjectsController.row",
+                    "a row counts the runs' asks and the tracker's held saves; the tracker is"
+                            + " handed its own held saves alone");
 
     private static final JavaClasses CLASSES = imported(location -> false);
 
@@ -150,6 +172,215 @@ class SidesTest {
         assertThat(names(planted).stream().filter(name -> line(name, assigned) == null))
                 .as("the classes without a line, with a planted one")
                 .containsExactly(relative(PlantedUnassigned.class));
+    }
+
+    // Harm: the tracker asks the planner through an interface of its own, which no use against the
+    // direction shows; one that returns nothing asks as well, since it refuses by throwing.
+    @Test
+    void thePlannerFillsNoInterfaceOfTheTrackerButTheListener() throws IOException {
+        assertThat(filled(CLASSES, assigned()))
+                .as("the tracker's interfaces and abstract classes the planner's side implements")
+                .isEmpty();
+    }
+
+    // Harm: the wiring hands the tracker a supplier or a callback that reaches a run or a plan.
+    @Test
+    void theWiringHandsTheTrackerNothingThatReachesThePlanner() throws IOException {
+        var found = wired(CLASSES, assigned());
+        Files.write(ASKED, found);
+
+        assertThat(found)
+                .as("the wiring's methods, as %s, that hand the tracker what may ask", ASKED)
+                .containsExactlyInAnyOrderElementsOf(WIRED.keySet());
+    }
+
+    // Harm: the listener called from a second place, so a save waits on the planner or is refused
+    // by it.
+    @Test
+    void oneClassAloneTellsTheListener() {
+        assertThat(CLASSES.stream().filter(type -> type.getSimpleName().equals(LISTENER)))
+                .as("the interface %s", LISTENER)
+                .hasSize(1);
+        assertThat(
+                        CLASSES.stream()
+                                .filter(
+                                        type ->
+                                                type.getMethodCallsFromSelf().stream()
+                                                        .anyMatch(
+                                                                call ->
+                                                                        call.getTargetOwner()
+                                                                                .getSimpleName()
+                                                                                .equals(LISTENER)))
+                                .map(SidesTest::name)
+                                .distinct())
+                .as("the classes that call it")
+                .hasSize(1);
+    }
+
+    // Harm: a rule that names nothing it refuses passes every class as green as a working one.
+    @Test
+    void aPlantedQuestionIsNamedWhetherItAnswersOrRefusesByThrowing() throws IOException {
+        var planted =
+                imported(
+                        location ->
+                                location.contains(
+                                        PlantedQuestions.class.getName().replace('.', '/')));
+        var assigned = new TreeMap<>(assigned());
+        assigned.put(relative(PlantedQuestions.class), Side.TRACKER);
+        assigned.put(relative(PlantedQuestions.Answers.class), Side.PLANNER);
+        assigned.put(relative(PlantedQuestions.Refusals.class), Side.PLANNER);
+        assigned.put(relative(PlantedQuestions.Wires.class), Side.WIRING);
+
+        assertThat(filled(planted, assigned))
+                .contains(
+                        relative(PlantedQuestions.Answers.class)
+                                + " fills "
+                                + relative(PlantedQuestions.Answering.class),
+                        relative(PlantedQuestions.Refusals.class)
+                                + " fills "
+                                + relative(PlantedQuestions.Refusing.class));
+        assertThat(wired(planted, assigned))
+                .as("the planted wiring, per method")
+                .contains(relative(PlantedQuestions.Wires.class) + ".wired")
+                .doesNotContain(relative(PlantedQuestions.Wires.class) + ".harmless");
+    }
+
+    /**
+     * Each interface or abstract class of the tracker's side that a class, a lambda or a method
+     * reference of the planner's side fills, as {@code <class> fills <interface>}.
+     */
+    private static List<String> filled(JavaClasses classes, Map<String, Side> assigned) {
+        var abstracts =
+                classes.stream()
+                        .filter(SidesTest::judged)
+                        .filter(SidesTest::open)
+                        .filter(type -> own(type, assigned) == Side.TRACKER)
+                        .filter(type -> !type.getSimpleName().equals(LISTENER))
+                        .map(JavaClass::getName)
+                        .collect(Collectors.toSet());
+        return classes.stream()
+                .filter(SidesTest::judged)
+                .filter(type -> own(type, assigned) == Side.PLANNER)
+                .flatMap(
+                        type ->
+                                Stream.concat(
+                                                Stream.concat(
+                                                                type.getAllRawInterfaces().stream(),
+                                                                type
+                                                                        .getAllRawSuperclasses()
+                                                                        .stream())
+                                                        .map(JavaClass::getName),
+                                                lambdas(type).stream())
+                                        .filter(abstracts::contains)
+                                        .map(
+                                                filled ->
+                                                        type.getName().substring(ROOT.length())
+                                                                + " fills "
+                                                                + filled.substring(ROOT.length())))
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Each method of the wiring, its lambdas with it, that gives a tracker class something to call
+     * and uses the planner's side, as {@code <class>.<method>}; an anonymous class counts for the
+     * method it stands in.
+     */
+    private static List<String> wired(JavaClasses classes, Map<String, Side> assigned) {
+        var handing = new TreeSet<String>();
+        var reaching = new TreeSet<String>();
+        for (var type : classes) {
+            if (!judged(type) || own(type, assigned) != Side.WIRING) {
+                continue;
+            }
+            for (var unit : type.getCodeUnits()) {
+                var method = method(type, unit.getName());
+                if (unit.getCallsFromSelf().stream()
+                        .anyMatch(
+                                call ->
+                                        judged(call.getTargetOwner())
+                                                && own(call.getTargetOwner(), assigned)
+                                                        == Side.TRACKER
+                                                && call.getTarget().getRawParameterTypes().stream()
+                                                        .anyMatch(SidesTest::calledBack))) {
+                    handing.add(method);
+                }
+                var used =
+                        Stream.concat(
+                                unit.getAccessesFromSelf().stream()
+                                        .map(access -> access.getTargetOwner()),
+                                unit.getReferencedClassObjects().stream()
+                                        .map(object -> object.getRawType()));
+                if (used.map(JavaClass::getBaseComponentType)
+                        .filter(SidesTest::judged)
+                        .anyMatch(target -> own(target, assigned) == Side.PLANNER)) {
+                    reaching.add(method);
+                }
+            }
+        }
+        handing.retainAll(reaching);
+        return List.copyOf(handing);
+    }
+
+    /** The method a unit counts for: an anonymous class's units count for the one it stands in. */
+    private static String method(JavaClass type, String unit) {
+        var in = type;
+        var name = unit;
+        while (in.isAnonymousClass()) {
+            var outer = in.getEnclosingCodeUnit();
+            if (outer.isEmpty()) {
+                break;
+            }
+            name = outer.get().getName();
+            in = outer.get().getOwner();
+        }
+        return in.getName().substring(ROOT.length()) + "." + name;
+    }
+
+    /** Whether a parameter lets its taker call back: an interface that is no plain collection. */
+    private static boolean calledBack(JavaClass type) {
+        return open(type)
+                && !type.getPackageName().equals("java.util")
+                && !type.getPackageName().equals("java.time")
+                && !type.isAssignableTo(java.nio.file.Path.class)
+                && !type.isAssignableTo(CharSequence.class);
+    }
+
+    private static boolean open(JavaClass type) {
+        return type.isInterface()
+                || type.getModifiers()
+                        .contains(com.tngtech.archunit.core.domain.JavaModifier.ABSTRACT);
+    }
+
+    /** The side of a class: the line of its own name, else the one its outer class has. */
+    private static @Nullable Side own(JavaClass type, Map<String, Side> assigned) {
+        var line = assigned.get(type.getName().substring(ROOT.length()));
+        return line == null ? side(name(type), assigned) : line;
+    }
+
+    /** The interfaces the lambdas and method references of a class fill, from its class file. */
+    private static Set<String> lambdas(JavaClass type) {
+        var file = "/" + type.getName().replace('.', '/') + ".class";
+        try (var bytes = SidesTest.class.getResourceAsStream(file)) {
+            assertThat(bytes).as("the class file %s", file).isNotNull();
+            return ClassFile.of().parse(bytes.readAllBytes()).methods().stream()
+                    .flatMap(method -> method.code().stream())
+                    .flatMap(code -> code.elementStream())
+                    .filter(InvokeDynamicInstruction.class::isInstance)
+                    .map(InvokeDynamicInstruction.class::cast)
+                    .filter(
+                            made ->
+                                    made.bootstrapMethod()
+                                            .owner()
+                                            .displayName()
+                                            .equals("LambdaMetafactory"))
+                    .map(made -> made.typeSymbol().returnType())
+                    .map(filled -> filled.packageName() + "." + filled.displayName())
+                    .collect(Collectors.toSet());
+        } catch (final IOException unread) {
+            throw new java.io.UncheckedIOException(unread);
+        }
     }
 
     /** Each use against the direction once, as {@code <side> <class> -> <side> <class>}. */

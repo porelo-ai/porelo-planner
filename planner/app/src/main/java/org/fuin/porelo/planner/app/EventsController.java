@@ -11,7 +11,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.app.answers.Board;
-import org.fuin.porelo.planner.app.answers.Refreshed;
 import org.fuin.porelo.planner.app.answers.WorkFrame;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.ReadProgress;
@@ -26,7 +25,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -270,17 +268,6 @@ public class EventsController {
     }
 
     /**
-     * Fetches the project's repositories now.
-     *
-     * @param project the project's name
-     * @return the revision after the fetch
-     */
-    @PostMapping("/projects/{project}/refresh")
-    public Refreshed refresh(@PathVariable("project") final String project) {
-        return new Refreshed(work.refresh(BoardController.name(project)));
-    }
-
-    /**
      * Streams the boards; while the store reads the whole board again, a reload's read or a poll's,
      * it tells the read's progress every few seconds, and that the read ended: with its board, as
      * done, or as failed with its problem, which leaves the stream open. A read's end is told from
@@ -300,11 +287,15 @@ public class EventsController {
             java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> saves =
                     java.util.List.of();
             boolean toldLocked = false;
+            org.fuin.porelo.planner.store.@Nullable Board shown = null;
+            java.util.Set<String> working = java.util.Set.of();
             // A project given anew in the meantime has closed it; its old board is not sent.
             if (subscription.open()) {
                 final FrameAnswers.Answer first = follow.board(subscription.firstFrame());
                 sent.send(emitter, first);
-                works.send(emitter, follow.work(subscription.firstFrame(), first.working()));
+                shown = subscription.firstFrame().board();
+                working = first.working();
+                works.send(emitter, follow.work(shown, working));
                 saves = heldSaves(subscription.firstFrame());
                 saves(emitter, saves.size());
                 toldLocked = toldLocked(emitter, first.board(), false);
@@ -327,7 +318,24 @@ public class EventsController {
             // The last step sent a board, which tells a read that ended with it.
             boolean boardBefore = false;
             while (subscription.open()) {
-                final Optional<Changes.Frame> next = subscription.nextFrame(step);
+                // The step's end stands, however often the project is told within it.
+                final long until = System.nanoTime() + step.toNanos();
+                Changes.Told heard;
+                do {
+                    heard =
+                            subscription.nextTold(
+                                    Duration.ofNanos(Math.max(0, until - System.nanoTime())));
+                    if (heard.frame() == null
+                            && heard.told()
+                            && shown != null
+                            && works.send(emitter, follow.work(shown, working))) {
+                        lastSent = Instant.now();
+                    }
+                } while (heard.frame() == null
+                        && heard.told()
+                        && subscription.open()
+                        && System.nanoTime() < until);
+                final Optional<Changes.Frame> next = Optional.ofNullable(heard.frame());
                 if (!subscription.open()) {
                     break;
                 }
@@ -361,11 +369,14 @@ public class EventsController {
                     changed = true;
                     toldLocked = toldLocked(emitter, answer.board(), toldLocked);
                 }
-                // After the board of the same frame, whose revision it names. It is no word of a
-                // read's end: a window that waits for one reads the board's events alone.
-                if (answer != null
-                        && works.send(emitter, follow.work(next.get(), answer.working()))) {
-                    lastSent = Instant.now();
+                // After the board, whose revision it names. It is no word of a read's end: a window
+                // that waits for one reads the board's events alone.
+                if (answer != null) {
+                    shown = next.get().board();
+                    working = answer.working();
+                    if (works.send(emitter, follow.work(shown, working))) {
+                        lastSent = Instant.now();
+                    }
                 }
                 // A Reload's read that ended is told, however quickly it ran; any other read's
                 // only once its progress was told, at its stop.

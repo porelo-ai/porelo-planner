@@ -186,15 +186,15 @@ class CorrectionsEndpointTest {
                         return current;
                     }
                 };
-        final Projects projects = new Projects(Openers.ruled(() -> store, () -> work));
+        final Projects projects = TestProjects.of(Openers.ruled(() -> store, () -> work));
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
+                MockMvcBuilders.standaloneSetup(new BoardController(projects.tracker(), changes))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

@@ -16,6 +16,7 @@ import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.mock.MockStore;
+import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.VelocitySamples;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;
@@ -511,7 +512,7 @@ public class StoreConfiguration {
     /**
      * The projects followed by windows, each polled while one follows it.
      *
-     * @param projects the projects the planner plans
+     * @param tracker the projects the tracker has open
      * @param interval how often a followed project's repositories are fetched
      * @param probed how often a followed tracked project is asked whether it changed, which costs
      *     no rate limit when it did not
@@ -522,7 +523,7 @@ public class StoreConfiguration {
      */
     @Bean(destroyMethod = "close")
     public ChangesRegistry changesRegistry(
-            final Projects projects,
+            final TrackerProjects tracker,
             @Value("${planner.poll-interval:3m}") final Duration interval,
             @Value("${planner.github.poll-interval:3m}") final Duration probed,
             final ObjectProvider<LimitFactors> limits,
@@ -530,15 +531,13 @@ public class StoreConfiguration {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        tracker,
                         factors.polling(positive("planner.poll-interval", interval)),
                         factors.polling(positive("planner.github.poll-interval", probed)),
                         Executors.newSingleThreadScheduledExecutor(
                                 Thread.ofVirtual().name("poll-", 0).factory()),
                         factors.polling(ChangesRegistry.LONGEST_WAIT),
                         held);
-        // A save may start or end a plan, or a task of one.
-        changes.onAnnounced(projects::featuresSoon);
         return changes;
     }
 
@@ -611,7 +610,17 @@ public class StoreConfiguration {
                             scheduler,
                             factors.polling(PlaceWatch.INTERVAL));
         }
-        changes.addFollower(watch);
+        projects.onFollowed(
+                (project, by) -> {
+                    if (by) {
+                        watch.followed(project);
+                    } else {
+                        watch.left(project);
+                    }
+                });
+        projects.onTaskReported(watch::reported);
+        // What the runs and plans made of a save is shown once they did, which no save waits for.
+        projects.onReacted(changes::changedAside);
         return watch;
     }
 
@@ -694,7 +703,7 @@ public class StoreConfiguration {
      */
     @Bean
     HeldSavesOf heldSaves(
-            final Projects projects,
+            final TrackerProjects projects,
             final ObjectProvider<MockMode> mode,
             final MockHeldSaves mock) {
         // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
@@ -709,7 +718,7 @@ public class StoreConfiguration {
      * @return the mock's held saves
      */
     @Bean
-    public MockHeldSaves mockHeldSaves(final Projects projects) {
+    public MockHeldSaves mockHeldSaves(final TrackerProjects projects) {
         return new MockHeldSaves(projects);
     }
 
@@ -777,7 +786,7 @@ public class StoreConfiguration {
      * @return the queues
      */
     @Bean
-    public CommandQueues commandQueues(final Projects projects) {
+    public CommandQueues commandQueues(final TrackerProjects projects) {
         return (project, store) -> new CallerQueue(project, projects.queue(project, store));
     }
 
@@ -814,15 +823,63 @@ public class StoreConfiguration {
     }
 
     /**
-     * The registry of projects, each opened from a checked source, or in the mock mode each served
-     * from the mock board.
+     * The projects the tracker has open, each opened from a checked source, or in the mock mode
+     * each served from the mock board. It needs nothing of the runs and plans.
      *
      * @param mode present only in the mock mode
      * @param gits opens a project from Git, made only outside the mock mode
      * @param mocks the mock store, made only in the mock mode
+     * @param limits the factors every time limit follows, a save's wait for the tracker among them
+     * @param base a state directory given instead of the account's, or blank
+     * @return the registry
+     */
+    @Bean(destroyMethod = "close")
+    public TrackerProjects trackerProjects(
+            final ObjectProvider<MockMode> mode,
+            final ObjectProvider<GitProjects> gits,
+            final ObjectProvider<MockStore> mocks,
+            final ObjectProvider<LimitFactors> limits,
+            @Value("${planner.state.base:}") final String base) {
+        // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
+        if (mode.getIfAvailable() != null) {
+            final MockStore mock = mocks.getObject();
+            // The same refusals as a real start, so the window can test them against the mock.
+            final TrackerProjects mocked =
+                    new TrackerProjects(
+                            (project, repository, branch) -> {
+                                checkedSource(project, repository, branch);
+                                // A board of its own, so a move in one project leaves another's as
+                                // it was.
+                                return new TrackerProjects.Opened(mock.copy());
+                            },
+                            ProjectFiles.inMemory(),
+                            new RunnerQueues(),
+                            TrackerTells.atOnce());
+            mocked.opensUnknown("https://example.org/porelo/porelo.git", "main");
+            return mocked;
+        }
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        return new TrackerProjects(
+                opener(gits.getObject()),
+                new ProjectFiles(
+                        System.getenv(),
+                        false,
+                        PrivateFiles.ofSystem(),
+                        ProjectFiles.drain(factors),
+                        base),
+                new RunnerQueues(java.time.Clock.systemUTC(), factors),
+                TrackerTells.aside());
+    }
+
+    /**
+     * The runs and plans of the projects the tracker has open.
+     *
+     * @param tracker the projects the tracker has open
+     * @param mode present only in the mock mode
+     * @param mocks the mock store, made only in the mock mode
      * @param records the project's durable or mock work records
-     * @param limits the factors every time limit follows, a save's wait for the tracker among them;
-     *     the velocity samples' age follows {@code polling}
+     * @param limits the factors every time limit follows; the velocity samples' age follows {@code
+     *     polling}
      * @param taskRecords Porelo's records of the projects' tasks, which the plans' velocity reads
      * @param installation the Porelo installation the plans start tasks with
      * @param files the planner's private files
@@ -834,8 +891,8 @@ public class StoreConfiguration {
      */
     @Bean(destroyMethod = "forgetAll")
     public Projects projects(
+            final TrackerProjects tracker,
             final ObjectProvider<MockMode> mode,
-            final ObjectProvider<GitProjects> gits,
             final ObjectProvider<MockStore> mocks,
             final WorkRecord records,
             final ObjectProvider<LimitFactors> limits,
@@ -844,80 +901,50 @@ public class StoreConfiguration {
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
             final FeatureHolder features) {
-        // Decided at run time, not by @Profile: a native image fixes its beans when it is built.
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
-            // The same refusals as a real start, so the window can test them against the mock.
-            final Projects mocked =
-                    new Projects(
-                            Projects.Opener.ruled(
-                                    (project, repository, branch) -> {
-                                        checkedSource(project, repository, branch);
-                                        // A board of its own, so a move in one project leaves
-                                        // another's as it was.
-                                        return new Projects.Opened(mock.copy(), mock::work);
-                                    }),
-                            records);
-            mocked.opensUnknown("https://example.org/porelo/porelo.git", "main");
-            return mocked;
+            return new Projects(
+                    tracker,
+                    (project, given) -> mock::work,
+                    records,
+                    PlanVelocities.NONE,
+                    Installation.READY,
+                    java.util.UUID.randomUUID().toString(),
+                    FeatureHolder.none(),
+                    null,
+                    Projects.WAIT);
         }
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return fromGit(
-                gits.getObject(),
+        return new Projects(
+                tracker,
+                StoreConfiguration::rules,
                 records,
-                factors,
                 taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
                 installation,
                 // The kept id alone: a plan's issues name it, so it never changes between starts.
                 new KeptHost(files, System.getenv(), base).id(),
-                features);
+                features,
+                factors.retryPause(Projects.PAUSE),
+                factors.machines(Projects.WAIT));
     }
 
-    /**
-     * The registry of projects, each opened from Git after its source is checked.
-     *
-     * @param git opens a project from Git
-     * @return the registry
-     */
-    static Projects fromGit(final GitProjects git) {
-        return fromGit(
-                git,
-                new WorkRecord(Map.of(), true),
-                LimitFactors.DEFAULT,
-                PlanVelocities.NONE,
-                Installation.READY,
-                // Only tests open projects so, each registry naming a host of its own.
-                java.util.UUID.randomUUID().toString(),
-                FeatureHolder.none());
+    /** The work rules of a project: the file its tracker read beside its own. */
+    static ProjectRules rules(final String project, final TrackerProjects.Given given) {
+        return new FileRules(given.beside());
     }
 
-    private static Projects fromGit(
-            final GitProjects git,
-            final WorkRecord records,
-            final LimitFactors limits,
-            final PlanVelocities velocities,
-            final Installation installation,
-            final String host,
-            final FeatureHolder features) {
-        return new Projects(
-                Projects.Opener.ruled(
-                        (project, repository, branch) -> {
-                            final CloneUrl url = checkedSource(project, repository, branch);
-                            try {
-                                final GitProjects.Beside opened =
-                                        git.openBeside(project, url, branch, WorkReader.FILE);
-                                return new Projects.Opened(
-                                        opened.store(), new FileRules(opened.file()));
-                            } catch (final IllegalArgumentException e) {
-                                throw notACloneUrl(project, String.valueOf(e.getMessage()));
-                            }
-                        }),
-                records,
-                new RunnerQueues(java.time.Clock.systemUTC(), limits),
-                velocities,
-                installation,
-                host,
-                features);
+    /** Opens a project from Git after its source is checked. */
+    static TrackerProjects.Opener opener(final GitProjects git) {
+        return (project, repository, branch) -> {
+            final CloneUrl url = checkedSource(project, repository, branch);
+            try {
+                final GitProjects.Beside opened =
+                        git.openBeside(project, url, branch, WorkReader.FILE);
+                return new TrackerProjects.Opened(opened.store(), opened.file());
+            } catch (final IllegalArgumentException e) {
+                throw notACloneUrl(project, String.valueOf(e.getMessage()));
+            }
+        };
     }
 
     private static CloneUrl checkedSource(

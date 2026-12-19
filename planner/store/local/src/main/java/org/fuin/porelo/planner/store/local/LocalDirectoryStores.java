@@ -9,7 +9,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.PlanningStore;
-import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
@@ -124,14 +123,7 @@ public final class LocalDirectoryStores implements TrackedStores {
             directory = chosen;
         }
         return new LocalDirectoryStore(
-                directory,
-                standard,
-                files,
-                project,
-                again,
-                StageMetrics.NONE,
-                clock,
-                LocalDirectoryStore.LOCK_WAIT);
+                directory, standard, files, project, again, clock, LocalDirectoryStore.LOCK_WAIT);
     }
 
     /**

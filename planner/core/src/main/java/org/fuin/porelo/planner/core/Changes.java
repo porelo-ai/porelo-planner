@@ -18,12 +18,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class Changes {
 
-    /** The work of a project that has none. */
-    private static final WorkBeside.State NO_WORK = () -> 0;
-
     private final PlanningStore store;
-
-    private final @Nullable WorkBeside work;
 
     private final Object fetching = new Object();
 
@@ -40,13 +35,7 @@ public final class Changes {
      * @param whenIdle runs once each time the last subscription is closed
      */
     public Changes(final PlanningStore store, final Runnable whenIdle) {
-        this(store, whenIdle, null);
-    }
-
-    /** Publishes work generations together with the board they decorate. */
-    public Changes(
-            final PlanningStore store, final Runnable whenIdle, final @Nullable WorkBeside work) {
-        this(store, whenIdle, work, board -> List.of());
+        this(store, whenIdle, board -> List.of());
     }
 
     /**
@@ -55,41 +44,28 @@ public final class Changes {
      *
      * @param store the project's store; a project given anew gets changes of its own
      * @param whenIdle runs once each time the last subscription is closed
-     * @param work the project's work, or null for none
      * @param held reads the saves the project keeps for the person, told against the board given,
      *     compared by equality
      */
     public Changes(
             final PlanningStore store,
             final Runnable whenIdle,
-            final @Nullable WorkBeside work,
             final Function<Board, List<?>> held) {
         this.store = store;
         this.whenIdle = whenIdle;
-        this.work = work;
         this.held = held;
     }
 
     /**
-     * One board and the work generation last written, read without waiting for a save in flight:
-     * the two may come from either side of a save, which is display only, and the save's own tell
-     * follows.
+     * One board with what its project keeps beside it, read without waiting for a save in flight,
+     * whose own tell follows.
      *
      * @param board the board
-     * @param work the local work generation, or null when the work record could not be read
-     * @param unread why the work record could not be read, or null when it was
      * @param reasons whether the board's store keeps a move's reason
      * @param held the saves the project keeps for the person, as the window is told them beside the
      *     board
-     * @param files what is read of the project's files beside the board, compared by equality
      */
-    public record Frame(
-            Board board,
-            WorkBeside.@Nullable State work,
-            @Nullable String unread,
-            boolean reasons,
-            List<?> held,
-            Object files) {
+    public record Frame(Board board, boolean reasons, List<?> held) {
 
         /** Copies the held saves. */
         public Frame {
@@ -97,38 +73,19 @@ public final class Changes {
         }
     }
 
+    /** The store's board with its held saves, told against that same board. */
     private Frame frame() {
-        final WorkBeside run = work;
-        if (run == null) {
-            return frame(store.board(), NO_WORK, null);
-        }
-        final WorkBeside.State snapshot;
-        try {
-            snapshot = run.snapshot();
-        } catch (final WorkRefusal unread) {
-            if (!unread.name().equals("WorkRecordUnavailable")) {
-                throw unread;
-            }
-            // The board does not rest on the work record, so it is told all the same.
-            return frame(store.board(), null, String.valueOf(unread.getMessage()));
-        }
-        return frame(store.board(), snapshot, null);
+        final Board board = store.board();
+        return new Frame(board, store.keepsReasons(), held.apply(board));
     }
 
-    /** The frame of a board, its held saves told against that same board. */
-    private Frame frame(
-            final Board board,
-            final WorkBeside.@Nullable State snapshot,
-            final @Nullable String unread) {
-        final WorkBeside run = work;
-        return new Frame(
-                board,
-                snapshot,
-                unread,
-                store.keepsReasons(),
-                held.apply(board),
-                run == null ? List.of() : run.filesRead());
-    }
+    /**
+     * What a wait for a tell ended with.
+     *
+     * @param frame the newest frame not answered yet, or null when the board tells nothing new
+     * @param told whether the project was told since the last wait, also when its board is the same
+     */
+    public record Told(@Nullable Frame frame, boolean told) {}
 
     /**
      * Subscribes to the project's changes.
@@ -251,6 +208,8 @@ public final class Changes {
 
         private String last;
 
+        private boolean told;
+
         private boolean closed;
 
         private Subscription(final Frame first) {
@@ -267,7 +226,7 @@ public final class Changes {
             return first.board();
         }
 
-        /** Answers the initial board with its work generation. */
+        /** Answers the initial board with its held saves. */
         public Frame firstFrame() {
             return first;
         }
@@ -284,7 +243,7 @@ public final class Changes {
             return nextFrame(wait).map(Frame::board);
         }
 
-        /** Waits for a store revision or work generation, preserving their shared snapshot. */
+        /** Waits for a frame newer than the last one answered, as {@link #next} does. */
         public synchronized Optional<Frame> nextFrame(final Duration wait)
                 throws InterruptedException {
             final long end = System.nanoTime() + wait.toNanos();
@@ -295,42 +254,65 @@ public final class Changes {
                 }
                 TimeUnit.NANOSECONDS.timedWait(this, left);
             }
-            final Frame board = closed ? null : pending;
-            pending = null;
-            return Optional.ofNullable(board);
-        }
-
-        private synchronized void offer(final Frame board) {
-            // A work-only change or a fault alone must reach followers even when no store head
-            // changed.
-            final String revision = identity(board);
-            if (!closed && !revision.equals(last)) {
-                last = revision;
-                pending = board;
-                notifyAll();
-            }
+            return Optional.ofNullable(taken());
         }
 
         /**
-         * What makes a frame new: its revision, its work generation or why none was read, its
-         * faults, its repositories' warnings, its held saves and the files read beside the board,
-         * since a fault such as GitHub's spent rate limit, a warning a correction of a repository's
-         * labels lifts, or a held save dropped, comes and goes and a file beside the board is
-         * edited while the revision stays.
+         * Waits until the project is told, also when that tell brings no new frame: whoever tells
+         * something of its own beside the board looks at it then.
+         *
+         * @param wait how long to wait at most
+         * @return the newest frame, if any, and whether the project was told
+         * @throws InterruptedException if the waiting thread is interrupted
+         */
+        public synchronized Told nextTold(final Duration wait) throws InterruptedException {
+            final long end = System.nanoTime() + wait.toNanos();
+            while (!told && !closed) {
+                final long left = end - System.nanoTime();
+                if (left <= 0) {
+                    return new Told(null, false);
+                }
+                TimeUnit.NANOSECONDS.timedWait(this, left);
+            }
+            final boolean any = told && !closed;
+            return new Told(taken(), any);
+        }
+
+        private @Nullable Frame taken() {
+            final Frame board = closed ? null : pending;
+            pending = null;
+            told = false;
+            return board;
+        }
+
+        private synchronized void offer(final Frame board) {
+            if (closed) {
+                return;
+            }
+            // A fault or a held save alone must reach followers even when no store head changed.
+            final String revision = identity(board);
+            if (!revision.equals(last)) {
+                last = revision;
+                pending = board;
+            }
+            told = true;
+            notifyAll();
+        }
+
+        /**
+         * What makes a frame new: its revision, its faults, its repositories' warnings and its held
+         * saves, since a fault such as GitHub's spent rate limit, a warning a correction of a
+         * repository's labels lifts, or a held save dropped, comes and goes while the revision
+         * stays.
          */
         private static String identity(final Frame frame) {
-            final WorkBeside.State work = frame.work();
             return frame.board().revision().value()
-                    + "/"
-                    + (work == null ? "unread " + frame.unread() : work.generation())
                     + "/"
                     + String.join("\n", frame.board().faults())
                     + "/"
                     + frame.board().repositoryWarnings()
                     + "/"
-                    + frame.held()
-                    + "/"
-                    + frame.files();
+                    + frame.held();
         }
 
         /**

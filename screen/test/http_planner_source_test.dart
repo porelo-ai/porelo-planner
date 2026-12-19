@@ -600,6 +600,21 @@ void main() {
     expect(planner.calls.map((call) => call.body), everyElement(isEmpty));
   });
 
+  // Harm: the person's "Save again" reaches another run, or another save than the card shows.
+  test('a run\'s save is saved again through its story\'s work, named by its id', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['POST /projects/demo/stories/ST1/work/resave'] = () =>
+        HttpReply(200, {'work': servedWork(), 'resavable': <String>[]});
+    final answer = await source.planner.resaveWork('demo', 'ST1', sentSave);
+    expect(jsonDecode(planner.calls.last.body), {'save': sentSave});
+    expect(answer.work, isNotNull);
+    expect(answer.resavable, isEmpty);
+
+    planner.routes['POST /projects/demo/stories/ST1/work/resave'] = () =>
+        HttpReply.problem('SaveOfRun', {'save': sentSave}, 'The run keeps no such save.', 409);
+    expect((await refusalOf(source.planner.resaveWork('demo', 'ST1', sentSave))).name, 'SaveOfRun');
+  });
+
   // Harm: the window and the planner read a row's Start or Stop differently, so work starts over another run.
   test('a row\'s Start sends its pass-over and the run it replaces, and Stop names its run', () async {
     final (planner, source) = await startedSources();

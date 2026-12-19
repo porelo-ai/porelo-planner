@@ -194,7 +194,7 @@ class KnownGroupsTest {
 
         assertThat(after.letGo("g2")).as("one that may stand").isFalse();
         assertThat(after.letGo("g1")).as("one refused before it wrote").isTrue();
-        assertThat(after.held(outbox -> HeldSaves.NO_RUNS).groups())
+        assertThat(after.held().groups())
                 .as("kept for the owner account")
                 .singleElement()
                 .satisfies(each -> assertThat(each.id()).isEqualTo("g2"));
@@ -286,7 +286,7 @@ class KnownGroupsTest {
         queue.submit(idea("g1"));
 
         assertThat(queue.known("g1")).as("held").isEqualTo(new Known.Untold());
-        queue.held(outbox -> HeldSaves.NO_RUNS).drop("g1");
+        queue.held().drop("g1");
         assertThat(queue.known("g1")).as("dropped").isEqualTo(new Known.Untold());
     }
 }

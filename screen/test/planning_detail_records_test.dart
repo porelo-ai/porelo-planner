@@ -249,7 +249,7 @@ void main() {
       () => applyPlanningMove(board, {
         'moves': [
           {'issue': 'first', 'to': 'Done'},
-          {'issue': 'second', 'to': 'Working'},
+          {'story': 'story', 'to': 'Working'},
         ],
         'revision': 'r1',
       }),
@@ -257,7 +257,7 @@ void main() {
         isA<PlanningRefusal>().having((error) => error.name, 'name', 'EnteredOnlyByWork').having(
           (error) => error.parameters,
           'parameters',
-          {'item': 'second', 'to': 'Working'},
+          {'item': 'story', 'to': 'Working'},
         ),
       ),
     );

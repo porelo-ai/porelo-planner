@@ -10,9 +10,9 @@ final class Openers {
     private Openers() {}
 
     /** Opens the store given with the rules given. */
-    static Projects.Opener ruled(
+    static TestProjects.Opener ruled(
             final Supplier<? extends PlanningStore> store, final ProjectRules rules) {
-        return Projects.Opener.ruled(
-                (project, repository, branch) -> new Projects.Opened(store.get(), rules));
+        return TestProjects.Opener.ruled(
+                (project, repository, branch) -> new TestProjects.Opened(store.get(), rules));
     }
 }

@@ -1396,7 +1396,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             throw disk.unavailable("The outbox has no room for this save.");
         }
         final List<Saved> kept = document.written();
-        disk.write(
+        disk.writeCall(
                 document,
                 MOST,
                 () -> {
@@ -2124,8 +2124,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * Tells what the outbox holds of a group, of this source or kept from another.
      *
      * @param group the group's id
-     * @return that it is written, or untold while it is not written whole; null when nothing of it
-     *     is here
+     * @return that it is written, that it waits while any of it is still to be sent or under way,
+     *     or untold once it ended not written whole; null when nothing of it is here
      */
     synchronized org.fuin.porelo.planner.store.CommandQueue.@Nullable Known known(
             final String group) {
@@ -2144,6 +2144,9 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         .flatMap(each -> each.entries().stream())
                         .noneMatch(entry -> entry.group().equals(group))) {
             return null;
+        }
+        if (of.stream().anyMatch(e -> e.state() == State.QUEUED || e.state() == State.IN_FLIGHT)) {
+            return new org.fuin.porelo.planner.store.CommandQueue.Known.Waiting();
         }
         return new org.fuin.porelo.planner.store.CommandQueue.Known.Untold(
                 of.stream().filter(e -> e.state() == State.DONE).map(Entry::target).toList(),
@@ -3065,10 +3068,15 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
     /**
      * The earliest time a group of this source waits for the tracker until, passed or not.
      *
-     * @return the time, or empty when no group waits for the tracker
+     * @param counts says by a group's id whether it is asked for
+     * @return the time, or empty when no such group waits for the tracker
      */
-    synchronized java.util.Optional<Instant> nextWait() {
-        return next().stream().filter(Entry::waits).map(Entry::notBefore).min(Instant::compareTo);
+    synchronized java.util.Optional<Instant> nextWait(
+            final java.util.function.Predicate<String> counts) {
+        return next().stream()
+                .filter(e -> e.waits() && counts.test(e.group()))
+                .map(Entry::notBefore)
+                .min(Instant::compareTo);
     }
 
     /**
@@ -3466,7 +3474,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             throw disk.unavailable("The outbox has no room for this save.");
         }
         final List<Saved> kept = document.written();
-        disk.write(
+        disk.writeCall(
                 document,
                 MOST,
                 () -> {
@@ -3543,7 +3551,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         final List<RecordDue> due =
                 recordsDue.stream().filter(mark -> !ids.contains(mark.id())).toList();
         final List<Part> stand = standing(parts, left);
-        disk.write(
+        disk.writeCall(
                 new Document(FORMAT, project, source, left, kept, due, written, ended, stand),
                 MOST,
                 () -> {
@@ -3778,7 +3786,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                                 stand)
                         : fitted(kept, marks, ending.written(), ending.ended(), stand);
         if (grows && worst(document) > MOST - RESERVE) {
-            throw disk.unavailable("The outbox has no room for this save.");
+            throw disk.unavailable("The outbox has no room for this save.", false);
         }
         disk.write(
                 document,

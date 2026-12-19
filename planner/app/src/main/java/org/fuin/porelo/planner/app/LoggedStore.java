@@ -402,11 +402,6 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
-    public java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
-        return store.stage(issue, result);
-    }
-
-    @Override
     public java.util.Map<String, String> stood(final org.fuin.porelo.planner.store.Issue issue) {
         return store.stood(issue);
     }

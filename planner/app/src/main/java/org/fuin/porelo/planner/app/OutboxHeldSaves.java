@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -12,8 +11,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * A project's held saves over its outbox: the groups it tells, each with whether its maker settles
- * it, a window's group resent through the project's runner, a group dropped from the file, and a
- * run's group saved again by its run.
+ * it, a window's group resent through the project's runner and a group dropped from the file.
  */
 final class OutboxHeldSaves implements HeldSaves {
 
@@ -23,8 +21,6 @@ final class OutboxHeldSaves implements HeldSaves {
 
     private final CommandRunner runner;
 
-    private final OwnerResave runs;
-
     private final @Nullable KeptKeys keys;
 
     /**
@@ -32,12 +28,9 @@ final class OutboxHeldSaves implements HeldSaves {
      *
      * @param outbox the project's outbox
      * @param runner the project's runner over that outbox, which sends a window's group again
-     * @param runs the project's runs, through the adapter that takes a group saved again out of the
-     *     outbox
      */
-    OutboxHeldSaves(
-            final CommandOutbox outbox, final CommandRunner runner, final OwnerResave runs) {
-        this(outbox, runner, runs, null);
+    OutboxHeldSaves(final CommandOutbox outbox, final CommandRunner runner) {
+        this(outbox, runner, null);
     }
 
     /**
@@ -45,18 +38,12 @@ final class OutboxHeldSaves implements HeldSaves {
      *
      * @param outbox the project's outbox
      * @param runner the project's runner over that outbox, which sends a window's group again
-     * @param runs the project's runs, through the adapter that takes a group saved again out of the
-     *     outbox
      * @param keys the keys callers gave the project's saves, or null for none
      */
     OutboxHeldSaves(
-            final CommandOutbox outbox,
-            final CommandRunner runner,
-            final OwnerResave runs,
-            final @Nullable KeptKeys keys) {
+            final CommandOutbox outbox, final CommandRunner runner, final @Nullable KeptKeys keys) {
         this.outbox = outbox;
         this.runner = runner;
-        this.runs = runs;
         this.keys = keys;
     }
 
@@ -205,7 +192,7 @@ final class OutboxHeldSaves implements HeldSaves {
     }
 
     @Override
-    public OwnerResave runs() {
-        return runs;
+    public boolean refusedUnwritten(final String group) {
+        return outbox.refusedUnwritten(group);
     }
 }

@@ -140,7 +140,7 @@ class AdapterTrackerHttpTest {
         final WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), System::nanoTime);
         projects =
-                new Projects(
+                TestProjects.of(
                         (name, repository, branch) -> {
                             final PlanningStore store =
                                     StoreConfiguration.adapters(
@@ -162,15 +162,16 @@ class AdapterTrackerHttpTest {
                         new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                new BoardController(projects.tracker(), changes, queues),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }
@@ -219,7 +220,7 @@ class AdapterTrackerHttpTest {
 
     /** The saves the person is shown as held. */
     private int heldSaves() {
-        return projects.held("alpha").groups().size();
+        return projects.tracker().held("alpha").groups().size();
     }
 
     private void assertTokenNowhere(final String... answers) {

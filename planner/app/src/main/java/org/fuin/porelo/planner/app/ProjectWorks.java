@@ -108,7 +108,7 @@ final class ProjectWorks {
                 reasons.isEmpty() ? null : reasons,
                 at == null ? null : at.toString(),
                 // Left out rather than empty without a board: an empty list says there are none.
-                facts == null ? null : WorkFacts.stories(facts.stories()),
+                facts == null ? null : List.copyOf(facts.stories().values()),
                 facts == null ? null : List.copyOf(facts.issues().values()),
                 plan,
                 installation);
@@ -152,7 +152,7 @@ final class ProjectWorks {
                 : null;
     }
 
-    /** The issues of a run that ask the person, never one a person works by hand. */
+    /** The issues of a run that ask the person, one a person works only while a task does too. */
     private static List<ProjectWorkNeed> needs(final @Nullable Board board, final Run run) {
         return run.issues().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
@@ -160,7 +160,8 @@ final class ProjectWorks {
                         entry ->
                                 entry.getValue().needsYou()
                                         && !entry.getValue().reason().equals("NONE")
-                                        && !manual(board, entry.getKey()))
+                                        && (!manual(board, entry.getKey())
+                                                || WorkAnswers.started(run, entry.getKey())))
                 .map(
                         entry ->
                                 new ProjectWorkNeed(

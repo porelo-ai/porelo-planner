@@ -97,21 +97,21 @@ class GitHubMoveDuringReadHttpTest {
         // Durable records, as the planner keeps them: a tracked board's saves go through the
         // outbox.
         records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
-        projects = new Projects((name, repository, branch) -> store, records);
+        projects = TestProjects.of((name, repository, branch) -> store, records);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
                                         // The outbox's queues, as the planner writes a tracked
                                         // board's saves.
-                                        new StoreConfiguration().commandQueues(projects)))
-                        .setControllerAdvice(new Problems(projects))
+                                        new StoreConfiguration().commandQueues(projects.tracker())))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, StandInBoard.PROJECT, SOURCE);
         return mvc;

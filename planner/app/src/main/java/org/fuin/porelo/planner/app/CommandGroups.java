@@ -41,15 +41,10 @@ final class CommandGroups {
      * @param recheck the rules checked again before the first write
      * @param board the board the save was judged on, whose blocked-by links a blocker's building
      *     end removes in the same group
-     * @param ends by each state an issue is built in, the states its building ends in
      * @return the group
      */
     static CommandGroup of(
-            final Writes writes,
-            final Basis seen,
-            final Recheck recheck,
-            final Board board,
-            final java.util.Map<String, java.util.Set<String>> ends) {
+            final Writes writes, final Basis seen, final Recheck recheck, final Board board) {
         final Set<String> targets = new LinkedHashSet<>();
         targets.addAll(writes.issues().keySet());
         targets.addAll(writes.workers().keySet());
@@ -80,7 +75,7 @@ final class CommandGroups {
                             version == null ? Basis.none() : new Basis(Map.of(target, version)),
                             commands.isEmpty() ? recheck : Recheck.none()));
         }
-        commands.addAll(FreedBlockers.of(board, writes, group, commands.size(), ends));
+        commands.addAll(FreedBlockers.of(board, writes, group, commands.size()));
         return new CommandGroup(group, commands).needing(needs(commands, board));
     }
 

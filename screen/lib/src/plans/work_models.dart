@@ -173,6 +173,8 @@ class WorkRead {
     this.issues = const {},
     this.plan,
     this.installation,
+    this.resavable = const {},
+    this.rules,
   });
 
   /// The revision of the board the work was read with; it is joined to that board alone.
@@ -196,6 +198,12 @@ class WorkRead {
   /// What this computer has of what plans need; null when the planner did not say, which hides no plan.
   final MachineInstallation? installation;
 
+  /// The held saves the run of a story saves again when the person asks, by the story's id; one left out has none.
+  final Map<String, List<String>> resavable;
+
+  /// A digest of the project's work rules, another one once they changed; null when the planner could not read them.
+  final String? rules;
+
   /// The work of [issue]: an issue left out has none.
   IssueWork of(String issue) => issues[issue] ?? IssueWork(issue);
 
@@ -215,8 +223,10 @@ class WorkRead {
     final base = frame == 0 ? null : held;
     final stories = {...?base?.stories};
     final issues = {...?base?.issues};
+    final resavable = {...?base?.resavable};
     for (final id in _ids(data['removedStories'])) {
       stories.remove(id);
+      resavable.remove(id);
     }
     for (final id in _ids(data['removedIssues'])) {
       issues.remove(id);
@@ -227,6 +237,7 @@ class WorkRead {
         throw const FormatException('a story\'s work names no story or no run');
       }
       stories[story] = StoryRun.from(work);
+      resavable[story] = List.unmodifiable(_ids(each['resavable']));
     }
     for (final each in _records(data['issues'])) {
       final work = IssueWork.from(each);
@@ -234,6 +245,8 @@ class WorkRead {
     }
     final plan = data['plan'];
     if (plan != null && plan is! String) throw const FormatException('the work names its plan in another form');
+    final rules = data['rules'];
+    if (rules != null && rules is! String) throw const FormatException('the work names its rules in another form');
     return WorkRead(
       revision: revision,
       frame: frame,
@@ -242,6 +255,8 @@ class WorkRead {
       issues: Map.unmodifiable(issues),
       plan: plan as String? ?? base?.plan,
       installation: MachineInstallation.from(data['installation']) ?? base?.installation,
+      resavable: Map.unmodifiable(resavable),
+      rules: rules as String? ?? base?.rules,
     );
   }
 

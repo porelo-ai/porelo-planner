@@ -36,10 +36,10 @@ class PlannedProjectsTest {
     /** An open waits on it. */
     private volatile CountDownLatch opening = new CountDownLatch(0);
 
-    private final Projects projects = new Projects(this::open);
+    private final Projects projects = TestProjects.of(this::open);
 
     private final ChangesRegistry changes =
-            new ChangesRegistry(projects, Duration.ofHours(1), new NeverDue());
+            new ChangesRegistry(projects.tracker(), Duration.ofHours(1), new NeverDue());
 
     /** A scheduler whose polls never come due, so no store is read. */
     private static final class NeverDue extends ScheduledThreadPoolExecutor {

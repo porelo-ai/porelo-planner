@@ -111,5 +111,6 @@
   } ],
   "installation" : {
     "kind" : "READY"
-  }
+  },
+  "rules" : "7a167a61171c61cf3df9007d40a72eb181b468329d556099db548698af8d68dc"
 }

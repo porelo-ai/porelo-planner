@@ -848,6 +848,32 @@ class PlanEventsTest {
     }
 
     @Test
+    void aWriteAcrossThePlansOpensWhileAnotherHoldsTheRecord() throws Exception {
+        // Harm: the person's save waits for a write of the runs, or it is sent before its write
+        // is open, so a read tells the person's own move as made outside.
+        final Planned p = new Planned();
+        p.order();
+        final java.util.concurrent.locks.ReentrantLock mutex =
+                new java.util.concurrent.locks.ReentrantLock();
+        final PlanRecording recording =
+                new PlanRecording(
+                        new Locking(p.record, mutex, new java.util.concurrent.CountDownLatch(1)),
+                        p.setup,
+                        p.f.clock,
+                        p.f.store::board,
+                        () -> p.saves);
+        mutex.lock();
+        try {
+            assertThat(
+                            java.util.concurrent.CompletableFuture.supplyAsync(
+                                    () -> recording.writing() != null))
+                    .succeedsWithin(java.time.Duration.ofSeconds(2));
+        } finally {
+            mutex.unlock();
+        }
+    }
+
+    @Test
     void aWriteAcrossThePlansClosedFirstNeverLeavesTheOtherOpenOnAPlanMadeMeanwhile() {
         // Harm: two writes opened while the project has no plan close each other's entry, so the
         // later one stays open on a plan made meanwhile and every read of the tracker waits for

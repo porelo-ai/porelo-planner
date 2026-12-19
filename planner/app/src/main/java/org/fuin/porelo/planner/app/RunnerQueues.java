@@ -7,8 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import org.fuin.porelo.planner.core.OwnerResave;
-import org.fuin.porelo.planner.core.SaveOwners;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -163,11 +161,14 @@ final class RunnerQueues implements ProjectQueues {
         /** The groups waiting when the outbox opened: the only ones the resume runs. */
         private volatile List<String> atOpen = List.of();
 
-        /** The saves of runs and results among them whose marks in the record still stand. */
-        private final Set<String> marked = java.util.concurrent.ConcurrentHashMap.newKeySet();
+        /** The groups a stop left whose maker settles them, until it released or held them. */
+        private final Set<String> left = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-        /** The owners of the saves a stop left marked, once the resume began: they settle them. */
-        private volatile @Nullable SaveOwners owners;
+        /** Whether the resume began: the saves held back for the tracker run from then on. */
+        private volatile boolean sends;
+
+        /** Told that a group's try is over, whatever became of it. */
+        private volatile Runnable tried = () -> {};
 
         /** When the next run of the saves held back is set for, or null for none. */
         private @Nullable Instant setFor;
@@ -201,7 +202,7 @@ final class RunnerQueues implements ProjectQueues {
             this.saved = saved;
             // Its windows see a queued save start, as they see it end.
             runner.onBegun(saved);
-            runner.onTried(this::settled);
+            runner.onTried(group -> tried.run());
             runner.timedBy(nanos);
             runner.callsWait(limits.services(CommandRunner.CALL_WAIT));
             final java.util.concurrent.locks.@Nullable Lock taken = turn;
@@ -215,12 +216,11 @@ final class RunnerQueues implements ProjectQueues {
          * sooner than a pause after the last such run; a run set earlier stays.
          */
         private void set() {
-            final SaveOwners now = owners;
-            if (now == null) {
-                // Before the resume began: it sets the run once the owners are had.
+            if (!sends) {
+                // Before the resume began, which sets the run itself.
                 return;
             }
-            final java.util.Optional<Instant> next = outbox.nextWait();
+            final java.util.Optional<Instant> next = runner.nextWait();
             if (next.isEmpty()) {
                 return;
             }
@@ -344,8 +344,13 @@ final class RunnerQueues implements ProjectQueues {
             keys = opened;
             final Map<String, CommandOutbox.State> states = outbox.open(board);
             // Taken before the project is given: a group queued later is its submitter's alone.
-            atOpen = outbox.waiting();
             runner.opened();
+            outbox.pending().stream()
+                    .filter(group -> group.settles() && !group.earlier())
+                    .map(CommandOutbox.Group::id)
+                    .forEach(left::add);
+            final List<String> held = runner.heldBack();
+            atOpen = outbox.waiting().stream().filter(group -> !held.contains(group)).toList();
             return states;
         }
 
@@ -355,9 +360,28 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public void onTried(final Runnable told) {
+            tried = told;
+        }
+
+        @Override
+        public List<CommandOutbox.Group> left() {
+            return outbox.pending().stream()
+                    .filter(group -> !group.earlier() && left.contains(group.id()))
+                    .toList();
+        }
+
+        @Override
+        public void release(final String group) {
+            runner.release(group);
+            left.remove(group);
+        }
+
+        @Override
         public void hold(final String group, final Throwable why) {
             outbox.hold(group, why);
             runner.left(group);
+            left.remove(group);
         }
 
         /**
@@ -367,16 +391,16 @@ final class RunnerQueues implements ProjectQueues {
          * the windows are told.
          */
         @Override
-        public Thread resumeAside(final SaveOwners owners) {
+        public Thread resumeAside() {
             final Thread resume =
                     Thread.ofPlatform()
                             .name("planner-command-resume")
                             .daemon(true)
                             .unstarted(
                                     () -> {
-                                        this.owners = owners;
+                                        sends = true;
                                         try {
-                                            resumed(owners);
+                                            resumed();
                                         } finally {
                                             // Saves the tracker held back, also before a restart,
                                             // run once its wait has passed.
@@ -395,48 +419,6 @@ final class RunnerQueues implements ProjectQueues {
                 throw none;
             }
             return resume;
-        }
-
-        @Override
-        public void resumesMarked(final Set<String> groups) {
-            marked.addAll(groups);
-        }
-
-        /**
-         * Settles the run or the result whose save waited at open, once the queue ended it. One
-         * that cannot be settled now is tried again after a pause, since every save of its items
-         * waits for it.
-         */
-        private void settled(final String group) {
-            final @Nullable SaveOwners now = owners;
-            if (now == null || !marked.contains(group)) {
-                return;
-            }
-            try {
-                if (outbox.pending().stream()
-                        .filter(each -> each.id().equals(group))
-                        .flatMap(each -> each.commands().stream())
-                        .anyMatch(
-                                told ->
-                                        told.state() == CommandOutbox.State.QUEUED
-                                                || told.state() == CommandOutbox.State.IN_FLIGHT)) {
-                    return;
-                }
-                now.saveEnded(group);
-                marked.remove(group);
-                saved.run();
-            } catch (final RuntimeException unsettled) {
-                LOG.warn(
-                        "Group {} left by a stop ended, but its run or result was not settled; it"
-                                + " is settled after a pause: {}",
-                        LogText.of(group),
-                        LogText.of(String.valueOf(unsettled.getMessage())));
-                synchronized (this) {
-                    if (!drained) {
-                        later.after(limits.retryPause(PAUSE), () -> settled(group));
-                    }
-                }
-            }
         }
 
         /** The project's worker: runs each group queued, then tells the windows what it wrote. */
@@ -463,7 +445,7 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         /** Runs the groups waiting at open, then tells the windows what it wrote. */
-        private void resumed(final SaveOwners owners) {
+        private void resumed() {
             final boolean ended;
             try {
                 ended = runner.resume(atOpen);
@@ -474,8 +456,6 @@ final class RunnerQueues implements ProjectQueues {
                         LogText.of(String.valueOf(closed.getMessage())));
                 return;
             }
-            // After the groups that waited: a mark among them is written before it is cleared.
-            owners.settleMarks();
             if (ended) {
                 saved.run();
             }
@@ -505,8 +485,8 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
-        public HeldSaves held(final Function<CommandOutbox, OwnerResave> resave) {
-            return new OutboxHeldSaves(outbox, runner, resave.apply(outbox), keys);
+        public HeldSaves held() {
+            return new OutboxHeldSaves(outbox, runner, keys);
         }
     }
 }

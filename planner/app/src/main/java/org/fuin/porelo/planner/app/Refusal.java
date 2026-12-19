@@ -85,6 +85,7 @@ public final class Refusal extends RuntimeException {
                             "PageChanged",
                             "SaveFromElsewhere",
                             "SaveOfRun",
+                            "SaveSettledByMaker",
                             "SaveNotHeld",
                             "PlanChanged",
                             "PlanRunning",
@@ -93,7 +94,7 @@ public final class Refusal extends RuntimeException {
                             "HomeserverBeingRemoved" ->
                             HttpStatus.CONFLICT;
                     case "RevisionGone", "NoLongerKept" -> HttpStatus.GONE;
-                    case "WorkRecordUnavailable", "InstallationUnreadable" ->
+                    case "WorkRecordUnavailable", "SavesUnavailable", "InstallationUnreadable" ->
                             HttpStatus.SERVICE_UNAVAILABLE;
                     case "PlansNeedHomeserver" -> HttpStatus.FORBIDDEN;
                     case "IdeaRefused", "ResultRefused", "PageTooLarge", "MoveNotAllowed" ->

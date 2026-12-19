@@ -72,19 +72,19 @@ class QueryEndpointTest {
     }
 
     private MockMvc build(final PlanningStore store, final QueryRecords records) throws Exception {
-        final Projects projects = new Projects((project, repository, branch) -> store, work);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store, work);
         final MockMvc built =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         new ChangesRegistry(
-                                                projects,
+                                                projects.tracker(),
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())),
-                                new TrackerQueryController(new BoardReads(projects)),
+                                new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
                                         new PlanQueries(projects::work, new TaskHelds(), records)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
         return built;

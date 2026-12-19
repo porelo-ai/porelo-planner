@@ -81,21 +81,22 @@ class HeldTokenTracesTest {
         final List<String> answers = new ArrayList<>();
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
-            final Projects projects = new Projects((name, repository, branch) -> store, records);
+            final Projects projects = TestProjects.of((name, repository, branch) -> store, records);
             try (ChangesRegistry changes =
                     new ChangesRegistry(
-                            projects,
+                            projects.tracker(),
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor())) {
                 final MockMvc mvc =
                         MockMvcBuilders.standaloneSetup(
                                         new BoardController(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 // The outbox's queues, as the planner writes a
                                                 // tracked board's saves.
-                                                new StoreConfiguration().commandQueues(projects)))
-                                .setControllerAdvice(new Problems(projects))
+                                                new StoreConfiguration()
+                                                        .commandQueues(projects.tracker())))
+                                .setControllerAdvice(new Problems(projects.tracker()))
                                 .addFilters(new SaveHolds(System::nanoTime))
                                 .build();
                 projects.put(StandInBoard.PROJECT, StandInBoard.CLONE, null);
@@ -110,7 +111,10 @@ class HeldTokenTracesTest {
                 answers.add(queued);
                 // The call only queues the move, and a project closed before its worker began it
                 // leaves it unsent, so the save's end is waited for.
-                ended(new HeldSavesService(projects, changes, projects::held), projects, queued);
+                ended(
+                        new HeldSavesService(projects.tracker(), changes, projects.tracker()::held),
+                        projects,
+                        queued);
             }
             projects.forgetAll();
         } finally {
@@ -151,7 +155,7 @@ class HeldTokenTracesTest {
         assertThat(save).as("the save named in %s", queued).isNotEmpty();
         final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         while (saves.state(StandInBoard.PROJECT, save).state() != SaveState.StateEnum.HELD
-                || !projects.held(StandInBoard.PROJECT).working(save).isEmpty()) {
+                || !projects.tracker().held(StandInBoard.PROJECT).working(save).isEmpty()) {
             assertThat(System.nanoTime() - until)
                     .as("the wait for the end of save %s, past its limit", save)
                     .isNegative();

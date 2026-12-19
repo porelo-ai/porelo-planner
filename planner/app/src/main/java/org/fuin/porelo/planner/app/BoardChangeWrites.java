@@ -305,8 +305,7 @@ final class BoardChangeWrites {
             final Worker worker = item.worker();
             if (worker != null) {
                 given.saves()
-                        .worker(
-                                issue,
+                        .free(
                                 () -> {
                                     final Board board = board();
                                     final Writes writes = Workers.check(board, issue, worker);
@@ -316,8 +315,7 @@ final class BoardChangeWrites {
                                                                 writes,
                                                                 Basis.of(board),
                                                                 Rules.workerRecheck(issue, worker),
-                                                                board,
-                                                                Map.of())
+                                                                board)
                                                         .commands();
                                         final Command.Write write = (Command.Write) one.getFirst();
                                         steps.add(

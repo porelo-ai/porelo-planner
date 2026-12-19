@@ -146,20 +146,20 @@ class PlanHttpTest {
                         return board;
                     }
                 };
-        projects = new Projects(Openers.ruled(() -> store, () -> RULES));
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> RULES));
         projects.put("project", "https://example.org/p/project.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         java.time.Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
-        changes.onAnnounced(announced::add);
+        projects.onReacted(announced::add);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 RunOperations.over(projects, changes),
                                 new PlanController(new PlanService(projects, changes)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }

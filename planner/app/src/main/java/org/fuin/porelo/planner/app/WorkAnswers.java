@@ -576,7 +576,9 @@ public final class WorkAnswers {
                         .sorted(java.util.Map.Entry.comparingByKey())
                         .map(
                                 entry -> {
-                                    final boolean person = manual.test(entry.getKey());
+                                    final boolean person =
+                                            manual.test(entry.getKey())
+                                                    && !started(run, entry.getKey());
                                     final NextStep.Progress p =
                                             person ? entry.getValue().manual() : entry.getValue();
                                     return new PlanWorkIssue(
@@ -661,12 +663,14 @@ public final class WorkAnswers {
      * against it.
      */
     static boolean atWork(final @Nullable Board board, final Run run, final String issue) {
+        return started(run, issue) || WorkRun.againAt(run, issue, board);
+    }
+
+    /** Whether a task of the run is at work on the issue, whoever the board says works it. */
+    static boolean started(final Run run, final String issue) {
         return run.offers().stream()
-                        .anyMatch(
-                                o ->
-                                        o.status().equals("STARTED")
-                                                && o.binding().issues().contains(issue))
-                || WorkRun.againAt(run, issue, board);
+                .anyMatch(
+                        o -> o.status().equals("STARTED") && o.binding().issues().contains(issue));
     }
 
     static List<Finding> findings(final List<WorkEnds.Finding> findings) {

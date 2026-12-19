@@ -56,6 +56,9 @@ class FreedBlockersHttpTest {
 
     private int revision = 1;
 
+    /** The project's work rules as they stand. */
+    private org.fuin.porelo.planner.core.ProjectRules rules = () -> RULES;
+
     private MockMvc mvc;
 
     /** The body of the last move's answer. */
@@ -67,10 +70,11 @@ class FreedBlockersHttpTest {
         return new Board(
                 new Revision("r" + revision),
                 new Workflow(
-                                List.of("Backlog", "Building", "Review", "Finished"),
+                                List.of("Backlog", "Building", "Reworking", "Review", "Finished"),
                                 List.of(),
-                                List.of("Finished"))
-                        .marked(List.of("Building"), "Review"),
+                                List.of("Finished"),
+                                List.of("Building", "Reworking", "Review"))
+                        .marked(List.of("Building", "Reworking"), "Review"),
                 List.of(
                         new Story(
                                 "ST1",
@@ -132,20 +136,22 @@ class FreedBlockersHttpTest {
                         return board();
                     }
                 };
-        final Projects projects = new Projects(Openers.ruled(() -> store, () -> RULES));
+        final Projects projects =
+                TestProjects.of(Openers.ruled(() -> store, () -> rules.current()));
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
-                                        new StoreConfiguration().commandQueues(projects)),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                        new StoreConfiguration().commandQueues(projects.tracker())),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }
@@ -194,6 +200,40 @@ class FreedBlockersHttpTest {
                 .as("no link changed")
                 .containsEntry("AB02", List.of("AB01"))
                 .containsEntry("AB03", List.of("AB01", "AB04"));
+    }
+
+    @Test
+    void theLinksGoAlsoWithWorkRulesThatAreMissingBrokenOrUnreadable() throws Exception {
+        // Harm: a fault in the planner's own file keeps every issue blocked whose blocker is
+        // built, though the tracker needs nothing of that file.
+        final List<org.fuin.porelo.planner.core.ProjectRules> faulty =
+                List.of(
+                        () -> new Work(Map.of(), List.of("stories/work.yml is missing")),
+                        () -> new Work(Map.of(), List.of("stories/work.yml: not YAML")),
+                        () -> {
+                            throw new IllegalStateException("stories/work.yml cannot be read");
+                        });
+        for (final org.fuin.porelo.planner.core.ProjectRules each : faulty) {
+            rules = each;
+            states.put("AB01", "Building");
+            blockers.put("AB02", List.of("AB01"));
+
+            states("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Review\"}]}")
+                    .andExpect(status().isAccepted());
+            ended();
+
+            assertThat(blockers).as("AB02 starts").containsEntry("AB02", List.of());
+        }
+    }
+
+    @Test
+    void theLinksGoWhenAPersonMovesTheBlockerOnIntoAnotherWorkingState() throws Exception {
+        // Harm: the links depend on which states the work rules name, not on the workflow.
+        states("{\"moves\": [{\"issue\": \"AB01\", \"to\": \"Reworking\"}]}")
+                .andExpect(status().isAccepted());
+        ended();
+
+        assertThat(blockers).containsEntry("AB02", List.of());
     }
 
     /** Waits for the last save answered to end, and checks that it was written. */

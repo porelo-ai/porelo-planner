@@ -174,23 +174,25 @@ class SaveStatesHttpTest {
                 };
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         projects =
-                new Projects((project, repository, branch) -> store, records, new RunnerQueues());
+                TestProjects.of(
+                        (project, repository, branch) -> store, records, new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
                         Duration.ofHours(1),
-                        projects::held);
+                        projects.tracker()::held);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
-                                        new StoreConfiguration().commandQueues(projects)),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                        new StoreConfiguration().commandQueues(projects.tracker())),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

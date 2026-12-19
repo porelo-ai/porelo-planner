@@ -73,11 +73,11 @@ class StageResultHttpTest {
     }
 
     private void serve() {
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work), workRecords);
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work), workRecords);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service = new WorkService(projects, changes);
@@ -86,17 +86,17 @@ class StageResultHttpTest {
                         porelo, PlanRequests::resultFromBytes, service::takeStageResult);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 RunOperations.over(projects, changes),
                                 new EditsController(
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)),
-                                new FieldsOfManyController(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
+                                new FieldsOfManyController(projects.tracker(), changes))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
 

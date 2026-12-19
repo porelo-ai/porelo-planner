@@ -123,7 +123,7 @@ class BoardChangeServiceTest {
                         return moved(current.issues());
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store, records);
+        projects = TestProjects.of((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -138,13 +138,13 @@ class BoardChangeServiceTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
+        changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
         service =
                 new BoardChangeService(
-                        projects,
+                        projects.tracker(),
                         changes,
                         BoardService.of(
-                                projects,
+                                projects.tracker(),
                                 changes,
                                 CommandQueues.DIRECT,
                                 Problems.ITEMS,

@@ -38,7 +38,6 @@ import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StageEntry;
-import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
@@ -102,8 +101,6 @@ public final class LocalDirectoryStore implements PlanningStore {
 
     private final TrackedStores.Source again;
 
-    private final StageMetrics metrics;
-
     private final Clock clock;
 
     private final Duration lockWait;
@@ -127,7 +124,6 @@ public final class LocalDirectoryStore implements PlanningStore {
      * @param files the account's checks of the directory and its files
      * @param project the project as its files name it at opening
      * @param again gives the project as its files name it now, asked at each read
-     * @param metrics gives a stage's numbers
      * @param clock tells when a stage's result is saved, which its entry keeps as its end
      */
     public LocalDirectoryStore(
@@ -135,9 +131,8 @@ public final class LocalDirectoryStore implements PlanningStore {
             final PrivateFiles files,
             final TrackedProject project,
             final TrackedStores.Source again,
-            final StageMetrics metrics,
             final Clock clock) {
-        this(directory, files, project, again, metrics, clock, LOCK_WAIT);
+        this(directory, files, project, again, clock, LOCK_WAIT);
     }
 
     /**
@@ -147,7 +142,6 @@ public final class LocalDirectoryStore implements PlanningStore {
      * @param files the account's checks of the directory and its files
      * @param project the project as its files name it at opening
      * @param again gives the project as its files name it now, asked at each read
-     * @param metrics gives a stage's numbers
      * @param clock tells when a stage's result is saved, which its entry keeps as its end
      * @param lockWait how long a call waits for the lock before it is refused as busy
      */
@@ -156,10 +150,9 @@ public final class LocalDirectoryStore implements PlanningStore {
             final PrivateFiles files,
             final TrackedProject project,
             final TrackedStores.Source again,
-            final StageMetrics metrics,
             final Clock clock,
             final Duration lockWait) {
-        this(directory, directory, files, project, again, metrics, clock, lockWait);
+        this(directory, directory, files, project, again, clock, lockWait);
     }
 
     /**
@@ -170,7 +163,6 @@ public final class LocalDirectoryStore implements PlanningStore {
      * @param files the account's checks of the directory and its files
      * @param project the project as its files name it at opening
      * @param again gives the project as its files name it now, asked at each read
-     * @param metrics gives a stage's numbers
      * @param clock tells when a stage's result is saved, which its entry keeps as its end
      * @param lockWait how long a call waits for the lock before it is refused as busy
      */
@@ -180,7 +172,6 @@ public final class LocalDirectoryStore implements PlanningStore {
             final PrivateFiles files,
             final TrackedProject project,
             final TrackedStores.Source again,
-            final StageMetrics metrics,
             final Clock clock,
             final Duration lockWait) {
         this(
@@ -189,7 +180,6 @@ public final class LocalDirectoryStore implements PlanningStore {
                 files,
                 project,
                 again,
-                metrics,
                 clock,
                 lockWait,
                 message -> LOG.warn("{}", message));
@@ -203,7 +193,6 @@ public final class LocalDirectoryStore implements PlanningStore {
      * @param files the account's checks of the directory and its files
      * @param project the project as its files name it at opening
      * @param again gives the project as its files name it now, asked at each read
-     * @param metrics gives a stage's numbers
      * @param clock tells when a stage's result is saved, which its entry keeps as its end
      * @param lockWait how long a call waits for the lock before it is refused as busy
      * @param warn takes a warning said while a call waits
@@ -214,7 +203,6 @@ public final class LocalDirectoryStore implements PlanningStore {
             final PrivateFiles files,
             final TrackedProject project,
             final TrackedStores.Source again,
-            final StageMetrics metrics,
             final Clock clock,
             final Duration lockWait,
             final java.util.function.Consumer<String> warn) {
@@ -224,7 +212,6 @@ public final class LocalDirectoryStore implements PlanningStore {
         this.files = files;
         this.project = checked(project);
         this.again = again;
-        this.metrics = metrics;
         this.clock = clock;
         this.lockWait = lockWait;
         this.lock = new FileProjectLock(directory);
@@ -641,11 +628,6 @@ public final class LocalDirectoryStore implements PlanningStore {
                             return "";
                         })
                 .board();
-    }
-
-    @Override
-    public Optional<StageEntry> stage(final String issue, final StageResult result) {
-        return metrics.stage(issue, result);
     }
 
     @Override

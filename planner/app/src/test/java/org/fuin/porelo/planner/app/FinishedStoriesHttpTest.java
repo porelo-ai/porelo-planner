@@ -75,18 +75,18 @@ class FinishedStoriesHttpTest {
                         return board();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("project", "https://example.org/project.git", null);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         new ChangesRegistry(
-                                                projects,
+                                                projects.tracker(),
                                                 java.time.Duration.ofHours(1),
                                                 java.util.concurrent.Executors
                                                         .newSingleThreadScheduledExecutor())))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }

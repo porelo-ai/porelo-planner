@@ -112,7 +112,7 @@ final class KeyedSaves implements Filter {
                         ? null
                         : attributes.getAttribute(CALL, RequestAttributes.SCOPE_REQUEST);
         if (call instanceof final String project) {
-            throw WorkRefusal.recordUnavailable(project, "The project keeps no keys now.");
+            throw WorkRefusal.savesUnavailable(project, "The project keeps no keys now.", true);
         }
         return call instanceof final KeptKeys.Call keyed ? keyed : null;
     }
@@ -305,8 +305,13 @@ final class KeyedSaves implements Filter {
 
     private static void refuse(final HttpServletResponse response, final Refusal refusal)
             throws IOException {
-        final Map<String, String> named = new LinkedHashMap<>();
-        refusal.parameters().forEach((name, value) -> named.put(name, String.valueOf(value)));
+        final Map<String, Object> named = new LinkedHashMap<>();
+        refusal.parameters()
+                .forEach(
+                        (name, value) ->
+                                named.put(
+                                        name,
+                                        value instanceof Boolean ? value : String.valueOf(value)));
         AccessFilter.problem(
                 response,
                 refusal.status().value(),

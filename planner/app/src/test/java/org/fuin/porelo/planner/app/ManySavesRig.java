@@ -38,35 +38,36 @@ final class ManySavesRig implements AutoCloseable {
         projects = rig.projects;
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
                         ChangesRegistry.LONGEST_WAIT,
-                        projects::held);
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+                        projects.tracker()::held);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, System::nanoTime);
         final BoardService service =
-                BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
-        final KeyedSaves keys = new KeyedSaves(projects::opened, Duration.ofMinutes(2));
+                BoardService.of(projects.tracker(), changes, queues, Problems.ITEMS, budget);
+        final KeyedSaves keys = new KeyedSaves(projects.tracker()::opened, Duration.ofMinutes(2));
         final SaveHolds holds = new SaveHolds(System::nanoTime);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 RunOperations.over(
                                         projects, changes, queues, RunStops.unavailable()),
                                 new EditsController(service),
                                 new BoardChangeController(
                                         new BoardChangeService(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 service,
                                                 Problems.ITEMS,
                                                 budget)),
-                                new HeldSavesController(projects, changes, projects::held),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held),
                                 new EventsController(
                                         projects, changes, Duration.ofHours(1), new TaskHelds()))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(holds, keys)
                         .build();
     }

@@ -33,9 +33,6 @@ public class HeldSavesService {
 
     private static final Logger LOG = LoggerFactory.getLogger(HeldSavesService.class);
 
-    /** Why the held saves cannot be told yet: they are told against a board. */
-    private static final String NOT_READ = "the project's board is not read yet";
-
     private final BoardProjects projects;
 
     private final ChangesRegistry changes;
@@ -62,27 +59,30 @@ public class HeldSavesService {
      *
      * @param name the project's checked name
      * @return the ordered held lines
-     * @throws WorkRefusal WorkRecordUnavailable while the store holds no board yet
+     * @throws StoreException.Loading while the store holds no board yet
      */
     public List<org.fuin.porelo.planner.app.answers.HeldSave> list(final String name) {
         final PlanningStore store = projects.store(name);
         if (store.held().isEmpty()) {
-            throw WorkRefusal.recordUnavailable(name, NOT_READ);
+            throw new StoreException.Loading(
+                    name,
+                    store.reading()
+                            .orElseGet(
+                                    () ->
+                                            new org.fuin.porelo.planner.store.ReadProgress(
+                                                    java.time.Instant.now(),
+                                                    0,
+                                                    null,
+                                                    null,
+                                                    "the tracker")));
         }
-        final Board board;
-        try {
-            board = store.board();
-        } catch (final StoreException.Loading loading) {
-            // The board held a moment ago was dropped; the next board's frame tells the list.
-            throw WorkRefusal.recordUnavailable(name, NOT_READ);
-        }
+        final Board board = store.board();
         return HeldSaveLines.answers(name, held.of(name), board, store.boardReadAt(board));
     }
 
     /**
-     * Sends a resendable held save again: a window's through the project's runner, a run's through
-     * its run. Of a line of folded saves the newest is sent, once, and the others are dropped once
-     * it is written.
+     * Sends a resendable held save again through the project's runner. Of a line of folded saves
+     * the newest is sent, once, and the others are dropped once it is written.
      *
      * @param name the project's checked name
      * @param id the held save's checked id
@@ -107,54 +107,40 @@ public class HeldSavesService {
                         group.commands().getFirst().target(),
                         "the planner refused this save for what it would write; drop it");
             }
-            final Board board;
-            final Map<String, String> known;
             if (group.settles()) {
-                if (!saves.runs().resavable(newest)) {
-                    throw WorkRefusal.saveOfRun(newest);
-                }
-                board = saves.runs().resave(newest);
-                // The run answers a board read after its save, not the save's own: no version
-                // of it is vouched for.
-                known = Map.of();
-            } else {
-                final BoardService.Saved saved =
-                        given.saves()
-                                .inTurn(
-                                        on ->
-                                                Touched.restored(
-                                                        OutboxStates.unwritten(group.commands()),
-                                                        on),
-                                        turn ->
-                                                turn.free(
-                                                        () -> {
-                                                            final Board before = store.board();
-                                                            final var done =
-                                                                    CommandGroups.done(
-                                                                            lost(
-                                                                                    name,
-                                                                                    saves,
-                                                                                    newest,
-                                                                                    () ->
-                                                                                            saves
-                                                                                                    .resend(
-                                                                                                            newest)),
-                                                                            store);
-                                                            final @Nullable Board read =
-                                                                    done.board();
-                                                            return new BoardService.Saved(
-                                                                    read == null
-                                                                            ? store.board()
-                                                                            : read,
-                                                                    read == null
-                                                                            ? Map.of()
-                                                                            : versions(
-                                                                                    before, read,
-                                                                                    group, done));
-                                                        }));
-                board = saved.board();
-                known = saved.versions();
+                throw WorkRefusal.saveSettledByMaker(newest);
             }
+            final BoardService.Saved saved =
+                    given.saves()
+                            .inTurn(
+                                    on ->
+                                            Touched.restored(
+                                                    OutboxStates.unwritten(group.commands()), on),
+                                    turn ->
+                                            turn.free(
+                                                    () -> {
+                                                        final Board before = store.board();
+                                                        final var done =
+                                                                CommandGroups.done(
+                                                                        lost(
+                                                                                name,
+                                                                                saves,
+                                                                                newest,
+                                                                                () ->
+                                                                                        saves
+                                                                                                .resend(
+                                                                                                        newest)),
+                                                                        store);
+                                                        final @Nullable Board read = done.board();
+                                                        return new BoardService.Saved(
+                                                                read == null ? store.board() : read,
+                                                                read == null
+                                                                        ? Map.of()
+                                                                        : versions(
+                                                                                before, read,
+                                                                                group, done));
+                                                    }));
+            final Board board = saved.board();
             // Written once: the saves folded into its line would write the same again. One the
             // outbox refuses to drop stays held, a line of its own; the write stands.
             dropped(name, saves, line.subList(0, line.size() - 1), true);
@@ -165,7 +151,7 @@ public class HeldSavesService {
                     LogText.of(name),
                     LogText.of(board.revision().value()),
                     line.size() - 1);
-            return new EditSaved(board.revision().value(), known);
+            return new EditSaved(board.revision().value(), saved.versions());
         } finally {
             changes.saved(name, given);
         }

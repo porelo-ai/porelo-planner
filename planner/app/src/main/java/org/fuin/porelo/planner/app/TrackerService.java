@@ -99,9 +99,10 @@ public class TrackerService {
             directories.keep(name, chosen);
         } catch (final UncheckedIOException | IllegalStateException e) {
             // The words name paths, which may name the person's account.
-            throw WorkRefusal.recordUnavailable(
+            throw WorkRefusal.savesUnavailable(
                     name,
-                    "The choice of directory cannot be kept in the planner's state directory.");
+                    "The choice of directory cannot be kept in the planner's state directory.",
+                    true);
         }
     }
 }

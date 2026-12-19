@@ -17,6 +17,10 @@ WorkRead mockWorkOf(Map<String, dynamic> board) {
       for (final issue in issues)
         if (mockIssueWork(issue) case final work?) '${issue['id']}': IssueWork.from(work),
     },
+    resavable: {
+      for (final story in stories)
+        if (story['resavable'] case final List<dynamic> saves) '${story['id']}': saves.cast<String>(),
+    },
     plan: board['plan'] as String?,
     installation: MachineInstallation.from(board['installation']),
   );

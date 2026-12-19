@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -44,18 +45,18 @@ class WorkRunHttpTest {
     @BeforeEach
     void serveARealRunOverAFakeStore() {
         store = new Store();
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, projects::queue),
+                                new BoardController(projects.tracker(), changes, projects::queue),
                                 RunOperations.over(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
 
@@ -79,22 +80,23 @@ class WorkRunHttpTest {
         final WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
         durable.add(records);
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work), records);
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work), records);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
                         ChangesRegistry.LONGEST_WAIT,
-                        projects::held);
+                        projects.tracker()::held);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, projects::queue),
+                                new BoardController(projects.tracker(), changes, projects::queue),
                                 RunOperations.over(projects, changes),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
 
@@ -157,19 +159,25 @@ class WorkRunHttpTest {
 
         final JsonNode held = heldOnTheBoard();
         assertThat(held).as("the end's save is held on the board").hasSize(1);
-        assertThat(held.path(0).path("byPlanner").asBoolean()).as("as a run's").isTrue();
-        assertThat(held.path(0).path("resendable").asBoolean()).as("resendable").isTrue();
+        assertThat(held.path(0).path("settledByMaker").asBoolean()).as("its maker's").isTrue();
+        assertThat(held.path(0).path("resendable").asBoolean()).as("not from the list").isFalse();
         final String save = held.path(0).path("id").asString();
         final int saves = store.saves;
 
+        final String body = "{\"save\":\"" + save + "\"}";
+        assertThat(resavable()).as("the run takes it").containsExactly(save);
         store.judged = null;
-        mvc.perform(post("/projects/project/saves/" + save + "/resend"))
-                .andExpect(
-                        org.springframework.test.web.servlet.result.MockMvcResultMatchers.status()
-                                .isOk());
+        assertThat(call("/stories/ST1/work/resave", body, 200).path("resavable").isEmpty())
+                .as("nothing left to save again")
+                .isTrue();
 
         assertThat(store.saves).as("the end saved once").isEqualTo(saves + 1);
         assertThat(heldOnTheBoard()).as("the group left the outbox").isEmpty();
+        assertThat(call("/stories/ST1/work/resave", body, 409).path("type").asString())
+                .as("sent again, it is saved no second time")
+                .endsWith(":SaveOfRun");
+        assertThat(store.saves).as("still saved once").isEqualTo(saves + 1);
+        assertThat(resavable()).isEmpty();
         assertThat(projects.work("project").resavable(save))
                 .as("the run keeps no refused end")
                 .isFalse();
@@ -180,6 +188,42 @@ class WorkRunHttpTest {
                                 .reason())
                 .as("the issue out of Needs you")
                 .isNotEqualTo("SAVE_REFUSED");
+    }
+
+    /** The held saves the story's run takes to save again, as the story's work names them. */
+    private List<String> resavable() throws Exception {
+        final List<String> ids = new java.util.ArrayList<>();
+        JSON.readTree(
+                        mvc.perform(get("/projects/project/stories/ST1/work"))
+                                .andReturn()
+                                .getResponse()
+                                .getContentAsString())
+                .path("resavable")
+                .forEach(id -> ids.add(id.asString()));
+        return ids;
+    }
+
+    @Test
+    void aSaveTheRunDoesNotKeepIsNotSavedAgain() throws Exception {
+        // Harm: a window's save, or one of a halted run, is written a second time through the run.
+        store.twoIssues();
+        throughTheOutbox();
+        final String offer = offerWork("ST1").at("/tasks/0/offer").asString();
+        store.busyAfter = 1;
+        startedStatus(offer);
+        final String halted = heldOnTheBoard().path(0).path("id").asString();
+        final int saves = store.saves;
+
+        for (final String save : List.of(halted, "3f2b8c1e-9a4d-4e6f-b1c2-7d8e9f0a1b2c")) {
+            assertThat(
+                            call("/stories/ST1/work/resave", "{\"save\":\"" + save + "\"}", 409)
+                                    .path("type")
+                                    .asString())
+                    .as(save)
+                    .endsWith(":SaveOfRun");
+        }
+        assertThat(store.saves).as("nothing written").isEqualTo(saves);
+        assertThat(heldOnTheBoard()).as("the halted run's save stays").hasSize(1);
     }
 
     @Test
@@ -360,30 +404,25 @@ class WorkRunHttpTest {
     }
 
     @Test
-    void anIssueOfAStoryWhoseTaskIsOfferedIsNotMovedIntoAWorkingStateByHand() throws Exception {
-        // Harm: a hand move let into work beside a task the window is about to start, past the
-        // save's own check.
+    void anIssueOfAStoryWhoseTaskIsOfferedIsMovedIntoAWorkingStateByHand() throws Exception {
+        // Harm: the board refuses a person's move for a run it must know nothing of.
         offerWork("ST1");
-        final String revision = store.board().revision().value();
-        final String move =
-                "{\"seen\":"
-                        + Seens.of(store.board())
-                        + ",\"moves\":[{\"issue\":\"AA1\",\"to\":\"Building\"}],\"digest\":\""
-                        + Previewed.NO_DIGEST
-                        + "\"}";
+        final String move = "{\"moves\":[{\"issue\":\"AA1\",\"to\":\"Building\"}]}";
 
-        assertThat(call("/moves", move, 422).path("type").asString())
-                .as("the save refuses the move itself")
-                .endsWith(":EnteredOnlyByWork");
-        assertThat(store.board().revision().value()).as("nothing saved").isEqualTo(revision);
+        call("/moves", Previewed.moves(move, call("/moves/preview", move, 200).toString()), 202);
+
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("where the move put it")
+                .isEqualTo("Building");
     }
 
     @Test
-    void aWorkerChangeOfAnIssueARunningTaskOwnsIsRefusedAndSavesNothing() throws Exception {
-        // A worker changed under a running task would hand a person an issue an agent still works.
+    void anIssueIsGivenToAPersonWhileATaskWorksOnItAndTheWindowShowsWhoIsAsked() throws Exception {
+        // Harm: the change is refused for a run the board must know nothing of; or a person and a
+        // task work on one issue and the window shows nothing of it.
         final String offer = offerWork("ST1").at("/tasks/0/offer").asString();
         call("/tasks/build/events", event(offer, "STARTED", ""), 200);
-        final String revision = store.board().revision().value();
+
         final var response =
                 mvc.perform(
                                 put("/projects/project/issues/AA1/worker")
@@ -394,19 +433,16 @@ class WorkRunHttpTest {
                                                         + "}"))
                         .andReturn()
                         .getResponse();
+
         assertThat(response.getStatus())
                 .as("the answer to the change: %s", response.getContentAsString())
-                .isEqualTo(409);
-        final JsonNode refused = JSON.readTree(response.getContentAsString());
-        assertThat(refused.path("type").asString())
-                .as("active ownership protects the issue's worker")
-                .endsWith(":WorkRunning");
-        assertThat(refused.at("/parameters/story").asString())
-                .as("the refusal names the running story")
-                .isEqualTo("ST1");
-        assertThat(store.board().revision().value())
-                .as("the refused change saves nothing")
-                .isEqualTo(revision);
+                .isEqualTo(200);
+        assertThat(store.board().issue("AA1").orElseThrow().worker()).isEqualTo(Worker.MANUAL);
+        final WorkRun run = projects.work("project");
+        assertThat(run.active("ST1")).as("its task goes on").hasSize(1);
+        assertThat(IssueWorks.of(store.board(), run.snapshot(), "AA1").needsYou())
+                .as("the board shows that the person is asked")
+                .isTrue();
     }
 
     @Test
@@ -1406,13 +1442,14 @@ class WorkRunHttpTest {
                             + Seens.of(store.board())
                             + "}",
                     200);
-            final var next = subscription.nextFrame(Duration.ZERO);
-            assertThat(next).as("a record-only change is an event").isPresent();
-            assertThat(next.orElseThrow().board().revision().value())
+            assertThat(subscription.nextTold(Duration.ZERO).told())
+                    .as("a record-only change is told")
+                    .isTrue();
+            assertThat(store.board().revision().value())
                     .as("the store revision is unchanged")
                     .isEqualTo("r1");
-            assertThat(((Snapshot) next.orElseThrow().work()).runs())
-                    .as("the event carries its exact work generation")
+            assertThat(projects.work("project").snapshot().runs())
+                    .as("the follower reads its exact work generation")
                     .containsKey("ST1");
         }
     }

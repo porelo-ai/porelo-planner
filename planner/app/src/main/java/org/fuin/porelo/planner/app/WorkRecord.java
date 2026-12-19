@@ -66,6 +66,7 @@ public final class WorkRecord implements AutoCloseable {
     private final DurableFile.Replace replace;
     private final LocalPaths paths;
     private final Duration drain;
+    private final ProjectFiles trackerFiles;
 
     /** When the planner's stop must have closed every record, on the system's clock; or null. */
     private volatile @Nullable Long endsAt;
@@ -78,9 +79,6 @@ public final class WorkRecord implements AutoCloseable {
 
     /** One gate per project, so its opens and forgets come one at a time and never another's. */
     private final Map<String, Object> gates = new ConcurrentHashMap<>();
-
-    /** The projects whose guard stays held until the planner ends, as a queue of them writes. */
-    private final java.util.Set<String> kept = ConcurrentHashMap.newKeySet();
 
     /**
      * How long closing a record waits for its save in flight, and a stop of the planner for every
@@ -207,6 +205,7 @@ public final class WorkRecord implements AutoCloseable {
         this.files = files;
         this.replace = replace;
         this.paths = LocalPaths.of(environment);
+        this.trackerFiles = new ProjectFiles(environment, memory, files, drain, base);
     }
 
     /**
@@ -317,7 +316,6 @@ public final class WorkRecord implements AutoCloseable {
                 entry.drain(left.compareTo(least) < 0 ? least : left);
                 entries.remove(project, entry);
             }
-            kept.remove(project);
         }
     }
 
@@ -352,23 +350,9 @@ public final class WorkRecord implements AutoCloseable {
         }
     }
 
-    /**
-     * Keeps the project's record, and with it its file guard, until the planner ends: a command of
-     * its queue may still be at the store, so no second planner may open its outbox.
-     *
-     * @param project the project
-     */
-    void keep(final String project) {
-        kept.add(project);
-    }
-
-    /**
-     * Whether the records are files on disk, each guarded against a second planner.
-     *
-     * @return false for the mock mode's records in memory
-     */
-    boolean durable() {
-        return !memory;
+    /** Where the tracker keeps the saves of the same projects, for a registry made from this. */
+    ProjectFiles files() {
+        return trackerFiles;
     }
 
     /** Whether a caller holds the writer lock of an open project's record. */
@@ -435,41 +419,10 @@ public final class WorkRecord implements AutoCloseable {
         return left.compareTo(part) < 0 ? left : part;
     }
 
-    /**
-     * Where an open durable record's project keeps its outbox: its state directory, with the
-     * record's files and factors.
-     *
-     * @param project the project, whose record is open
-     * @return the place
-     * @throws IllegalStateException for records in memory or a record not open
-     */
-    ProjectQueues.Place place(final String project) {
-        synchronized (gate(project)) {
-            final Entry entry = entries.get(project);
-            if (memory || entry == null || entry.closing) {
-                throw new IllegalStateException("The work record of the project is not open.");
-            }
-            return new ProjectQueues.Place(
-                    environment,
-                    entry.file.opened(),
-                    project,
-                    entry.repository,
-                    entry.branch,
-                    files);
-        }
-    }
-
     /** Closes this service's own records, each as {@link #forget} does; one left is logged. */
     @Override
     public void close() {
         for (final String project : List.copyOf(entries.keySet())) {
-            if (kept.contains(project)) {
-                LOG.warn(
-                        "The work record of project {} keeps its guard until the planner ends,"
-                                + " since a save of its queue did not end",
-                        LogText.of(project));
-                continue;
-            }
             try {
                 forget(project);
             } catch (final WorkRefusal refused) {
@@ -479,6 +432,7 @@ public final class WorkRecord implements AutoCloseable {
                         LogText.of(String.valueOf(refused.getMessage())));
             }
         }
+        trackerFiles.close();
     }
 
     private Object gate(final String project) {

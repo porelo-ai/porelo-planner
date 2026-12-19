@@ -21,7 +21,7 @@ class RecordFileTest {
                 catchThrowableOfType(
                         IOException.class,
                         () ->
-                                RecordFile.closed(
+                                ProjectFiles.closed(
                                         () -> {
                                             throw refused;
                                         },

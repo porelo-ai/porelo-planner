@@ -176,24 +176,25 @@ class TaskCallerOperationsTest {
                         return Map.of();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         // The queues the planner serves its calls with.
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         final BoardService service =
-                BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
+                BoardService.of(
+                        projects.tracker(), changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 RunOperations.over(projects, changes),
                                 new EditsController(service),
-                                new FieldsOfManyController(projects, changes, queues),
-                                new BoardChangeController(projects, changes, service))
-                        .setControllerAdvice(new Problems(projects))
+                                new FieldsOfManyController(projects.tracker(), changes, queues),
+                                new BoardChangeController(projects.tracker(), changes, service))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

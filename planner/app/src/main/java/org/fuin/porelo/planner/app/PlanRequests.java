@@ -679,6 +679,16 @@ public final class PlanRequests {
                         BoardController.MovesBody.class));
     }
 
+    /** Reads the held save a run is asked to save again. */
+    static String save(final String project, final JsonNode body) {
+        RequestBodies.fields(body, Set.of("save"));
+        final JsonNode save = body.path("save");
+        if (!save.isString()) {
+            throw WorkRefusal.invalidSettings();
+        }
+        return HeldSavesController.saveId(project, save.stringValue());
+    }
+
     /** Reads what a person was shown of a run, or null when the body does not name it. */
     private static @Nullable List<String> shown(final JsonNode body, final String name) {
         if (!body.has(name)) {

@@ -701,7 +701,7 @@ void main() {
   });
 
   // Harm: a refused issue batch leaves earlier issue changes published.
-  test('issue batches remain atomic and reject working destinations', () {
+  test('move batches remain atomic and take no story into a working state', () {
     final source = _fixture();
     // Building measured, the planner's rule reads the workflow: Elsewhere before it, Review marked after it.
     source['states'] = [
@@ -709,8 +709,6 @@ void main() {
         {...state, 'measured': state['name'] == 'Building'},
       {'name': 'Review', 'kind': 'REVIEW', 'measured': true},
     ];
-    // A run of its story keeps the working state to the work.
-    ((source['stories'] as List<dynamic>).first as Map<String, dynamic>)['work'] = <String, dynamic>{};
     expect(
       () => applyPlanningMove(source, {
         'revision': 'initial',
@@ -722,16 +720,15 @@ void main() {
       throwsA(isA<PlanningRefusal>()),
     );
     expect((source['stories'] as List<dynamic>).first['issues'][0]['state'], 'Ready');
-    for (final parameters in [
-      {
+    expect(
+      () => applyPlanningMove(source, {
         'revision': 'initial',
         'moves': [
-          {'issue': 'IssueOne', 'to': 'Building'},
+          {'story': (source['stories'] as List<dynamic>).first['id'], 'to': 'Building'},
         ],
-      },
-    ]) {
-      expect(() => applyPlanningMove(source, parameters), throwsA(isA<PlanningRefusal>()));
-    }
+      }),
+      throwsA(isA<PlanningRefusal>()),
+    );
     final result = applyPlanningMove(source, {
       'revision': 'initial',
       'moves': [

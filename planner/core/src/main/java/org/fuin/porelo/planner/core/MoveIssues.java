@@ -136,20 +136,15 @@ public final class MoveIssues {
     /**
      * Judges the moves: the whole batch is checked, and a move named by a refusal is dropped and
      * the rest checked again, until the rest stand; a refusal naming no move of the batch refuses
-     * all that are left. A task at work on an issue refuses no move of it: its run asks the person
-     * once the move is written.
+     * all that are left.
      *
      * @param board the board the moves are judged on
      * @param asks the moves, in the order sent
      * @param keepsReasons whether the store keeps a reason with a closed issue
-     * @param runs answers the runs of this planner over an issue an agent works
      * @return what each move came to and what saving the rest writes
      */
     public static Judged judge(
-            final Board board,
-            final List<Ask> asks,
-            final boolean keepsReasons,
-            final Moves.Runs runs) {
+            final Board board, final List<Ask> asks, final boolean keepsReasons) {
         final @Nullable RuntimeException[] refusals = new RuntimeException[asks.size()];
         final Set<String> once = new HashSet<>();
         final Set<String> twice = new HashSet<>();
@@ -181,7 +176,7 @@ public final class MoveIssues {
                 passing.add(i);
             }
         }
-        stages(board, asks, passing, refusals, runs);
+        stages(board, asks, passing, refusals);
         // A move through stages is judged in the batch by its last step, from the last state it
         // passes, so a target the rules allow only from that stage is not refused as a jump.
         final Map<String, String> lastSteps = new LinkedHashMap<>();
@@ -202,7 +197,7 @@ public final class MoveIssues {
                 break;
             }
             try {
-                planned = Moves.check(judgedOn, moves, runs);
+                planned = Moves.check(judgedOn, moves);
             } catch (final Moves.Refused refused) {
                 final int at = named(live, asks, refused);
                 if (at < 0) {
@@ -216,7 +211,7 @@ public final class MoveIssues {
             }
             break;
         }
-        return answer(board, asks, refusals, moves, planned, runs);
+        return answer(board, asks, refusals, moves, planned);
     }
 
     private static Judged answer(
@@ -224,8 +219,7 @@ public final class MoveIssues {
             final List<Ask> asks,
             final @Nullable RuntimeException[] refusals,
             final List<Moves.Move> moves,
-            final Moves.Planned planned,
-            final Moves.Runs runs) {
+            final Moves.Planned planned) {
         final List<Item> items = new ArrayList<>();
         for (int i = 0; i < asks.size(); i++) {
             final Ask ask = asks.get(i);
@@ -243,7 +237,7 @@ public final class MoveIssues {
                 items.add(new Item(ask.issue(), Outcome.UNCHANGED, state, null));
             }
         }
-        final MovePreview preview = planned.none() ? null : Moves.preview(board, moves, runs);
+        final MovePreview preview = planned.none() ? null : Moves.preview(board, moves);
         return new Judged(items, moves, planned, preview);
     }
 
@@ -255,8 +249,7 @@ public final class MoveIssues {
             final Board board,
             final List<Ask> asks,
             final List<Integer> passing,
-            final @Nullable RuntimeException[] refusals,
-            final Moves.Runs runs) {
+            final @Nullable RuntimeException[] refusals) {
         boolean again = true;
         while (again) {
             again = false;
@@ -267,7 +260,7 @@ public final class MoveIssues {
                     continue;
                 }
                 final Ask ask = asks.get(i);
-                final @Nullable RuntimeException refused = steps(board, ask, live, runs);
+                final @Nullable RuntimeException refused = steps(board, ask, live);
                 if (refused != null) {
                     refusals[i] = refused;
                     again = true;
@@ -290,7 +283,7 @@ public final class MoveIssues {
      * @return the first stage's refusal, or null when every stage stands
      */
     private static @Nullable RuntimeException steps(
-            final Board board, final Ask ask, final List<Ask> all, final Moves.Runs runs) {
+            final Board board, final Ask ask, final List<Ask> all) {
         final @Nullable Issue issue = board.issue(ask.issue()).orElse(null);
         if (issue == null) {
             // The batch's own check refuses an issue the board lacks.
@@ -330,8 +323,7 @@ public final class MoveIssues {
                                                 each ->
                                                         new Moves.Move(
                                                                 false, each.issue(), state, null))
-                                        .toList(),
-                                runs);
+                                        .toList());
                         break;
                     } catch (final Moves.Refused refused) {
                         final int named =

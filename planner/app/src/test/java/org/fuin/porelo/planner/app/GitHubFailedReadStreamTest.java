@@ -114,21 +114,21 @@ class GitHubFailedReadStreamTest {
                                 states -> null),
                         origin -> "github_pat_failed_0123456789",
                         Duration.ofMinutes(2));
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(
-                                    new BoardController(projects, changes),
+                                    new BoardController(projects.tracker(), changes),
                                     new EventsController(
                                             projects,
                                             changes,
                                             Duration.ofSeconds(15),
                                             new TaskHelds()))
-                            .setControllerAdvice(new Problems(projects))
+                            .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);
             final MockHttpServletResponse events =

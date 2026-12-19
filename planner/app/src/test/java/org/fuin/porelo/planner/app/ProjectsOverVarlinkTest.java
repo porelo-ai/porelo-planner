@@ -117,14 +117,14 @@ class ProjectsOverVarlinkTest {
         // Harm: a project another host carries is opened here with the person's token, or one this
         // machine plans is never opened because the list did not arrive through the socket.
         projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             opened.add(project);
                             throw new StoreException.VaultLocked("x");
                         });
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         planned =
@@ -133,7 +133,11 @@ class ProjectsOverVarlinkTest {
         final ProjectRule rule = new ProjectRule(planned);
         final ProjectsController controller =
                 new ProjectsController(
-                        rule, planned, new WorkService(projects, changes), projects::held, null);
+                        rule,
+                        planned,
+                        new WorkService(projects, changes),
+                        projects.tracker()::held,
+                        null);
         final PoreloConnection connection =
                 new PoreloConnection(runtime, PrivateFiles.ofSystem(), LimitFactors.DEFAULT);
         follow =

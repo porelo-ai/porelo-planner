@@ -47,7 +47,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   BoardSnapshot? _snapshot;
 
   /// What a stop or a start answered for a story, shown until the planner tells the runs again.
-  final Map<String, StoryRun?> _answered = {};
+  final Map<String, StoryWorkStatus> _answered = {};
 
   /// Per story, why its order's start waits for something the person does in Porelo, until the story is at work or
   /// the person starts anew.
@@ -104,6 +104,23 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       stopped(run.story);
       if (_sameRuns(source, name)) applyWork(run.story, answer);
     }
+  }
+
+  @override
+  String? storyResaving(String save) {
+    for (final MapEntry(key: story, :value) in (read?.resavable ?? const <String, List<String>>{}).entries) {
+      if ((_answered[story]?.resavable ?? value).contains(save)) return story;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> resave(String story, String save) async {
+    final (source, name) = (planner, project);
+    final answer = await source.resaveWork(name, story, save);
+    if (!_sameRuns(source, name)) return;
+    runOf(story).observe(answer.work);
+    applyWork(story, answer);
   }
 
   @override
@@ -259,7 +276,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// The work a stop or a start just answered, otherwise the run the planner told last.
-  StoryRun? workOf(BoardStory story) => _answered.containsKey(story.id) ? _answered[story.id] : read?.stories[story.id];
+  StoryRun? workOf(BoardStory story) => switch (_answered[story.id]) {
+    final answered? => answered.work,
+    null => read?.stories[story.id],
+  };
 
   /// Task outcomes are authoritative only after a complete work read.
   WorkEnded? endedOf(BoardStory story) => workOf(story)?.ended;
@@ -517,7 +537,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   /// Applies a run reply immediately, until the planner tells the runs again.
   void applyWork(String story, StoryWorkStatus status) {
     if (_disposed) return;
-    _answered[story] = status.work;
+    _answered[story] = status;
     _changed();
   }
 

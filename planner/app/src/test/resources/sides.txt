@@ -125,7 +125,7 @@ app.ProjectName neutral
 app.ProjectQueue tracker
 app.ProjectQueues tracker
 app.ProjectWorks planner
-app.Projects wiring
+app.Projects planner
 app.ProjectsController wiring
 app.QueryCalls neutral
 app.QueryRecords planner
@@ -227,7 +227,6 @@ core.NewIssues tracker
 core.NextStep planner
 core.NoStoryRuns planner
 core.Operation tracker
-core.OwnerResave tracker
 core.PlaceRead planner
 core.PlaceReviews planner
 core.PlanMarks planner
@@ -255,14 +254,12 @@ core.RunPlace planner
 core.RunReads planner
 core.RunSaves planner
 core.RunStops planner
-core.RunsBeside tracker
 core.SaveOutcomes tracker
-core.SaveOwners tracker
 core.SearchIndex tracker
 core.ShownRun planner
+core.StageMetrics planner
 core.StageOrder planner
 core.StageResults planner
-core.StandingRuns planner
 core.StartAcceptance planner
 core.StartOrders planner
 core.StartParameters planner
@@ -279,7 +276,6 @@ core.TaskReports planner
 core.Velocity planner
 core.VelocitySamples planner
 core.Work planner
-core.WorkBeside tracker
 core.WorkEnds planner
 core.WorkOrder planner
 core.WorkProposal planner
@@ -359,7 +355,6 @@ store.SaveOrder tracker
 store.SaveTurns tracker
 store.Sought tracker
 store.StageEntry tracker
-store.StageMetrics tracker
 store.StageResult tracker
 store.StatesBefore tracker
 store.StoreException tracker
@@ -423,3 +418,8 @@ store.git.Workflow tracker
 store.issues.* tracker
 store.local.* tracker
 store.tracker.* tracker
+app.ProjectFiles tracker
+app.TrackerListener tracker
+app.TrackerTells tracker
+app.LeftGroups tracker
+app.TrackerProjects tracker

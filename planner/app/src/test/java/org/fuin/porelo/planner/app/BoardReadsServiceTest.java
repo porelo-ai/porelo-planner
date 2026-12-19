@@ -51,12 +51,12 @@ class BoardReadsServiceTest {
                         return board;
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("alpha", "https://example.org/alpha.git", null);
         projects.put("beta", "https://example.org/beta.git", null);
         service =
                 new BoardReads(
-                        projects,
+                        projects.tracker(),
                         text -> {
                             splits.incrementAndGet();
                             return IssueTextSplit.INSTANCE.split(text);
@@ -160,7 +160,7 @@ class BoardReadsServiceTest {
         service.search("beta", List.of("data"));
         splits.set(0);
 
-        projects.reopen("alpha", () -> {});
+        projects.tracker().reopen("alpha", () -> {});
 
         service.search("beta", List.of("data"));
         assertThat(splits.get()).as("another project's index is kept").isZero();
@@ -184,8 +184,10 @@ class BoardReadsServiceTest {
                                             Thread.ofVirtual()
                                                     .start(
                                                             () ->
-                                                                    projects.reopen(
-                                                                            "alpha", () -> {}));
+                                                                    projects.tracker()
+                                                                            .reopen(
+                                                                                    "alpha",
+                                                                                    () -> {}));
                                     try {
                                         givenAnew.set(anew.join(Duration.ofSeconds(5)));
                                     } catch (final InterruptedException e) {
@@ -211,7 +213,7 @@ class BoardReadsServiceTest {
         // Harm: a search that read its board before the project was given anew puts its index in
         // after the retire removed the project's, so the retired store's index stays in memory and
         // answers the searches of the project given anew.
-        afterRead = () -> projects.reopen("alpha", () -> {});
+        afterRead = () -> projects.tracker().reopen("alpha", () -> {});
 
         final BoardReads.SearchRead late = service.search("alpha", List.of("data"));
 

@@ -29,10 +29,10 @@ class ChangesRegistryPaceTest {
         // Harm: a GitHub project's changes reach the window only after the long Git interval, a
         // store holding off GitHub is asked at every poll anyway, or the person's reload is
         // answered from the board kept without asking.
-        final Projects projects = new Projects((project, repository, branch) -> probed());
+        final Projects projects = TestProjects.of((project, repository, branch) -> probed());
         try (ChangesRegistry registry =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofMillis(20),
                         Executors.newSingleThreadScheduledExecutor())) {
@@ -55,10 +55,10 @@ class ChangesRegistryPaceTest {
     @Test
     void aFetchedStoreKeepsTheUsualInterval() throws Exception {
         // Harm: every Git project fetched every few seconds, as often as a GitHub one is probed.
-        final Projects projects = new Projects((project, repository, branch) -> fetching());
+        final Projects projects = TestProjects.of((project, repository, branch) -> fetching());
         try (ChangesRegistry registry =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofMillis(20),
                         Executors.newSingleThreadScheduledExecutor())) {
@@ -109,10 +109,10 @@ class ChangesRegistryPaceTest {
                         return true;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> alone);
+        final Projects projects = TestProjects.of((project, repository, branch) -> alone);
         try (ChangesRegistry registry =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
@@ -174,10 +174,10 @@ class ChangesRegistryPaceTest {
                         return java.util.Optional.empty();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> first);
+        final Projects projects = TestProjects.of((project, repository, branch) -> first);
         try (ChangesRegistry registry =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
@@ -275,10 +275,10 @@ class ChangesRegistryPaceTest {
                         return probed;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> failingOnce);
+        final Projects projects = TestProjects.of((project, repository, branch) -> failingOnce);
         try (ChangesRegistry registry =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofMillis(20),
                         Executors.newSingleThreadScheduledExecutor())) {
@@ -318,11 +318,11 @@ class ChangesRegistryPaceTest {
                         return Duration.ofHours(1);
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry registry =
                 new StoreConfiguration()
                         .changesRegistry(
-                                projects,
+                                projects.tracker(),
                                 Duration.ofMinutes(3),
                                 Duration.ofSeconds(30),
                                 factors(LimitFactors.parse("polling=2.0")),
@@ -340,13 +340,13 @@ class ChangesRegistryPaceTest {
     @Test
     void anIntervalOfZeroIsRefusedAtStart() {
         // Harm: a property of zero polling every project without a pause.
-        final Projects projects = new Projects((project, repository, branch) -> fetching());
+        final Projects projects = TestProjects.of((project, repository, branch) -> fetching());
 
         assertThatThrownBy(
                         () ->
                                 new StoreConfiguration()
                                         .changesRegistry(
-                                                projects,
+                                                projects.tracker(),
                                                 Duration.ZERO,
                                                 Duration.ofSeconds(30),
                                                 factors(LimitFactors.DEFAULT),

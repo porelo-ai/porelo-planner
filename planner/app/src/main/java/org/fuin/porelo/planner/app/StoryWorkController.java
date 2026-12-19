@@ -101,7 +101,7 @@ public class StoryWorkController {
                 (given, named, issue, seen, edit) ->
                         // The person wrote the findings in the start's own field, which confirms
                         // them.
-                        boardService.setText(given, named, issue, seen, edit, true));
+                        boardService.setText(given.board(), named, issue, seen, edit, true));
     }
 
     /** Records a report against its saved offer and answers still-valid next Start arguments. */
@@ -174,7 +174,23 @@ public class StoryWorkController {
         }
         final MoveService.Batch batch = BoardController.batch(name, asked.move());
         return work.stopStoryWork(
-                name, checked, asked.shown(), given -> boardService.judged(name, given, batch));
+                name,
+                checked,
+                asked.shown(),
+                given -> boardService.judged(name, given.board(), batch));
+    }
+
+    /** Has the story's run save a task's refused end again. */
+    @PostMapping("/projects/{project}/stories/{story}/work/resave")
+    public StoryWorkReply resaveWork(
+            @PathVariable("project") final String project,
+            @PathVariable("story") final String story,
+            final HttpServletRequest request) {
+        final String checked = BoardController.storyId(project, story);
+        return work.resaveWork(
+                BoardController.name(project),
+                checked,
+                PlanRequests.save(project, RequestBodies.read(request)));
     }
 
     /** Applies a choice to the exact stopped reading the window saw. */

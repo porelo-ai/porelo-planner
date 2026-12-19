@@ -145,24 +145,31 @@ final class CallerQueue implements CommandQueue {
             final CommandGroup group,
             final java.util.function.Supplier<@Nullable CommandOutcome> handed) {
         final KeptKeys.@Nullable Call call = KeyedSaves.current();
-        if (call == null) {
-            return handed.get();
+        if (call != null) {
+            call.hands(group.id());
         }
-        call.hands(group.id());
         final @Nullable CommandOutcome outcome;
         try {
             outcome = handed.get();
         } catch (final Error died) {
             // Thrown in the middle of a write, whose outcome nobody knows.
-            call.wrote();
+            wrote(call);
             throw died;
         }
         if (!(outcome instanceof CommandOutcome.Refused refused)
                 || refused.mayHaveWritten()
                 || !refused.done().isEmpty()) {
-            call.wrote();
+            wrote(call);
         }
         return outcome;
+    }
+
+    /** Notes on the call that something it handed on is written, or may be. */
+    private static void wrote(final KeptKeys.@Nullable Call call) {
+        RefusalAnswers.wrote();
+        if (call != null) {
+            call.wrote();
+        }
     }
 
     /**

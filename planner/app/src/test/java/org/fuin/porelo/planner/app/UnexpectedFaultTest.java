@@ -74,10 +74,11 @@ class UnexpectedFaultTest {
 
     private final Problems problems =
             new Problems(
-                    new Projects(
-                            (project, repository, branch) -> {
-                                throw new UnsupportedOperationException("No store here.");
-                            }));
+                    TestProjects.of(
+                                    (project, repository, branch) -> {
+                                        throw new UnsupportedOperationException("No store here.");
+                                    })
+                            .tracker());
 
     private MockMvc mvc;
 

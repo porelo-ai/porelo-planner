@@ -110,17 +110,17 @@ class BoardLoadingHttpTest {
                         TrackerStore.Parts.reading(slow, states -> null),
                         origin -> "github_pat_loading_0123456789",
                         lockWait);
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
-                                new AgentReadsController(projects))
-                        .setControllerAdvice(new Problems(projects))
+                                new BoardController(projects.tracker(), changes),
+                                new AgentReadsController(projects.tracker()))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new BoardWaits())
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

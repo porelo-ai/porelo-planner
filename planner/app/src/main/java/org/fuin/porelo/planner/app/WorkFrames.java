@@ -29,6 +29,7 @@ final class WorkFrames {
      * @param facts the runs' facts, none when the record could not be read
      * @param plan the running plan's id, or null for none
      * @param installation this computer's installation
+     * @param rules the digest of the work rules, or null when they could not be read
      */
     record Read(
             String revision,
@@ -36,7 +37,8 @@ final class WorkFrames {
             @Nullable String unavailable,
             WorkFacts facts,
             @Nullable String plan,
-            Installation installation) {
+            Installation installation,
+            @Nullable String rules) {
 
         /** Whether a reader would be told the same; a generation alone tells it nothing. */
         private boolean same(final Read other) {
@@ -44,7 +46,8 @@ final class WorkFrames {
                     && Objects.equals(unavailable, other.unavailable)
                     && facts.equals(other.facts)
                     && Objects.equals(plan, other.plan)
-                    && installation.equals(other.installation);
+                    && installation.equals(other.installation)
+                    && Objects.equals(rules, other.rules);
         }
     }
 
@@ -95,12 +98,13 @@ final class WorkFrames {
                 now.generation(),
                 now.unavailable(),
                 // Left out rather than empty when not read: an empty list says there are none.
-                read ? WorkFacts.stories(now.facts().stories()) : null,
+                read ? List.copyOf(now.facts().stories().values()) : null,
                 null,
                 read ? List.copyOf(now.facts().issues().values()) : null,
                 null,
                 now.plan(),
-                now.installation());
+                now.installation(),
+                now.rules());
     }
 
     private static WorkFrame difference(final Read before, final Read now, final long frame) {
@@ -109,12 +113,15 @@ final class WorkFrames {
                 now.revision(),
                 now.generation(),
                 null,
-                some(WorkFacts.stories(changed(before.facts().stories(), now.facts().stories()))),
+                some(
+                        List.copyOf(
+                                changed(before.facts().stories(), now.facts().stories()).values())),
                 some(removed(before.facts().stories(), now.facts().stories())),
                 some(List.copyOf(changed(before.facts().issues(), now.facts().issues()).values())),
                 some(removed(before.facts().issues(), now.facts().issues())),
                 Objects.equals(before.plan(), now.plan()) ? null : now.plan(),
-                before.installation().equals(now.installation()) ? null : now.installation());
+                before.installation().equals(now.installation()) ? null : now.installation(),
+                Objects.equals(before.rules(), now.rules()) ? null : now.rules());
     }
 
     private static <T> Map<String, T> changed(

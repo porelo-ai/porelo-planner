@@ -48,61 +48,6 @@ public final class ChangesRegistry implements AutoCloseable {
 
     private boolean closed;
 
-    /** What else follows a project while a window does, told as the registry starts and stops. */
-    public interface Follower {
-
-        /**
-         * A window began to follow a project no window followed.
-         *
-         * @param project the project's checked name
-         */
-        void followed(String project);
-
-        /**
-         * The last window left a project, or the project is followed no more.
-         *
-         * @param project the project's checked name
-         */
-        void left(String project);
-
-        /**
-         * A task of a project reported an event.
-         *
-         * @param project the project's checked name
-         */
-        default void reported(final String project) {}
-    }
-
-    private final List<Follower> followers = new java.util.concurrent.CopyOnWriteArrayList<>();
-
-    /**
-     * Adds a follower, told of the projects followed from now on.
-     *
-     * @param follower the follower
-     */
-    public void addFollower(final Follower follower) {
-        followers.add(follower);
-    }
-
-    /**
-     * Tells the followers that a task of a project reported an event.
-     *
-     * @param project the project's checked name
-     */
-    public void taskReported(final String project) {
-        tell(f -> f.reported(project));
-    }
-
-    private void tell(final java.util.function.Consumer<Follower> told) {
-        for (final Follower follower : followers) {
-            try {
-                told.accept(follower);
-            } catch (final RuntimeException e) {
-                LOG.warn("A follower of the projects failed: {}", LogText.of(e.getMessage()));
-            }
-        }
-    }
-
     private record Followed(Changes changes, Polling polling) {}
 
     /** The lock of each project's judgment of its held saves against a board. */
@@ -110,9 +55,6 @@ public final class ChangesRegistry implements AutoCloseable {
 
     /** The projects followed without a window, guarded by this registry. */
     private final java.util.Set<String> kept = new java.util.HashSet<>();
-
-    private final java.util.List<java.util.function.Consumer<String>> announced =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
 
     /**
      * A read of a followed project that failed, which its streams tell as the read's problem.
@@ -334,8 +276,6 @@ public final class ChangesRegistry implements AutoCloseable {
     public synchronized void keep(final String project) {
         // At once first: the store may answer its clones as an earlier run left them.
         kept(project, Duration.ZERO);
-        // A planner started anew looks once at each project it keeps, with no window and no change.
-        announce(project);
     }
 
     /**
@@ -371,6 +311,11 @@ public final class ChangesRegistry implements AutoCloseable {
         idle(project);
     }
 
+    /** The saves the project's outbox keeps, as its windows are told them. */
+    HeldSaves held(final String project) {
+        return held.of(project);
+    }
+
     /**
      * The changes of a given project, telling its board with the saves its outbox keeps beside it.
      */
@@ -380,7 +325,6 @@ public final class ChangesRegistry implements AutoCloseable {
         return new Changes(
                 store,
                 () -> idle(project),
-                given.beside(),
                 board -> {
                     // The held saves, then the saves of the queue not yet ended: the board's answer
                     // takes the pending ones, and the stream tells the held ones by event saves.
@@ -404,7 +348,7 @@ public final class ChangesRegistry implements AutoCloseable {
         final Polling polling = new Polling(project, changes);
         followed.put(project, new Followed(changes, polling));
         polling.schedule(first);
-        tell(f -> f.followed(project));
+        projects.followed(project, true);
     }
 
     /**
@@ -495,29 +439,6 @@ public final class ChangesRegistry implements AutoCloseable {
     }
 
     /**
-     * Tells a listener each project the planner's own save changed, or opened to follow, whether a
-     * window follows it or not, so what needs no window, such as the start of new offers, runs.
-     *
-     * @param listener takes the project's name
-     */
-    public void onAnnounced(final java.util.function.Consumer<String> listener) {
-        announced.add(listener);
-    }
-
-    private void announce(final String project) {
-        for (final java.util.function.Consumer<String> listener : announced) {
-            try {
-                listener.accept(project);
-            } catch (final RuntimeException e) {
-                LOG.warn(
-                        "A save of project {} was not announced: {}",
-                        LogText.of(project),
-                        LogText.of(String.valueOf(e.getMessage())));
-            }
-        }
-    }
-
-    /**
      * Tells a followed project's windows the board the planner's own save made, judging its held
      * saves on the project's store now.
      *
@@ -567,8 +488,8 @@ public final class ChangesRegistry implements AutoCloseable {
     }
 
     private void savedOn(final String project, final @Nullable PlanningStore wrote) {
-        noteSaved(project);
-        announce(project);
+        // First whoever listens to the tracker, so a window told of the save may find it done.
+        projects.savesEnded(project);
         final Followed known;
         synchronized (this) {
             known = followed.get(project);
@@ -597,45 +518,13 @@ public final class ChangesRegistry implements AutoCloseable {
     }
 
     /**
-     * Notes the board a save of the planner left in the project's plan, so a later read of the
-     * tracker tells only what no save of the planner made; outside every lock of the registry, as
-     * it may write the plan's log.
-     */
-    private void noteSaved(final String project) {
-        try {
-            // First what the runs do about the moves, so a window told of the save finds it done.
-            projects.savesEnded(project);
-        } catch (final RuntimeException e) {
-            LOG.warn(
-                    "The runs of project {} did not look at a save: {}",
-                    LogText.of(project),
-                    LogText.of(String.valueOf(e.getMessage())));
-        }
-        try {
-            projects.planNotesSaved(project);
-        } catch (final RuntimeException e) {
-            LOG.warn(
-                    "The plan of project {} did not note a save: {}",
-                    LogText.of(project),
-                    LogText.of(String.valueOf(e.getMessage())));
-        }
-    }
-
-    /**
-     * Notes the board a read of the tracker found in the project's plan, where what moved since the
-     * board noted last is the tracker's own change; outside every lock of the registry.
+     * Tells the board a read of the tracker found to whoever listens to the tracker, and drops what
+     * it settles; outside every lock of the registry.
      *
      * @return the board
      */
     private Board polled(final String project, final Board board) {
-        try {
-            projects.planNotesRead(project, board);
-        } catch (final RuntimeException e) {
-            LOG.warn(
-                    "The plan of project {} did not note a read: {}",
-                    LogText.of(project),
-                    LogText.of(String.valueOf(e.getMessage())));
-        }
+        projects.boardRead(project, board);
         settle(project, null, board);
         return board;
     }
@@ -769,7 +658,7 @@ public final class ChangesRegistry implements AutoCloseable {
         all.forEach(
                 (project, each) -> {
                     each.polling().cancel();
-                    tell(f -> f.left(project));
+                    projects.followed(project, false);
                     each.changes().closeAll();
                 });
         scheduler.shutdownNow();
@@ -790,7 +679,7 @@ public final class ChangesRegistry implements AutoCloseable {
         if (known != null) {
             // Its windows reconnect and read the project from its new store, or learn it is gone.
             known.polling().cancel();
-            tell(f -> f.left(project));
+            projects.followed(project, false);
             known.changes().closeAll();
         }
     }
@@ -805,7 +694,7 @@ public final class ChangesRegistry implements AutoCloseable {
             followed.remove(project);
         }
         known.polling().cancel();
-        tell(f -> f.left(project));
+        projects.followed(project, false);
         known.changes().closeAll();
     }
 
@@ -816,7 +705,7 @@ public final class ChangesRegistry implements AutoCloseable {
         if (known != null && known.changes().subscribers() == 0 && !kept.contains(project)) {
             known.polling().cancel();
             followed.remove(project);
-            tell(f -> f.left(project));
+            projects.followed(project, false);
         }
     }
 

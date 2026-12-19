@@ -297,7 +297,7 @@ class InstalledAdapterSavesTest {
             clock.pass(runner.untoldWait().plusSeconds(1));
             final Board board = store.refresh();
             final Optional<java.time.Instant> read = Optional.of(clock.instant());
-            final HeldSaves saves = new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS);
+            final HeldSaves saves = new OutboxHeldSaves(outbox, runner);
             HeldSettling.settle("alpha", saves, board, read, clock);
             HeldSettling.resend(
                     "alpha",

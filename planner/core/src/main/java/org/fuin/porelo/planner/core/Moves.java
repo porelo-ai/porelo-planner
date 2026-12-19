@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -60,20 +59,6 @@ public final class Moves {
         public Move(final boolean story, final String id, final String to) {
             this(story, id, to, null);
         }
-    }
-
-    /** Answers whether this planner's work record holds a run over an issue or its stories. */
-    @FunctionalInterface
-    public interface Runs {
-
-        /**
-         * Answers whether a run works the issue, by itself or through a story that holds it.
-         *
-         * @param issue the issue's id
-         * @param stories the stories holding the issue, directly or as a sub-issue
-         * @return whether the work record holds such a run
-         */
-        boolean over(String issue, Set<String> stories);
     }
 
     /**
@@ -195,12 +180,11 @@ public final class Moves {
      *
      * @param board the board the window shows; its work rules name the states entered only by work
      * @param moves the moves, in the order sent
-     * @param runs answers the runs of this planner over an issue an agent works
      * @return what saving the batch writes
      * @throws Refused when any move is refused; nothing is written then
      */
-    public static Planned check(final Board board, final List<Move> moves, final Runs runs) {
-        return plan(board, moves, runs).planned();
+    public static Planned check(final Board board, final List<Move> moves) {
+        return plan(board, moves).planned();
     }
 
     /**
@@ -208,12 +192,11 @@ public final class Moves {
      *
      * @param board the board the window shows
      * @param moves the moves, in the order sent
-     * @param runs answers the runs of this planner over an issue an agent works
      * @return the preview
      * @throws Refused when the save would refuse the batch
      */
-    public static MovePreview preview(final Board board, final List<Move> moves, final Runs runs) {
-        return MovePreview.of(board, moves, plan(board, moves, runs));
+    public static MovePreview preview(final Board board, final List<Move> moves) {
+        return MovePreview.of(board, moves, plan(board, moves));
     }
 
     /**
@@ -279,12 +262,12 @@ public final class Moves {
      */
     record Plan(Planned planned, Map<String, String> states, Map<String, List<String>> along) {}
 
-    private static Plan plan(final Board board, final List<Move> moves, final Runs runs) {
+    private static Plan plan(final Board board, final List<Move> moves) {
         final Workflow workflow = board.workflow();
         final Set<String> working = Set.copyOf(workflow.working());
         final Set<String> seen = new HashSet<>();
         for (final Move move : moves) {
-            checkOne(board, working, move, seen, runs);
+            checkOne(board, working, move, seen);
         }
         final Map<String, String> states = new LinkedHashMap<>();
         // An issue held back, or in a state the workflow does not know, is moved only by its own
@@ -428,11 +411,7 @@ public final class Moves {
     }
 
     private static void checkOne(
-            final Board board,
-            final Set<String> working,
-            final Move move,
-            final Set<String> seen,
-            final Runs runs) {
+            final Board board, final Set<String> working, final Move move, final Set<String> seen) {
         final String kind = move.story() ? "story" : "issue";
         if (move.id().isEmpty() || !seen.add(kind + " " + move.id())) {
             throw new Refused(
@@ -446,7 +425,6 @@ public final class Moves {
                     "MoveNotAllowed", held.get(), item(move.id(), "", move.to(), held.get()));
         }
         final String from;
-        boolean manual = false;
         if (move.story()) {
             from =
                     board.story(move.id())
@@ -467,7 +445,6 @@ public final class Moves {
                                                     "There is no issue " + move.id() + ".",
                                                     Map.of("issue", move.id())));
             from = issue.state();
-            manual = issue.worker() == Worker.MANUAL;
         }
         if (move.story()
                 && from.equals(move.to())
@@ -484,8 +461,8 @@ public final class Moves {
                 move.story()
                         && board.workflow().closed().contains(from)
                         && move.to().equals(board.workflow().states().get(0));
-        if (working.contains(move.to()) && !manual && !reopen) {
-            checkWorkElsewhere(board, move, runs);
+        if (move.story() && working.contains(move.to()) && !reopen) {
+            throw enteredOnlyByWork(move);
         }
         if (!board.workflow().states().contains(move.to())) {
             throw notConfigured(move.id(), from, move.to());
@@ -551,30 +528,17 @@ public final class Moves {
         throw new Refused("MoveNotAllowed", reason, item(move.id(), from, move.to(), reason));
     }
 
-    /**
-     * An agent's issue enters a working state by hand only as work started elsewhere, while no run
-     * of this planner works it or its story, so a hand move never stands beside a task of a run; a
-     * story enters one only by starting its work.
-     */
-    private static void checkWorkElsewhere(final Board board, final Move move, final Runs runs) {
-        final String reason;
-        if (move.story()) {
-            reason =
-                    move.to()
-                            + " is entered only by starting its work; a story is never moved there"
-                            + " by hand.";
-        } else if (runs.over(move.id(), stories(board, List.of(move)))) {
-            reason =
-                    move.to()
-                            + " is entered only by its work while a run of this planner works the"
-                            + " issue or its story.";
-        } else {
-            return;
-        }
+    /** The refusal of a story's move into a working state, which it enters by its work alone. */
+    private static Refused enteredOnlyByWork(final Move move) {
         final Map<String, String> parameters = new LinkedHashMap<>();
         parameters.put("item", move.id());
         parameters.put("to", move.to());
-        throw new Refused("EnteredOnlyByWork", reason, parameters);
+        return new Refused(
+                "EnteredOnlyByWork",
+                move.to()
+                        + " is entered only by starting its work; a story is never moved there by"
+                        + " hand.",
+                parameters);
     }
 
     /**

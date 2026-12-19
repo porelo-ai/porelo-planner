@@ -519,6 +519,9 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   }) async => _notServed('StopStoryWork');
 
   @override
+  Future<StoryWorkStatus> resaveWork(String project, String story, String save) async => _notServed('ResaveWork');
+
+  @override
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async => _notServed('GetIssue');
 
   @override

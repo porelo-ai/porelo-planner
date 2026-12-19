@@ -301,24 +301,22 @@ class NoStoryReleaseTest {
     }
 
     @Test
-    void aNewStorySavedBesideARunOfNoStoryKeepsThatRun() {
-        // Harm: saving a new story or idea drops the run of an issue of no story, whose key no
-        // story of the board holds, so its released work is lost; or, while its task works, the
-        // new story is refused as if that run's story were gone.
+    void twoReadsOfTheBoardKeepARunOfNoStory() {
+        // Harm: the reads of the tracker drop the run of an issue of no story, whose key no story
+        // of the board holds, so its released work is lost.
         released(ALONE);
 
-        final String saved =
-                run.itemSaves().newStory(board -> "checked", (board, checked) -> checked);
+        run.looked(f.store.current);
+        run.looked(f.store.current);
 
-        assertThat(saved).as("the new story saved").isEqualTo("checked");
         final Run work = Objects.requireNonNull(run.work(ALONE), "the issue's run kept");
         assertThat(work.ofNoStory()).as("still a run of no story").isTrue();
     }
 
     @Test
-    void aNewStorySavedWhileTheTaskOfARunOfNoStoryWorksIsNotRefused() {
-        // Harm: a person cannot save a new story or an idea while a released issue of no story is
-        // built, as its run reads as the run of a story gone from the board.
+    void twoReadsOfTheBoardAskNobodyAboutTheTaskOfARunOfNoStory() {
+        // Harm: a person is asked about a released issue of no story while it is built, as its run
+        // reads as the run of a story gone from the board.
         final PlanReleases.Released released = released(ALONE);
         final String offer =
                 Objects.requireNonNull(released.orders().get(1).order(), "the issue's order")
@@ -327,13 +325,15 @@ class NoStoryReleaseTest {
                         .offer();
         run.report("task", new Report(offer, Event.STARTED, "box", "workstation", null));
 
-        final String saved =
-                run.itemSaves().newStory(board -> "checked", (board, checked) -> checked);
+        run.looked(f.store.current);
+        run.looked(f.store.current);
 
-        assertThat(saved).as("the new story saved").isEqualTo("checked");
         assertThat(Objects.requireNonNull(run.work(ALONE), "the issue's run").offers())
                 .as("its task still at work")
                 .anyMatch(o -> o.id().equals(offer) && o.status().equals("STARTED"));
+        assertThat(run.work(ALONE).issues().values())
+                .as("what it asks")
+                .noneMatch(NextStep.Progress::needsYou);
     }
 
     @Test
@@ -350,7 +350,8 @@ class NoStoryReleaseTest {
                         before.issues().stream().filter(i -> !i.id().equals(ALONE)).toList(),
                         before.repositories());
 
-        run.itemSaves().newStory(board -> "checked", (board, checked) -> checked);
+        run.looked(f.store.current);
+        run.looked(f.store.current);
 
         assertThat(run.snapshot().runs())
                 .as("the gone issue's run dropped")

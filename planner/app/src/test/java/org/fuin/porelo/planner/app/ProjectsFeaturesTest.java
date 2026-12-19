@@ -96,7 +96,7 @@ class ProjectsFeaturesTest {
                             });
                 };
         projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(
                                 () -> {
                                     if (!reachable) {
@@ -193,7 +193,7 @@ class ProjectsFeaturesTest {
             assertThat(steps).as("the same hold once it is open").hasSize(3);
 
             reachable = false;
-            assertThatThrownBy(() -> projects.reopen("project", () -> {}))
+            assertThatThrownBy(() -> projects.tracker().reopen("project", () -> {}))
                     .as("not opened anew")
                     .isInstanceOf(StoreException.Unreachable.class);
             assertThat(steps).as("held though it is unknown now").hasSize(3);
@@ -228,8 +228,9 @@ class ProjectsFeaturesTest {
 
         final WorkRecord second = started();
         try {
-            assertThatThrownBy(() -> projects.put("project", URL, null))
-                    .as("not opened")
+            projects.put("project", URL, null);
+            assertThatThrownBy(() -> projects.work("project"))
+                    .as("its work is not opened")
                     .isInstanceOf(RuntimeException.class);
             assertThat(steps).as("held").containsExactly("hold matrix before it answers");
             assertThat(reasons).as("the reason").containsExactly("1 plan that cannot be read");
@@ -254,7 +255,7 @@ class ProjectsFeaturesTest {
                     new PlannedProjects(
                             projects,
                             new ChangesRegistry(
-                                    projects,
+                                    projects.tracker(),
                                     java.time.Duration.ofHours(1),
                                     java.util.concurrent.Executors
                                             .newSingleThreadScheduledExecutor()),
@@ -278,7 +279,7 @@ class ProjectsFeaturesTest {
         try {
             projects.put("project", URL, null);
             release();
-            projects.reopen("project", () -> {});
+            projects.tracker().reopen("project", () -> {});
             assertThat(steps).as("one hold throughout").containsExactly("hold matrix");
 
             projects.remove("project", open -> open);

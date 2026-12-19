@@ -292,7 +292,7 @@ public class WorkService {
             order = given.work().order(story, request.to(), decision, begun);
         } finally {
             // The windows see the run at once, not after the wait for the first pass.
-            changes.saved(project, given);
+            changes.saved(project, given.board());
         }
         // The run goes on with no window, so its project stays read and polled.
         changes.keepRunning(project);
@@ -352,7 +352,11 @@ public class WorkService {
 
     /** What an answer of the project says of its work beside its board, as both stand now. */
     private WorkViews.Beside beside(final String project) {
-        return WorkViews.Beside.of(helds.in(project), projects.work(project));
+        return beside(project, projects.work(project));
+    }
+
+    private WorkViews.Beside beside(final String project, final WorkRun work) {
+        return WorkViews.Beside.of(helds.in(project), work);
     }
 
     /**
@@ -433,7 +437,7 @@ public class WorkService {
         } finally {
             changes.saved(project);
             // Where an issue's work waits is read again after each event of the project's tasks.
-            changes.taskReported(project);
+            projects.taskReported(project);
         }
     }
 
@@ -478,6 +482,7 @@ public class WorkService {
             // as another save of the story in flight, leaves the offer awaiting and is asked again.
             if (awaitsResult(project, offer)
                     || refused.name().equals("WorkRunning")
+                    || refused.name().equals("SavesUnavailable")
                     || refused.name().equals("WorkRecordUnavailable")) {
                 return unavailable(task, offer, refused.name());
             }
@@ -588,7 +593,11 @@ public class WorkService {
      */
     private List<org.fuin.porelo.planner.core.plan.Placement> placements(
             final String project, final Snapshot snapshot) {
-        final WorkRun work = projects.work(project);
+        return placements(project, projects.work(project), snapshot);
+    }
+
+    private List<org.fuin.porelo.planner.core.plan.Placement> placements(
+            final String project, final WorkRun work, final Snapshot snapshot) {
         final java.util.Set<String> named = new java.util.TreeSet<>();
         snapshot.runs()
                 .values()
@@ -636,7 +645,8 @@ public class WorkService {
                                     WorkAnswers.grouped(
                                             WorkAnswers.work(board, run, beside(project)),
                                             run,
-                                            placements(project, snapshot)));
+                                            placements(project, snapshot)),
+                                    resavable(run));
                         });
     }
 
@@ -759,7 +769,8 @@ public class WorkService {
                     given.work()
                             .over(
                                     moves,
-                                    PendingBoard.of(projects.held(project), MoveService.WINDOW));
+                                    PendingBoard.of(
+                                            projects.tracker().held(project), MoveService.WINDOW));
         } catch (final UnsupportedOperationException e) {
             throw MoveService.movesNotOffered(project);
         }
@@ -814,9 +825,44 @@ public class WorkService {
                     WorkAnswers.grouped(
                             WorkAnswers.work(given.store().board(), stopped, beside(project)),
                             stopped,
-                            placements(project, given.work().snapshot())));
+                            placements(project, given.work().snapshot())),
+                    resavable(stopped));
         } finally {
-            changes.saved(project, given);
+            changes.saved(project, given.board());
+        }
+    }
+
+    private static List<String> resavable(final @Nullable Run run) {
+        return run == null ? List.of() : WorkRun.resavable(run);
+    }
+
+    /**
+     * Has a story's run save a task's end again that the store refused before it wrote, and drops
+     * the refused save from the project's held saves.
+     *
+     * @param project the project's checked name
+     * @param checked the story's checked id
+     * @param save the held save's checked id
+     * @return the story's work after the save
+     * @throws WorkRefusal SaveOfRun when the run is halted or keeps no such save
+     */
+    public StoryWorkReply resaveWork(
+            final String project, final String checked, final String save) {
+        final WorkProjects.Given given = projects.given(project);
+        try {
+            final @Nullable Run run = given.work().work(checked);
+            if (run == null || !WorkRun.keeps(run, save)) {
+                throw WorkRefusal.saveOfRun(save);
+            }
+            new OutboxResave(given.work(), changes.held(project)).resave(save);
+            LOG.info(
+                    "The run of story {} of project {} saved its save {} again",
+                    LogText.of(checked),
+                    LogText.of(project),
+                    LogText.of(save));
+            return getStoryWork(project, checked);
+        } finally {
+            changes.saved(project, given.board());
         }
     }
 
@@ -1037,9 +1083,18 @@ public class WorkService {
      * cannot be read, so the board answers as it did.
      */
     private @Nullable String runningPlan(final String project) {
+        final WorkRun work;
         try {
-            final org.fuin.porelo.planner.core.@Nullable Plans plans =
-                    projects.work(project).plans();
+            work = projects.work(project);
+        } catch (final RuntimeException unread) {
+            return null;
+        }
+        return runningPlan(work);
+    }
+
+    private static @Nullable String runningPlan(final WorkRun work) {
+        try {
+            final org.fuin.porelo.planner.core.@Nullable Plans plans = work.plans();
             final org.fuin.porelo.planner.core.plan.@Nullable Plan plan =
                     plans == null ? null : plans.plan();
             return plan != null && plan.running() ? plan.id() : null;
@@ -1059,11 +1114,6 @@ public class WorkService {
         return new Follow(project, projects.store(project));
     }
 
-    /** Refreshes the project's board and announces it to its followers. */
-    public @Nullable String refresh(final String project) {
-        return changes.refresh(project);
-    }
-
     /** A stream's captured project, keeping a replacement project's store out of its reads. */
     public final class Follow {
         private final String project;
@@ -1071,6 +1121,8 @@ public class WorkService {
 
         /** The stream's answers, each laid on the one before. */
         private final FrameAnswers frames = new FrameAnswers();
+
+        private @Nullable Digested digested;
 
         private Follow(final String project, final PlanningStore store) {
             this.project = project;
@@ -1104,7 +1156,6 @@ public class WorkService {
          */
         FrameAnswers.Answer board(final org.fuin.porelo.planner.core.Changes.Frame frame) {
             return frames.board(
-                    frame.files(),
                     frame.board(),
                     frame.reasons(),
                     store.tracker(),
@@ -1118,42 +1169,85 @@ public class WorkService {
         }
 
         /**
-         * Reads the work of the runs from the same frame the board's answer was mapped from, so
-         * neither the record nor the board is read a second time for it.
+         * Reads the planner's own frame against a board already told: the runs, the plan, this
+         * computer's installation and the digest of the work rules. What cannot be read is told as
+         * unavailable, so the board's stream goes on without it; work that is being opened is told
+         * so at once and told again once it is open.
          *
-         * @param frame the frame
-         * @param working the working issues the board's answer found on the frame's board
-         * @return the work to tell beside that answer
+         * @param board the board told last
+         * @param working the working issues the board's answer found on it
+         * @return the work to tell after that board
          */
         WorkFrames.Read work(
-                final org.fuin.porelo.planner.core.Changes.Frame frame,
+                final org.fuin.porelo.planner.store.Board board,
                 final java.util.Set<String> working) {
-            final String revision = frame.board().revision().value();
+            final String revision = board.revision().value();
             final org.fuin.porelo.planner.app.answers.Installation installation =
                     WorkViews.installation(projects.installation());
-            // The runs' state is the only one the planner tells beside a board.
-            final @Nullable Snapshot snapshot = (Snapshot) frame.work();
-            if (snapshot == null) {
+            @Nullable String rules = null;
+            try {
+                final WorkRun work = projects.openWork(project);
+                rules = rules(work, board.workflow());
+                final Snapshot snapshot = work.snapshot();
+                return new WorkFrames.Read(
+                        revision,
+                        snapshot.generation(),
+                        null,
+                        WorkFacts.of(
+                                board,
+                                snapshot,
+                                working,
+                                beside(project, work),
+                                placements(project, work, snapshot)),
+                        runningPlan(work),
+                        installation,
+                        rules);
+            } catch (final RuntimeException unread) {
+                LOG.warn(
+                        "The work of project {} was not read for its windows: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(unread.getMessage())));
                 return new WorkFrames.Read(
                         revision,
                         null,
-                        String.valueOf(frame.unread()),
+                        // Any other fault's words may name a path or a secret.
+                        unread instanceof WorkRefusal
+                                ? String.valueOf(unread.getMessage())
+                                : "The work could not be read.",
                         WorkFacts.NONE,
                         null,
-                        installation);
+                        installation,
+                        rules);
             }
-            return new WorkFrames.Read(
-                    revision,
-                    snapshot.generation(),
-                    null,
-                    WorkFacts.of(
-                            frame.board(),
-                            snapshot,
-                            working,
-                            beside(project),
-                            placements(project, snapshot)),
-                    runningPlan(project),
-                    installation);
+        }
+
+        /** The digest of the work rules as getWorkRules answers them, null when not readable. */
+        private @Nullable String rules(
+                final WorkRun work, final org.fuin.porelo.planner.store.Workflow workflow) {
+            try {
+                final org.fuin.porelo.planner.core.Work read = work.rules().current();
+                final Digested known = digested;
+                if (known != null
+                        && known.work().equals(read)
+                        && known.workflow().equals(workflow)) {
+                    return known.digest();
+                }
+                final String digest =
+                        KeptKeys.digest(
+                                StateJson.MAPPER.writeValueAsString(
+                                        WorkViews.workRules(workflow, read)));
+                digested = new Digested(workflow, read, digest);
+                return digest;
+            } catch (final RuntimeException unread) {
+                LOG.debug("The work rules were not read for their digest", unread);
+                return null;
+            }
         }
     }
+
+    /** The digest of the work rules made from a workflow and the rules read. */
+    private record Digested(
+            org.fuin.porelo.planner.store.Workflow workflow,
+            org.fuin.porelo.planner.core.Work work,
+            String digest) {}
 }

@@ -243,7 +243,7 @@ final class WritePathRig implements AutoCloseable {
                         clock, StandInBoard.WORKFLOW.states(), () -> records.held(PROJECT));
         StandInBoard.fill(tracker);
         projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(() -> open(), StandInBoard::rules),
                         records,
                         submitting(
@@ -257,42 +257,43 @@ final class WritePathRig implements AutoCloseable {
                                                         : turns.writeLock())));
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
                         ChangesRegistry.LONGEST_WAIT,
-                        projects::held);
-        saveStates = new HeldSavesService(projects, changes, projects::held);
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+                        projects.tracker()::held);
+        saveStates = new HeldSavesService(projects.tracker(), changes, projects.tracker()::held);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         final CallBudget budget = new CallBudget(LimitFactors.DEFAULT, clock::nanos);
         final BoardService service =
-                BoardService.of(projects, changes, queues, Problems.ITEMS, budget);
+                BoardService.of(projects.tracker(), changes, queues, Problems.ITEMS, budget);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 RunOperations.over(projects, changes, queues, HOLDING),
                                 new EditsController(service),
-                                new FieldsOfManyController(projects, changes, queues),
+                                new FieldsOfManyController(projects.tracker(), changes, queues),
                                 new BoardChangeController(
                                         new BoardChangeService(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 service,
                                                 Problems.ITEMS,
                                                 budget)),
-                                new HeldSavesController(projects, changes, projects::held),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held),
                                 new EventsController(
                                         projects, changes, Duration.ofHours(1), new TaskHelds()),
-                                new AgentReadsController(projects),
-                                new TrackerQueryController(new BoardReads(projects)),
+                                new AgentReadsController(projects.tracker()),
+                                new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
                                         new PlanQueries(
                                                 projects::work,
                                                 new TaskHelds(),
                                                 QueryRecords.none())),
                                 new PlanController(new PlanService(projects, changes)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                         .build();
         projects.put(PROJECT, StandInBoard.CLONE, null);
@@ -412,13 +413,13 @@ final class WritePathRig implements AutoCloseable {
     /** The ids of the saves held for the person, the newest last. */
     List<String> heldSaves() {
         final List<String> ids = new ArrayList<>();
-        projects.held(PROJECT).groups().forEach(group -> ids.add(group.id()));
+        projects.tracker().held(PROJECT).groups().forEach(group -> ids.add(group.id()));
         return ids;
     }
 
     /** Gives the project anew and reads its board, with every group the open resumes. */
     void reopen() throws Exception {
-        projects.reopen(PROJECT, () -> {});
+        projects.tracker().reopen(PROJECT, () -> {});
         resumed();
     }
 
@@ -493,7 +494,25 @@ final class WritePathRig implements AutoCloseable {
                 }
             }
         }
+        sentOn();
         board();
+    }
+
+    /** Waits until the worker has nothing to send now, the runs' saves released at the open too. */
+    private void sentOn() throws InterruptedException {
+        final Thread worker = worker();
+        final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        // It waits for a time where a save is tried again later.
+        while (worker.getState() != Thread.State.WAITING
+                        && worker.getState() != Thread.State.TIMED_WAITING
+                || Thread.getAllStackTraces().keySet().stream()
+                        .anyMatch(
+                                thread -> thread.getName().startsWith(CommandRunner.SAVE_THREAD))) {
+            if (System.nanoTime() - until > 0) {
+                throw new AssertionError("The queue still sends: " + worker.getState());
+            }
+            Thread.sleep(1);
+        }
     }
 
     /** The thread that writes the queued save a call waits for in {@link #ended}, or null. */
@@ -602,7 +621,7 @@ final class WritePathRig implements AutoCloseable {
                             || state.state()
                                     == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD;
             // The worker's line is written once the group left it.
-            if (ended && projects.held(PROJECT).working(save).isEmpty()) {
+            if (ended && projects.tracker().held(PROJECT).working(save).isEmpty()) {
                 return JSON.valueToTree(state);
             }
             if (System.nanoTime() - until > 0) {

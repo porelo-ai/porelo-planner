@@ -129,22 +129,23 @@ class MovesEndpointTest {
                         return keeps;
                     }
                 };
-        final Projects projects = new Projects(Openers.ruled(() -> store, () -> RULES));
+        final Projects projects = TestProjects.of(Openers.ruled(() -> store, () -> RULES));
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         // The app's own queues: a save is written on the call and its end read by getSave.
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
-                                        new StoreConfiguration().commandQueues(projects)),
+                                        new StoreConfiguration().commandQueues(projects.tracker())),
                                 RunOperations.over(projects, changes),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

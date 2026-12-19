@@ -261,6 +261,11 @@ List<int> loadEvent(Map<String, Object?> data) => utf8.encode('event: load\ndata
 List<int> wholeEvent(Map<String, Object?> board) =>
     utf8.encode('event:board\nid:${board['revision']}\ndata:${jsonEncode(board)}\n\n');
 
+/// One whole `work` event naming no run, read by the work rules of digest [rules]; none where they cannot be read.
+List<int> workEvent(String revision, {String? rules, int frame = 0}) => utf8.encode(
+  'event:work\nid:$revision\ndata:${jsonEncode({'frame': frame, 'revision': revision, 'rules': ?rules})}\n\n',
+);
+
 /// One `change` event as the planner sends it: [delta] with its empty lists the contract requires, at [frame].
 List<int> changeEvent(
   int frame,

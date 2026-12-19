@@ -135,20 +135,21 @@ class StagedMovesOverTrackerTest {
         store.board();
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(() -> store, () -> new Work(Map.of(), List.of())),
                         records,
                         new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, projects::queue),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                new BoardController(projects.tracker(), changes, projects::queue),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(
                 projects,

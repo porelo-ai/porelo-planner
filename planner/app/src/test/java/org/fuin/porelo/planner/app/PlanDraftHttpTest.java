@@ -139,7 +139,7 @@ class PlanDraftHttpTest {
                     }
                 };
         projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(() -> store, () -> RULES),
                         records,
                         new RunnerQueues(),
@@ -158,14 +158,14 @@ class PlanDraftHttpTest {
         projects.put("project", "https://example.org/p/project.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         java.time.Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 new PlanController(new PlanService(projects, changes)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }
@@ -231,7 +231,7 @@ class PlanDraftHttpTest {
                         Installation.Fact.homeserverMissing())) {
             installation.set(fact);
 
-            projects.work("project").settleMarks();
+            projects.work("project").clearEndedMarks();
 
             assertThat(board.issue("AA1").orElseThrow().plan())
                     .as("the mark of the running plan: %s", fact.kind())

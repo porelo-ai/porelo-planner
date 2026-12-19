@@ -95,12 +95,12 @@ public class BoardItemReads {
     public StoryReply story(final String project, final String story) {
         final BoardProjects.Given given = projects.given(project);
         final String format = given.store().textFormat().name();
-        return BoardViews.storyDetail(given.saves().boardOf(story), story, format);
+        return BoardViews.storyDetail(given.store().board(), story, format);
     }
 
     /** Reads exactly the issues of one story. */
     public IssueList storyIssues(final String project, final String story) {
-        final Board board = projects.given(project).saves().boardOf(story);
+        final Board board = projects.store(project).board();
         return new IssueList(
                 board.revision().value(),
                 BoardViews.issues(board, BoardViews.found(board, story), MinutesLeft.of(board)),

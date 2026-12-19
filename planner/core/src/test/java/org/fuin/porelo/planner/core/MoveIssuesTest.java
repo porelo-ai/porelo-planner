@@ -19,8 +19,6 @@ class MoveIssuesTest {
     private static final List<String> STATES =
             List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected");
 
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
-
     private final Board board =
             board(
                     issue("PL1", "Backlog", null),
@@ -49,7 +47,7 @@ class MoveIssuesTest {
     }
 
     private MoveIssues.Judged judge(final boolean keepsReasons, final MoveIssues.Ask... asks) {
-        return MoveIssues.judge(board, List.of(asks), keepsReasons, NO_RUNS);
+        return MoveIssues.judge(board, List.of(asks), keepsReasons);
     }
 
     /** The name of the item's refusal, or empty for an item not refused. */
@@ -326,7 +324,7 @@ class MoveIssuesTest {
     }
 
     private static MoveIssues.Judged judgeOn(final Board on, final MoveIssues.Ask... asks) {
-        return MoveIssues.judge(on, List.of(asks), false, NO_RUNS);
+        return MoveIssues.judge(on, List.of(asks), false);
     }
 
     @Test

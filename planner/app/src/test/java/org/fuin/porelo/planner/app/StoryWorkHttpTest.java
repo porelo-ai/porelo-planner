@@ -123,18 +123,18 @@ class StoryWorkHttpTest {
                         return board();
                     }
                 };
-        projects = new Projects(Openers.ruled(() -> store, () -> work));
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> work));
         projects.put("project", "https://example.org/p/project.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         java.time.Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 RunOperations.over(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }

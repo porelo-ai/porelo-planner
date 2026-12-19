@@ -25,8 +25,8 @@ abstract interface class PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project);
 
   /// The work rules of [project] as the provider answered them last, with their faults; null while they are not known.
-  /// They are read with each whole board of the project's stream, as every connection begins with one, and again when
-  /// the project's files changed, and it tells its listeners of each change.
+  /// They are read when the runs told name another digest of them than that of the last read, and it tells its listeners
+  /// of each change.
   ValueListenable<WorkRules?> watchRules(String project);
 
   /// Reads the proposed tasks and participants for a working state; with [issues], for those of the story's issues
@@ -68,6 +68,10 @@ abstract interface class PlannerSource {
     List<String>? offers,
     MoveBatch? move,
   });
+
+  /// Has the run of [story] save again the task's end the held save [save] keeps, which the store refused before it
+  /// wrote; refused as `SaveOfRun` when the run keeps no such save.
+  Future<StoryWorkStatus> resaveWork(String project, String story, String save);
 
   /// Reads one issue's work with its last findings.
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue);

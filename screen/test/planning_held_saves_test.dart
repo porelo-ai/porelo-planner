@@ -35,7 +35,7 @@ List<Map<String, dynamic>> _held() => [
     'tries': [
       {'at': '2026-05-06T07:10:00Z', 'result': 'REFUSED', 'reason': 'I2 was changed elsewhere since it was read.'},
     ],
-    'byPlanner': false,
+    'settledByMaker': false,
     'earlier': false,
     'resendable': true,
     'commands': [
@@ -57,7 +57,7 @@ List<Map<String, dynamic>> _held() => [
         'reason': 'Only part of the save may have been written to S1.',
       },
     ],
-    'byPlanner': true,
+    'settledByMaker': true,
     'earlier': false,
     'resendable': false,
     'commands': [_command(_halted, 0, 'S1', 'HELD', 'PartlySaved', 'S1')],
@@ -72,7 +72,7 @@ List<Map<String, dynamic>> _held() => [
     'tries': [
       {'at': '2026-05-06T07:10:00Z', 'result': 'REFUSED', 'reason': 'S2 was changed elsewhere since it was read.'},
     ],
-    'byPlanner': false,
+    'settledByMaker': false,
     'earlier': true,
     'resendable': false,
     'repository': 'git@example.org:a/old.git',
@@ -241,7 +241,7 @@ void main() {
   test('a save kept from elsewhere is never resendable, whatever the board says', () {
     final save = HeldSave.from({
       'id': _elsewhere,
-      'byPlanner': false,
+      'settledByMaker': false,
       'earlier': true,
       'resendable': true,
       'commands': <dynamic>[],
@@ -953,7 +953,7 @@ void main() {
       'tries': [
         {'at': '2026-05-06T07:10:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
       ],
-      'byPlanner': false,
+      'settledByMaker': false,
       'earlier': false,
       'resendable': true,
       'commands': [
@@ -1068,7 +1068,7 @@ void main() {
         {'at': '2026-05-06T07:10:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
         {'at': '2026-05-06T08:20:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
       ],
-      'byPlanner': false,
+      'settledByMaker': false,
       'earlier': false,
       'resendable': true,
       'commands': [

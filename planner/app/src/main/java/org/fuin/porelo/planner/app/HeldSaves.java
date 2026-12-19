@@ -1,32 +1,15 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
-import org.fuin.porelo.planner.core.OwnerResave;
-import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
-import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The saves one project's outbox keeps for the person, and the calls that resend or drop them: the
- * seam between the owner account's calls and the project's outbox, its runner and its runs.
+ * seam between the owner account's calls and the project's outbox with its runner.
  */
 interface HeldSaves {
-
-    /** Runs that keep no refused event: nothing of a run is saved again. */
-    OwnerResave NO_RUNS =
-            new OwnerResave() {
-                @Override
-                public boolean resavable(final String group) {
-                    return false;
-                }
-
-                @Override
-                public Board resave(final String group) {
-                    throw WorkRefusal.saveOfRun(group);
-                }
-            };
 
     /** A project whose saves go through no outbox: it keeps nothing, so nothing is resent. */
     HeldSaves NONE =
@@ -44,11 +27,6 @@ interface HeldSaves {
                 @Override
                 public void drop(final String group) {
                     throw new IllegalStateException("The project keeps no group " + group + ".");
-                }
-
-                @Override
-                public OwnerResave runs() {
-                    return NO_RUNS;
                 }
             };
 
@@ -326,10 +304,12 @@ interface HeldSaves {
     void drop(String group);
 
     /**
-     * The project's runs, which save their own refused groups again; the adapter given takes a
-     * group saved again out of the outbox.
+     * Tells whether a group its maker settles was refused before anything of it was written.
      *
-     * @return the runs
+     * @param group the group's id
+     * @return true for such a group that is still held
      */
-    OwnerResave runs();
+    default boolean refusedUnwritten(final String group) {
+        return false;
+    }
 }

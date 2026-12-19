@@ -103,7 +103,7 @@ class WritePathsWholeTest {
         final Set<String> users = lockUsers();
 
         // The one in a generic call, which a search of the text misses.
-        assertThat(users).as("the users read").contains("StandingRuns.drop", "StageResults.result");
+        assertThat(users).as("the users read").contains("StageResults.result");
         assertThat(covered(WritePaths.Entry::lockUsers))
                 .as("the users of the lock with an entry; a new one gets its entry and its counts")
                 .containsExactlyElementsOf(users);

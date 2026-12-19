@@ -131,16 +131,16 @@ class RefreshItemEndpointTest {
                         return current;
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("alpha", "git@example.org:a/porelo-lib.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
-                MockMvcBuilders.standaloneSetup(new BoardController(projects, changes))
-                        .setControllerAdvice(new Problems(projects))
+                MockMvcBuilders.standaloneSetup(new BoardController(projects.tracker(), changes))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
 

@@ -267,7 +267,7 @@ class TargetsTest {
                                         null,
                                         "")));
         final List<Moves.Move> moves = List.of(new Moves.Move(true, "ST1", "Finished", "Done."));
-        final Moves.Planned planned = Moves.check(closed, moves, (id, s) -> false);
+        final Moves.Planned planned = Moves.check(closed, moves);
         assertThat(planned.issues()).as("no issue changes its state").isEmpty();
         assertThat(Targets.of(closed, Operation.MoveBatch.of(moves, planned)))
                 .as("the story and every issue the plan comments on")

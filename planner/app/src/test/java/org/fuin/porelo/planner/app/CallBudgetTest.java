@@ -159,7 +159,7 @@ class CallBudgetTest {
                                 id, changed(each -> each));
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the call itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -174,15 +174,18 @@ class CallBudgetTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
+        changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
         serve(LimitFactors.DEFAULT);
     }
 
     /** Builds the services on a budget of the factors given, read on the test's clock. */
     private void serve(final LimitFactors factors) {
         final CallBudget budget = new CallBudget(factors, () -> nanos);
-        edits = BoardService.of(projects, changes, CommandQueues.DIRECT, Problems.ITEMS, budget);
-        service = new BoardChangeService(projects, changes, edits, Problems.ITEMS, budget);
+        edits =
+                BoardService.of(
+                        projects.tracker(), changes, CommandQueues.DIRECT, Problems.ITEMS, budget);
+        service =
+                new BoardChangeService(projects.tracker(), changes, edits, Problems.ITEMS, budget);
     }
 
     /** Moves the clock on by one write of the store. */

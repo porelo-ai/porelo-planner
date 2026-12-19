@@ -63,11 +63,11 @@ class ProjectWorkHttpTest {
     void serveTwoStoriesOverAFakeStore() {
         store = new Store();
         records = new WorkRecord(Map.of(), true);
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work), records);
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work), records);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service =
@@ -96,22 +96,22 @@ class ProjectWorkHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT),
-                                        new BoardItemReads(projects)),
+                                        new BoardItemReads(projects.tracker())),
                                 new StoryWorkController(
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT),
                                         service),
                                 new EventsController(service, Duration.ofSeconds(30)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
         planned =
@@ -121,8 +121,8 @@ class ProjectWorkHttpTest {
         listing =
                 MockMvcBuilders.standaloneSetup(
                                 new ProjectsController(
-                                        rule, planned, service, projects::held, null))
-                        .setControllerAdvice(new Problems(projects))
+                                        rule, planned, service, projects.tracker()::held, null))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }
@@ -887,7 +887,8 @@ class ProjectWorkHttpTest {
             assertThat(work.path("unavailable").asString()).as("why").contains("closed");
             assertThat(names(work))
                     .as("nothing said of any work")
-                    .containsExactlyInAnyOrder("frame", "revision", "unavailable", "installation");
+                    .containsExactlyInAnyOrder(
+                            "frame", "revision", "unavailable", "installation", "rules");
         }
     }
 

@@ -261,6 +261,92 @@ void main() {
     expect(board.heldNotes, hasLength(1), reason: 'shown once');
   });
 
+  // Harm: opening a project whose board still loads shows a fault for a list that only waits for that board, or never
+  // reads the list once the board is there.
+  test('a held list that waits for the first board shows no problem and is read with it', () async {
+    final planner = _Planner()..boards['demo'] = _board();
+    final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
+    addTearDown(() async {
+      plans.dispose();
+      await planner.end();
+    });
+    await pumpEventQueue();
+    final board = plans.boards.selected!;
+    planner.listFailure = const PlanningRefusal('BoardLoading', {}, 'The board is being read.');
+    planner.savesTold.value++;
+    await pumpEventQueue();
+    expect(board.heldSavesReadProblem, isNull);
+    expect(board.heldSavesProblem, isNull);
+    final before = planner.listReads;
+
+    planner.push('demo', {..._board(), 'revision': 'r2'});
+    await pumpEventQueue();
+    expect(planner.listReads, before + 1, reason: 'read again with the board');
+    expect(board.heldSavesReported, isTrue);
+  });
+
+  // Harm: a run's refused save can be saved again by nobody, or the card offers what the run no longer takes.
+  testWidgets('a run\'s save is saved again from its card while its run takes it', (tester) async {
+    tester.view
+      ..physicalSize = const Size(1280, 900)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    late _Planner planner;
+    late ProjectBoard board;
+    Map<String, dynamic> save(String id) => {..._held(id), 'settledByMaker': true, 'resendable': false};
+    await tester.runAsync(() async {
+      planner = _Planner()
+        ..boards['demo'] = {
+          ..._board(),
+          'stories': [
+            {
+              'id': 'S1',
+              'title': 'Story S1',
+              'state': 'Ready',
+              'issues': <Map<String, dynamic>>[],
+              'resavable': ['refused'],
+            },
+          ],
+          'heldSaves': [save('refused'), save('halted')],
+        };
+      final plans = MachinePlans(FakePlanningClient([provider('local', planner)]));
+      addTearDown(() async {
+        plans.dispose();
+        await planner.end();
+      });
+      await pumpEventQueue();
+      board = plans.boards.selected!;
+      planner.savesTold.value++;
+      await pumpEventQueue();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(child: BoardHeldSavesView(board: board)),
+        ),
+      ),
+    );
+    final again = find.byKey(const Key('held-save-resave refused'));
+    expect(again, findsOneWidget);
+    expect(find.byKey(const Key('held-save-resave halted')), findsNothing, reason: 'its run takes it no more');
+    expect(find.byKey(const Key('held-save-resend refused')), findsNothing, reason: 'the list sends no run\'s save');
+    for (final (id, words) in [
+      ('refused', 'Save again has the run save it'),
+      ('halted', 'stop the work of its story'),
+    ]) {
+      await tester.tap(find.byKey(Key('held-save-open $id')));
+      await tester.pump();
+      expect(find.textContaining(words), findsOneWidget, reason: 'the card says what to do with $id');
+    }
+
+    await tester.tap(again);
+    await tester.runAsync(pumpEventQueue);
+    await tester.pump();
+    expect(board.actionProblem, isNull);
+    expect(board.heldSaves.map((held) => held.id), ['halted'], reason: 'the run saved it');
+    expect(again, findsNothing);
+  });
+
   // Harm: the window reads the state of a save the person dropped or resent, a read for every ordinary action.
   for (final action in ['dropped', 'resent']) {
     test('a held save this window $action itself is not read for a note', () async {

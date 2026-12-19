@@ -188,11 +188,11 @@ class ChangeFrameGrowthTest {
                             return current;
                         }
                     };
-            projects = new Projects((project, repository, branch) -> store);
+            projects = ScaleProjects.of(store);
             projects.put(PROJECT, "https://example.org/fake-org/repo-01.git", null);
             changes =
                     new ChangesRegistry(
-                            projects,
+                            projects.tracker(),
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor());
             subscription = changes.subscribe(PROJECT);
@@ -203,7 +203,7 @@ class ChangeFrameGrowthTest {
             assertThat(sent.send(emitter, answer)).as("the first board sent").isTrue();
             assertThat(emitter.named).as("the first event").startsWith("event:board");
             firstBytes = emitter.bytes;
-            assertThat(works.send(emitter, follow.work(first, answer.working())))
+            assertThat(works.send(emitter, follow.work(first.board(), answer.working())))
                     .as("the first work sent")
                     .isTrue();
         }
@@ -225,7 +225,7 @@ class ChangeFrameGrowthTest {
                     .as("the change's bytes against the whole board's %d", firstBytes)
                     .isLessThan(firstBytes / 10);
             // The moved issue enters or leaves a working state, so its work changes with it.
-            assertThat(works.send(emitter, follow.work(frame, answer.working())))
+            assertThat(works.send(emitter, follow.work(frame.board(), answer.working())))
                     .as("the work sent")
                     .isTrue();
             assertThat(emitter.named).as("the event beside it").startsWith("event:work");

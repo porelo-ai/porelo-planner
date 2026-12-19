@@ -123,8 +123,12 @@ public interface CommandQueue {
         /** The queue surely never took it, so nothing of it was sent. */
         record NeverTaken() implements Known {}
 
+        /** It still waits for its turn, is being written or is held back: it may yet be written. */
+        record Waiting() implements Known {}
+
         /**
-         * It waits, runs, is held or left, or the queue cannot tell.
+         * It is held, refused or left, or the queue cannot tell; nothing of it is sent any more
+         * unless somebody sends it again.
          *
          * @param standing the items of those of its commands that are surely written
          * @param changed the items of those refused since they changed, each with the places, none

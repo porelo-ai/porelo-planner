@@ -13,20 +13,21 @@ import org.jspecify.annotations.Nullable;
 /**
  * Holds the reads of the tracker back from a project's running plan while a call that can save
  * writes to the project, so a read that finds the call's save before the call notes it never tells
- * the call's moves as made outside the planner; the held read is told once the call ends.
+ * the call's moves as made outside the planner; the held read is told once the call ends. The call
+ * waits for none of it.
  */
 public final class PlanNoteHolds implements Filter {
 
     private static final String PROJECTS = "/projects/";
 
-    private final WorkProjects projects;
+    private final Projects projects;
 
     /**
      * Makes the filter.
      *
      * @param projects the planned projects
      */
-    PlanNoteHolds(final WorkProjects projects) {
+    PlanNoteHolds(final Projects projects) {
         this.projects = projects;
     }
 
@@ -48,17 +49,9 @@ public final class PlanNoteHolds implements Filter {
         }
     }
 
-    /** Opens the write in the plan of a known project, or nothing for any other call. */
+    /** Opens the write in the plans of a project whose work is open, or nothing for any other. */
     private @Nullable Runnable open(final @Nullable String project) {
-        if (project == null || !projects.known(project)) {
-            return null;
-        }
-        try {
-            return projects.work(project).writingPlans();
-        } catch (final RuntimeException retired) {
-            // A project retired meanwhile has no plan to hold; the call answers for itself.
-            return null;
-        }
+        return project == null ? null : projects.writing(project);
     }
 
     /** The project a call's path names, or null for a path outside the projects. */

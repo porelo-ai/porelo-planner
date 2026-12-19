@@ -97,11 +97,11 @@ class OfferStarterTest {
     @BeforeEach
     void serve() {
         final Store store = new Store();
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service = new WorkService(projects, changes);
@@ -448,7 +448,7 @@ class OfferStarterTest {
     @Test
     void aSavedProjectWithNoWindowToldAfterTheOrderStartsItsOffer() throws Exception {
         // Harm: offers recorded by anything but the order wait for an unrelated change.
-        changes.onAnnounced(starter::changed);
+        projects.onReacted(starter::changed);
         service.handingOver(OfferHandover.NONE);
         starts.then(new PoreloStarts.Outcome.Started("box-1"));
 
@@ -463,7 +463,7 @@ class OfferStarterTest {
         service.handingOver(OfferHandover.NONE);
         final StoryWorkOrder ordered = order(service, "UNATTENDED");
         final List<String> told = new ArrayList<>();
-        changes.onAnnounced(told::add);
+        projects.onReacted(told::add);
 
         service.taskEvent(
                 "project",
@@ -478,21 +478,22 @@ class OfferStarterTest {
     }
 
     @Test
-    void aProjectKeptWithoutAWindowIsToldToTheStarterOnce() {
+    void aProjectOpenedWithoutAWindowIsToldToTheStarter() {
         // Harm: after a restart an order recorded before it is never started with no window open.
         final List<String> told = new ArrayList<>();
-        changes.onAnnounced(told::add);
+        projects.onReacted(told::add);
+        projects.put("project", "https://example.org/other.git", null);
 
         changes.keep("project");
 
-        assertThat(told).as("one pass is asked for the kept project").containsExactly("project");
+        assertThat(told).as("a pass is asked for the project opened").contains("project");
     }
 
     @Test
     void theNewRunIsToldToTheWindowsBeforeTheOrdersAnswerWaitsForTheFirstPass() {
         // Harm: other windows see the run up to a minute late.
         final boolean[] toldBefore = {false};
-        changes.onAnnounced(project -> toldBefore[0] = true);
+        projects.onReacted(project -> toldBefore[0] = true);
         final boolean[] seen = {false};
         service.handingOver(
                 new OfferHandover() {

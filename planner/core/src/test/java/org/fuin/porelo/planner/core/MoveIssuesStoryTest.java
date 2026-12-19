@@ -18,8 +18,6 @@ class MoveIssuesStoryTest {
     private static final List<String> STATES =
             List.of("Idea", "Backlog", "Building", "Review", "Finished", "Rejected");
 
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
-
     private final Board board =
             new Board(
                     new Revision("r1"),
@@ -50,7 +48,7 @@ class MoveIssuesStoryTest {
     }
 
     private MoveIssues.Judged judge(final MoveIssues.Ask... asks) {
-        return MoveIssues.judge(board, List.of(asks), true, NO_RUNS);
+        return MoveIssues.judge(board, List.of(asks), true);
     }
 
     private static String refusalName(final MoveIssues.Item item) {
@@ -136,11 +134,7 @@ class MoveIssuesStoryTest {
                 new Board(new Revision("r1"), workflow, List.of(story("ST5", "Idea")), List.of());
 
         final MoveIssues.Item item =
-                MoveIssues.judge(
-                                real,
-                                List.of(new MoveIssues.Ask("ST5", "Backlog", null)),
-                                true,
-                                NO_RUNS)
+                MoveIssues.judge(real, List.of(new MoveIssues.Ask("ST5", "Backlog", null)), true)
                         .items()
                         .getFirst();
 

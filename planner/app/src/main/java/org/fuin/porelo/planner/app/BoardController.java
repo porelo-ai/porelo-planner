@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
 import org.fuin.porelo.planner.app.answers.PrioritySaved;
+import org.fuin.porelo.planner.app.answers.Refreshed;
 import org.fuin.porelo.planner.app.answers.StoryList;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.Tracker;
@@ -732,6 +733,17 @@ public class BoardController {
             @PathVariable("project") final String project, @PathVariable("issue") final String id) {
         final String checked = checked(project, () -> Ids.issue(id), "issue");
         return reads.issue(name(project), checked);
+    }
+
+    /**
+     * Fetches the project's repositories now.
+     *
+     * @param project the project's name
+     * @return the revision after the fetch
+     */
+    @PostMapping("/projects/{project}/refresh")
+    public Refreshed refresh(@PathVariable("project") final String project) {
+        return new Refreshed(boardService.refresh(name(project)));
     }
 
     /**

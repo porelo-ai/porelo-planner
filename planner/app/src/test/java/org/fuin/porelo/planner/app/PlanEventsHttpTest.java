@@ -98,7 +98,7 @@ class PlanEventsHttpTest {
         states.put("AA2", "Backlog");
         states.put("AA3", "Backlog");
         board = board();
-        projects = new Projects(Openers.ruled(() -> store(), () -> RULES));
+        projects = TestProjects.of(Openers.ruled(() -> store(), () -> RULES));
         projects.put("project", "https://example.org/p/project.git", null);
         serve();
     }
@@ -153,28 +153,29 @@ class PlanEventsHttpTest {
     private void serve() {
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         java.time.Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 // The project's own queue, as the planner's configuration hands it.
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
                                         (project, store) ->
                                                 new CallerQueue(
                                                         project, projects.queue(project, store))),
                                 RunOperations.over(projects, changes),
-                                new HeldSavesController(projects, changes, projects::held),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held),
                                 new PlanController(new PlanService(projects, changes)),
-                                new TrackerQueryController(new BoardReads(projects)),
+                                new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
                                         new PlanQueries(
                                                 projects::work,
                                                 new TaskHelds(),
                                                 QueryRecords.none())))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new PlanNoteHolds(projects))
                         .build();
     }
@@ -266,7 +267,7 @@ class PlanEventsHttpTest {
         changes.close();
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         final WorkRecord first = new WorkRecord(environment, false);
-        projects = new Projects(Openers.ruled(() -> store(), () -> RULES), first);
+        projects = TestProjects.of(Openers.ruled(() -> store(), () -> RULES), first);
         projects.put("project", "https://example.org/p/project.git", null);
         serve();
         released("ST1");
@@ -287,7 +288,7 @@ class PlanEventsHttpTest {
 
         final WorkRecord second = new WorkRecord(environment, false);
         try {
-            projects = new Projects(Openers.ruled(() -> store(), () -> RULES), second);
+            projects = TestProjects.of(Openers.ruled(() -> store(), () -> RULES), second);
             projects.put("project", "https://example.org/p/project.git", null);
             serve();
             List<JsonNode> moved = List.of();
@@ -321,7 +322,7 @@ class PlanEventsHttpTest {
         changes.close();
         final Map<String, String> environment = Map.of("XDG_STATE_HOME", directory.toString());
         final WorkRecord first = new WorkRecord(environment, false);
-        projects = new Projects(Openers.ruled(() -> store(), () -> RULES), first);
+        projects = TestProjects.of(Openers.ruled(() -> store(), () -> RULES), first);
         projects.put("project", "https://example.org/p/project.git", null);
         serve();
         released("ST1");
@@ -333,7 +334,7 @@ class PlanEventsHttpTest {
         final WorkRecord second = new WorkRecord(environment, false);
         try {
             projects =
-                    new Projects(
+                    TestProjects.of(
                             Openers.ruled(() -> store(), () -> RULES),
                             second,
                             savingBeforeResume(

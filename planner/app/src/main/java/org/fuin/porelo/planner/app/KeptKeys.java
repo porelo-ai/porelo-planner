@@ -566,7 +566,8 @@ final class KeptKeys {
                 LogText.of(project),
                 what,
                 LogText.of(String.valueOf(failed.getMessage())));
-        return WorkRefusal.recordUnavailable(project, why);
+        // Taken or named before its group goes on; KeyedSaves says when an earlier one stands.
+        return WorkRefusal.savesUnavailable(project, why, true);
     }
 
     /**

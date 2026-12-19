@@ -381,8 +381,7 @@ final class StartTakes {
                         move.writes().landed(board),
                         Basis.of(board),
                         Recheck.none(),
-                        board,
-                        WorkRules.buildingEnds(board.workflow(), rules.current()));
+                        board);
         final PendingSave pending = PendingSave.of(id, move.writes()).taking(offer, move.from());
         final Mark mark;
         try {

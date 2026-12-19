@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
@@ -134,11 +133,6 @@ final class RunSaves {
         return RunGuards.over(snapshot(), laid.apply(store.board()), moves);
     }
 
-    /** Where the building of an issue ends under the work rules as they stand now. */
-    Map<String, Set<String>> buildingEnds(final Board board) {
-        return WorkRules.buildingEnds(board.workflow(), rules.current());
-    }
-
     /** The queue the run's commands are written through. */
     CommandQueue queue() {
         return queue;
@@ -241,16 +235,18 @@ final class RunSaves {
      * tracker. Neither readers nor writers repair, since a run pending while they read is a save's
      * own in flight.
      *
-     * @param waiting the ids of the saves the queue still sends, each settled by {@link #ended}
-     *     once it ended
+     * <p>One the queue still sends stays marked and is settled by {@link #settleLeft} once it
+     * ended.
      */
-    void repair(final Set<String> waiting) {
+    void repair() {
         final List<String> unsettled = new ArrayList<>();
         // A run's save found written is told apart from a repair, as the plan keeps its events.
         final List<String> written = new ArrayList<>();
+        final Set<String> waiting = new java.util.HashSet<>();
         record.locked(
                 session -> {
                     final Snapshot read = session.read();
+                    marked(read).filter(this::waits).forEach(waiting::add);
                     for (final Run run : read.runs().values()) {
                         final PendingSave pending = run.pending();
                         if (pending != null
@@ -276,8 +272,57 @@ final class RunSaves {
                     }
                     return read(session);
                 });
+        left.addAll(waiting);
         written.forEach(this::ended);
         forget(unsettled);
+    }
+
+    /**
+     * The saves a stop left marked that the queue still sent when the project opened; never a save
+     * of this start, whose own caller settles it.
+     */
+    private final Set<String> left = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** The ids of the saves the record marks, of runs and of results. */
+    static java.util.stream.Stream<String> marked(final Snapshot read) {
+        return java.util.stream.Stream.concat(
+                        read.runs().values().stream()
+                                .map(Run::pending)
+                                .filter(Objects::nonNull)
+                                .map(PendingSave::id),
+                        read.results().values().stream().map(HandedResults.Handed::save))
+                .filter(id -> !id.isEmpty());
+    }
+
+    private boolean waits(final String save) {
+        return queue.known(save) instanceof CommandQueue.Known.Waiting;
+    }
+
+    /**
+     * Settles each save a stop left marked that ended since, written or not; one that cannot be
+     * settled stays to be settled at the next call.
+     *
+     * @throws RuntimeException the first failure, once every other save was looked at
+     */
+    synchronized void settleLeft() {
+        @Nullable RuntimeException failed = null;
+        for (final String save : List.copyOf(left)) {
+            try {
+                if (!waits(save)) {
+                    ended(save);
+                    left.remove(save);
+                }
+            } catch (final RuntimeException unsettled) {
+                if (failed == null) {
+                    failed = unsettled;
+                } else {
+                    failed.addSuppressed(unsettled);
+                }
+            }
+        }
+        if (failed != null) {
+            throw failed;
+        }
     }
 
     /**
@@ -914,8 +959,7 @@ final class RunSaves {
                         writes.landed(base),
                         seen,
                         recheck,
-                        base,
-                        buildingEnds(base));
+                        base);
         final PendingSave pending = PendingSave.of(group.id(), writes);
         draft.pending = pending;
         final Run marked = draft.freeze();
@@ -1586,11 +1630,8 @@ final class RunSaves {
     }
 
     /**
-     * Drops every run whose story is no longer on the board and that has no task at work, so a
-     * story saved later under that ID starts without it; a run of an issue of no story counts as
-     * gone once its issue is; a run with a task still at work is refused instead, since dropping it
-     * would leave the task unstoppable. A run whose offers not started took issues on the board
-     * stays, stopped, until they are given back.
+     * The record without the runs whose story is gone, as {@link #without} drops them, for a story
+     * about to be saved: a run with a task still at work refuses it instead.
      *
      * @param snapshot the record
      * @param board the board as read now
@@ -1598,15 +1639,20 @@ final class RunSaves {
      * @throws WorkRefusal WorkRunning, naming the story and its tasks, while such a task works
      */
     static Snapshot withoutGoneRuns(final Snapshot snapshot, final Board board) {
-        final List<Run> gone = gone(snapshot, board);
-        return without(snapshot, gone::contains);
+        for (final Run run : gone(snapshot, board)) {
+            final List<String> working = atWork(run);
+            if (run.pending() == null && !working.isEmpty()) {
+                throw WorkRefusal.workRunning(run.story(), working);
+            }
+        }
+        return without(snapshot, goneRuns(snapshot, board));
     }
 
     /**
-     * The runs whose story the board lacks, for a drop of exactly these.
+     * The runs whose story the board lacks.
      *
      * @param snapshot the record
-     * @param board the board as read after it
+     * @param board the board
      * @return each run's id by its story
      */
     static Map<String, String> goneRuns(final Snapshot snapshot, final Board board) {
@@ -1616,30 +1662,25 @@ final class RunSaves {
     }
 
     /**
-     * The record without the runs told gone, as {@link #withoutGoneRuns} drops them.
+     * The record without the runs told gone, each judged for itself, so a story saved later under
+     * that id starts without one: a run whose save is in flight is settled by that save alone and
+     * stays; one with a task at work stays and asks the person, since dropping it would leave the
+     * task unstoppable; one whose offers not started took issues on the board stays, stopped, until
+     * they are given back.
      *
      * @param snapshot the record
-     * @param gone whether a run's story is gone
+     * @param gone each gone run's id by its story
      * @return the record without those runs, the one given when none is dropped or changed
-     * @throws WorkRefusal WorkRunning, naming the story and its tasks, while such a task works
      */
-    static Snapshot without(final Snapshot snapshot, final Predicate<Run> gone) {
+    static Snapshot without(final Snapshot snapshot, final Map<String, String> gone) {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
         for (final Run run : snapshot.runs().values()) {
-            if (!gone.test(run)) {
+            if (!run.id().equals(gone.get(run.story())) || run.pending() != null) {
                 continue;
             }
-            // A run whose save is in flight is settled by that save alone.
-            if (run.pending() != null) {
+            if (!atWork(run).isEmpty()) {
+                runs.put(run.story(), MoveReactions.asking(run, issue -> true));
                 continue;
-            }
-            final List<String> working =
-                    run.offers().stream()
-                            .filter(o -> o.status().equals("STARTED"))
-                            .map(o -> String.valueOf(o.task()))
-                            .toList();
-            if (!working.isEmpty()) {
-                throw WorkRefusal.workRunning(run.story(), working);
             }
             final Run owing = owingBack(run);
             if (owing == null) {
@@ -1653,22 +1694,12 @@ final class RunSaves {
                 : snapshot.withRuns(snapshot.generation(), runs);
     }
 
-    /**
-     * The save in flight of a run whose story is gone, which {@link #withoutGoneRuns} cannot drop
-     * before that save ended.
-     *
-     * @param snapshot the record with the marks of the saves in flight
-     * @param board the board as read now
-     * @return the save's id, empty for a mark written before saves were named; null for none
-     */
-    static @Nullable String goneInFlight(final Snapshot snapshot, final Board board) {
-        for (final Run run : gone(snapshot, board)) {
-            final PendingSave pending = run.pending();
-            if (pending != null) {
-                return pending.id();
-            }
-        }
-        return null;
+    /** The tasks at work in a run. */
+    static List<String> atWork(final Run run) {
+        return run.offers().stream()
+                .filter(o -> o.status().equals("STARTED"))
+                .map(o -> String.valueOf(o.task()))
+                .toList();
     }
 
     /**

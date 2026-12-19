@@ -150,37 +150,6 @@ public record MovePreview(
         }
     }
 
-    /**
-     * A run with tasks at work over items a batch touches.
-     *
-     * @param story the run's story
-     * @param run the run's id
-     * @param tasks each task at work
-     * @param offers each offer not yet started, which the run's stop voids
-     */
-    public record Owned(String story, String run, List<String> tasks, List<String> offers) {
-
-        /** Copies the lists. */
-        public Owned {
-            tasks = List.copyOf(tasks);
-            offers = List.copyOf(offers);
-        }
-    }
-
-    /** Answers the runs whose tasks at work own what a batch touches. */
-    @FunctionalInterface
-    public interface Running {
-
-        /**
-         * Answers the runs with tasks at work over the issues or the stories given.
-         *
-         * @param issues the issues the batch touches
-         * @param stories the stories the batch moves or moves an issue of
-         * @return each such run, once
-         */
-        List<Owned> over(Set<String> issues, Set<String> stories);
-    }
-
     static MovePreview of(final Board board, final List<Moves.Move> moves, final Moves.Plan plan) {
         final Map<String, String> after = plan.states();
         final List<MovedIssue> issues = new ArrayList<>();

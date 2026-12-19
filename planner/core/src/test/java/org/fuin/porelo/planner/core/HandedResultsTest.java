@@ -1513,6 +1513,21 @@ class HandedResultsTest {
     }
 
     @Test
+    void aResultIsSavedWithTheFiguresThePlannerHasOfItsStage() {
+        // Harm: the tracker is asked what a task took, which only the planner knows; or the
+        // figures are lost.
+        final Stage f = new Stage();
+        final Offered offer = f.started();
+        f.store.entry =
+                new org.fuin.porelo.planner.store.StageEntry(
+                        "task/1:1", "plan", "done", "agent", "model", "high", 7, 2, Map.of());
+
+        f.handIn(offer, valid());
+
+        assertThat(f.store.savedWith).isEqualTo(f.store.entry);
+    }
+
+    @Test
     void aResultWhoseCommandsCannotBeBuiltIsRefusedWithItsReasonAndSentNowhere() {
         // Harm: a save that never left the planner is told as one that may stand, so it is handed
         // in again without end and the reason is lost.
@@ -1842,7 +1857,10 @@ class HandedResultsTest {
                         record,
                         Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC),
                         told::add,
-                        queue);
+                        queue,
+                        null,
+                        org.fuin.porelo.planner.core.features.FeatureHolder.none().place("", false),
+                        (issue, result) -> store.stage());
 
         /** A second issue of the story in a repository of its own, so the story has two offers. */
         void twoRepositories() {
@@ -2071,15 +2089,20 @@ class HandedResultsTest {
         /** Thrown once as the figures of a stage are asked for, before anything is sent. */
         @Nullable RuntimeException figures;
 
-        @Override
-        public java.util.Optional<org.fuin.porelo.planner.store.StageEntry> stage(
-                final String issue, final StageResult result) {
+        /** What the stage took, if it is known. */
+        org.fuin.porelo.planner.store.@Nullable StageEntry entry;
+
+        /** The figures the last result was saved with. */
+        org.fuin.porelo.planner.store.@Nullable StageEntry savedWith;
+
+        /** The planner's source of a stage's figures. */
+        java.util.Optional<org.fuin.porelo.planner.store.StageEntry> stage() {
             final RuntimeException unread = figures;
             if (unread != null) {
                 figures = null;
                 throw unread;
             }
-            return java.util.Optional.empty();
+            return java.util.Optional.ofNullable(entry);
         }
 
         ResultStore() {
@@ -2188,6 +2211,7 @@ class HandedResultsTest {
                 final org.fuin.porelo.planner.store.@org.jspecify.annotations.Nullable StageEntry
                         stage) {
             attempts++;
+            savedWith = stage;
             sentOnAnOldBoard |= held != null;
             final Runnable meanwhile = during;
             if (meanwhile != null) {

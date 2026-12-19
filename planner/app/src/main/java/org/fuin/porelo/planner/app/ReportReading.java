@@ -89,7 +89,7 @@ public final class ReportReading implements AutoCloseable {
                 Executors.newSingleThreadScheduledExecutor(
                         Thread.ofPlatform().daemon().name("report-reading").factory()));
         // A project planner dropped is read no more, and a failure of it said no more.
-        projects.onRetired(failing::remove);
+        projects.tracker().onRetired(failing::remove);
         final ScheduledExecutorService scheduled = ticks;
         if (scheduled != null) {
             scheduled.scheduleWithFixedDelay(

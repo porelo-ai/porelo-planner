@@ -15,7 +15,6 @@ import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.app.answers.HeldChange;
 import org.fuin.porelo.planner.app.answers.HeldSave;
 import org.fuin.porelo.planner.core.Changes;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
@@ -111,11 +110,6 @@ class HeldSettlingTest {
                     }
                     dropped.add(group);
                     kept.removeIf(each -> each.id().equals(group));
-                }
-
-                @Override
-                public OwnerResave runs() {
-                    return HeldSaves.NO_RUNS;
                 }
             };
 
@@ -293,19 +287,19 @@ class HeldSettlingTest {
                     }
                 };
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> store,
                         new WorkRecord(Map.of(), true, Duration.ofSeconds(3)));
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor(),
                         Duration.ofHours(1),
                         project -> saves);
-        service = new HeldSavesService(projects, changes, project -> saves);
+        service = new HeldSavesService(projects.tracker(), changes, project -> saves);
     }
 
     @AfterEach

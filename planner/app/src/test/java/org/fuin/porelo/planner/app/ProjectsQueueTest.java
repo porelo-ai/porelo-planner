@@ -106,7 +106,7 @@ class ProjectsQueueTest {
     /** A registry over real command runners and outboxes, its stores those of this test. */
     private Projects real(final WorkRecord records) {
         return drainedAtTheEnd(
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             final Store store = new Store(tracker);
                             store.board = opening;
@@ -168,7 +168,8 @@ class ProjectsQueueTest {
 
     /** Whether a second planner on the same state directory is refused its record now. */
     private boolean guardHeld() {
-        return catchThrowable(() -> durable().open("alpha", A, null)) instanceof WorkRefusal;
+        return catchThrowable(() -> durable().files().hold("alpha", A, null))
+                instanceof WorkRefusal;
     }
 
     private CompletableFuture<CommandOutcome> windowSave(final Projects projects) {
@@ -233,7 +234,7 @@ class ProjectsQueueTest {
         final var context = context(records);
         final Projects projects = context.getBean(Projects.class);
         projects.put("alpha", A, null);
-        final ProjectQueues.Place place = records.place("alpha");
+        final ProjectQueues.Place place = records.files().hold("alpha", A, null);
         queued(projects, "alpha", GROUP_DONE, GROUP_WINDOW);
         assertThat(atStore.await(5, TimeUnit.SECONDS)).as("the first is at the store").isTrue();
 
@@ -256,7 +257,7 @@ class ProjectsQueueTest {
         final var context = context(records);
         final Projects projects = context.getBean(Projects.class);
         projects.put("alpha", A, null);
-        final ProjectQueues.Place place = records.place("alpha");
+        final ProjectQueues.Place place = records.files().hold("alpha", A, null);
         queued(projects, "alpha", GROUP_DONE);
         assertThat(atStore.await(5, TimeUnit.SECONDS)).as("the save is at the store").isTrue();
 
@@ -287,6 +288,7 @@ class ProjectsQueueTest {
         queued(projects, "beta", GROUP_WINDOW);
         untilEachStoreWrites();
 
+        records.files().ending(Duration.ofMillis(300));
         records.ending(Duration.ofMillis(300));
         final CompletableFuture<Void> closing = CompletableFuture.runAsync(context::close);
 
@@ -309,8 +311,8 @@ class ProjectsQueueTest {
         final Projects projects = context.getBean(Projects.class);
         projects.put("alpha", A, null);
         projects.put("beta", B, null);
-        final ProjectQueues.Place first = records.place("alpha");
-        final ProjectQueues.Place second = records.place("beta");
+        final ProjectQueues.Place first = records.files().hold("alpha", A, null);
+        final ProjectQueues.Place second = records.files().hold("beta", B, null);
         final CountDownLatch slow = new CountDownLatch(1);
         final CountDownLatch quick = new CountDownLatch(1);
         stores.get(0).release = slow;
@@ -393,7 +395,7 @@ class ProjectsQueueTest {
                                                     "ST2", marked("ST2", "2", waiting))));
                             return true;
                         });
-        final ProjectQueues.Place place = before.place("alpha");
+        final ProjectQueues.Place place = before.files().hold("alpha", A, null);
         final CommandOutbox outbox =
                 new CommandOutbox(
                         place.environment(),
@@ -413,12 +415,14 @@ class ProjectsQueueTest {
         final WorkRecord records = durable();
         final Projects projects = real(records);
         final CountDownLatch resumed = new CountDownLatch(1);
-        projects.onSaved(project -> resumed.countDown());
+        projects.tracker().onSaved(project -> resumed.countDown());
         projects.put("alpha", A, null);
         assertThat(resumed.await(5, TimeUnit.SECONDS)).as("the resume ended").isTrue();
 
         assertThat(stores.getLast().writes).as("the waiting one alone written").isEqualTo(1);
-        assertThat(projects.held("alpha").groups()).as("nothing held or waiting").isEmpty();
+        assertThat(projects.tracker().held("alpha").groups())
+                .as("nothing held or waiting")
+                .isEmpty();
         final Snapshot after = records.open("alpha", A, null).locked(WorkRun.Session::read);
         assertThat(after.runs().values())
                 .allSatisfy(
@@ -439,7 +443,7 @@ class ProjectsQueueTest {
         final CountDownLatch begin = new CountDownLatch(1);
         final Projects projects = resumedAfter(records, begin);
         final CountDownLatch told = new CountDownLatch(1);
-        projects.onSaved(project -> told.countDown());
+        projects.tracker().onSaved(project -> told.countDown());
         projects.put("alpha", A, null);
         final List<String> order = Collections.synchronizedList(new ArrayList<>());
         stores.getLast().onWrite = command -> order.add("resumed");
@@ -488,7 +492,7 @@ class ProjectsQueueTest {
         final CountDownLatch begin = new CountDownLatch(1);
         final Projects projects = resumedAfter(records, begin);
         final CountDownLatch told = new CountDownLatch(1);
-        projects.onSaved(project -> told.countDown());
+        projects.tracker().onSaved(project -> told.countDown());
         projects.put("alpha", A, null);
         final List<String> order = Collections.synchronizedList(new ArrayList<>());
         stores.getLast().onWrite = command -> order.add("resumed");
@@ -610,8 +614,9 @@ class ProjectsQueueTest {
             final Projects projects, final String issue, final Runnable written) {
         return CompletableFuture.supplyAsync(
                 () ->
-                        projects.work("alpha")
-                                .itemSaves()
+                        projects.tracker()
+                                .given("alpha")
+                                .saves()
                                 .inTurn(
                                         board -> SaveNames.items(board, List.of(issue)),
                                         gate ->
@@ -638,7 +643,7 @@ class ProjectsQueueTest {
     private void leftBefore(final java.util.function.Consumer<CommandOutbox> fills) {
         final WorkRecord before = durable();
         before.open("alpha", A, null);
-        final ProjectQueues.Place place = before.place("alpha");
+        final ProjectQueues.Place place = before.files().hold("alpha", A, null);
         final CommandOutbox outbox =
                 new CommandOutbox(
                         place.environment(),
@@ -656,7 +661,7 @@ class ProjectsQueueTest {
     /** A registry over real queues whose resume begins only once {@code begin} is counted down. */
     private Projects resumedAfter(final WorkRecord records, final CountDownLatch begin) {
         return drainedAtTheEnd(
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             final Store store = new Store(tracker);
                             store.board = opening;
@@ -771,8 +776,23 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public void resumesMarked(final Set<String> groups) {
-            queue.resumesMarked(groups);
+        public void onTried(final Runnable told) {
+            queue.onTried(told);
+        }
+
+        @Override
+        public Known known(final String group) {
+            return queue.known(group);
+        }
+
+        @Override
+        public List<CommandOutbox.Group> left() {
+            return queue.left();
+        }
+
+        @Override
+        public void release(final String group) {
+            queue.release(group);
         }
 
         @Override
@@ -781,13 +801,13 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Thread resumeAside(final org.fuin.porelo.planner.core.SaveOwners owners) {
+        public Thread resumeAside() {
             return Thread.ofPlatform()
                     .start(
                             () -> {
                                 try {
                                     begin.await(10, TimeUnit.SECONDS);
-                                    if (!queue.resumeAside(owners)
+                                    if (!queue.resumeAside()
                                             .join(java.time.Duration.ofSeconds(30))) {
                                         throw new IllegalStateException(
                                                 "the work set aside did not end within 30 s");
@@ -809,11 +829,8 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public HeldSaves held(
-                final java.util.function.Function<
-                                CommandOutbox, org.fuin.porelo.planner.core.OwnerResave>
-                        resave) {
-            return queue.held(resave);
+        public HeldSaves held() {
+            return queue.held();
         }
     }
 
@@ -843,7 +860,7 @@ class ProjectsQueueTest {
 
     private Projects projects(final WorkRecord records) {
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             final Store store = new Store(tracker);
                             stores.add(store);
@@ -897,9 +914,10 @@ class ProjectsQueueTest {
     @Test
     void givenAnewTheOldQueueEndsItsGroupBeforeTheNewOutboxOpens() throws Exception {
         // Harm: an old runner still writing a command while a new outbox opens and runs it again,
-        // so it is written twice.
+        // so it is written twice; or one slow save that holds up every other project.
         final Projects projects = projects(durable());
         projects.put("alpha", A, null);
+        final PlanningStore before = projects.store("alpha");
         final Fake old = made.getFirst();
         old.hold = new CountDownLatch(1);
         final CompletableFuture<CommandOutcome> running =
@@ -919,6 +937,8 @@ class ProjectsQueueTest {
                 CompletableFuture.runAsync(() -> projects.put("alpha", B, null));
         Thread.sleep(200);
         assertThat(made).as("no new outbox while the old group writes").hasSize(1);
+        assertThat(projects.store("alpha")).as("given until its save ends").isSameAs(before);
+        CompletableFuture.runAsync(() -> projects.put("beta", B, null)).get(2, TimeUnit.SECONDS);
         old.hold.countDown();
         anew.get(5, TimeUnit.SECONDS);
         running.get(5, TimeUnit.SECONDS);
@@ -926,46 +946,6 @@ class ProjectsQueueTest {
         assertThat(old.writes.get()).as("written once").isEqualTo(1);
         assertThat(events)
                 .containsSubsequence("write " + A, "drained " + A, "open " + B, "resume " + B);
-    }
-
-    @Test
-    void aCloseWaitsForTheQueueAndTheRecordWithinOneTime() throws Exception {
-        // Harm: a project given anew or removed stands still for twice the time a close may wait,
-        // once for its queue and once more for its record.
-        final WorkRecord records = durable(Duration.ofSeconds(2));
-        final Projects projects = projects(records);
-        projects.put("alpha", A, null);
-        made.getFirst().drainTakes = Duration.ofMillis(1500);
-        final CountDownLatch locked = new CountDownLatch(1);
-        final CountDownLatch free = new CountDownLatch(1);
-        final CompletableFuture<Boolean> holder =
-                CompletableFuture.supplyAsync(
-                        () ->
-                                records.open("alpha", A, null)
-                                        .locked(
-                                                session -> {
-                                                    locked.countDown();
-                                                    try {
-                                                        return free.await(30, TimeUnit.SECONDS);
-                                                    } catch (final InterruptedException e) {
-                                                        throw new IllegalStateException(e);
-                                                    }
-                                                }));
-        try {
-            assertThat(locked.await(5, TimeUnit.SECONDS)).as("a save in the record").isTrue();
-
-            final long began = System.nanoTime();
-            assertThat(catchThrowable(() -> projects.put("alpha", B, null)))
-                    .as("the close, whose record's save does not end")
-                    .isInstanceOf(WorkRefusal.class);
-
-            assertThat(Duration.ofNanos(System.nanoTime() - began))
-                    .as("the whole close")
-                    .isBetween(Duration.ofMillis(1500), Duration.ofSeconds(3));
-        } finally {
-            free.countDown();
-        }
-        assertThat(holder.get(5, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
@@ -1031,9 +1011,12 @@ class ProjectsQueueTest {
         assertThat(events)
                 .containsExactly(
                         "open " + A,
+                        // The tracker sends all but what is left, which its run answers for.
+                        "resume " + A,
                         "hold " + GROUP_DONE,
-                        "sends on [" + GROUP_NONE + ", " + GROUP_AGAIN + "]",
-                        "resume " + A);
+                        "sends on " + GROUP_NONE,
+                        "sends on " + GROUP_AGAIN,
+                        "sends on " + GROUP_WINDOW);
         assertThat(made.getFirst().marksWhenHeld)
                 .as("the group held while its run's mark still stood")
                 .containsExactly(3);
@@ -1058,7 +1041,7 @@ class ProjectsQueueTest {
                         group(GROUP_AGAIN, CommandOutbox.State.HELD),
                         group(GROUP_WINDOW, CommandOutbox.State.QUEUED));
 
-        final Set<String> waiting =
+        final List<String> on =
                 Projects.reconciled(
                         new Fake(A, new Store(tracker), () -> {}),
                         new Snapshot(
@@ -1071,8 +1054,8 @@ class ProjectsQueueTest {
                                         "offer-2",
                                         saving(GROUP_AGAIN))));
 
-        assertThat(waiting).as("a window's group has no mark").containsExactly(GROUP_NONE);
-        assertThat(events).containsExactly("hold " + GROUP_AGAIN, "sends on [" + GROUP_NONE + "]");
+        assertThat(on).as("what goes on").containsExactly(GROUP_NONE, GROUP_WINDOW);
+        assertThat(events).containsExactly("hold " + GROUP_AGAIN);
     }
 
     /** A stage's result whose save was in flight. */
@@ -1092,7 +1075,7 @@ class ProjectsQueueTest {
         // Harm: windows showing the board before a group the queue ran again after a restart.
         final Projects projects = projects(durable());
         final List<String> told = new ArrayList<>();
-        projects.onSaved(told::add);
+        projects.tracker().onSaved(told::add);
         projects.put("alpha", A, null);
 
         made.getFirst().saved.run();
@@ -1107,7 +1090,7 @@ class ProjectsQueueTest {
         projects.put("alpha", A, null);
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
         try (ChangesRegistry changes =
-                new ChangesRegistry(projects, Duration.ofHours(1), scheduler)) {
+                new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler)) {
             final var window = changes.subscribe("alpha");
 
             // The board the window is given first, before anything is saved.
@@ -1278,10 +1261,23 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public void resumesMarked(final Set<String> groups) {
-            if (!groups.isEmpty()) {
-                events.add("sends on " + new java.util.TreeSet<>(groups));
-            }
+        public Known known(final String group) {
+            return pending().stream()
+                            .filter(each -> each.id().equals(group))
+                            .flatMap(each -> each.commands().stream())
+                            .anyMatch(told -> told.state() == CommandOutbox.State.QUEUED)
+                    ? new Known.Waiting()
+                    : new Known.Untold();
+        }
+
+        @Override
+        public List<CommandOutbox.Group> left() {
+            return pending();
+        }
+
+        @Override
+        public void release(final String group) {
+            events.add("sends on " + group);
         }
 
         @Override
@@ -1306,7 +1302,7 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public Thread resumeAside(final org.fuin.porelo.planner.core.SaveOwners owners) {
+        public Thread resumeAside() {
             events.add("resume " + repository);
             final Projects given = current;
             resumedGiven = given != null && catchThrowable(() -> given.store("alpha")) == null;
@@ -1314,10 +1310,7 @@ class ProjectsQueueTest {
         }
 
         @Override
-        public HeldSaves held(
-                final java.util.function.Function<
-                                CommandOutbox, org.fuin.porelo.planner.core.OwnerResave>
-                        resave) {
+        public HeldSaves held() {
             return HeldSaves.NONE;
         }
 
@@ -1369,7 +1362,7 @@ class ProjectsQueueTest {
         final List<Duration> delays = Collections.synchronizedList(new ArrayList<>());
         final List<Runnable> tasks = Collections.synchronizedList(new ArrayList<>());
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             final Store store = new Store(tracker);
                             store.board = opening;

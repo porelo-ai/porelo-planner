@@ -73,7 +73,7 @@ class TrackerAddsHttpTest {
                 StoreConfiguration.tokenHold(
                         origin -> TOKEN, Duration.ofSeconds(30), System::nanoTime);
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (name, repository, branch) ->
                                 StoreConfiguration.adapters(
                                                 tokens,
@@ -85,22 +85,22 @@ class TrackerAddsHttpTest {
                         new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         // The outbox's queues, as the planner writes a tracked board's saves.
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 new EditsController(
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 queues,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }

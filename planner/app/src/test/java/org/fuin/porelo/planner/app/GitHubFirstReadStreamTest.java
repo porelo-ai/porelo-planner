@@ -99,10 +99,10 @@ class GitHubFirstReadStreamTest {
                         TrackerStore.Parts.reading(slow, states -> null),
                         origin -> "github_pat_first_0123456789",
                         Duration.ofMinutes(2));
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc =
@@ -112,7 +112,7 @@ class GitHubFirstReadStreamTest {
                                             changes,
                                             Duration.ofSeconds(15),
                                             new TaskHelds()))
-                            .setControllerAdvice(new Problems(projects))
+                            .setControllerAdvice(new Problems(projects.tracker()))
                             .addFilters(new BoardWaits())
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);

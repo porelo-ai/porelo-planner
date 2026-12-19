@@ -130,4 +130,46 @@ void main() {
     await untilHolds(() => source.planner.watchWork('demo').value != null, 'the work');
     expect(source.planner.watchWork('other').value, isNull);
   });
+
+  // Harm: a save a run made is offered to be saved again after its run no longer takes it, or never offered.
+  test('the saves a run saves again come with its work and go with it', () async {
+    final (planner, source) = await startedSources();
+    final streams = HttpStreams(planner);
+    final told = source.planner.watchWork('demo');
+    final watching = source.tracker.watchStories('demo').listen((_) {});
+    addTearDown(watching.cancel);
+    await untilHolds(() => streams.opened.isNotEmpty, 'the stream');
+    streams.opened.last.add(
+      _event({
+        'frame': 0,
+        'revision': 'r1',
+        'stories': [
+          for (final story in ['ST1', 'ST2'])
+            {
+              'story': story,
+              'work': servedWork(),
+              'resavable': ['save-$story'],
+            },
+        ],
+      }),
+    );
+    await untilHolds(() => told.value != null, 'the first work');
+    expect(told.value!.resavable, {
+      'ST1': ['save-ST1'],
+      'ST2': ['save-ST2'],
+    });
+
+    streams.opened.last.add(
+      _event({
+        'frame': 1,
+        'revision': 'r1',
+        'stories': [
+          {'story': 'ST1', 'work': servedWork(), 'resavable': <String>[]},
+        ],
+        'removedStories': ['ST2'],
+      }),
+    );
+    await untilHolds(() => told.value!.frame == 1, 'the change');
+    expect(told.value!.resavable, {'ST1': <String>[]});
+  });
 }

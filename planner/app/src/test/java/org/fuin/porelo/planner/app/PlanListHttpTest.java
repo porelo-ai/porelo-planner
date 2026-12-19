@@ -151,7 +151,7 @@ class PlanListHttpTest {
                     }
                 };
         projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(() -> store, () -> RULES),
                         records,
                         new RunnerQueues(),
@@ -164,12 +164,12 @@ class PlanListHttpTest {
         projects.put("two", repository("two"), null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 RunOperations.over(projects, changes),
                                 new PlanListController(
                                         new PlanListService(
@@ -178,7 +178,7 @@ class PlanListHttpTest {
                                                     recordsAsked.incrementAndGet();
                                                     return tasks.getOrDefault(project, List.of());
                                                 })))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
     }

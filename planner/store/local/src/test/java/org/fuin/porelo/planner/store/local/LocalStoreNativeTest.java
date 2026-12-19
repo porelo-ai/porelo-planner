@@ -13,7 +13,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.ProjectRepository;
-import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Workflow;
@@ -58,8 +57,7 @@ class LocalStoreNativeTest {
         final Clock clock = Clock.fixed(Instant.EPOCH, ZoneOffset.UTC);
         final PrivateFiles files = PrivateFiles.ofSystem();
         final LocalDirectoryStore store =
-                new LocalDirectoryStore(
-                        items, files, project, () -> project, StageMetrics.NONE, clock);
+                new LocalDirectoryStore(items, files, project, () -> project, clock);
 
         final NewIssue.Added added =
                 store.createIssue(
@@ -85,8 +83,7 @@ class LocalStoreNativeTest {
                 null);
 
         final Issue read =
-                new LocalDirectoryStore(
-                                items, files, project, () -> project, StageMetrics.NONE, clock)
+                new LocalDirectoryStore(items, files, project, () -> project, clock)
                         .issue(added.id());
         assertThat(read.title()).as("the title read back from the file").isEqualTo("Keep the data");
         assertThat(read.state()).as("the state the stage result moved it to").isEqualTo("Analyzed");

@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.core;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
@@ -12,7 +11,6 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
@@ -27,34 +25,26 @@ import org.fuin.porelo.planner.store.Version;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The ways a board write of a person or an agent is made beside the runs. Each waits for its turn
- * among the saves alone, reads the runs as the record was last written, and never takes the work
- * record's lock.
+ * The ways a board write of a person or an agent is made. Each waits for its turn among the saves
+ * alone and is judged by the board alone.
  */
 public final class ItemSaves {
 
-    private final RunsBeside runs;
     private final PlanningStore store;
     private final CommandQueue queue;
     private final Way way;
 
     /**
-     * Supplies the runs, the store and the project's queue.
+     * Supplies the store and the project's queue.
      *
-     * @param runs what the runs tell a save beside them
      * @param store the planning store
      * @param queue the project's queue, which has the places of the saves written on the call
      */
-    public ItemSaves(final RunsBeside runs, final PlanningStore store, final CommandQueue queue) {
-        this(runs, store, queue, new AtOnce());
+    public ItemSaves(final PlanningStore store, final CommandQueue queue) {
+        this(store, queue, new AtOnce());
     }
 
-    private ItemSaves(
-            final RunsBeside runs,
-            final PlanningStore store,
-            final CommandQueue queue,
-            final Way way) {
-        this.runs = runs;
+    private ItemSaves(final PlanningStore store, final CommandQueue queue, final Way way) {
         this.store = store;
         this.queue = queue;
         this.way = way;
@@ -92,12 +82,12 @@ public final class ItemSaves {
     }
 
     /**
-     * The person's batches of moves, previewed and judged beside the runs.
+     * The person's batches of moves, previewed and judged.
      *
      * @return the moves
      */
     public MoveSaves batches() {
-        return new MoveSaves(store, runs::holding);
+        return new MoveSaves(store);
     }
 
     /**
@@ -121,36 +111,13 @@ public final class ItemSaves {
         }
         final Supplier<SaveOrder.Names> now = () -> names.apply(store.board());
         try (SaveTurns.Turn turn = turns.admit(now.get())) {
-            return save.apply(new ItemSaves(runs, store, queue, new InTurn(turn, now)));
+            return save.apply(new ItemSaves(store, queue, new InTurn(turn, now)));
         }
     }
 
     /**
-     * The board a story is read on, which carries the story a run of an issue of no story is worked
-     * under when the id names such a run.
-     *
-     * @param story the story, or the issue of no story a run is keyed by
-     * @return the board
-     */
-    public Board boardOf(final String story) {
-        return runs.boardOf(story);
-    }
-
-    /**
-     * Where the building of an issue ends under the project's work rules as they stand now, for a
-     * save beside the runs that moves issues.
-     *
-     * @param board the board the save is judged on
-     * @return by each building state, the states a move to which frees what the issue blocks
-     */
-    public Map<String, Set<String>> buildingEnds(final Board board) {
-        return runs.buildingEnds(board);
-    }
-
-    /**
-     * Makes a save that needs no look at the runs, such as an edit of an issue: it has its turn
-     * among the saves and is checked against the versions its caller saw. An edit of an issue a run
-     * works on is written, and the run finds the item changed by its version.
+     * Makes a save, such as an edit of an issue: it has its turn among the saves and is checked
+     * against the versions its caller saw.
      *
      * @param save the write
      * @param <T> what the write answers
@@ -161,59 +128,25 @@ public final class ItemSaves {
     }
 
     /**
-     * Makes a save that must not stand beside a run, such as a new issue placed in a working state,
-     * as {@link #free} makes one.
+     * Saves a new story as {@link #free} makes a save, checked against the board in its turn.
      *
-     * @param save the write, given the runs as the record was last written
-     * @param <T> what the write answers
-     * @return what the write answered
-     */
-    public <T> T withRuns(final Function<Moves.Runs, T> save) {
-        return way.save(() -> save.apply(runs.holding()));
-    }
-
-    /**
-     * Saves a new story as {@link #free} makes a save: checks it against the board in its turn
-     * first, and writes it only once no run of a story that is gone is left, so a story saved under
-     * a gone story's id never takes its run over, also when the planner stops right after the save.
-     * The record is locked for dropping such a run alone, never while the store writes, and not at
-     * all when there is none; a story the check refuses drops nothing. While a save of such a run
-     * is in flight the run cannot be dropped, so the new story waits for that save to end, at most
-     * the record's own bound.
-     *
-     * @param check checks the story against the board and answers what the save takes; asked again
-     *     when a run was dropped
+     * @param check checks the story against the board and answers what the save takes
      * @param save the write, given the board and what the check answered
      * @param <C> what the check answers
      * @param <T> what the write answers
      * @return what the write answered
-     * @throws StoreException.Busy when a save of a gone story's run still flies after the wait
-     * @throws WorkRefusal {@code WorkRunning} while a task of a gone story's run still works
      */
     public <C, T> T newStory(final Function<Board, C> check, final BiFunction<Board, C, T> save) {
-        while (true) {
-            final List<T> saved =
-                    way.save(
-                            () -> {
-                                final Board board = store.board();
-                                final C checked = check.apply(board);
-                                if (runs.keepsGone(board)) {
-                                    return List.of();
-                                }
-                                return List.of(save.apply(board, checked));
-                            });
-            if (!saved.isEmpty()) {
-                return saved.getFirst();
-            }
-            // The save's turn is given back first: a save of such a run may wait for it.
-            runs.dropGone(store::board);
-        }
+        return way.save(
+                () -> {
+                    final Board board = store.board();
+                    return save.apply(board, check.apply(board));
+                });
     }
 
     /**
      * Saves a story's new issue list as {@link #free} makes a save, checked against the board in
-     * the save's turn. Work at an issue that joins or leaves the story refuses nothing: the run
-     * that started on an issue keeps it, wherever it stands.
+     * the save's turn.
      *
      * @param story the story's id
      * @param issues the story's new issue list
@@ -238,27 +171,6 @@ public final class ItemSaves {
     }
 
     /**
-     * Makes a change of who works an issue as {@link #free} makes a save, refused while a run with
-     * a started task owns the issue, as the record was last written.
-     *
-     * @param issue the issue's id
-     * @param save the save
-     * @param <T> what the save answers
-     * @return what the save answered
-     * @throws WorkRefusal {@code WorkRunning} while a running work owns the issue or one of its
-     *     sub-issues, which take its worker
-     */
-    public <T> T worker(final String issue, final Supplier<T> save) {
-        Ids.issue(issue);
-        return way.save(
-                () -> {
-                    final Set<String> owned = withSubIssues(store.board(), issue);
-                    runs.refuseWorked(owned);
-                    return save.get();
-                });
-    }
-
-    /**
      * Answers what the correction of one warning would write, writing nothing and waiting for no
      * save.
      *
@@ -275,9 +187,7 @@ public final class ItemSaves {
      * Saves a correction whose preview the person confirmed, as {@link #free} makes a save: worked
      * out anew in its turn on the board as it stands, its digest must be the one sent, so a stale,
      * changed or repeated confirm writes nothing. The store checks it once more on the story and
-     * its issues read right before the write, so a change of another writer refuses it too. A
-     * correction never writes a state, so it neither waits on nor stops a run at work; a run whose
-     * story it changes finds that by the story's version.
+     * its issues read right before the write, so a change of another writer refuses it too.
      *
      * @param asked the correction
      * @param basis the versions the person saw, its preview's targets among them
@@ -354,13 +264,12 @@ public final class ItemSaves {
                             writtenBoard(
                                     RunCommands.group(
                                             UUID.randomUUID().toString(),
-                                            // A correction is the owner account's, no run's.
+                                            // The owner account settles a correction held back.
                                             false,
                                             preview.writes(),
                                             judged,
                                             recheck,
-                                            board,
-                                            runs.buildingEnds(board))));
+                                            board)));
                 });
     }
 
@@ -387,8 +296,7 @@ public final class ItemSaves {
      * #free} makes a save: worked out anew in its turn, its digest must be the one sent, and the
      * labels are read from the forge right before the calls, so a stale or repeated confirm, once
      * the warning is gone or the labels changed since the preview, makes no call. A second confirm
-     * has its turn after the first one's calls and is refused, not made twice. It touches no item,
-     * so no run waits on it or is stopped.
+     * has its turn after the first one's calls and is refused, not made twice.
      *
      * @param asked the correction
      * @param digest the preview's digest the window sends back
@@ -479,9 +387,5 @@ public final class ItemSaves {
                             ? SaveOutcomes.heldInPart(held)
                             : new StoreException.Busy("");
         };
-    }
-
-    private static Set<String> withSubIssues(final Board board, final String issue) {
-        return BoardIndex.of(board).withSubIssues(issue);
     }
 }

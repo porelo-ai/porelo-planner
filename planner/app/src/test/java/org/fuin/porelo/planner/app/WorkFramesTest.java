@@ -27,6 +27,8 @@ class WorkFramesTest {
 
     private final WorkFrames frames = new WorkFrames();
 
+    private static final String RULES = "a".repeat(64);
+
     private boolean broken;
 
     /** Keeps each event's data, or fails as a connection that is gone does. */
@@ -59,12 +61,13 @@ class WorkFramesTest {
                                 "r1",
                                 1L,
                                 null,
-                                List.of(new StoryWork("ST1", RUN)),
+                                List.of(new StoryWork("ST1", RUN, List.of())),
                                 null,
                                 List.of(at("AA1", true), at("BB1", true)),
                                 null,
                                 "p1",
-                                READY));
+                                READY,
+                                RULES));
         assertThat(sent.getLast())
                 .isEqualTo(
                         new WorkFrame(
@@ -76,6 +79,7 @@ class WorkFramesTest {
                                 List.of("ST1"),
                                 List.of(at("AA1", false), at("CC1", true)),
                                 List.of("BB1"),
+                                null,
                                 null,
                                 null));
     }
@@ -93,7 +97,9 @@ class WorkFramesTest {
         send(read("r2", 2, facts, null));
 
         assertThat(sent.getLast())
-                .isEqualTo(new WorkFrame(1L, "r2", 2L, null, null, null, null, null, null, null));
+                .isEqualTo(
+                        new WorkFrame(
+                                1L, "r2", 2L, null, null, null, null, null, null, null, null));
     }
 
     // Harm: a reader keeps the plan that is over, since an absent member leaves it as it was.
@@ -118,7 +124,7 @@ class WorkFramesTest {
         send(read("r1", 1, facts, "p1"));
         final WorkFrames.Read unread =
                 new WorkFrames.Read(
-                        "r1", null, "The record is closed.", WorkFacts.NONE, null, READY);
+                        "r1", null, "The record is closed.", WorkFacts.NONE, null, READY, RULES);
         send(unread);
         assertThat(frames.send(emitter, unread)).as("the same refusal again").isFalse();
         send(read("r1", 1, facts, "p1"));
@@ -135,8 +141,32 @@ class WorkFramesTest {
                                 null,
                                 null,
                                 null,
-                                READY));
+                                READY,
+                                RULES));
         assertThat(sent.getLast()).as("as the first frame was").isEqualTo(sent.getFirst());
+    }
+
+    // Harm: a window starts work by the rules from before an edit, or reads them anew for every
+    // save.
+    @Test
+    void changedRulesAloneAreToldOnceAndUnchangedOnesNotAtAll() throws IOException {
+        final WorkFacts facts = facts(List.of("ST1"), at("AA1", true));
+        send(read("r1", 1, facts, "p1"));
+        final String edited = "b".repeat(64);
+        send(new WorkFrames.Read("r1", 1L, null, facts, "p1", READY, edited));
+        send(new WorkFrames.Read("r2", 1L, null, facts, "p1", READY, edited));
+        send(
+                new WorkFrames.Read(
+                        "r3", null, "The record is closed.", WorkFacts.NONE, null, READY, RULES));
+        send(
+                new WorkFrames.Read(
+                        "r4", null, "The record is closed.", WorkFacts.NONE, null, READY, null));
+
+        assertThat(sent.stream().map(WorkFrame::frame)).containsExactly(0L, 1L, 2L, 0L, 0L);
+        assertThat(sent.stream().map(WorkFrame::rules))
+                .as("in each whole frame and where it changed, absent when not read")
+                .containsExactly(RULES, edited, null, RULES, null);
+        assertThat(sent.get(1).stories()).as("no run beside the rules").isNull();
     }
 
     // Harm: a frame that never reached the window counts as sent, so the next leaves its part out.
@@ -166,12 +196,12 @@ class WorkFramesTest {
             final long generation,
             final WorkFacts facts,
             final @Nullable String plan) {
-        return new WorkFrames.Read(revision, generation, null, facts, plan, READY);
+        return new WorkFrames.Read(revision, generation, null, facts, plan, READY, RULES);
     }
 
     private static WorkFacts facts(final List<String> stories, final IssueWork... issues) {
-        final SortedMap<String, PlanWork> runs = new TreeMap<>();
-        stories.forEach(story -> runs.put(story, RUN));
+        final SortedMap<String, StoryWork> runs = new TreeMap<>();
+        stories.forEach(story -> runs.put(story, new StoryWork(story, RUN, List.of())));
         final SortedMap<String, IssueWork> works = new TreeMap<>();
         for (final IssueWork issue : issues) {
             works.put(issue.issue(), issue);

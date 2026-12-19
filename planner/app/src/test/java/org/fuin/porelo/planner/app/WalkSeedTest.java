@@ -139,17 +139,17 @@ class WalkSeedTest {
             environment.put(
                     "XDG_STATE_HOME", Files.createDirectory(temp.resolve("state"), OWN).toString());
             final Projects projects =
-                    StoreConfiguration.fromGit(StoreConfiguration.gitProjects(environment));
+                    TestProjects.fromGit(StoreConfiguration.gitProjects(environment));
             final ChangesRegistry changes =
                     new ChangesRegistry(
-                            projects,
+                            projects.tracker(),
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor());
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(
-                                    new BoardController(projects, changes),
+                                    new BoardController(projects.tracker(), changes),
                                     RunOperations.over(projects, changes))
-                            .setControllerAdvice(new Problems(projects))
+                            .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             for (final String name : NAMES) {
                 GivenInTests.give(

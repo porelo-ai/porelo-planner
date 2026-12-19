@@ -10,8 +10,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -62,22 +60,6 @@ final class RecordFile {
         this.replace = replace;
     }
 
-    private Path directory(final String project) throws IOException {
-        try {
-            final List<String> steps = new ArrayList<>(files.steps(PrivateFiles.Kind.STATE));
-            steps.add(project);
-            return files.directories(
-                    base.isBlank()
-                            ? files.base(PrivateFiles.Kind.STATE, environment)
-                            : Path.of(base),
-                    true,
-                    PrivateFiles.Kind.STATE,
-                    steps);
-        } catch (final IllegalStateException | UncheckedIOException refused) {
-            throw new IOException(refused.getMessage(), refused);
-        }
-    }
-
     /** Refuses a record file that is a link, another account's, open to others or linked twice. */
     private void privateFile(final Path path) throws IOException {
         try {
@@ -92,24 +74,11 @@ final class RecordFile {
         try {
             final Path dir;
             try {
-                dir = directory(project);
+                dir = ProjectFiles.directory(files, environment, base, project);
             } catch (final IOException | IllegalArgumentException failed) {
                 throw owner.unavailable(project, "The work record's directory is refused", failed);
             }
             directory = dir;
-            final Path path = dir.resolve("work.lock");
-            try {
-                Files.createFile(path, files.ownerOnlyFile());
-            } catch (final java.nio.file.FileAlreadyExistsException exists) {
-                /* The stable lock name survives record replacement. */
-            }
-            privateFile(path);
-            // A directory made here survives a crash only once its parent is forced too.
-            forced(dir);
-            final Path parent = dir.getParent();
-            if (parent != null) {
-                forced(parent);
-            }
             final FileChannel before = lockChannel;
             if (before != null) {
                 // A channel whose lock went is closed, not left open until the process exits.
@@ -117,8 +86,7 @@ final class RecordFile {
                 fileLock = null;
                 before.close();
             }
-            final FileChannel channel =
-                    FileChannel.open(path, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+            final FileChannel channel = ProjectFiles.lockFile(files, dir, "work.lock");
             final FileLock acquired;
             try {
                 acquired = channel.tryLock();
@@ -139,13 +107,6 @@ final class RecordFile {
                 | IllegalArgumentException
                 | UnsupportedOperationException failed) {
             throw owner.unavailable(project, "The work record's lock cannot be taken", failed);
-        }
-    }
-
-    private static void forced(final Path directory) throws IOException {
-        try (FileChannel channel =
-                FileChannel.open(directory, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            channel.force(true);
         }
     }
 
@@ -262,55 +223,10 @@ final class RecordFile {
         final FileLock held = fileLock;
         final FileChannel channel = lockChannel;
         try {
-            closed(held == null ? null : held::close, channel == null ? null : channel::close);
+            ProjectFiles.closed(
+                    held == null ? null : held::close, channel == null ? null : channel::close);
         } catch (final IOException failed) {
             throw owner.unavailable(project, "The work record's lock cannot be released", failed);
-        }
-    }
-
-    /** A step that closes something. */
-    @FunctionalInterface
-    interface Closing {
-
-        /**
-         * Closes it.
-         *
-         * @throws IOException when it cannot be closed
-         */
-        void close() throws IOException;
-    }
-
-    /**
-     * Closes a lock, then the channel it was taken on even when the lock's close failed, since an
-     * open channel holds the lock until the process exits.
-     *
-     * @param lock closes the lock, or null for none
-     * @param channel closes the channel, or null for none
-     * @throws IOException the first failure
-     */
-    static void closed(final @Nullable Closing lock, final @Nullable Closing channel)
-            throws IOException {
-        @Nullable IOException failed = null;
-        if (lock != null) {
-            try {
-                lock.close();
-            } catch (final IOException refused) {
-                failed = refused;
-            }
-        }
-        if (channel != null) {
-            try {
-                channel.close();
-            } catch (final IOException refused) {
-                if (failed == null) {
-                    failed = refused;
-                } else {
-                    failed.addSuppressed(refused);
-                }
-            }
-        }
-        if (failed != null) {
-            throw failed;
         }
     }
 }

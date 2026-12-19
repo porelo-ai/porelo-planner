@@ -986,17 +986,6 @@ public interface PlanningStore {
     }
 
     /**
-     * Answers the figures of the stage that handed a result back, as they are saved with it.
-     *
-     * @param issue the issue's id
-     * @param result the stage's result
-     * @return its figures, or empty when none are known
-     */
-    default java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
-        return java.util.Optional.empty();
-    }
-
-    /**
      * Tells how the parts of an issue a stage's result writes over stand, so a person's words
      * written there later are told apart.
      *

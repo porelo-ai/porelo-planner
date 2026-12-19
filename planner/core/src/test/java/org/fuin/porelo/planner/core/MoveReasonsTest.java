@@ -22,8 +22,6 @@ class MoveReasonsTest {
 
     private static final List<String> CLOSED = List.of("Finished", "Rejected");
 
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
-
     private static final String WHY = "Built as the story asked.";
 
     /** ST1 waits for its test over PL1 and PL1.1, while PL2 is rejected and PL5 finished. */
@@ -52,7 +50,7 @@ class MoveReasonsTest {
         // Harm: the issues a story's move closes lose why, or one closed long before gets a
         // sentence about other work.
         final Moves.Planned planned =
-                Moves.check(READY, List.of(reason(story("ST1", "Finished"), WHY)), NO_RUNS);
+                Moves.check(READY, List.of(reason(story("ST1", "Finished"), WHY)));
         final Writes.Reason kept = new Writes.Reason("Finished", WHY);
         assertThat(planned.storyReasons())
                 .as("the story, whose shown state the move changes")
@@ -69,9 +67,7 @@ class MoveReasonsTest {
         // Harm: a rejection's why is kept on the story but lost on the issues it closed.
         final Moves.Planned planned =
                 Moves.check(
-                        READY,
-                        List.of(reason(story("ST2", "Rejected"), "Not wanted any more.")),
-                        NO_RUNS);
+                        READY, List.of(reason(story("ST2", "Rejected"), "Not wanted any more.")));
         assertThat(planned.issueReasons())
                 .as("each open issue the move closes")
                 .containsOnlyKeys("PL3", "PL4");
@@ -90,9 +86,7 @@ class MoveReasonsTest {
                         List.of(issue("PL8", "Backlog", null), issue("PL9", "Rejected", null)));
         final Moves.Planned planned =
                 Moves.check(
-                        board,
-                        List.of(reason(story("ST5", "Rejected"), "Not wanted any more.")),
-                        NO_RUNS);
+                        board, List.of(reason(story("ST5", "Rejected"), "Not wanted any more.")));
         assertThat(planned.storyReasons()).containsOnlyKeys("ST5");
         assertThat(planned.issueReasons())
                 .as("the issue the move carries; never PL9, rejected before")
@@ -106,8 +100,7 @@ class MoveReasonsTest {
         final Moves.Planned none =
                 Moves.check(
                         READY,
-                        List.of(reason(story("ST1", "Finished"), WHY), issue("PL1.1", "Finished")),
-                        NO_RUNS);
+                        List.of(reason(story("ST1", "Finished"), WHY), issue("PL1.1", "Finished")));
         assertThat(none.issueReasons())
                 .as("PL1.1 moved by itself without one")
                 .containsOnlyKeys("PL1");
@@ -116,8 +109,7 @@ class MoveReasonsTest {
                         READY,
                         List.of(
                                 reason(story("ST1", "Finished"), WHY),
-                                reason(issue("PL1.1", "Finished"), "Its own.")),
-                        NO_RUNS);
+                                reason(issue("PL1.1", "Finished"), "Its own.")));
         assertThat(own.issueReasons().get("PL1.1"))
                 .as("its own sentence")
                 .isEqualTo(new Writes.Reason("Finished", "Its own."));
@@ -127,11 +119,11 @@ class MoveReasonsTest {
     void aReasonIsTrimmedAndABlankOneIsNone() {
         // Harm: a stray space or an empty field written as a comment nobody meant.
         final Moves.Planned trimmed =
-                Moves.check(READY, List.of(reason(issue("PL4", "Finished"), "  Done.\t")), NO_RUNS);
+                Moves.check(READY, List.of(reason(issue("PL4", "Finished"), "  Done.\t")));
         assertThat(trimmed.issueReasons().get("PL4"))
                 .isEqualTo(new Writes.Reason("Finished", "Done."));
         final Moves.Planned blank =
-                Moves.check(READY, List.of(reason(issue("PL4", "Finished"), " \t ")), NO_RUNS);
+                Moves.check(READY, List.of(reason(issue("PL4", "Finished"), " \t ")));
         assertThat(blank.issueReasons()).as("a blank reason is none").isEmpty();
         assertThat(blank.issues()).as("and the move is saved as without one").hasSize(1);
     }
@@ -142,7 +134,7 @@ class MoveReasonsTest {
         // length of its encoding.
         final String wide = "\uD83D\uDE00".repeat(Moves.MOST_REASON);
         final Moves.Planned planned =
-                Moves.check(READY, List.of(reason(issue("PL4", "Finished"), wide)), NO_RUNS);
+                Moves.check(READY, List.of(reason(issue("PL4", "Finished"), wide)));
         assertThat(planned.issueReasons().get("PL4").text()).isEqualTo(wide);
         assertThat(refused(reason(issue("PL4", "Finished"), "a".repeat(Moves.MOST_REASON + 1))))
                 .as("281 characters")
@@ -195,7 +187,7 @@ class MoveReasonsTest {
     void aStoryShownInItsTargetAlreadyStillKeepsItsReasonSoAFailedCommentIsWrittenAgain() {
         // Harm: a save whose comment failed after the close can never write it.
         final Moves.Planned planned =
-                Moves.check(READY, List.of(reason(story("ST3", "Finished"), WHY)), NO_RUNS);
+                Moves.check(READY, List.of(reason(story("ST3", "Finished"), WHY)));
         assertThat(planned.issues()).as("no state changes").isEmpty();
         assertThat(planned.storyReasons()).containsOnlyKeys("ST3");
         assertThat(planned.issueReasons())
@@ -206,8 +198,7 @@ class MoveReasonsTest {
                 .containsOnlyKeys("PL6");
         assertThat(planned.none()).as("still saved, for the reason").isFalse();
         final Moves.Planned rejected =
-                Moves.check(
-                        READY, List.of(reason(story("ST4", "Rejected"), "Not wanted.")), NO_RUNS);
+                Moves.check(READY, List.of(reason(story("ST4", "Rejected"), "Not wanted.")));
         assertThat(rejected.storyReasons()).containsOnlyKeys("ST4");
         assertThat(rejected.issueReasons())
                 .as("its issue standing rejected keeps the reason, for a comment that failed")
@@ -218,28 +209,22 @@ class MoveReasonsTest {
     void theReasonIsNoPartOfThePreviewsDigestAndAPreviewRefusesABadOne() {
         // Harm: a reason typed after the preview makes the save refused as changed, or a bad one
         // passes the preview to be refused only on save.
-        final MovePreview without =
-                Moves.preview(READY, List.of(story("ST1", "Finished")), NO_RUNS);
+        final MovePreview without = Moves.preview(READY, List.of(story("ST1", "Finished")));
         final MovePreview with =
-                Moves.preview(READY, List.of(reason(story("ST1", "Finished"), WHY)), NO_RUNS);
+                Moves.preview(READY, List.of(reason(story("ST1", "Finished"), WHY)));
         assertThat(with.digest("https://example.org/a.git", null))
                 .isEqualTo(without.digest("https://example.org/a.git", null));
         final Moves.Refused refused =
                 catchThrowableOfType(
                         Moves.Refused.class,
-                        () ->
-                                Moves.preview(
-                                        READY,
-                                        List.of(reason(story("ST3", "Review"), WHY)),
-                                        NO_RUNS));
+                        () -> Moves.preview(READY, List.of(reason(story("ST3", "Review"), WHY))));
         assertThat(refused).as("the preview refuses it too").isNotNull();
         assertThat(refused.name()).isEqualTo("MoveNotAllowed");
     }
 
     private static String refused(final Moves.Move move) {
         final Moves.Refused refused =
-                catchThrowableOfType(
-                        Moves.Refused.class, () -> Moves.check(READY, List.of(move), NO_RUNS));
+                catchThrowableOfType(Moves.Refused.class, () -> Moves.check(READY, List.of(move)));
         assertThat(refused).as("refused: " + move).isNotNull();
         assertThat(refused.name()).isEqualTo("MoveNotAllowed");
         assertThat(refused.parameters()).containsEntry("item", move.id());

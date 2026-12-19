@@ -38,7 +38,7 @@ import org.slf4j.LoggerFactory;
  * project's tasks, and every minute while a window follows the project. Each read is one at a time
  * per project, off the request's thread; a read asked while one runs runs once more after it.
  */
-public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable {
+public final class PlaceWatch implements AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlaceWatch.class);
 
@@ -230,7 +230,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
                 INTERVAL);
     }
 
-    @Override
+    /** Reads a project every interval, as a window follows it. */
     public synchronized void followed(final String project) {
         final ScheduledExecutorService runs = scheduler;
         if (runs == null || closed || polls.containsKey(project)) {
@@ -246,7 +246,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         }
     }
 
-    @Override
+    /** Reads a project no longer, as no window follows it. */
     public synchronized void left(final String project) {
         final ScheduledFuture<?> poll = polls.remove(project);
         if (poll != null) {
@@ -254,7 +254,7 @@ public final class PlaceWatch implements ChangesRegistry.Follower, AutoCloseable
         }
     }
 
-    @Override
+    /** Reads a project now, as a task of it reported an event. */
     public void reported(final String project) {
         if (scheduler != null && !closed) {
             ask(project);

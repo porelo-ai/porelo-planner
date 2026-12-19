@@ -28,8 +28,6 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.RepositoryWarning;
-import org.fuin.porelo.planner.store.StageEntry;
-import org.fuin.porelo.planner.store.StageMetrics;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
@@ -82,7 +80,6 @@ public final class TrackerStore implements PlanningStore {
      * @param reader reads the project
      * @param probe tells whether it changed
      * @param refusals turns a failure into the store's refusal
-     * @param metrics gives a stage's numbers
      * @param storyStates derives a story's state
      * @param labels the repositories' labels, read right after the project's first board and at
      *     each reload
@@ -93,7 +90,6 @@ public final class TrackerStore implements PlanningStore {
             BoardReader reader,
             ChangeProbe probe,
             AccessRefusals refusals,
-            StageMetrics metrics,
             StoryStates storyStates,
             RepositoryLabels labels,
             LongSupplier nanos,
@@ -101,7 +97,7 @@ public final class TrackerStore implements PlanningStore {
             Duration within) {
 
         /**
-         * Parts that only read, knowing no change probe and no stage numbers.
+         * Parts that only read, knowing no change probe.
          *
          * @param reader reads the project
          * @param storyStates derives a story's state
@@ -112,7 +108,6 @@ public final class TrackerStore implements PlanningStore {
                     reader,
                     ChangeProbe.ALWAYS_CHANGED,
                     AccessRefusals.DEFAULT,
-                    StageMetrics.NONE,
                     storyStates,
                     RepositoryLabels.NONE,
                     System::nanoTime,
@@ -127,8 +122,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts probe(final ChangeProbe other) {
-            return new Parts(
-                    reader, other, refusals, metrics, storyStates, labels, nanos, turns, within);
+            return new Parts(reader, other, refusals, storyStates, labels, nanos, turns, within);
         }
 
         /**
@@ -138,19 +132,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts refusals(final AccessRefusals other) {
-            return new Parts(
-                    reader, probe, other, metrics, storyStates, labels, nanos, turns, within);
-        }
-
-        /**
-         * The same parts with another source of stage numbers.
-         *
-         * @param other the source
-         * @return the parts
-         */
-        public Parts metrics(final StageMetrics other) {
-            return new Parts(
-                    reader, probe, refusals, other, storyStates, labels, nanos, turns, within);
+            return new Parts(reader, probe, other, storyStates, labels, nanos, turns, within);
         }
 
         /**
@@ -160,8 +142,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts labels(final RepositoryLabels other) {
-            return new Parts(
-                    reader, probe, refusals, metrics, storyStates, other, nanos, turns, within);
+            return new Parts(reader, probe, refusals, storyStates, other, nanos, turns, within);
         }
 
         /**
@@ -171,8 +152,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts nanos(final LongSupplier other) {
-            return new Parts(
-                    reader, probe, refusals, metrics, storyStates, labels, other, turns, within);
+            return new Parts(reader, probe, refusals, storyStates, labels, other, turns, within);
         }
 
         /**
@@ -182,8 +162,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         Parts turns(final BoardTurns other) {
-            return new Parts(
-                    reader, probe, refusals, metrics, storyStates, labels, nanos, other, within);
+            return new Parts(reader, probe, refusals, storyStates, labels, nanos, other, within);
         }
 
         /**
@@ -193,8 +172,7 @@ public final class TrackerStore implements PlanningStore {
          * @return the parts
          */
         public Parts within(final Duration time) {
-            return new Parts(
-                    reader, probe, refusals, metrics, storyStates, labels, nanos, turns, time);
+            return new Parts(reader, probe, refusals, storyStates, labels, nanos, turns, time);
         }
     }
 
@@ -2250,11 +2228,6 @@ public final class TrackerStore implements PlanningStore {
             final List<Command> written,
             final Map<String, CommandOutcome.Created> created) {
         return CallerRecord.texts(caller, from, written, created);
-    }
-
-    @Override
-    public java.util.Optional<StageEntry> stage(final String issue, final StageResult result) {
-        return parts.metrics().stage(issue, result);
     }
 
     @Override

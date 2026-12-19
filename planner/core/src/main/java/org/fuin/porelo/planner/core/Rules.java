@@ -135,9 +135,9 @@ public final class Rules {
 
     /** Checks moves, including live parent and story-completion checks, without saving them. */
     public static Moves.Planned moves(
-            final Dependencies dependencies, final List<Moves.Move> moves, final Moves.Runs runs) {
+            final Dependencies dependencies, final List<Moves.Move> moves) {
         moves.forEach(move -> single(dependencies.board(), move.id()));
-        return Moves.check(dependencies.board(), moves, runs);
+        return Moves.check(dependencies.board(), moves);
     }
 
     /**

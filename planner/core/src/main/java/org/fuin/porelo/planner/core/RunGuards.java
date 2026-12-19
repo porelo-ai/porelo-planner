@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -32,32 +33,32 @@ final class RunGuards {
         return BoardIndex.of(board).withSubIssues(issue);
     }
 
-    /**
-     * The runs whose started tasks own what a batch touches, as {@link #refuseOwned} reads them.
-     */
-    static MovePreview.Running owners(final Snapshot snapshot) {
-        return (issues, stories) -> {
-            final List<MovePreview.Owned> owned = new ArrayList<>();
-            for (final Run run : snapshot.runs().values()) {
-                final List<String> active =
-                        run.offers().stream()
-                                .filter(o -> o.status().equals("STARTED"))
-                                .map(o -> String.valueOf(o.task()))
-                                .toList();
-                if (!active.isEmpty() && owns(run, issues, stories)) {
-                    owned.add(
-                            new MovePreview.Owned(
-                                    run.story(),
-                                    run.id(),
-                                    active,
-                                    run.offers().stream()
-                                            .filter(o -> o.status().equals("OFFERED"))
-                                            .map(Offer::id)
-                                            .toList()));
-                }
+    /** A run with tasks at work over items a batch touches, and its offers not yet started. */
+    private record Owned(String story, String run, List<String> tasks, List<String> offers) {}
+
+    /** The runs whose started tasks own what a batch touches, each once. */
+    private static List<Owned> owners(
+            final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
+        final List<Owned> owned = new ArrayList<>();
+        for (final Run run : snapshot.runs().values()) {
+            final List<String> active =
+                    run.offers().stream()
+                            .filter(o -> o.status().equals("STARTED"))
+                            .map(o -> String.valueOf(o.task()))
+                            .toList();
+            if (!active.isEmpty() && owns(run, issues, stories)) {
+                owned.add(
+                        new Owned(
+                                run.story(),
+                                run.id(),
+                                active,
+                                run.offers().stream()
+                                        .filter(o -> o.status().equals("OFFERED"))
+                                        .map(Offer::id)
+                                        .toList()));
             }
-            return owned;
-        };
+        }
+        return owned;
     }
 
     /**
@@ -71,10 +72,8 @@ final class RunGuards {
      */
     static List<RunOverMoves> over(
             final Snapshot snapshot, final Board board, final List<Moves.Move> moves) {
-        Moves.check(board, moves, held(snapshot));
-        return owners(snapshot)
-                .over(Moves.touched(board, moves), Moves.stories(board, moves))
-                .stream()
+        Moves.check(board, moves);
+        return owners(snapshot, Moves.touched(board, moves), Moves.stories(board, moves)).stream()
                 .map(
                         owned ->
                                 new RunOverMoves(
@@ -90,12 +89,12 @@ final class RunGuards {
     /**
      * The runs of the record that work an issue now: a run of a story holding it, or one whose
      * offer names it, with a task offered or started. A run whose tasks all ended or stopped holds
-     * nothing, so its story's issues can be moved by hand again.
+     * nothing.
      *
      * @param snapshot the work record
-     * @return the runs that hold an issue now
+     * @return whether a run holds an issue, given its id and the stories that hold it
      */
-    static Moves.Runs held(final Snapshot snapshot) {
+    static BiPredicate<String, Set<String>> held(final Snapshot snapshot) {
         return (issue, stories) ->
                 snapshot.runs().values().stream()
                         .anyMatch(
@@ -209,18 +208,6 @@ final class RunGuards {
             }
         }
         return null;
-    }
-
-    /** Refuses a change of a story or an issue that a run with a started task owns. */
-    static void refuseOwned(
-            final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
-        refuseInFlight(snapshot, issues, stories);
-        for (final Run run : snapshot.runs().values()) {
-            if (run.offers().stream().anyMatch(o -> o.status().equals("STARTED"))
-                    && owns(run, issues, stories)) {
-                throw WorkRefusal.workRunning(run.story());
-            }
-        }
     }
 
     /** Whether a person works the issue; an issue the board lacks is not theirs. */

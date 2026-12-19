@@ -4,7 +4,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.List;
 import java.util.Set;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.Basis;
@@ -15,24 +14,19 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The window's moves of stories and issues: previewed, judged against what the person saw, and
- * saved as any other save is. It only reads the runs, as they were last written, for the rules that
- * name them, and takes no lock of the work record; what a run does about a move is the run's, once
- * the save ended.
+ * saved as any other save is, by the board and its rules alone.
  */
 public final class MoveSaves {
 
     private final PlanningStore store;
-    private final Supplier<Moves.Runs> runs;
 
     /**
-     * Supplies the store and the runs.
+     * Supplies the store.
      *
      * @param store the planning store
-     * @param runs reads the runs that hold an issue, from the record as it was last written
      */
-    MoveSaves(final PlanningStore store, final Supplier<Moves.Runs> runs) {
+    MoveSaves(final PlanningStore store) {
         this.store = store;
-        this.runs = runs;
     }
 
     /**
@@ -44,18 +38,17 @@ public final class MoveSaves {
      * @throws Moves.Refused when the save would refuse the batch itself
      */
     public MovePreview preview(final List<Moves.Move> moves, final LaidBoard laid) {
-        return Moves.preview(laid.apply(store.board()), moves, runs.get());
+        return Moves.preview(laid.apply(store.board()), moves);
     }
 
     /**
      * A batch found to be the one the person confirmed.
      *
      * @param board the board it was judged on
-     * @param runs the runs it was judged beside
      * @param preview its preview as it stands now
      * @param none whether it changes nothing
      */
-    record Judged(Board board, Moves.Runs runs, MovePreview preview, boolean none) {}
+    record Judged(Board board, MovePreview preview, boolean none) {}
 
     /**
      * Judges a batch whose preview the person confirmed: computed again, its digest must be the one
@@ -81,20 +74,18 @@ public final class MoveSaves {
             final @Nullable String branch,
             final LaidBoard laid) {
         final Board board = laid.apply(store.board());
-        final Moves.Runs held = runs.get();
-        final MovePreview preview = Moves.preview(board, moves, held);
+        final MovePreview preview = Moves.preview(board, moves);
         Edits.unchanged(board, basis, preview.targets().keySet());
         if (!MessageDigest.isEqual(
                 preview.digest(repository, branch, laid).getBytes(StandardCharsets.UTF_8),
                 digest.getBytes(StandardCharsets.UTF_8))) {
             throw WorkRefusal.previewChanged();
         }
-        return new Judged(board, held, preview, Moves.check(board, moves, held).none());
+        return new Judged(board, preview, Moves.check(board, moves).none());
     }
 
     /**
-     * Saves only the batch whose preview the person confirmed, judged as {@link #judge} does. A
-     * task at work on an item neither refuses it nor is stopped by it.
+     * Saves only the batch whose preview the person confirmed, judged as {@link #judge} does.
      *
      * @param moves the moves, in the order sent
      * @param basis the versions the person saw, the preview's targets among them
@@ -102,9 +93,9 @@ public final class MoveSaves {
      * @param repository the project's own repository, which the digest covers
      * @param branch its branch, or null
      * @param laid lays the saves still to be written on the board
-     * @param unchanged the answer to a batch that changes nothing, given the board and the runs it
-     *     was judged on; it never reaches the store
-     * @param save the save, given the runs the batch was judged beside
+     * @param unchanged the answer to a batch that changes nothing, given the board it was judged
+     *     on; it never reaches the store
+     * @param save the save
      * @param <T> what the save answers
      * @return what the save answered
      */
@@ -115,12 +106,10 @@ public final class MoveSaves {
             final String repository,
             final @Nullable String branch,
             final LaidBoard laid,
-            final BiFunction<Board, Moves.Runs, T> unchanged,
-            final Function<Moves.Runs, T> save) {
+            final Function<Board, T> unchanged,
+            final Supplier<T> save) {
         final Judged judged = judge(moves, basis, digest, repository, branch, laid);
-        return judged.none()
-                ? unchanged.apply(judged.board(), judged.runs())
-                : save.apply(judged.runs());
+        return judged.none() ? unchanged.apply(judged.board()) : save.get();
     }
 
     /**

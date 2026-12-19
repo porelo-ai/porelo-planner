@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 class StoreConfigurationTest {
 
     private final Projects projects =
-            StoreConfiguration.fromGit(StoreConfiguration.gitProjects(Map.of()));
+            TestProjects.fromGit(StoreConfiguration.gitProjects(Map.of()));
 
     @Test
     void aStartReadsTheWholeBoardOnceAndKeepsNothingOfItOnDisk(@TempDir final Path state)
@@ -60,6 +60,7 @@ class StoreConfigurationTest {
                                 name.equals(CommandOutbox.FILE)
                                         || name.equals("keys-gone.json")
                                         || name.equals("work.json")
+                                        || name.equals(ProjectFiles.LOCK)
                                         || name.equals("work.lock"),
                         "the outbox, its saves' keys or the work record");
     }
@@ -113,6 +114,7 @@ class StoreConfigurationTest {
                                 name.equals(CommandOutbox.FILE)
                                         || name.equals("keys-gone.json")
                                         || name.equals("work.json")
+                                        || name.equals(ProjectFiles.LOCK)
                                         || name.equals("work.lock"),
                         "the outbox, its saves' keys or the work record");
         for (final Path file : kept) {

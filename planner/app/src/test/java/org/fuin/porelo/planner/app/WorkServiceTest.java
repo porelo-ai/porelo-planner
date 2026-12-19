@@ -28,7 +28,6 @@ import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -66,7 +65,7 @@ class WorkServiceTest {
     @BeforeEach
     void serve() {
         store = new Store();
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work), workRecords);
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work), workRecords);
         projects.put("project", "https://example.org/store.git", null);
         final var scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.execute(
@@ -80,20 +79,8 @@ class WorkServiceTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
-        changes.addFollower(
-                new ChangesRegistry.Follower() {
-                    @Override
-                    public void followed(final String project) {}
-
-                    @Override
-                    public void left(final String project) {}
-
-                    @Override
-                    public void reported(final String project) {
-                        reports.incrementAndGet();
-                    }
-                });
+        changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
+        projects.onTaskReported(project -> reports.incrementAndGet());
         service = new WorkService(projects, changes);
     }
 
@@ -160,6 +147,14 @@ class WorkServiceTest {
         return frame.orElseThrow();
     }
 
+    /**
+     * The runs as a follower reads them once it was told that something changed beside the board.
+     */
+    private Map<String, Run> toldRuns(final Changes.Subscription window) throws Exception {
+        assertThat(window.nextTold(Duration.ZERO).told()).as("the change is told").isTrue();
+        return projects.work("project").snapshot().runs();
+    }
+
     @Test
     void aStartRecordsItsOffersAndAnnouncesWithoutWritingTheBoard() throws Exception {
         // Harm: the window starts an offer that is absent from the record or other windows.
@@ -170,7 +165,7 @@ class WorkServiceTest {
                     .extracting(Offer::id)
                     .containsExactly(offer);
             assertThat(store.saves).as("an offer changes no planning state").isEqualTo(1);
-            assertThat(((Snapshot) announced(window).work()).runs())
+            assertThat(toldRuns(window))
                     .as("the offered run reaches the window")
                     .containsKey("ST1");
         }
@@ -382,7 +377,7 @@ class WorkServiceTest {
         try (var window = changes.subscribe("project")) {
             service.stopStoryWork(
                     "project", "ST1", new ShownRun(run.id(), null, null), given -> Set.of());
-            assertThat(((Snapshot) announced(window).work()).runs().get("ST1").stopped())
+            assertThat(toldRuns(window).get("ST1").stopped())
                     .as("the stop reaches other windows even at the same board revision")
                     .isTrue();
         }
@@ -1247,7 +1242,7 @@ class WorkServiceTest {
         changes.close();
         projects.forgetAll();
         final AnalysisStore stages = new AnalysisStore();
-        projects = new Projects(Openers.ruled(() -> stages, () -> stages.work));
+        projects = TestProjects.of(Openers.ruled(() -> stages, () -> stages.work));
         projects.put("project", "https://example.org/store.git", null);
         final var scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.execute(
@@ -1261,7 +1256,7 @@ class WorkServiceTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
+        changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
         service = new WorkService(projects, changes);
         return stages;
     }

@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Writes;
 
@@ -59,7 +58,7 @@ public final class MockHeldSaves {
 
     private static final Instant FIRST = Instant.parse("2026-11-26T09:00:00Z");
 
-    private final Projects projects;
+    private final TrackerProjects projects;
 
     /** Each project's held saves, by id. */
     private final Map<String, Set<String>> held = new ConcurrentHashMap<>();
@@ -70,7 +69,7 @@ public final class MockHeldSaves {
      * @param projects the projects given; one retired, as a reset of the mock board retires every
      *     project, keeps no held save
      */
-    public MockHeldSaves(final Projects projects) {
+    public MockHeldSaves(final TrackerProjects projects) {
         this.projects = projects;
         projects.onRetired(held::remove);
     }
@@ -144,11 +143,6 @@ public final class MockHeldSaves {
                 taken(project, group);
             }
 
-            @Override
-            public OwnerResave runs() {
-                return HeldSaves.NO_RUNS;
-            }
-
             /** The mock's lost answer stays looked up, so a window can show it. */
             @Override
             public java.util.Optional<Map<String, org.fuin.porelo.planner.store.Sought>> looks(
@@ -201,7 +195,7 @@ public final class MockHeldSaves {
     }
 
     private CommandOutbox.Group group(final String project, final String id) {
-        final Projects.Given given = projects.given(project);
+        final BoardProjects.Given given = projects.given(project);
         final String branch = given.branch();
         final CommandOutbox.Source source =
                 new CommandOutbox.Source(given.repository(), branch == null ? "" : branch);

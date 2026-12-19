@@ -211,8 +211,8 @@ public class PoreloConfiguration {
                         factors.polling(
                                 StoreConfiguration.positive("planner.poll-interval", pollInterval)),
                         () -> recordsRead(watch, mode));
-        // Every save that can add offers is announced, a task's event and a freed issue too.
-        changes.onAnnounced(starter::changed);
+        // Every save that can add offers is taken by the runs first, a task's event too.
+        projects.onReacted(starter::changed);
         work.handingOver(starter);
         work.takingNoModel(new PoreloAgents(calls)::takingNoModelOrNone);
         return starter;

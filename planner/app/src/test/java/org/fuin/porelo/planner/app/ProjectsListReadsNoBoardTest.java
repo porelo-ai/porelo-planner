@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.app.answers.ProjectRow;
-import org.fuin.porelo.planner.core.OwnerResave;
 import org.fuin.porelo.planner.core.porelo.FakePoreloProjects;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
@@ -26,7 +25,7 @@ class ProjectsListReadsNoBoardTest {
     private final AtomicInteger boardReads = new AtomicInteger();
 
     private final Projects projects =
-            new Projects(
+            TestProjects.of(
                     (project, repository, branch) ->
                             new PlanningStore() {
                                 @Override
@@ -49,7 +48,9 @@ class ProjectsListReadsNoBoardTest {
 
     private final ChangesRegistry changes =
             new ChangesRegistry(
-                    projects, Duration.ofHours(1), Executors.newSingleThreadScheduledExecutor());
+                    projects.tracker(),
+                    Duration.ofHours(1),
+                    Executors.newSingleThreadScheduledExecutor());
 
     private final PlannedProjects planned =
             new PlannedProjects(projects, changes, Duration.ofMillis(20), Duration.ofSeconds(1));
@@ -63,7 +64,11 @@ class ProjectsListReadsNoBoardTest {
 
     private final ProjectsController controller =
             new ProjectsController(
-                    rule, planned, new WorkService(projects, changes), projects::held, null);
+                    rule,
+                    planned,
+                    new WorkService(projects, changes),
+                    projects.tracker()::held,
+                    null);
 
     @AfterEach
     void close() {
@@ -183,11 +188,6 @@ class ProjectsListReadsNoBoardTest {
             @Override
             public void drop(final String group) {
                 throw new IllegalStateException(group);
-            }
-
-            @Override
-            public OwnerResave runs() {
-                return HeldSaves.NO_RUNS;
             }
         };
     }

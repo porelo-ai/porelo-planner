@@ -24,6 +24,12 @@ abstract interface class BoardWork {
   /// A start of [story] this window handed on, which the planner does not report yet, goes no further.
   void stopping(String story);
 
+  /// The story whose run saves the held save [save] again when the person asks; null where none does.
+  String? storyResaving(String save);
+
+  /// Has the run of [story] save the held save [save] again.
+  Future<void> resave(String story, String save);
+
   /// The board goes to another source, whose stories this does not work.
   void leave();
 }
@@ -87,6 +93,12 @@ class NoBoardWork implements BoardWork {
 
   @override
   void stopping(String story) {}
+
+  @override
+  String? storyResaving(String save) => null;
+
+  @override
+  Future<void> resave(String story, String save) async {}
 
   @override
   void leave() {}

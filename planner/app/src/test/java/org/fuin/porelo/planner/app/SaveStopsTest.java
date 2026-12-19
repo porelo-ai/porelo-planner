@@ -548,6 +548,9 @@ class SaveStopsTest {
                                                 }
                                             });
             assertThat(failed).as("it could not be settled at first").isTrue();
+            // The planner tries again after a pause by itself, which these projects leave to a
+            // tell.
+            rig.projects.savesEnded(WritePathRig.PROJECT);
             final long until = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
             while (rig.work().work(WritePathRig.story(STORY)) == null
                     && System.nanoTime() - until < 0) {

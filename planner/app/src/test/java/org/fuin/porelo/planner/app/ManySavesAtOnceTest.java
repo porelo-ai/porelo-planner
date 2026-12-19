@@ -556,7 +556,7 @@ class ManySavesAtOnceTest {
         assertThat(rig.send("GET", "/saves", List.of(), "").getContentAsString())
                 .as("the saves held for a person")
                 .isEqualTo("{\"saves\":[]}");
-        assertThat(rig.projects.held(StandInBoard.PROJECT).groups())
+        assertThat(rig.projects.tracker().held(StandInBoard.PROJECT).groups())
                 .as("the saves left in the outbox")
                 .isEmpty();
     }

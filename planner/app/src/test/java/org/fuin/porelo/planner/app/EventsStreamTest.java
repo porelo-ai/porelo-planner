@@ -323,15 +323,15 @@ class EventsStreamTest {
                                 issue("AA1", "Ready"),
                                 issue("AC1", "Ready")));
         final PlanningStore store = store(new AtomicReference<>(board));
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry registry =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             projects.put("alpha", "source", null);
             final var listed =
-                    new BoardController(projects, registry)
+                    new BoardController(projects.tracker(), registry)
                             .issues(
                                     "alpha",
                                     "none",
@@ -498,21 +498,21 @@ class EventsStreamTest {
                         return Optional.ofNullable(progress.get());
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(
-                                    new BoardController(projects, changes),
+                                    new BoardController(projects.tracker(), changes),
                                     new EventsController(
                                             projects,
                                             changes,
                                             Duration.ofHours(1),
                                             new TaskHelds()))
-                            .setControllerAdvice(new Problems(projects))
+                            .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);
             final MockHttpServletResponse events =
@@ -559,10 +559,10 @@ class EventsStreamTest {
                 new AtomicReference<>(oneIssue("r1", "Ready"));
         final AtomicInteger reads = new AtomicInteger();
         final PlanningStore store = reloading(current, reads, null);
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc = streams(projects, changes, Duration.ofSeconds(1));
@@ -598,10 +598,10 @@ class EventsStreamTest {
                 new AtomicReference<>(oneIssue("r1", "Ready"));
         final AtomicInteger reads = new AtomicInteger();
         final PlanningStore store = reloading(current, reads, oneIssue("r2", "Review"));
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc = streams(projects, changes, Duration.ofSeconds(1));
@@ -621,16 +621,15 @@ class EventsStreamTest {
         }
     }
 
-    /** The board's event carries no work rule, so an edit of them is told by the workflow. */
     @Test
-    void workRulesEditedAloneReachTheWindowAsAChangeNamingTheWorkflowAgain() throws Exception {
-        // Harm: the window reads the work rules only when a board's event names the workflow, so
-        // an edit of them alone leaves it starting work by the rules from before.
+    void workRulesEditedAloneReachTheWindowByTheWorkAndLeaveTheBoardAlone() throws Exception {
+        // Harm: an edit of the work rules leaves the window starting work by the rules from
+        // before, or makes the tracker tell a board in which nothing changed.
         final AtomicReference<org.fuin.porelo.planner.store.Board> current =
                 new AtomicReference<>(oneIssue("r1", "Ready"));
         final AtomicReference<Work> rules = new AtomicReference<>(new Work(Map.of(), List.of()));
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         Openers.ruled(
                                 () ->
                                         new PlanningStore() {
@@ -649,7 +648,7 @@ class EventsStreamTest {
                                 rules::get));
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofMillis(300),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc = streams(projects, changes, Duration.ofMillis(500));
@@ -658,13 +657,71 @@ class EventsStreamTest {
             within(() -> boards(events) >= 1, "the first board", events);
 
             rules.set(new Work(Map.of(), List.of("a rule at fault")));
-            within(() -> boards(events) >= 2, "the edit of the rules", events);
+            within(() -> works(events).size() >= 2, "the edit of the rules", events);
 
-            final String told = content(events);
-            assertThat(told.substring(told.indexOf("event:change")))
-                    .as("the same revision with its states and phases named again, no rule told")
-                    .contains("id:r1\n", "\"states\":[", "\"phases\":[")
-                    .doesNotContain("\"work\":", "a rule at fault");
+            final List<JsonNode> works = works(events);
+            assertThat(works.get(0).path("rules").asString()).as("their digest").hasSize(64);
+            assertThat(works.get(1).path("rules").asString())
+                    .as("another digest")
+                    .hasSize(64)
+                    .isNotEqualTo(works.get(0).path("rules").asString());
+            assertThat(works.get(1).path("revision").asString()).isEqualTo("r1");
+            assertThat(works.get(1).path("frame").asLong()).isEqualTo(1);
+            assertThat(content(events))
+                    .as("no board told, and no rule's words")
+                    .doesNotContain("event:change", "a rule at fault");
+        }
+    }
+
+    @Test
+    void aBoardIsToldThoughTheRunsCannotBeReadAndItsRevisionIsFollowedByTheirWork()
+            throws Exception {
+        // Harm: work rules or a work record that cannot be read end the tracker's stream, or leave
+        // a window waiting for the work of the board it already holds.
+        final AtomicReference<org.fuin.porelo.planner.store.Board> current =
+                new AtomicReference<>(oneIssue("r1", "Ready"));
+        final java.util.concurrent.atomic.AtomicBoolean broken =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        try (WorkRecord records = new WorkRecord(Map.of(), true)) {
+            final Projects projects =
+                    TestProjects.of(
+                            Openers.ruled(
+                                    () -> store(current),
+                                    () -> {
+                                        if (broken.get()) {
+                                            throw new IllegalStateException("no rules");
+                                        }
+                                        return new Work(Map.of(), List.of());
+                                    }),
+                            records);
+            try (ChangesRegistry changes =
+                    new ChangesRegistry(
+                            projects.tracker(),
+                            Duration.ofHours(1),
+                            Executors.newSingleThreadScheduledExecutor())) {
+                final MockMvc mvc = streams(projects, changes, Duration.ofMillis(500));
+                final MockHttpServletResponse events =
+                        mvc.perform(get("/projects/alpha/events")).andReturn().getResponse();
+                within(() -> works(events).size() == 1, "the first work", events);
+
+                broken.set(true);
+                current.set(oneIssue("r2", "Review"));
+                changes.saved("alpha");
+                within(() -> works(events).size() >= 2, "the work without its rules", events);
+                broken.set(false);
+                records.close();
+                current.set(oneIssue("r3", "Done"));
+                changes.saved("alpha");
+                within(() -> works(events).size() >= 3, "the work without its record", events);
+
+                assertThat(lastRevision(events)).as("the board went on").isEqualTo("r3");
+                final List<JsonNode> works = works(events);
+                assertThat(works.stream().map(work -> work.path("revision").asString()))
+                        .as("each board's revision named by the work after it")
+                        .containsExactly("r1", "r2", "r3");
+                assertThat(works.get(2).path("unavailable").asString()).isNotEmpty();
+                assertThat(works.get(2).has("stories")).as("no run told as none").isFalse();
+            }
         }
     }
 
@@ -697,10 +754,10 @@ class EventsStreamTest {
                         return board();
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         try (ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofMillis(300),
                         Executors.newSingleThreadScheduledExecutor())) {
             final MockMvc mvc = streams(projects, changes, Duration.ofMillis(500));
@@ -762,9 +819,9 @@ class EventsStreamTest {
             final Projects projects, final ChangesRegistry changes, final Duration keepAlive) {
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 new EventsController(projects, changes, keepAlive, new TaskHelds()))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
         return mvc;
@@ -1076,12 +1133,11 @@ class EventsStreamTest {
 
         static Followed of(final FixtureProject project) {
             final Projects projects =
-                    StoreConfiguration.fromGit(
-                            StoreConfiguration.gitProjects(project.environment()));
+                    TestProjects.fromGit(StoreConfiguration.gitProjects(project.environment()));
             return new Followed(
                     projects,
                     new ChangesRegistry(
-                            projects,
+                            projects.tracker(),
                             Duration.ofHours(1),
                             Executors.newSingleThreadScheduledExecutor()));
         }
@@ -1097,13 +1153,24 @@ class EventsStreamTest {
             throws Exception {
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects.tracker(), changes),
                                 new EventsController(
                                         projects, changes, Duration.ofSeconds(2), new TaskHelds()))
-                        .setControllerAdvice(new Problems(projects))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", project.source());
         return mvc;
+    }
+
+    /** The data of each event work, in order. */
+    private static List<JsonNode> works(final MockHttpServletResponse events) {
+        final List<JsonNode> works = new ArrayList<>();
+        for (final String event : content(events).split("\n\n")) {
+            if (event.contains("event:work\n") && event.contains("data:")) {
+                works.add(JSON.readTree(event.substring(event.indexOf("data:") + 5)));
+            }
+        }
+        return works;
     }
 
     private static int boards(final MockHttpServletResponse events) {

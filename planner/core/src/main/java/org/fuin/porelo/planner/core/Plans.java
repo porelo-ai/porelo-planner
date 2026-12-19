@@ -82,8 +82,8 @@ public final class Plans {
     /** A save a story's state follows. */
     private record Follows(Maker maker, String save) {}
 
-    /** The writes of calls that may save, open now. */
-    private int writes;
+    /** The writes of calls that may save, open now across the project's plans. */
+    private final java.util.concurrent.atomic.AtomicInteger writes;
 
     /** Whether a read ended while a save was under way and waits to be told. */
     private boolean deferred;
@@ -108,6 +108,7 @@ public final class Plans {
      * @param clock the time source
      * @param board reads the board the store holds
      * @param ended reads the project's ended saves
+     * @param writes counts the writes of calls that may save, open now across the project's plans
      */
     Plans(
             final String id,
@@ -115,8 +116,10 @@ public final class Plans {
             final PlanSetup setup,
             final Clock clock,
             final Supplier<Board> board,
-            final Supplier<EndedSaves> ended) {
+            final Supplier<EndedSaves> ended,
+            final java.util.concurrent.atomic.AtomicInteger writes) {
         this.id = id;
+        this.writes = writes;
         this.ended = ended;
         this.record = record;
         this.board = board;
@@ -958,24 +961,31 @@ public final class Plans {
     /**
      * Opens a write of a call that may save: a read of the tracker that ends while one is open is
      * told only once it closes, so a save whose note comes after the read is never taken for the
-     * tracker's own.
+     * tracker's own. It waits for nothing.
      *
      * @return closes the write; called once
      */
     public Runnable writing() {
-        synchronized (noting) {
-            writes++;
-        }
-        final boolean[] closed = new boolean[1];
+        return writing(writes, this::flush);
+    }
+
+    /**
+     * Counts a write as open.
+     *
+     * @param writes counts the writes open now
+     * @param closed run once it is open no more
+     * @return closes the write; a second call does nothing
+     */
+    static Runnable writing(
+            final java.util.concurrent.atomic.AtomicInteger writes, final Runnable closed) {
+        writes.incrementAndGet();
+        final java.util.concurrent.atomic.AtomicBoolean open =
+                new java.util.concurrent.atomic.AtomicBoolean(true);
         return () -> {
-            synchronized (noting) {
-                if (closed[0]) {
-                    return;
-                }
-                closed[0] = true;
-                writes--;
+            if (open.compareAndSet(true, false)) {
+                writes.decrementAndGet();
+                closed.run();
             }
-            flush();
         };
     }
 
@@ -994,9 +1004,9 @@ public final class Plans {
     }
 
     /** Tells a read that waited for a save, once no save of the planner is under way. */
-    private void flush() {
+    void flush() {
         synchronized (noting) {
-            if (!deferred || writes > 0 || saving()) {
+            if (!deferred || writes.get() > 0 || saving()) {
                 return;
             }
             deferred = false;
@@ -1019,7 +1029,7 @@ public final class Plans {
                     return;
                 }
                 synchronized (noting) {
-                    if (writes > 0 || saving()) {
+                    if (writes.get() > 0 || saving()) {
                         deferred = true;
                         return;
                     }

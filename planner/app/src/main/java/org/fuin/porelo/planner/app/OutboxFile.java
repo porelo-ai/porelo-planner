@@ -801,14 +801,28 @@ final class OutboxFile {
      * never written, since every save in the file would be lost with it.
      */
     void write(final Document document, final int most, final Runnable moved) {
+        write(document, most, moved, false);
+    }
+
+    /**
+     * Writes the file as {@link #write(Document, int, Runnable)} does for a call whose refusal
+     * leaves nothing written and nothing queued: a failure before the new file is in place says so.
+     */
+    void writeCall(final Document document, final int most, final Runnable moved) {
+        write(document, most, moved, true);
+    }
+
+    private void write(
+            final Document document, final int most, final Runnable moved, final boolean unsaved) {
         try {
             checked(document);
         } catch (final RuntimeException invalid) {
-            throw unavailable("The outbox was not changed, as the change fails its check", invalid);
+            throw unavailable(
+                    "The outbox was not changed, as the change fails its check", invalid, unsaved);
         }
         final byte[] bytes = bytes(document);
         if (bytes.length > most) {
-            throw unavailable("The outbox has no room for this change.");
+            throw unavailable("The outbox has no room for this change.", unsaved);
         }
         try {
             durable.write(file, bytes, moved);
@@ -816,9 +830,10 @@ final class OutboxFile {
             throw unavailable(
                     "The outbox was changed, but its directory could not be synced, so the change"
                             + " may stand",
-                    unsynced);
+                    unsynced,
+                    false);
         } catch (final IOException failed) {
-            throw unavailable("The outbox cannot be written", failed);
+            throw unavailable("The outbox cannot be written", failed, unsaved);
         }
     }
 
@@ -826,22 +841,40 @@ final class OutboxFile {
         return StateJson.MAPPER.writeValueAsString(document).getBytes(StandardCharsets.UTF_8);
     }
 
+    /** A refusal of a call before anything of it is written. */
     WorkRefusal unavailable(final String why) {
+        return unavailable(why, true);
+    }
+
+    /**
+     * A refusal that says whether anything of the call may stand or still be written.
+     *
+     * @param why why
+     * @param nothingSaved false for a change of a group already queued
+     * @return the refusal
+     */
+    WorkRefusal unavailable(final String why, final boolean nothingSaved) {
         final String reason = paths.relative(why);
         LOG.warn(
                 "The outbox of project {} is unavailable: {}",
                 LogText.of(project),
                 LogText.of(reason));
-        return WorkRefusal.recordUnavailable(project, reason);
+        return WorkRefusal.savesUnavailable(project, reason, nothingSaved);
     }
 
     WorkRefusal unavailable(final String step, final Exception failed) {
+        return unavailable(step, failed, true);
+    }
+
+    private WorkRefusal unavailable(
+            final String step, final Exception failed, final boolean nothingSaved) {
         final String words = failed.getMessage();
         return unavailable(
                 step
                         + ": "
                         + (words == null || words.isBlank()
                                 ? failed.getClass().getSimpleName()
-                                : words));
+                                : words),
+                nothingSaved);
     }
 }

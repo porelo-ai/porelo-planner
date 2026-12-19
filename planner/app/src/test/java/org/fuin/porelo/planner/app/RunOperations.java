@@ -17,7 +17,8 @@ final class RunOperations {
             final CommandQueues queues,
             final RunStops stops) {
         return new StoryWorkController(
-                BoardService.of(projects, changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
+                BoardService.of(
+                        projects.tracker(), changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
                 new WorkService(projects, changes, ReportReading.idle(), new TaskHelds(), stops));
     }
 }

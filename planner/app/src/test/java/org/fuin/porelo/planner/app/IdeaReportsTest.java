@@ -81,7 +81,7 @@ class IdeaReportsTest {
                         return new NewIdea.Added("ST" + added.size(), List.of("CD3"), current);
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         work = projects.work("alpha");
         work.discussed(OFFER);

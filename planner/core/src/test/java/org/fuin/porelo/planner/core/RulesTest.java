@@ -274,8 +274,7 @@ class RulesTest {
                         () ->
                                 Rules.moves(
                                         live(current),
-                                        List.of(new Moves.Move(false, "AB1", "Finished")),
-                                        (issue, stories) -> false))
+                                        List.of(new Moves.Move(false, "AB1", "Finished"))))
                 .as("a parent cannot close while its child remains open")
                 .isInstanceOf(Moves.Refused.class)
                 .hasMessageContaining("AB1.1");
@@ -283,8 +282,7 @@ class RulesTest {
                         () ->
                                 Rules.moves(
                                         live(current),
-                                        List.of(new Moves.Move(true, "ST1", "Finished")),
-                                        (issue, stories) -> false))
+                                        List.of(new Moves.Move(true, "ST1", "Finished"))))
                 .as("a story cannot complete over unfinished issues")
                 .isInstanceOf(Moves.Refused.class)
                 .hasMessageContaining("AB1:Idea");
@@ -406,8 +404,7 @@ class RulesTest {
                         () ->
                                 Rules.moves(
                                         current,
-                                        List.of(new Moves.Move(false, "sample#1", "Building")),
-                                        (id, stories) -> false))
+                                        List.of(new Moves.Move(false, "sample#1", "Building"))))
                 .as("a move")
                 .isInstanceOf(StoreException.NotSavable.class)
                 .hasMessageContaining("both a story and an issue");

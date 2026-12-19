@@ -8,7 +8,7 @@ import org.fuin.porelo.planner.store.Board;
  * the event stands kept with its refusal under Needs you, the run not halted, and its save is named
  * by the id of the command group the refusal kept.
  */
-public interface RefusedEventResave extends OwnerResave {
+public interface RefusedEventResave {
 
     /**
      * Tells whether a story's run keeps an event the store refused before writing, under the group
@@ -17,7 +17,6 @@ public interface RefusedEventResave extends OwnerResave {
      * @param group the id of the refused save's command group
      * @return true when the event can be saved again
      */
-    @Override
     boolean resavable(String group);
 
     /**
@@ -33,7 +32,6 @@ public interface RefusedEventResave extends OwnerResave {
      * @throws org.fuin.porelo.planner.store.StoreException the store's refusal as it gave it; one
      *     given before writing keeps the event under Needs you, under the new save's group
      */
-    @Override
     Board resave(String group);
 
     /**

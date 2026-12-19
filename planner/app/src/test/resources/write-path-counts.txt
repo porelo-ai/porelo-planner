@@ -121,11 +121,11 @@ saveCorrection, labels (four: 4 calls)
   one:  saves 1 | before Labels 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
   four: saves 4 | before Labels 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
 
-resendSave, of a call
+resendSave
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
   four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
 
-resendSave, of a run
+resaveWork
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
   four: saves 1 | before Issues 1 | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 

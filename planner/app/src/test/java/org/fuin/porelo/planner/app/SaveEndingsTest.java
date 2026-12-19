@@ -165,17 +165,15 @@ class SaveEndingsTest {
         memory.dated(clock::instant);
         store.board();
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
-        final Projects projects = new Projects((name, repository, branch) -> store, records);
+        final Projects projects = TestProjects.of((name, repository, branch) -> store, records);
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service =
                 new HeldSavesService(
-                        projects,
-                        changes,
-                        name -> new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS));
+                        projects.tracker(), changes, name -> new OutboxHeldSaves(outbox, runner));
         GivenInTests.give(
                 projects,
                 "alpha",
@@ -219,7 +217,7 @@ class SaveEndingsTest {
 
     private CommandGroup moving(final Writes written) {
         final Board board = store.board();
-        return CommandGroups.of(written, Basis.of(board), Recheck.none(), board, Map.of());
+        return CommandGroups.of(written, Basis.of(board), Recheck.none(), board);
     }
 
     /** One save that moves every issue into a state. */
@@ -561,7 +559,7 @@ class SaveEndingsTest {
         final int left =
                 HeldSettling.settle(
                         "alpha",
-                        new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS),
+                        new OutboxHeldSaves(outbox, runner),
                         store.board(),
                         Optional.of(clock.instant()),
                         clock);
@@ -597,7 +595,7 @@ class SaveEndingsTest {
     @Test
     void theMovesASaveOfStagesStoppedOnAreToldAfterARestart() {
         // Harm: a save that stopped part way told as never taken once the planner was restarted.
-        new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS)
+        new OutboxHeldSaves(outbox, runner)
                 .wroteOnCall(
                         "5c2c4a8e-0000-4000-8000-000000000001",
                         "r3",
@@ -679,7 +677,7 @@ class SaveEndingsTest {
             each.assertThat(CommandOutbox.Why.of(refusal).sound())
                     .as(kind + " as a command keeps it")
                     .isTrue();
-            new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS)
+            new OutboxHeldSaves(outbox, runner)
                     .wroteOnCall(
                             save,
                             "r3",
@@ -867,10 +865,7 @@ class SaveEndingsTest {
     private List<HeldSave> held() {
         final Board board = store.board();
         return HeldSaveLines.answers(
-                "alpha",
-                new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS),
-                board,
-                store.boardReadAt(board));
+                "alpha", new OutboxHeldSaves(outbox, runner), board, store.boardReadAt(board));
     }
 
     @Test
@@ -1017,16 +1012,14 @@ class SaveEndingsTest {
                                 new Writes(Map.of(id(0), "Backlog", id(1), "Backlog"), Map.of()),
                                 Basis.of(seen),
                                 Recheck.none(),
-                                seen,
-                                Map.of())
+                                seen)
                         .from("window-1");
         final CommandGroup second =
                 CommandGroups.of(
                                 new Writes(Map.of(id(0), "Building"), Map.of()),
                                 Basis.of(seen),
                                 Recheck.none(),
-                                seen,
-                                Map.of())
+                                seen)
                         .from("window-1");
         next.set(
                 batches -> {
@@ -1193,7 +1186,7 @@ class SaveEndingsTest {
         clock.pass(Duration.ofSeconds(1));
         return HeldSettling.settle(
                 "alpha",
-                new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS),
+                new OutboxHeldSaves(outbox, runner),
                 board,
                 Optional.of(clock.instant()),
                 clock);
@@ -1415,7 +1408,7 @@ class SaveEndingsTest {
         clock.pass(runner.untoldWait().plusSeconds(1));
         final Board board = store.refresh();
         final Optional<java.time.Instant> read = Optional.of(clock.instant());
-        final HeldSaves saves = new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS);
+        final HeldSaves saves = new OutboxHeldSaves(outbox, runner);
         HeldSettling.settle("alpha", saves, board, read, clock);
         HeldSettling.resend(
                 "alpha",
@@ -1609,7 +1602,7 @@ class SaveEndingsTest {
 
         clock.pass(Duration.ofSeconds(90).plus(UnknownOutcomes.LAG).plusSeconds(1));
         final Board board = store.refresh();
-        final HeldSaves saves = new OutboxHeldSaves(outbox, runner, HeldSaves.NO_RUNS);
+        final HeldSaves saves = new OutboxHeldSaves(outbox, runner);
         assertThat(
                         HeldSettling.resend(
                                 "alpha",
@@ -2069,8 +2062,7 @@ class SaveEndingsTest {
                         board,
                         List.of(
                                 new org.fuin.porelo.planner.core.Moves.Move(
-                                        false, id(1), to, null)),
-                        (issue, stories) -> false);
+                                        false, id(1), to, null)));
         assertThat(planned.issues()).as("the move is offered").containsEntry(id(1), to);
 
         final CommandOutcome outcome =

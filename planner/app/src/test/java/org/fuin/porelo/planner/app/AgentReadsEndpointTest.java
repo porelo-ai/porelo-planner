@@ -71,18 +71,18 @@ class AgentReadsEndpointTest {
                     }
                 };
         final Projects projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> store, new WorkRecord(Map.of(), true));
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         new ChangesRegistry(
-                                                projects,
+                                                projects.tracker(),
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())),
-                                new AgentReadsController(projects))
-                        .setControllerAdvice(new Problems(projects))
+                                new AgentReadsController(projects.tracker()))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }
@@ -725,7 +725,7 @@ class AgentReadsEndpointTest {
                                         null,
                                         "Beta cache."))));
         final Projects isolated =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) ->
                                 new PlanningStore() {
                                     @Override
@@ -753,13 +753,13 @@ class AgentReadsEndpointTest {
         final MockMvc cachedMvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        isolated,
+                                        isolated.tracker(),
                                         new ChangesRegistry(
-                                                isolated,
+                                                isolated.tracker(),
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())),
-                                new AgentReadsController(isolated, counting))
-                        .setControllerAdvice(new Problems(isolated))
+                                new AgentReadsController(isolated.tracker(), counting))
+                        .setControllerAdvice(new Problems(isolated.tracker()))
                         .build();
         GivenInTests.give(isolated, "alpha", SOURCE);
         GivenInTests.give(isolated, "beta", SOURCE);

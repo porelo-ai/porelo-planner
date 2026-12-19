@@ -535,11 +535,6 @@ class HeldChangesTest {
             public void drop(final String id) {
                 throw new IllegalStateException(id);
             }
-
-            @Override
-            public org.fuin.porelo.planner.core.OwnerResave runs() {
-                return HeldSaves.NO_RUNS;
-            }
         };
     }
 

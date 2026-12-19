@@ -149,10 +149,7 @@ class CorrectionsTest {
                 .isInstanceOf(Moves.Refused.class)
                 .hasMessage("It is set right by a move of it, previewed and saved as any move.");
         assertThat(
-                        Moves.check(
-                                        store.board(),
-                                        List.of(new Moves.Move(false, "AA2", "Review")),
-                                        (issue, stories) -> false)
+                        Moves.check(store.board(), List.of(new Moves.Move(false, "AA2", "Review")))
                                 .writes())
                 .as("the move writes its state alone")
                 .isEqualTo(new Writes(Map.of("AA2", "Review"), Map.of()));

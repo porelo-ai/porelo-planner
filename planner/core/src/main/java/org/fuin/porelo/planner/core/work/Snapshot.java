@@ -5,7 +5,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.ReportTaking;
-import org.fuin.porelo.planner.core.WorkBeside;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.PlanStore;
 
@@ -34,8 +33,7 @@ public record Snapshot(
         Map<String, ReportTaking.Mark> reports,
         Map<String, List<PlanStore.Line>> planEvents,
         Map<String, Marking> markings,
-        MovesRead moves)
-        implements WorkBeside.State {
+        MovesRead moves) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {

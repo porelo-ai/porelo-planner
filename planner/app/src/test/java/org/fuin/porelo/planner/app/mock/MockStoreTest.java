@@ -634,8 +634,8 @@ class MockStoreTest {
                         new Moves.Move(true, "ST5", "Finished"),
                         new Moves.Move(true, "ST6", "Finished"));
 
-        final MovePreview preview = Moves.preview(board, moves, NO_RUNS);
-        final Moves.Planned planned = Moves.check(board, moves, NO_RUNS);
+        final MovePreview preview = Moves.preview(board, moves);
+        final Moves.Planned planned = Moves.check(board, moves);
         final Board after = mock.save(FIRST, new Writes(planned.issues(), planned.stories()));
 
         assertThat(preview.warnings())
@@ -654,8 +654,6 @@ class MockStoreTest {
                 .as("the rejected issues kept, the done one finished")
                 .containsExactly("Rejected", "Rejected", "Finished");
     }
-
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
     private static Issue mockIssue(final String id, final String state) {
         return new Issue(id, "porelo-planner", "An issue", state, "S", List.of(), null, null, "");

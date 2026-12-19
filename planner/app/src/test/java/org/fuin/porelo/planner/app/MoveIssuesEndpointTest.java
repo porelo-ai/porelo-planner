@@ -257,20 +257,21 @@ class MoveIssuesEndpointTest {
                                 : PlanningStore.super.tracker();
                     }
                 };
-        projects = new Projects(Openers.ruled(() -> store, () -> work));
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> work));
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
-                                        new StoreConfiguration().commandQueues(projects)),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                        new StoreConfiguration().commandQueues(projects.tracker())),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
     }
@@ -298,17 +299,19 @@ class MoveIssuesEndpointTest {
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);
         final PlanningStore served = store;
         projects =
-                new Projects(Openers.ruled(() -> served, () -> work), records, new RunnerQueues());
+                TestProjects.of(
+                        Openers.ruled(() -> served, () -> work), records, new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, projects::queue),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
+                                new BoardController(projects.tracker(), changes, projects::queue),
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
         return projects;

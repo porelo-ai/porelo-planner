@@ -9,8 +9,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
+import java.util.function.BiPredicate;
 import org.fuin.porelo.planner.app.answers.IssueWork;
-import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -43,7 +43,7 @@ final class IssueWorks {
         }
         final Set<String> ids = new HashSet<>(naming.keySet());
         ids.addAll(working);
-        final Moves.Runs held = WorkRun.held(snapshot);
+        final BiPredicate<String, Set<String>> held = WorkRun.held(snapshot);
         final SortedMap<String, IssueWork> works = new TreeMap<>();
         for (final String id : ids) {
             final IssueWork work = of(board, naming.getOrDefault(id, List.of()), held, id);
@@ -79,10 +79,13 @@ final class IssueWorks {
     private static IssueWork of(
             final Board board,
             final Collection<Run> runs,
-            final Moves.Runs held,
+            final BiPredicate<String, Set<String>> held,
             final String issue) {
-        // A person's issue needs no agent's choice, whatever a run recorded before the switch.
-        final boolean manual = WorkAnswers.manual(board, issue);
+        // A person's issue needs no agent's choice, whatever a run recorded before the switch; one
+        // a task works on all the same asks the person about that.
+        final boolean manual =
+                WorkAnswers.manual(board, issue)
+                        && runs.stream().noneMatch(run -> WorkAnswers.started(run, issue));
         final NextStep.Progress progress = WorkAnswers.progress(runs, issue);
         // Work this planner did not start is only shown; it asks the person for nothing here.
         final boolean raised = !manual && progress != null && progress.needsYou();
@@ -101,16 +104,17 @@ final class IssueWorks {
     }
 
     /**
-     * Whether an issue stands in a working state with no run over it, by the rule a hand move is
-     * let in by, so an issue moved beside an ended run reads as elsewhere.
+     * Whether an issue stands in a working state with no run over it, so an issue moved beside an
+     * ended run reads as elsewhere.
      */
-    private static boolean lost(final Board board, final Moves.Runs held, final String id) {
+    private static boolean lost(
+            final Board board, final BiPredicate<String, Set<String>> held, final String id) {
         final BoardIndex index = BoardIndex.of(board);
         return index.issues(id).stream()
                 .anyMatch(
                         issue ->
                                 WorkingIssues.working(board, issue)
-                                        && !held.over(id, index.storyIds(id, issue.parent())));
+                                        && !held.test(id, index.storyIds(id, issue.parent())));
     }
 
     private static boolean none(final IssueWork work) {

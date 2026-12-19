@@ -163,17 +163,14 @@ public class MoveService {
                                     given.repository(),
                                     given.branch(),
                                     batch.laid(),
-                                    (board, runs) ->
-                                            new Queued(
-                                                    null, Moves.check(board, moves, runs).moved()),
-                                    runs ->
+                                    board -> new Queued(null, Moves.check(board, moves).moved()),
+                                    () ->
                                             queued(
                                                     name,
                                                     batch.laid().apply(given.store().board()),
                                                     queue,
                                                     batch.seen(),
-                                                    moves,
-                                                    runs));
+                                                    moves));
             // A batch that changes nothing queues no save: its items stand unchanged.
             final QueuedItem.StateEnum state =
                     queued.save() == null
@@ -286,11 +283,6 @@ public class MoveService {
      */
     record Queued(@Nullable String save, List<String> moved) {}
 
-    /** Where the building of an issue ends in a project, as its moves free what they blocked. */
-    private Map<String, Set<String>> ends(final String name, final Board board) {
-        return projects.given(name).saves().buildingEnds(board);
-    }
-
     /**
      * Judges a batch on the board the store holds with the window's pending saves laid on it, and
      * queues it as one group of the person's window: the store checks each command's target again
@@ -302,9 +294,8 @@ public class MoveService {
             final Board board,
             final CommandQueue queue,
             final Basis basis,
-            final List<Moves.Move> moves,
-            final Moves.Runs runs) {
-        final Moves.Planned planned = Moves.check(board, moves, runs);
+            final List<Moves.Move> moves) {
+        final Moves.Planned planned = Moves.check(board, moves);
         if (planned.none()) {
             // Nothing changes, so nothing is queued.
             return new Queued(null, planned.moved());
@@ -318,9 +309,8 @@ public class MoveService {
                                 new Recheck(
                                         Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
                                         from,
-                                        dependencies -> Rules.moves(dependencies, moves, runs)),
-                                board,
-                                ends(name, board))
+                                        dependencies -> Rules.moves(dependencies, moves)),
+                                board)
                         .from(WINDOW);
         final @Nullable CommandOutcome outcome = queue.queue(group);
         if (outcome instanceof CommandOutcome.Refused refused
@@ -430,8 +420,8 @@ public class MoveService {
                                 store.board(),
                                 asks.stream().map(MoveIssues.Ask::issue).toList()))) {
             return given.saves()
-                    .withRuns(
-                            runs -> {
+                    .free(
+                            () -> {
                                 final Map<Integer, ItemResult> unsaved = new java.util.HashMap<>();
                                 final List<Integer> left = new ArrayList<>();
                                 for (int at = 0; at < asks.size(); at++) {
@@ -449,8 +439,7 @@ public class MoveService {
                                     final List<MoveIssues.Ask> now =
                                             left.stream().map(asks::get).toList();
                                     final MoveIssues.Judged judged =
-                                            MoveIssues.judge(
-                                                    board, now, store.keepsReasons(), runs);
+                                            MoveIssues.judge(board, now, store.keepsReasons());
                                     final MovePreview preview = judged.preview();
                                     @Nullable String save = null;
                                     CommandOutcome.@Nullable Refused stopped = null;
@@ -472,10 +461,8 @@ public class MoveService {
                                                                 dependencies ->
                                                                         Rules.moves(
                                                                                 dependencies,
-                                                                                moves,
-                                                                                runs)),
-                                                        board,
-                                                        ends(name, board));
+                                                                                moves)),
+                                                        board);
                                         final CommandGroup group =
                                                 caller.task() ? made : made.from(WINDOW);
                                         final @Nullable CommandOutcome outcome = queue.queue(group);
@@ -720,8 +707,8 @@ public class MoveService {
                                                     .map(MoveIssues.Ask::issue)
                                                     .collect(java.util.stream.Collectors.toSet())),
                             turn ->
-                                    turn.withRuns(
-                                            runs -> {
+                                    turn.free(
+                                            () -> {
                                                 if (started.spent()) {
                                                     // The time went before the save's turn came:
                                                     // nothing is written.
@@ -732,14 +719,9 @@ public class MoveService {
                                                                         ask ->
                                                                                 ask.through()
                                                                                         .isEmpty())
-                                                        ? movedIssues(
-                                                                name, given.store(), asks, runs)
+                                                        ? movedIssues(name, given.store(), asks)
                                                         : staged(
-                                                                name,
-                                                                given.store(),
-                                                                asks,
-                                                                runs,
-                                                                written);
+                                                                name, given.store(), asks, written);
                                             }));
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
@@ -771,18 +753,17 @@ public class MoveService {
      * on, its own items as the steps before left them, so a change of another item between the
      * steps refuses none. An issue whose earlier step stood and that someone else changed since is
      * refused alone, never judged again over that change; any other item a step writes that changed
-     * is judged again, once, on the board as it stands. The runs are read once for every step, as
-     * they were last written. A step the store fails after an earlier one of the issue stood
-     * answers the issue as PartlySaved, and nothing more is tried against that store.
+     * is judged again, once, on the board as it stands. A step the store fails after an earlier one
+     * of the issue stood answers the issue as PartlySaved, and nothing more is tried against that
+     * store.
      */
     private SavedMoves staged(
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final Moves.Runs runs,
             final Map<String, List<String>> written) {
         final Board board = store.board();
-        final MoveIssues.Judged judged = MoveIssues.judge(board, asks, store.keepsReasons(), runs);
+        final MoveIssues.Judged judged = MoveIssues.judge(board, asks, store.keepsReasons());
         final Map<Integer, ItemResult> answered = new java.util.HashMap<>();
         final Map<Integer, List<String>> stood = new java.util.HashMap<>();
         final Map<String, String> versions = new java.util.TreeMap<>();
@@ -839,7 +820,6 @@ public class MoveService {
                                                                             asks.get(one),
                                                                             stood.get(one))))
                                             .toList(),
-                                    runs,
                                     held,
                                     moved);
                     versions.putAll(saved.answer().versions());
@@ -916,7 +896,7 @@ public class MoveService {
         SavedMoves last = null;
         if (!targets.isEmpty() && stopped == null) {
             try {
-                last = movedIssues(name, store, targets, runs, held, moved);
+                last = movedIssues(name, store, targets, held, moved);
                 versions.putAll(last.answer().versions());
             } catch (final StoreException failure) {
                 stopped = refusal(store, failure);
@@ -1143,11 +1123,8 @@ public class MoveService {
 
     /** Judges and saves a batch, judging it again once on the board a change left. */
     private SavedMoves movedIssues(
-            final String name,
-            final PlanningStore store,
-            final List<MoveIssues.Ask> asks,
-            final Moves.Runs runs) {
-        return movedIssues(name, store, asks, runs, null, Set.of());
+            final String name, final PlanningStore store, final List<MoveIssues.Ask> asks) {
+        return movedIssues(name, store, asks, null, Set.of());
     }
 
     /**
@@ -1203,7 +1180,6 @@ public class MoveService {
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final Moves.Runs runs,
             final @Nullable Board held,
             final Set<String> moved) {
         @Nullable Board against = held;
@@ -1230,7 +1206,6 @@ public class MoveService {
                                         name,
                                         store,
                                         left.stream().map(asks::get).toList(),
-                                        runs,
                                         against,
                                         recheck,
                                         wrote);
@@ -1448,12 +1423,12 @@ public class MoveService {
     }
 
     /**
-     * Judges and saves a batch as {@link #movedIssues(String, PlanningStore, List,
-     * MovePreview.Running, Moves.Runs)} does, or a step of staged moves: that is written against
-     * the board it is given, the one its batch was judged on, with the versions seen of its own
-     * items, and no rule of the batch is checked again in the store, since the batch's judgment
-     * holds, unless it is judged again after a change. A step is tried once, and one refused for an
-     * item changed since leaves its caller to say which of its items go on.
+     * Judges and saves a batch as {@link #movedIssues(String, PlanningStore, List)} does, or a step
+     * of staged moves: that is written against the board it is given, the one its batch was judged
+     * on, with the versions seen of its own items, and no rule of the batch is checked again in the
+     * store, since the batch's judgment holds, unless it is judged again after a change. A step is
+     * tried once, and one refused for an item changed since leaves its caller to say which of its
+     * items go on.
      *
      * @param held the board the step is written against, or null to judge on the board as it stands
      * @param recheck whether the store checks the rules of a step again
@@ -1463,14 +1438,12 @@ public class MoveService {
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final Moves.Runs runs,
             final @Nullable Board held,
             final boolean recheck,
             final Set<String> wrote) {
         Board board = held == null ? store.board() : held;
         for (int attempt = 0; ; attempt++) {
-            final MoveIssues.Judged judged =
-                    MoveIssues.judge(board, asks, store.keepsReasons(), runs);
+            final MoveIssues.Judged judged = MoveIssues.judge(board, asks, store.keepsReasons());
             final MovePreview preview = judged.preview();
             if (preview == null) {
                 // Nothing changes, so no repository is locked or asked.
@@ -1494,12 +1467,10 @@ public class MoveService {
                                                         Recheck.Need.STORY_ISSUES,
                                                         Recheck.Need.PARENT),
                                                 from,
-                                                dependencies ->
-                                                        Rules.moves(dependencies, moves, runs)),
+                                                dependencies -> Rules.moves(dependencies, moves)),
                                 board,
                                 moveTargets(judged),
                                 Basis.none(),
-                                ends(name, board),
                                 // A try judged again when refused as changed gives its group up
                                 // rather than leave it held beside the next.
                                 held != null

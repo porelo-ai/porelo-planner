@@ -57,8 +57,6 @@ class StoryMoveGrowthTest {
 
     private static final String TO = "Backlog";
 
-    private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
-
     @Test
     void aStorysMoveFromPreviewToSaveGrowsWithTheBoardNotItsSquare(final Growth growth)
             throws Exception {
@@ -144,7 +142,7 @@ class StoryMoveGrowthTest {
             // The preview: whether the batch changes nothing is judged first, then it is
             // previewed.
             assertThat(unchanging()).as("the move changes the board").isFalse();
-            final MovePreview preview = Moves.preview(board, moves, NO_RUNS);
+            final MovePreview preview = Moves.preview(board, moves);
             final String digest = preview.digest(REPOSITORY, null);
             assertThat(preview.issues())
                     .as("the preview's issues the story carries along")
@@ -154,7 +152,7 @@ class StoryMoveGrowthTest {
             // The save: judged again the same way, then under the lock against the versions the
             // person saw and the digest of the preview the person confirmed.
             assertThat(unchanging()).as("the move saved changes the board").isFalse();
-            final MovePreview again = Moves.preview(board, moves, NO_RUNS);
+            final MovePreview again = Moves.preview(board, moves);
             Edits.unchanged(board, preview.basis(), again.targets().keySet());
             assertThat(again.digest(REPOSITORY, null))
                     .as("the digest of the preview judged under the lock")
@@ -163,7 +161,7 @@ class StoryMoveGrowthTest {
                     .as("the issues the move touches")
                     .hasSize(carried);
             assertThat(Moves.stories(board, moves)).as("the stories it moves under").hasSize(1);
-            final Moves.Planned planned = Moves.check(board, moves, NO_RUNS);
+            final Moves.Planned planned = Moves.check(board, moves);
             assertThat(planned.issues()).as("the issues the save writes").hasSize(carried);
             assertThat(planned.stories())
                     .as("the stories the save writes")
@@ -178,8 +176,8 @@ class StoryMoveGrowthTest {
 
         /** Whether the batch changes nothing, judged as a preview and a save judge it first. */
         private boolean unchanging() {
-            final MovePreview quick = Moves.preview(board, moves, NO_RUNS);
-            return quick.warnings().isEmpty() && Moves.check(board, moves, NO_RUNS).none();
+            final MovePreview quick = Moves.preview(board, moves);
+            return quick.warnings().isEmpty() && Moves.check(board, moves).none();
         }
     }
 }

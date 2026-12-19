@@ -22,9 +22,9 @@ class RealProjectReadTest {
 
     private static BoardController controller(final Projects projects) {
         return new BoardController(
-                projects,
+                projects.tracker(),
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor()));
     }
@@ -34,11 +34,10 @@ class RealProjectReadTest {
         // The window's only way in: a PUT that reads nothing would leave every read a 404.
         try (FixtureProject project = FixtureProject.serve(dir)) {
             final Projects projects =
-                    StoreConfiguration.fromGit(
-                            StoreConfiguration.gitProjects(project.environment()));
+                    TestProjects.fromGit(StoreConfiguration.gitProjects(project.environment()));
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(controller(projects))
-                            .setControllerAdvice(new Problems(projects))
+                            .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             GivenInTests.give(projects, FixtureProject.NAME, project.source());
             mvc.perform(get("/projects/alpha/workflow"))

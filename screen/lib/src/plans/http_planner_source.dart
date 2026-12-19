@@ -31,8 +31,6 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
   /// Calls the planner over [connection].
   HttpPlannerSource(this.connection) {
     connection.events.take('work', _workTold);
-    // Read whether or not somebody listens yet, as the runs are kept from the first word on them.
-    connection.events.whenFilesTold((project) => unawaited(_rulesOf(project).read()));
     connection.onClose(() {
       for (final rules in _rules.values) {
         rules.end();
@@ -80,7 +78,20 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
     }
     _frames[origin] = now;
     told.value = now;
+    if (now != null) _rulesTold(project, now);
     return now != null;
+  }
+
+  /// The digest of the work rules each project's rules were read by last.
+  final _rulesRead = <String, String?>{};
+
+  /// Reads [project]'s rules where [told] names others than those read last, whether or not somebody listens yet; a
+  /// planner that cannot read them names none, and then each whole frame has them asked for, which says why.
+  void _rulesTold(String project, WorkRead told) {
+    final rules = told.rules;
+    if (rules == null ? told.frame > 0 : _rulesRead[project] == rules) return;
+    _rulesRead[project] = rules;
+    unawaited(_rulesOf(project).read());
   }
 
   final _rules = <String, RulesWatch>{};
@@ -530,6 +541,13 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
     final status = _status(answer, nullable: true);
     local.observe(status.work);
     return status;
+  }
+
+  @override
+  Future<StoryWorkStatus> resaveWork(String project, String story, String save) async {
+    PlanningJson.checked('story', story, PlanningJson.storyId);
+    final answer = await _calls.write(project, ['stories', story, 'work', 'resave'], {'save': save}, revision: false);
+    return _status(answer, nullable: true);
   }
 
   StoryWorkStatus _status(Map<String, dynamic> answer, {required bool nullable}) {

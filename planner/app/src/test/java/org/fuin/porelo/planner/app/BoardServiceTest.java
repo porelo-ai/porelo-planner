@@ -175,7 +175,7 @@ class BoardServiceTest {
                         return new NewIdea.Added("ST3", List.of("AB5"), current);
                     }
                 };
-        final Projects projects = new Projects((project, repository, branch) -> store);
+        final Projects projects = TestProjects.of((project, repository, branch) -> store);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the edit itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -190,10 +190,10 @@ class BoardServiceTest {
                         Thread.currentThread().interrupt();
                     }
                 });
-        changes = new ChangesRegistry(projects, Duration.ofHours(1), scheduler);
+        changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
         edits =
                 BoardService.of(
-                        projects,
+                        projects.tracker(),
                         changes,
                         CommandQueues.DIRECT,
                         Problems.ITEMS,

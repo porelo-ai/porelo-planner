@@ -114,8 +114,11 @@ class NeedsYouProjectItem extends NeedsYouPanel {
   /// The item the project's work names.
   final ProjectWorkNeed item;
 
-  /// Opens the item's story on its own board.
+  /// Opens the item's story, or the issue of no story, on its own board.
   final VoidCallback open;
+
+  /// Whether the item is an issue of no story, whose run stands under its own id.
+  bool get _alone => item.story == item.issue;
 
   @override
   String get title => planningShown('${item.issue} needs you', multiline: false);
@@ -135,9 +138,9 @@ class NeedsYouProjectItem extends NeedsYouPanel {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(planningShown('${item.issue} · ${item.story} · $project on $provider')),
+        Text(planningShown('${item.issue}${_alone ? '' : ' · ${item.story}'} · $project on $provider')),
         Text(planningShown(item.reason)),
-        TextButton(onPressed: open, child: const Text('Open story')),
+        TextButton(onPressed: open, child: Text(_alone ? 'Open issue' : 'Open story')),
       ],
     ),
   );
@@ -196,7 +199,8 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
               place: PlansPlace(
                 project: board.project,
                 source: boards.sourceOf(board),
-                story: item.story,
+                // An issue of no story has its run under its own id, which no story of the board has.
+                story: item.story == item.issue ? '' : item.story,
                 issue: item.issue,
               ).written,
             ),

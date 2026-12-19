@@ -232,9 +232,9 @@ void main() {
     expect(_stateOf(source, 'PL1'), 'Implementing', reason: 'saved by hand beside a run that works nothing');
   });
 
-  // Harm: the stand-in the window's planning tests run on lets an agent's issue into work beside a run, or keeps a
-  // person's or one no run works out.
-  test('the stand-in moves an agent\'s issue into a working state only while no run works its story', () {
+  // Harm: the stand-in the window's planning tests run on refuses an issue the planner takes into work by hand, or
+  // takes a story there.
+  test('the stand-in moves any issue into a working state by hand, also beside a run, and no story', () {
     final data = _board(work: servedWork());
     Map<String, dynamic> move(String issue) => applyPlanningMove(data, {
       'revision': 'r1',
@@ -242,11 +242,7 @@ void main() {
         {'issue': issue, 'to': 'Implementing'},
       ],
     });
-    expect(
-      () => move('PL1'),
-      throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'EnteredOnlyByWork')),
-      reason: 'an agent\'s issue beside its story\'s run enters only by its work',
-    );
+    expect(mockPlanningIssue(move('PL1'), 'PL1')!['state'], 'Implementing', reason: 'an agent\'s issue is moved');
     expect(mockPlanningIssue(move('PL2'), 'PL2')!['state'], 'Implementing', reason: 'a person\'s issue is moved');
     expect(
       () => applyPlanningMove(data, {
@@ -257,19 +253,6 @@ void main() {
       }),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'EnteredOnlyByWork')),
       reason: 'a story enters only by its work',
-    );
-    expect(
-      mockPlanningIssue(
-        applyPlanningMove(_board(), {
-          'revision': 'r1',
-          'moves': [
-            {'issue': 'PL1', 'to': 'Implementing'},
-          ],
-        }),
-        'PL1',
-      )!['state'],
-      'Implementing',
-      reason: 'an agent\'s issue no run works is moved',
     );
   });
 

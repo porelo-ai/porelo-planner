@@ -44,16 +44,19 @@ final class StageResults {
     private final Record record;
     private final java.util.function.Consumer<String> told;
     private final RunSaves saves;
+    private final StageMetrics metrics;
 
     StageResults(
             final PlanningStore store,
             final Record record,
             final java.util.function.Consumer<String> told,
-            final RunSaves saves) {
+            final RunSaves saves,
+            final StageMetrics metrics) {
         this.store = store;
         this.record = record;
         this.told = told;
         this.saves = saves;
+        this.metrics = metrics;
     }
 
     /**
@@ -529,8 +532,8 @@ final class StageResults {
      * The commands of a result's issues, each on the version the board shows of its issue and none
      * needing another, so one that is held keeps none of the others from its save.
      *
-     * @param figures whether the stage's figures are asked of the store: not for the result's
-     *     place, which is taken under the record's lock and names the issues alone
+     * @param figures whether the stage's figures are asked for: not for the result's place, which
+     *     is taken under the record's lock and names the issues alone
      */
     private CommandGroup group(
             final String save,
@@ -549,7 +552,7 @@ final class StageResults {
                             id,
                             result.only(id),
                             figures && result.ids().size() == 1
-                                    ? store.stage(id, result).orElse(null)
+                                    ? metrics.stage(id, result).orElse(null)
                                     : null,
                             version == null ? Basis.none() : new Basis(Map.of(id, version)),
                             Recheck.none(),

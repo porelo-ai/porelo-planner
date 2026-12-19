@@ -78,10 +78,10 @@ class LaidDigestTest extends WorkRunSupport {
                                 REPOSITORY,
                                 null,
                                 saves,
-                                (board, held) -> {
+                                board -> {
                                     throw new AssertionError("a move that changes nothing");
                                 },
-                                runs -> "saved");
+                                () -> "saved");
 
         assertThat(saved).as("the save goes on").isEqualTo("saved");
     }
@@ -117,11 +117,11 @@ class LaidDigestTest extends WorkRunSupport {
                                                 REPOSITORY,
                                                 null,
                                                 saves,
-                                                (board, held) -> {
+                                                board -> {
                                                     throw new AssertionError(
                                                             "a move that changes nothing");
                                                 },
-                                                runs -> saved.getAndSet(true)));
+                                                () -> saved.getAndSet(true)));
 
         assertThat(conflictOf(refused)).as("refused").isEqualTo("PreviewChanged");
         assertThat(saved).as("nothing reaches the store").isFalse();

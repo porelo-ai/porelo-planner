@@ -79,19 +79,19 @@ class BoardServiceGivenAnewTest {
         final PlanningStore old = store("old", true);
         final PlanningStore fresh = store("new", false);
         projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) ->
                                 repository.contains("porelo-new") ? fresh : old);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         try {
             final BoardService edits =
                     BoardService.of(
-                            projects,
+                            projects.tracker(),
                             changes,
                             CommandQueues.DIRECT,
                             Problems.ITEMS,

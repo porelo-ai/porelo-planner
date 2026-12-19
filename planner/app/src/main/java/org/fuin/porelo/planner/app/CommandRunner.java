@@ -681,7 +681,10 @@ final class CommandRunner implements CommandQueue {
     boolean resumeDue() {
         enter();
         try {
-            return aside(outbox.due(), () -> {}, false);
+            return aside(
+                    outbox.due().stream().filter(group -> !heldBack(group)).toList(),
+                    () -> {},
+                    false);
         } finally {
             leave();
         }
@@ -1173,7 +1176,7 @@ final class CommandRunner implements CommandQueue {
     @Nullable Known held(final String group) {
         synchronized (gate) {
             if (running.contains(group)) {
-                return new Known.Untold();
+                return new Known.Waiting();
             }
         }
         return outbox.known(group);
@@ -1207,11 +1210,18 @@ final class CommandRunner implements CommandQueue {
      * and any new save enters. A group held for a person is none of them, or every later save of
      * its items would wait for that person. Nor is a stage's result a stop cut off, which takes its
      * place once the tracker must show what it wrote: what it writes over is judged then, so no
-     * later save waits for it.
+     * later save waits for it. Nor is a group its maker settles, which is held back until its maker
+     * releases it.
      */
     void opened() {
+        final List<String> toSend = outbox.toSend();
+        synchronized (gate) {
+            toSend.stream().filter(outbox::settles).forEach(heldBack::add);
+        }
         final List<String> admitted =
-                outbox.toSend().stream().filter(group -> !outbox.resultCutOff(group)).toList();
+                toSend.stream()
+                        .filter(group -> !outbox.settles(group) && !outbox.resultCutOff(group))
+                        .toList();
         admitted.forEach(this::admitted);
         final Set<String> ready = new HashSet<>(outbox.untried());
         synchronized (gate) {
@@ -1225,6 +1235,65 @@ final class CommandRunner implements CommandQueue {
             }
             settler = Thread.currentThread();
         }
+    }
+
+    /**
+     * The groups a stop left whose maker settles them, in the file's order, each until its maker
+     * releases or holds it. Guarded by the gate.
+     */
+    private final Set<String> heldBack = new java.util.LinkedHashSet<>();
+
+    /** The groups held back for their maker, in the file's order. */
+    List<String> heldBack() {
+        synchronized (gate) {
+            return List.copyOf(heldBack);
+        }
+    }
+
+    /** Whether a group waits for its maker to release it. */
+    private boolean heldBack(final String group) {
+        synchronized (gate) {
+            return heldBack.contains(group);
+        }
+    }
+
+    /**
+     * Gives a group held back its place among the saves and hands it to the worker; one a stop cut
+     * off in its result takes its place once the tracker must show what it wrote, and one that
+     * waits for the tracker is sent once its wait has passed.
+     *
+     * @param group the group's id; any not held back is left as it is
+     * @throws StoreException.Busy while the runner drains; the group stays held back
+     */
+    void release(final String group) {
+        enter();
+        try {
+            if (!heldBack(group)) {
+                return;
+            }
+            if (!outbox.resultCutOff(group)) {
+                admitted(group);
+            }
+            synchronized (gate) {
+                heldBack.remove(group);
+                if (outbox.waitsUntil(group).isEmpty() && !queued.contains(group)) {
+                    queued.addLast(group);
+                }
+                gate.notifyAll();
+            }
+            waited.run();
+        } finally {
+            leave();
+        }
+    }
+
+    /**
+     * The earliest time a group waits for the tracker until, passed or not, one held back left out.
+     */
+    java.util.Optional<java.time.Instant> nextWait() {
+        // Read first: the outbox asks nothing of this runner under its own lock.
+        final Set<String> held = Set.copyOf(heldBack());
+        return outbox.nextWait(group -> !held.contains(group));
     }
 
     /**
@@ -1295,6 +1364,7 @@ final class CommandRunner implements CommandQueue {
      */
     void left(final String group) {
         synchronized (gate) {
+            heldBack.remove(group);
             finished(group);
             retries.remove(group);
             gate.notifyAll();

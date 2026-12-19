@@ -108,7 +108,7 @@ class TrackerItemsEndpointTest {
                 new LocalDirectoryStores(
                         PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories);
         projects =
-                new Projects(
+                TestProjects.of(
                         (project, repository, branch) -> {
                             opened.add(project);
                             return switch (project) {
@@ -134,24 +134,24 @@ class TrackerItemsEndpointTest {
                         });
         final ChangesRegistry changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         closing.add(changes);
         return MockMvcBuilders.standaloneSetup(
-                        new BoardController(projects, changes),
+                        new BoardController(projects.tracker(), changes),
                         RunOperations.over(projects, changes),
                         new EventsController(
                                 projects, changes, Duration.ofSeconds(15), new TaskHelds()),
-                        new TrackerController(projects, directories),
+                        new TrackerController(projects.tracker(), directories),
                         new EditsController(
                                 BoardService.of(
-                                        projects,
+                                        projects.tracker(),
                                         changes,
                                         CommandQueues.DIRECT,
                                         Problems.ITEMS,
                                         CallBudget.DEFAULT)))
-                .setControllerAdvice(new Problems(projects))
+                .setControllerAdvice(new Problems(projects.tracker()))
                 .build();
     }
 

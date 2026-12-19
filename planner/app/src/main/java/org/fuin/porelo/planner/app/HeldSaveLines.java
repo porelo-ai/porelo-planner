@@ -275,7 +275,7 @@ final class HeldSaveLines {
                     newest.changes(),
                     tries.isEmpty() ? null : tries.getLast().answer(),
                     tries,
-                    newest.byPlanner(),
+                    newest.settledByMaker(),
                     newest.earlier(),
                     newest.resendable(),
                     newest.repository(),
@@ -492,11 +492,8 @@ final class HeldSaveLines {
                         .map(each -> tried(each, group))
                         .toList();
         final @Nullable HeldAnswer answer = tries.isEmpty() ? null : tries.getLast().answer();
-        final boolean run = group.settles();
-        final boolean resendable =
-                !group.earlier()
-                        && !refusedForContent(group)
-                        && (!run || saves.runs().resavable(group.id()));
+        final boolean settled = group.settles();
+        final boolean resendable = !group.earlier() && !refusedForContent(group) && !settled;
         return Optional.of(
                 new HeldSave(
                         group.id(),
@@ -507,7 +504,7 @@ final class HeldSaveLines {
                         changes,
                         answer,
                         tries,
-                        run,
+                        settled,
                         group.earlier(),
                         resendable,
                         group.earlier() ? repository : null,

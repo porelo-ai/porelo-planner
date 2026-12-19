@@ -80,7 +80,7 @@ class KeyedSavesHttpTest {
                         System::nanoTime);
         records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), System::nanoTime);
         projects =
-                new Projects(
+                TestProjects.of(
                         (name, repository, branch) ->
                                 StoreConfiguration.adapters(
                                                 tokens,
@@ -91,23 +91,25 @@ class KeyedSavesHttpTest {
                         new RunnerQueues());
         changes =
                 new ChangesRegistry(
-                        projects,
+                        projects.tracker(),
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
-        final CommandQueues queues = new StoreConfiguration().commandQueues(projects);
+        final CommandQueues queues = new StoreConfiguration().commandQueues(projects.tracker());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes, queues),
+                                new BoardController(projects.tracker(), changes, queues),
                                 new EditsController(
                                         BoardService.of(
-                                                projects,
+                                                projects.tracker(),
                                                 changes,
                                                 queues,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)),
-                                new HeldSavesController(projects, changes, projects::held))
-                        .setControllerAdvice(new Problems(projects))
-                        .addFilters(new KeyedSaves(projects::opened, Duration.ofSeconds(20)))
+                                new HeldSavesController(
+                                        projects.tracker(), changes, projects.tracker()::held))
+                        .setControllerAdvice(new Problems(projects.tracker()))
+                        .addFilters(
+                                new KeyedSaves(projects.tracker()::opened, Duration.ofSeconds(20)))
                         .build();
         GivenInTests.give(
                 projects, "alpha", "{\"repository\": \"git@example.org:a/porelo-store.git\"}");
@@ -297,7 +299,7 @@ class KeyedSavesHttpTest {
     @Test
     void aKeyWhoseSaveWasLetGoIsNotToldAsSaved() throws Exception {
         // Harm: a save the person dropped is told as saved, and nobody writes it any more.
-        final KeptKeys keys = projects.held("alpha").keys();
+        final KeptKeys keys = projects.tracker().held("alpha").keys();
         final KeptKeys.Call call = ((KeptKeys.Taken.Free) keys.take("dropped", "", "p")).call();
         call.hands("a0000000-0000-4000-8000-000000000001");
         call.wrote();
@@ -312,7 +314,7 @@ class KeyedSavesHttpTest {
     @Test
     void aKeyWhosePlannerStoppedBeforeItSentAnythingIsToldAsNeverTaken() throws Exception {
         // Harm: a save nothing was sent of is told as saved, and is lost.
-        projects.held("alpha").keys().take("stopped", "", "p");
+        projects.tracker().held("alpha").keys().take("stopped", "", "p");
         restart();
 
         final MockHttpServletResponse never = state("stopped");
@@ -383,6 +385,40 @@ class KeyedSavesHttpTest {
                 .isBetween(400, 499);
 
         assertThat(create(KEY, "An idea", "").getStatus()).as("the key used now").isEqualTo(201);
+    }
+
+    @Test
+    void aSaveTheDiskRefusedIsToldUnsavedAndItsKeyWritesItOnceLater() throws Exception {
+        // Harm: a save that never reached the disk is taken for one that may stand and is given
+        // up, or the same key writes it twice.
+        create("first", "First idea", "");
+        asked("CreateIssue");
+        final Path outbox;
+        try (var files = Files.walk(state)) {
+            outbox =
+                    files.filter(each -> each.endsWith(CommandOutbox.FILE))
+                            .findFirst()
+                            .orElseThrow();
+        }
+        final var own = Files.getPosixFilePermissions(outbox);
+        Files.setPosixFilePermissions(
+                outbox, java.nio.file.attribute.PosixFilePermissions.fromString("rw-rw-rw-"));
+
+        final MockHttpServletResponse refused = create(KEY, "An idea", "");
+
+        assertThat(refused.getStatus()).isEqualTo(503);
+        assertThat(refused.getContentAsString())
+                .contains(
+                        "urn:porelo-planner:SavesUnavailable",
+                        "\"project\":\"alpha\"",
+                        "\"nothingSaved\":true");
+        assertThat(state(KEY).getContentAsString())
+                .as("the key is free")
+                .contains("urn:porelo-planner:NeverTaken");
+        Files.setPosixFilePermissions(outbox, own);
+        assertThat(create(KEY, "An idea", "").getStatus()).as("sent again").isEqualTo(201);
+        assertThat(create(KEY, "An idea", "").getStatus()).as("and again").isEqualTo(201);
+        assertThat(asked("CreateIssue")).as("the issues made").isEqualTo(1);
     }
 
     @Test

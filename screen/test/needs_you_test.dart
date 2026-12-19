@@ -54,7 +54,7 @@ Future<void> _turn() async {
 const _heldSaves = [
   {
     'id': 'group-1',
-    'byPlanner': false,
+    'settledByMaker': false,
     'earlier': false,
     'resendable': true,
     'commands': [

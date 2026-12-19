@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../board/planning_board.dart' show planningFailureWords;
 import 'work_rule.dart';
 
-/// The work rules of one project, which the planner's stream does not carry: read whenever the stream says that the
-/// project's files may be others now; null before the first answer, and [WorkRules.unread] after a read that failed.
+/// The work rules of one project, which the planner's stream does not carry: read whenever the stream names another
+/// digest of them; null before the first answer, and [WorkRules.unread] after a read that failed.
 ///
 /// The rules of before stand while they are read again. A read that failed leaves them not known, so no work is started
 /// by rules nobody knows, and is made again after a wait that doubles each time, as long as somebody listens.

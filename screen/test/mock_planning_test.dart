@@ -253,7 +253,7 @@ void main() {
           {
             'id': save,
             'saves': [save],
-            'byPlanner': false,
+            'settledByMaker': false,
             'earlier': false,
             'resendable': true,
             'reason': 'S1 was changed elsewhere since it was read.',

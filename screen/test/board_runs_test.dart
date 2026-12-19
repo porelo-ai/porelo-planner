@@ -50,4 +50,22 @@ void main() {
     expect(board.runs.joined, isFalse);
     expect(board.runs.startUnavailable(story), isNotNull);
   });
+
+  // Harm: each save flashes a fault, as the board is told a moment before the runs that follow it.
+  test('a board told ahead of its runs shows no fault and starts nothing until they follow', () async {
+    final (source, board) = await shown();
+    final story = startable(board);
+    source
+      ..workHeld = true
+      ..push('demo', {...mockPlanningBoard(), 'revision': 'ahead'});
+    await pumpEventQueue();
+    expect(board.snapshot!.revision, 'ahead');
+    expect(board.runs.known, isTrue, reason: 'the runs of before stand');
+    expect(board.runs.problems, isEmpty);
+    expect(board.problem, isNull);
+    expect(board.runs.startUnavailable(board.stories.firstWhere((each) => each.id == story.id)), isNotNull);
+
+    source.pushWork('demo', {'revision': 'ahead'});
+    expect(board.runs.startUnavailable(board.stories.firstWhere((each) => each.id == story.id)), isNull);
+  });
 }

@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.core.ItemSaves;
-import org.fuin.porelo.planner.core.WorkBeside;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.jspecify.annotations.Nullable;
@@ -29,9 +28,6 @@ public interface BoardProjects extends ChangedItems {
 
         /** The ways its board is written beside its runs. */
         ItemSaves saves();
-
-        /** The work its board is told with. */
-        WorkBeside beside();
     }
 
     /**
@@ -95,26 +91,27 @@ public interface BoardProjects extends ChangedItems {
     HeldSaves held(String project);
 
     /**
-     * Tells what stands beside a project's board that saves of it ended.
+     * Tells whoever listens to the tracker that saves of a project ended; it waits for nobody.
      *
      * @param project the project's name
      */
     void savesEnded(String project);
 
     /**
-     * Has a project's plan notes take the board a save of the planner left.
-     *
-     * @param project the project's name
-     */
-    void planNotesSaved(String project);
-
-    /**
-     * Has a project's plan notes take the board a read of the tracker found.
+     * Tells whoever listens to the tracker the board a read of it found; it waits for nobody.
      *
      * @param project the project's name
      * @param board the board read
      */
-    void planNotesRead(String project, Board board);
+    void boardRead(String project, Board board);
+
+    /**
+     * Tells whoever listens to the tracker whether a window follows a project; it waits for nobody.
+     *
+     * @param project the project's name
+     * @param by whether one does
+     */
+    void followed(String project, boolean by);
 
     @Override
     default List<ChangedItem> changed(final String project, final List<String> ids) {

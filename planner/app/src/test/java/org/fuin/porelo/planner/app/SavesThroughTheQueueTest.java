@@ -83,14 +83,7 @@ class SavesThroughTheQueueTest {
 
     /** The ways a save of the board is written through beside the runs. */
     private static final Set<String> WAYS =
-            Set.of(
-                    "withRuns",
-                    "newStory",
-                    "storyIssues",
-                    "joining",
-                    "worker",
-                    "correction",
-                    "labels");
+            Set.of("free", "newStory", "storyIssues", "joining", "correction", "labels");
 
     @Test
     void noSaveOnTheCallIsWrittenWithoutItsTurn() {

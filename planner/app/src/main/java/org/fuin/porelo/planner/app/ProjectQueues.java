@@ -6,7 +6,9 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 
-/** Makes the queue of a project whose saves are kept in an outbox beside its work record. */
+/**
+ * Makes the queue of a project whose saves are kept in an outbox, in the project's state directory.
+ */
 @FunctionalInterface
 interface ProjectQueues {
 
@@ -21,7 +23,7 @@ interface ProjectQueues {
     ProjectQueue queue(Place place, PlanningStore store, Runnable saved);
 
     /**
-     * Where a project's outbox lies: beside its open work record, under the record's private files.
+     * Where a project's outbox lies: in the state directory the tracker holds.
      *
      * @param environment the planner's environment
      * @param directory the project's state directory
