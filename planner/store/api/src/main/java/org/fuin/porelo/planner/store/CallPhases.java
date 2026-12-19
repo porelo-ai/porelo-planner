@@ -31,6 +31,8 @@ public final class CallPhases {
     public enum Part {
         /** Waiting for a lock another call holds. */
         LOCK("lock"),
+        /** Waiting for the turn to ask the board's tracker. */
+        TURN("board turn"),
         /** Waiting for a read of the board another thread makes. */
         BOARD("board wait"),
         /** Porelo's helper that lends the token. */
@@ -180,10 +182,23 @@ public final class CallPhases {
      * @param waited how long it was, in nanoseconds
      */
     static void locked(final long waited) {
+        ended(waited, Part.LOCK);
+    }
+
+    /**
+     * Takes a wait for the board's turn that just ended on this thread out of what was under way.
+     *
+     * @param waited how long it was, in nanoseconds
+     */
+    static void hadTurn(final long waited) {
+        ended(waited, Part.TURN);
+    }
+
+    private static void ended(final long waited, final Part part) {
         final CallPhases phases = OPEN.get();
         if (phases != null && Thread.currentThread() == phases.owner) {
             synchronized (phases) {
-                phases.ended(Part.LOCK, waited);
+                phases.ended(part, waited);
             }
         }
     }

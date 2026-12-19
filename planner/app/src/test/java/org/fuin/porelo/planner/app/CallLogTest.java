@@ -26,7 +26,8 @@ class CallLogTest {
     /** The whole of a line: a fixed set of words and numbers. */
     private static final String LINE =
             "Call [A-Za-z]+ (unknown|/[A-Za-z0-9{}/]*) answered \\d{3}: took \\d+ us"
-                    + ", lock \\d+ in \\d+ us, board wait \\d+ in \\d+ us"
+                    + ", lock \\d+ in \\d+ us, board turn \\d+ in \\d+ us"
+                    + ", board wait \\d+ in \\d+ us"
                     + ", token helper \\d+ in \\d+ us, files helper \\d+ in \\d+ us"
                     + ", porelod \\d+ in \\d+ us, reads before \\d+ in \\d+ us"
                     + ", writes \\d+ in \\d+ us, pace \\d+ in \\d+ us"

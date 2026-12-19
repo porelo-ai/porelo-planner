@@ -9,7 +9,9 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.issues.api.TrackerException;
+import org.fuin.porelo.planner.store.CallPhases;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -198,6 +200,33 @@ class BoardTurnsTest {
         ended();
 
         assertThat(ran).containsExactly("save", "the read", "later save");
+    }
+
+    @Test
+    void theWaitForATurnStandsInTheLineOfTheOneWhoWaited() throws Exception {
+        // Harm: a save's line hides that it stood behind the tracker's other work.
+        final Held other = new Held(BoardTurns.Rank.SAVE, "other save");
+        final AtomicReference<String> line = new AtomicReference<>("");
+        final Thread save =
+                Thread.ofPlatform()
+                        .name("save")
+                        .start(
+                                () -> {
+                                    final CallPhases phases = CallPhases.open(clock::get);
+                                    turns.turn(BoardTurns.Rank.SAVE, () -> "written");
+                                    line.set(phases.end());
+                                });
+        threads.add(save);
+        while (save.getState() != Thread.State.WAITING) {
+            assertThat(save.isAlive()).as("the save waits for its turn").isTrue();
+            Thread.sleep(1);
+        }
+
+        clock.addAndGet(TimeUnit.SECONDS.toNanos(3));
+        other.release.countDown();
+        ended();
+
+        assertThat(line.get()).contains("board turn 1 in 3000000 us").endsWith("own work 0 us");
     }
 
     @Test

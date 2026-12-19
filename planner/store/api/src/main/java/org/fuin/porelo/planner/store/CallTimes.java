@@ -85,6 +85,20 @@ public final class CallTimes {
      */
     public static void waited(final String lock, final long nanos) {
         CallPhases.locked(nanos);
+        noted(lock, nanos);
+    }
+
+    /**
+     * Notes how long the turn to ask the board's tracker was waited for, apart from every lock.
+     *
+     * @param nanos the wait in nanoseconds
+     */
+    public static void waitedForTurn(final long nanos) {
+        CallPhases.hadTurn(nanos);
+        noted("the board's turn", nanos);
+    }
+
+    private static void noted(final String lock, final long nanos) {
         final CallTimes times = OPEN.get();
         if (times != null) {
             synchronized (times) {

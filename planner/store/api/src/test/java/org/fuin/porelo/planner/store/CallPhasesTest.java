@@ -87,6 +87,19 @@ class CallPhasesTest {
     }
 
     @Test
+    void aWaitForTheBoardsTurnStandsApartFromTheOtherLocks() {
+        // Harm: nobody sees whether saves stand behind the tracker or behind the planner's locks.
+        CallTimes.waited("its turn", 0);
+        micros(2);
+        micros(40);
+        CallTimes.waitedForTurn(40_000);
+
+        assertThat(phases.end())
+                .contains(", lock 1 in 0 us, board turn 1 in 40 us, board wait 0 in 0 us")
+                .endsWith("own work 2 us");
+    }
+
+    @Test
     void aWaitForALockThatJustEndedIsTakenOutOfWhatWasUnderWay() {
         // Harm: a wait for another call read as the planner's own work.
         micros(2);

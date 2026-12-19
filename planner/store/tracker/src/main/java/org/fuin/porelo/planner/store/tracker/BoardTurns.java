@@ -111,7 +111,7 @@ final class BoardTurns {
                             "Interrupted while waiting for the board's turn; nothing was sent"),
                     e);
         }
-        CallTimes.waited("the board's turn", nanos.getAsLong() - since);
+        CallTimes.waitedForTurn(nanos.getAsLong() - since);
         mine.set(rank);
         try {
             return work.get();
