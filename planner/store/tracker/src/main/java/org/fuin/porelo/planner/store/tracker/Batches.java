@@ -476,7 +476,8 @@ final class Batches {
                                 id(command.id(), "readiness"),
                                 held.ref(),
                                 comment(id, () -> ReadinessComment.write(kept))));
-                // A comment is never sent twice unseen: a resend finds the issue changed.
+                // No version tells a comment, so only the comments read above keep it from standing
+                // twice; a try whose end is not known is not sent again before they show it.
                 Guards.add(extra, held.ref(), Guards.WHOLE);
             }
         }
@@ -745,7 +746,8 @@ final class Batches {
                             id(command.id(), "reason"),
                             held.ref(),
                             comment(id, () -> ClosingComment.write(reason))));
-            // A comment is never sent twice unseen: a resend finds the issue changed.
+            // No version tells a comment, so only the comments read above keep it from standing
+            // twice; a try whose end is not known is not sent again before they show it.
             Guards.add(extra, held.ref(), Guards.WHOLE);
         }
         return new Translated(command.id(), id, out, extra, command.recheck());

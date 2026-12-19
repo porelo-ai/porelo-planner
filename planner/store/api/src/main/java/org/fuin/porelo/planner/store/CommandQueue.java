@@ -160,6 +160,18 @@ public interface CommandQueue {
     }
 
     /**
+     * Whether a stage's result of one of the issues was sent, its end was not told, and the tracker
+     * may still not show what that try wrote: until it must, the result is neither looked up nor
+     * sent again, or what it adds would stand twice. A queue that keeps no groups knows of none.
+     *
+     * @param issues the issues' ids
+     * @return true while nothing read of one of them can tell
+     */
+    default boolean settling(final Set<String> issues) {
+        return false;
+    }
+
+    /**
      * Lets go of a group kept refused of which surely nothing was written, so its caller may make
      * the same save anew and no copy of it is sent beside. A queue that cannot tell lets go of
      * none.

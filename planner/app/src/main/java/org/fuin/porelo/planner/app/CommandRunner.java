@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CallTimes;
 import org.fuin.porelo.planner.store.Command;
@@ -574,6 +575,9 @@ final class CommandRunner implements CommandQueue {
      * next open settles the group against what the tracker holds.
      */
     private Resumed resumed(final String group, final Runnable written, final boolean queuedWork) {
+        if (outbox.resultCutOff(group)) {
+            readAnew(group);
+        }
         admitted(group);
         if (closing()) {
             return Resumed.DRAINED;
@@ -589,6 +593,51 @@ final class CommandRunner implements CommandQueue {
         }
         written.run();
         return Resumed.RAN;
+    }
+
+    /**
+     * Reads the issues of a stage's result a stop cut off, before it takes a place, so nobody's
+     * save waits for the read. It ends early when the planner stops.
+     */
+    private void readAnew(final String group) {
+        for (final Command.SaveResult result : resultsToSend(group)) {
+            if (closing()) {
+                return;
+            }
+            try {
+                store.refreshItem(result.issue());
+            } catch (final StoreException.NoSuchIssue gone) {
+                // The store's own judgment says what that means for the result.
+                LOG.debug("The issue {} of a result is gone", LogText.of(result.issue()));
+            }
+        }
+    }
+
+    /**
+     * Judges a stage's result a stop cut off on what stands of its issues once its turn has come:
+     * what its own try wrote late, or a person saved since the read, is no change to refuse the
+     * rest for. One that can no longer take the result stays judged as it was, so the store refuses
+     * it as changed.
+     */
+    private void judgedAnew(final String group) {
+        final Board board = store.board();
+        final Basis all = Basis.of(board);
+        for (final Command.SaveResult result : resultsToSend(group)) {
+            final org.fuin.porelo.planner.store.@Nullable Version now = all.of(result.issue());
+            if (now != null && OutboxRecovery.takes(result, board)) {
+                outbox.rejudge(List.of(result.id()), Map.of(result.issue(), now));
+            }
+        }
+    }
+
+    /** The results of a group still to send, read back at the open or put back to wait since. */
+    private List<Command.SaveResult> resultsToSend(final String group) {
+        return java.util.stream.Stream.concat(
+                        outbox.leftToSend(group, false).stream(),
+                        outbox.leftToSend(group, true).stream())
+                .filter(Command.SaveResult.class::isInstance)
+                .map(Command.SaveResult.class::cast)
+                .toList();
     }
 
     /**
@@ -709,12 +758,7 @@ final class CommandRunner implements CommandQueue {
      * @return the wait
      */
     Duration untoldWait() {
-        return untoldWait;
-    }
-
-    /** Sets how long after a try whose outcome the tracker did not tell it is judged. */
-    void untoldWaits(final Duration wait) {
-        untoldWait = wait;
+        return outbox.untoldWait();
     }
 
     /** What a look for a held group's commands showed, and for which of its tries, and when. */
@@ -737,7 +781,7 @@ final class CommandRunner implements CommandQueue {
         final @Nullable Looks before = looks.get(group.id());
         if (before != null
                 && before.tried().equals(tried.at())
-                && now.isBefore(before.at().plus(untoldWait))) {
+                && now.isBefore(before.at().plus(untoldWait()))) {
             return java.util.Optional.of(before.shown());
         }
         final Map<String, org.fuin.porelo.planner.store.Sought> shown = new HashMap<>();
@@ -812,7 +856,7 @@ final class CommandRunner implements CommandQueue {
                             "The group " + group + " was tried again since it was judged.");
                 }
                 // The wait is measured by the clock the try was timed by, whatever the caller's.
-                if (outbox.clock().instant().isBefore(tried.plus(untoldWait))) {
+                if (outbox.clock().instant().isBefore(tried.plus(untoldWait()))) {
                     throw new IllegalStateException(
                             "The group " + group + " was tried too recently to be sent again.");
                 }
@@ -922,7 +966,9 @@ final class CommandRunner implements CommandQueue {
                 return;
             }
             try {
-                if (outbox.droppable(group)) {
+                // Dropped while the tracker may not show its untold try, nothing would keep the
+                // next one from being sent beside it.
+                if (outbox.droppable(group) && !outbox.settling(group)) {
                     outbox.drop(group);
                 }
             } finally {
@@ -931,6 +977,11 @@ final class CommandRunner implements CommandQueue {
         } finally {
             leave();
         }
+    }
+
+    @Override
+    public boolean settling(final Set<String> issues) {
+        return outbox.settling(issues);
     }
 
     @Override
@@ -991,10 +1042,14 @@ final class CommandRunner implements CommandQueue {
     /**
      * Admits what the outbox still has to send, in the file's order, before the project is given
      * and any new save enters. A group held for a person is none of them, or every later save of
-     * its items would wait for that person.
+     * its items would wait for that person. Nor is a stage's result a stop cut off, which takes its
+     * place once the tracker must show what it wrote: what it writes over is judged then, so no
+     * later save waits for it.
      */
     void opened() {
-        outbox.toSend().forEach(this::admitted);
+        outbox.toSend().stream()
+                .filter(group -> !outbox.resultCutOff(group))
+                .forEach(this::admitted);
     }
 
     /**
@@ -1228,9 +1283,6 @@ final class CommandRunner implements CommandQueue {
         };
     }
 
-    /** How long after a try whose outcome the tracker did not tell it is judged. */
-    private volatile Duration untoldWait = UnknownOutcomes.WAIT;
-
     /** The last look for each held group whose outcome the tracker did not tell. */
     private final Map<String, Looks> looks = new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -1356,6 +1408,9 @@ final class CommandRunner implements CommandQueue {
         java.time.@Nullable Instant until = null;
         boolean keeps = false;
         try {
+            if (outbox.resultCutOff(group)) {
+                judgedAnew(group);
+            }
             final CommandOutcome outcome = run(group, answered, read);
             // Asked of the outbox, not of the answer: a save refused in one command may have the
             // others waiting, which keep its place as well as a whole save that waits.

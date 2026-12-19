@@ -1,0 +1,2 @@
+title: A finished stage's result whose answer was lost, or that a stop of the planner cut off, is sent again only once the tracker must show what it wrote, so a reason or a comment never stands twice.
+type: fixed

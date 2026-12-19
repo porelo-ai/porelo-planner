@@ -242,7 +242,7 @@ final class WritePathRig implements AutoCloseable {
                         Openers.ruled(() -> open(), StandInBoard::rules),
                         records,
                         submitting(
-                                new RunnerQueues(clock)
+                                new RunnerQueues(clock, LimitFactors.DEFAULT, this::later)
                                         .timedBy(clock::nanos)
                                         .takingTurns(turns.writeLock())));
         changes =
@@ -421,6 +421,47 @@ final class WritePathRig implements AutoCloseable {
     void giveAnew() throws Exception {
         projects.put(PROJECT, StandInBoard.CLONE, "another");
         resumed();
+    }
+
+    /** A run the queue set for later on the test's clock. */
+    private record Due(java.time.Instant at, Runnable run) {}
+
+    private final java.util.Set<Due> dues = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    private Runnable later(final Duration delay, final Runnable task) {
+        final java.util.concurrent.atomic.AtomicBoolean claimed =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final Due due =
+                new Due(
+                        clock.instant().plus(delay),
+                        () -> {
+                            if (claimed.compareAndSet(false, true)) {
+                                task.run();
+                            }
+                        });
+        dues.add(due);
+        final Runnable cancel = RunnerQueues.later(delay, due.run());
+        return () -> {
+            dues.remove(due);
+            claimed.set(true);
+            cancel.run();
+        };
+    }
+
+    /**
+     * Lets the time pass after which the tracker surely shows what a try wrote whose answer was
+     * lost, and runs what the queue set for a time until then.
+     */
+    void untoldWaitPasses() throws InterruptedException {
+        clock.pass(UnknownOutcomes.WAIT.plusSeconds(1));
+        for (final Due due : java.util.List.copyOf(dues)) {
+            if (!due.at().isAfter(clock.instant()) && dues.remove(due)) {
+                final Thread thread = Thread.ofPlatform().start(due.run());
+                if (!thread.join(Duration.ofSeconds(30))) {
+                    throw new IllegalStateException("A run set for later did not end within 30 s");
+                }
+            }
+        }
     }
 
     /** Forgets the project as a planner that ends does, and lets its files go. */

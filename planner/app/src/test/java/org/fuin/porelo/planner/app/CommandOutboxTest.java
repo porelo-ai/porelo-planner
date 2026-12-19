@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -36,6 +37,9 @@ import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A project's commands kept on disk before each call to the store, and settled at open after the
@@ -2354,6 +2358,49 @@ class CommandOutboxTest {
                                                         each.basis(),
                                                         each.stood()))
                                 .toList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aResultTheTrackerLimitedIsNotTakenForOneAStopCutOff(final boolean limited) {
+        // Harm: a result put back by the tracker's limit loses its place at the next start and is
+        // judged anew, so it is written over what a person changed meanwhile.
+        final CommandOutbox first = timed(Clock.fixed(START, ZoneOffset.UTC));
+        first.open(ids -> BEFORE);
+        first.enqueue(new CommandGroup("r", List.copyOf(results()), true));
+        first.begin(List.of("r/0", "r/1", "r/2"));
+        if (limited) {
+            first.waitFor(
+                    List.of("r/0", "r/1", "r/2"), Duration.ofMinutes(2), java.util.Set.of("r/0"));
+        }
+        first.close();
+
+        final CommandOutbox again = timed(Clock.fixed(START, ZoneOffset.UTC));
+        again.open(ids -> BEFORE);
+
+        assertThat(again.resultCutOff("r")).as("cut off by the stop").isEqualTo(!limited);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0, 300", "600, 900", "34560000, 86700"})
+    void aResultAStopCutOffWaitsFromItsOwnTryThoughTheClockRanBack(
+            final long ahead, final long waits) {
+        // Harm: the clock is set back before the start and right again after it, so the result is
+        // sent before the tracker must show its try; or it ran far ahead, and nothing is ever sent.
+        final CommandOutbox first = timed(Clock.fixed(START.plusSeconds(ahead), ZoneOffset.UTC));
+        first.open(ids -> BEFORE);
+        first.enqueue(new CommandGroup("r", List.copyOf(results()), true));
+        first.begin(List.of("r/0", "r/1", "r/2"));
+        first.close();
+        final CommandOutbox second = timed(Clock.fixed(START, ZoneOffset.UTC));
+        second.open(ids -> BEFORE);
+        second.close();
+
+        // A second stop during the wait, after which the clock tells a later time.
+        final CommandOutbox third = timed(Clock.fixed(START.plusSeconds(60), ZoneOffset.UTC));
+        third.open(ids -> BEFORE);
+
+        assertThat(third.waitsUntil("r")).as("sent at").contains(START.plusSeconds(waits));
     }
 
     @Test

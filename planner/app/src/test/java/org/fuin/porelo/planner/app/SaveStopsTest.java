@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The planner stopped after each durable step of a run's save and opened again: one effect on the
@@ -197,6 +198,7 @@ class SaveStopsTest {
             final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
 
             new SaveStops(rig, state).after(result, step);
+            rig.untoldWaitPasses();
 
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
             assertThat(sent(rig))
@@ -257,6 +259,7 @@ class SaveStopsTest {
                                 result.run();
                             },
                             SaveStops.Step.BEGIN);
+            rig.untoldWaitPasses();
 
             assertThat(offer(rig, offer).status()).as("the task ended").isEqualTo("ENDED");
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
@@ -286,6 +289,7 @@ class SaveStopsTest {
 
             new SaveStops(rig, state)
                     .after(result, SaveStops.Step.SEND, () -> rig.tracker.moves(moved, "Building"));
+            rig.untoldWaitPasses();
 
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.UNSURE);
             assertThat(handed(rig).issues()).as("what may not stand").containsExactly(moved);
@@ -306,6 +310,7 @@ class SaveStopsTest {
 
             new SaveStops(rig, state)
                     .after(result, step, () -> rig.tracker.personEdits(edited, what, edited));
+            rig.untoldWaitPasses();
 
             assertThat(rig.tracker.personKept(edited, what, edited)).as("theirs").isTrue();
             assertThat(sent(rig).get(1)).as("sent of it after the stop").isZero();
@@ -336,6 +341,7 @@ class SaveStopsTest {
 
             new SaveStops(rig, state)
                     .after(result, step, () -> rig.tracker.personEdits(edited, "title", edited));
+            rig.untoldWaitPasses();
 
             assertThat(rig.tracker.personKept(edited, "title", edited)).as("theirs").isTrue();
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
@@ -390,6 +396,7 @@ class SaveStopsTest {
                                                             edited, "title", edited);
                                                 }
                                             });
+            rig.untoldWaitPasses();
             assertThat(once).as("edited before the write").isTrue();
             assertThat(handed(rig).status()).as("not refused").isNotEqualTo(HandedResults.REFUSED);
 
@@ -418,10 +425,102 @@ class SaveStopsTest {
                                 rig.tracker.moves(half, "Analyzed");
                                 rig.tracker.sizes(half, "L");
                             });
+            rig.untoldWaitPasses();
 
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
             at(rig, "Analyzed");
             assertThat(rig.tracker.held(half).body()).as("the plan").containsOnlyOnce("Read it.");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aResultBegunAtAStopIsSentOnlyOnceTheTrackerMustShowItAndHoldsNoPersonsSave(
+            final boolean landsLate) throws Exception {
+        // Harm: the start sends a result again before the tracker shows what it wrote, so its
+        // reason stands twice, or a person's save of the issue waits minutes for it.
+        final Path state = state("stopped");
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final String issue = rig.issuesOf(STORY).getFirst();
+
+            new SaveStops(rig, state).after(result, SaveStops.Step.BEGIN);
+
+            assertThat(sent(rig)).as("sent at the start").containsOnly(0);
+            rig.call(
+                    "PUT",
+                    "/issues/{id}/fields",
+                    List.of(issue),
+                    "{\"estimateMinutes\":77,\"seen\":" + rig.seen(List.of(issue)) + "}");
+            assertThat(rig.tracker.take().stream().filter(each -> each.write()))
+                    .as("the person's save, written at once")
+                    .hasSize(1);
+            result.run();
+            assertThat(sent(rig)).as("handed in again meanwhile").containsOnly(0);
+            if (landsLate) {
+                rig.tracker.moves(issue, "Analyzed");
+                rig.tracker.sizes(issue, "L");
+            }
+
+            rig.untoldWaitPasses();
+
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            at(rig, "Analyzed");
+            settled(rig);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2})
+    void aResultCutOffByAStopIsJudgedOnWhatAPersonSavedRightBeforeIt(final int look)
+            throws Exception {
+        // Harm: a person's save lands after the result's issues were read and before its turn, so
+        // the result is refused as changed and held, and nobody hands it in again.
+        final Path state = state("stopped");
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            final String issue = rig.issuesOf(STORY).getFirst();
+            new SaveStops(rig, state).after(result, SaveStops.Step.BEGIN);
+            final String body =
+                    "{\"estimateMinutes\":77,\"seen\":" + rig.seen(List.of(issue)) + "}";
+            final java.util.concurrent.CompletableFuture<Void> ended =
+                    new java.util.concurrent.CompletableFuture<>();
+            final Thread person =
+                    StandingSave.started(
+                            () -> rig.call("PUT", "/issues/{id}/fields", List.of(issue), body),
+                            ended);
+            final java.util.concurrent.atomic.AtomicInteger looks =
+                    new java.util.concurrent.atomic.AtomicInteger(-1);
+            rig.atCall =
+                    method -> {
+                        if (Thread.currentThread() == person) {
+                            return;
+                        }
+                        if (method.equals("refreshItem")) {
+                            looks.set(0);
+                        } else if (method.equals("board")
+                                && looks.get() >= 0
+                                && looks.incrementAndGet() == look) {
+                            person.start();
+                            final long until = System.nanoTime() + 20_000_000_000L;
+                            while (person.isAlive() && !StandingSave.waitsForItsTurn(person)) {
+                                if (System.nanoTime() > until) {
+                                    throw new AssertionError(
+                                            "The person's save neither ends nor waits");
+                                }
+                                Thread.onSpinWait();
+                            }
+                        }
+                    };
+
+            rig.untoldWaitPasses();
+
+            rig.atCall = method -> {};
+            person.join(java.time.Duration.ofSeconds(20));
+            assertThat(looks.get()).as("looks at the board").isGreaterThanOrEqualTo(look);
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            at(rig, "Analyzed");
+            assertThat(rig.heldSaves()).as("nothing is held for the person").isEmpty();
         }
     }
 

@@ -103,7 +103,7 @@ class ResultTakingTest {
         porelo.script().then(new Result.NoAnswer());
         assertThat(taking.take("example", "t1", "t1", OFFER, false))
                 .as("asked again")
-                .isEqualTo(Outcome.AGAIN);
+                .isEqualTo(Outcome.NO_ANSWER);
         assertThat(handed).as("nothing handed in").isEmpty();
     }
 
@@ -146,7 +146,7 @@ class ResultTakingTest {
 
         assertThat(taking.take("example", "t1", "t1", OFFER, false))
                 .as("asked again while asks are left")
-                .isEqualTo(Outcome.AGAIN);
+                .isEqualTo(Outcome.NO_ANSWER);
         assertThat(taking.take("example", "t1", "t1", OFFER, true))
                 .as("given up on at the last")
                 .isEqualTo(Outcome.TAKEN);

@@ -1,6 +1,8 @@
 package org.fuin.porelo.planner.app;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -44,11 +46,14 @@ final class OutboxRecovery {
             final List<Entry> list,
             final Function<Set<String>, Board> boards,
             final Map<String, State> settled,
-            final Clock clock) {
+            final Clock clock,
+            final Duration untoldWait) {
         final List<Entry> next = new ArrayList<>();
         final Map<String, Why> held = new HashMap<>();
         final Set<String> waits = new HashSet<>();
         Board board = null;
+        // One time for all, so the commands of a group may be sent together.
+        @Nullable Instant shown = null;
         for (final Entry entry : list) {
             if (entry.state() == State.IN_FLIGHT
                     && entry.needs().stream().anyMatch(waits::contains)) {
@@ -84,8 +89,11 @@ final class OutboxRecovery {
                 // Read once, and only when a command was begun: a plain open reads nothing.
                 board = boards.apply(named(list));
             }
-            final Entry settledNow = settled(entry, board);
-            final java.time.Instant now = clock.instant();
+            final Instant now = clock.instant();
+            if (shown == null) {
+                shown = begunLast(list, now).plus(untoldWait);
+            }
+            final Entry settledNow = settled(entry, board, shown);
             // A try begun before the stop ends here when the repair holds it; one the board cannot
             // show is untold.
             final Entry after =
@@ -113,18 +121,37 @@ final class OutboxRecovery {
     }
 
     /**
+     * When the last of the begun commands began, and no sooner than now: the clock may have been
+     * set back since. A time further ahead than any wait is the clock's fault, and is cut to that.
+     */
+    private static Instant begunLast(final List<Entry> list, final Instant now) {
+        final Instant most = now.plus(CommandOutbox.MOST_WAIT);
+        return list.stream()
+                .filter(entry -> entry.state() == State.IN_FLIGHT)
+                .map(Entry::begun)
+                .map(begun -> begun.isAfter(most) ? most : begun)
+                .filter(begun -> begun.isAfter(now))
+                .max(Instant::compareTo)
+                .orElse(now);
+    }
+
+    /**
      * A begun command: done when the board shows all it writes, waiting again when its target
      * stands at the version judged and the board could show it, held otherwise. A stage's result,
      * of which a board shows a part only, waits again on the version read now while its issue can
-     * take it: sent again, it writes what of it does not stand yet.
+     * take it, until the tracker must show what its try wrote: sent then, it writes what of it does
+     * not stand yet, and sent before, it would write twice what is not shown yet.
+     *
+     * @param shown from when a read is trusted to show what was begun before the stop
      */
-    static Entry settled(final Entry entry, final Board board) {
+    static Entry settled(final Entry entry, final Board board, final Instant shown) {
         final Command command = OutboxStates.command(entry);
         if (command instanceof Command.SaveResult save && takes(save, board)) {
             final Version read =
                     java.util.Objects.requireNonNull(Basis.of(board).of(entry.target()));
             return entry.judged(Map.of(entry.target(), read.value()))
                     .to(State.QUEUED, Why.NONE)
+                    .until(shown)
                     .resumed(true);
         }
         if (shows(command, board)) {
@@ -145,7 +172,7 @@ final class OutboxRecovery {
      * Whether a result's issue stands where the stage worked on it, or where the result moves it,
      * and no person took it over.
      */
-    private static boolean takes(final Command.SaveResult save, final Board board) {
+    static boolean takes(final Command.SaveResult save, final Board board) {
         final @Nullable Issue issue = board.issue(save.issue()).orElse(null);
         return issue != null
                 && issue.worker() != Worker.MANUAL

@@ -357,7 +357,9 @@ final class TaskFollower implements AutoCloseable {
         }
         final ResultTaking.Outcome outcome =
                 taking.take(project, record.task(), record.name(), key, giveUp);
-        if (outcome == ResultTaking.Outcome.AGAIN && stopped) {
+        // Only a question Porelo left unanswered counts: a result it gave that cannot be recorded
+        // yet is there, and asking again takes it.
+        if (outcome == ResultTaking.Outcome.NO_ANSWER && stopped) {
             synchronized (this) {
                 noAnswers.merge(mark, 1, Integer::sum);
             }

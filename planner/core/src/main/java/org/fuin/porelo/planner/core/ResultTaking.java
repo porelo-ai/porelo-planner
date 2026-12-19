@@ -93,7 +93,9 @@ public final class ResultTaking {
         /** The offer has its outcome. */
         TAKEN,
         /** Nothing is taken yet; ask again. */
-        AGAIN
+        AGAIN,
+        /** Porelo gave no answer, so nothing is taken yet; ask again, though not for ever. */
+        NO_ANSWER
     }
 
     /**
@@ -123,7 +125,7 @@ public final class ResultTaking {
                     case TaskResults.Result.NoAnswer unknown -> giveUp ? missing(NO_ANSWER) : null;
                 };
         if (handIn == null) {
-            return Outcome.AGAIN;
+            return Outcome.NO_ANSWER;
         }
         return switch (hands.hand(project, task, offer, handIn)) {
             case TAKEN -> Outcome.TAKEN;

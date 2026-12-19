@@ -1314,7 +1314,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             due = List.of();
         }
         final Map<String, State> settled = new LinkedHashMap<>();
-        now = OutboxRecovery.settledAtOpen(now, board, settled, clock);
+        now = OutboxRecovery.settledAtOpen(now, board, settled, clock, untoldWait);
         // Each record due from before the stop, then each of a command found standing now.
         final Map<String, RecordDue> marks = new LinkedHashMap<>();
         due.forEach(mark -> marks.put(mark.id(), mark));
@@ -2971,6 +2971,81 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
         // Judged already, and a part of it stands: its rule would refuse what it did itself.
         partly.forEach(live::remove);
         return until;
+    }
+
+    /** How long after a try whose end was not told a read is trusted to show what it wrote. */
+    private volatile java.time.Duration untoldWait = UnknownOutcomes.WAIT;
+
+    /** Sets how long after a try whose end was not told a read is trusted to show its write. */
+    void untoldWaits(final java.time.Duration wait) {
+        untoldWait = wait;
+    }
+
+    /**
+     * How long after a try whose end was not told a read is trusted to show what it wrote.
+     *
+     * @return the wait
+     */
+    java.time.Duration untoldWait() {
+        return untoldWait;
+    }
+
+    /**
+     * Whether a group is a stage's result a stop cut off as it was sent, which waits until the
+     * tracker must show what it wrote and is then sent by the planner itself. One the tracker's
+     * limit put back keeps when its write began, and is none: it keeps its place and what it was
+     * judged on.
+     *
+     * @param group the group's id
+     * @return true for such a group of this source, its wait passed or not
+     */
+    synchronized boolean resultCutOff(final String group) {
+        return entries.stream()
+                .anyMatch(
+                        e ->
+                                e.group().equals(group)
+                                        && e.kind().equals(RESULT_KIND)
+                                        && e.state() == State.QUEUED
+                                        && e.resumed()
+                                        && e.waits()
+                                        && e.begun().equals(NOW));
+    }
+
+    /**
+     * Whether a held stage's result of one of the issues has a try whose end was not told and that
+     * the tracker may still not show.
+     *
+     * @param issues the issues' ids
+     * @return true until the wait after the newest such try has passed
+     */
+    synchronized boolean settling(final Set<String> issues) {
+        return entries.stream()
+                .filter(e -> e.kind().equals(RESULT_KIND) && e.state() == State.HELD)
+                .filter(e -> issues.contains(e.target()))
+                .map(Entry::group)
+                .distinct()
+                .anyMatch(this::settling);
+    }
+
+    /**
+     * Whether a group is a stage's result with a try whose end was not told and that the tracker
+     * may still not show.
+     *
+     * @param group the group's id
+     * @return true until the wait after the newest such try has passed
+     */
+    synchronized boolean settling(final String group) {
+        final List<Try> untold =
+                entries.stream()
+                        .filter(e -> e.group().equals(group) && e.kind().equals(RESULT_KIND))
+                        .flatMap(e -> e.tries().stream())
+                        .filter(UnknownOutcomes::untold)
+                        .toList();
+        if (untold.isEmpty()) {
+            return false;
+        }
+        final Instant now = clock.instant();
+        return untold.stream().anyMatch(each -> now.isBefore(each.at().plus(untoldWait)));
     }
 
     /**

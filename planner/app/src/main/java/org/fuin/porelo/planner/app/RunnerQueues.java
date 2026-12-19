@@ -187,6 +187,11 @@ final class RunnerQueues implements ProjectQueues {
                 final Place place) {
             this.outbox = outbox;
             this.place = place;
+            outbox.untoldWaits(
+                    UnknownOutcomes.wait(
+                            limits.services(
+                                    org.fuin.porelo.planner.store.tracker.TrackerStore
+                                            .WRITE_WITHIN)));
             this.runner =
                     new CommandRunner(
                             outbox,
@@ -199,11 +204,6 @@ final class RunnerQueues implements ProjectQueues {
             runner.onTried(this::settled);
             runner.timedBy(nanos);
             runner.callsWait(limits.services(CommandRunner.CALL_WAIT));
-            runner.untoldWaits(
-                    UnknownOutcomes.wait(
-                            limits.services(
-                                    org.fuin.porelo.planner.store.tracker.TrackerStore
-                                            .WRITE_WITHIN)));
             final java.util.concurrent.locks.@Nullable Lock taken = turn;
             if (taken != null) {
                 runner.takesTurns(taken);
@@ -288,6 +288,11 @@ final class RunnerQueues implements ProjectQueues {
         @Override
         public void forget(final String group) {
             runner.forget(group);
+        }
+
+        @Override
+        public boolean settling(final Set<String> issues) {
+            return runner.settling(issues);
         }
 
         @Override

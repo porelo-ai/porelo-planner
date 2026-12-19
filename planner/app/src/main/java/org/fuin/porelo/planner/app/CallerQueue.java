@@ -101,6 +101,11 @@ final class CallerQueue implements CommandQueue {
     }
 
     @Override
+    public boolean settling(final java.util.Set<String> issues) {
+        return queue.settling(issues);
+    }
+
+    @Override
     public org.fuin.porelo.planner.store.SaveTurns turns() {
         return queue.turns();
     }

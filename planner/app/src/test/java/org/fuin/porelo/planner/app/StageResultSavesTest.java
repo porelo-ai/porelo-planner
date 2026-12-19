@@ -154,6 +154,7 @@ class StageResultSavesTest {
             asksForAlone(rig, untold, stand);
 
             rig.tracker.unknownOutcome(words -> false);
+            rig.untoldWaitPasses();
             rig.tracker.moves(stand.getFirst(), "Building");
             rig.projects.store(WritePathRig.PROJECT).refresh();
             rig.forget();
@@ -319,6 +320,54 @@ class StageResultSavesTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"false, Read it.", "true, Read it.", "false, Read it twice."})
+    void aResultWhoseAnswerWasLostIsNotSentAgainWhileTheTrackerMayNotShowItYet(
+            final boolean stopped, final String plan) throws Exception {
+        // Harm: the task hands its result in again at once, before the tracker shows what the try
+        // wrote whose answer was lost, and the issue says the same reason twice.
+        try (WritePathRig rig = new WritePathRig(state)) {
+            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
+            rig.tracker.unknownOutcome(words -> true);
+            org.assertj.core.api.Assertions.catchThrowable(result::run);
+            rig.tracker.unknownOutcome(words -> false);
+            assertThat(handed(rig).status()).as("untold").isEqualTo(HandedResults.UNSURE);
+            final HandedResults.Handed untold = handed(rig);
+            final String offer = rig.work().snapshot().results().keySet().iterator().next();
+            if (stopped) {
+                cut(rig, Cut.STOP, result);
+            }
+            rig.clock.pass(UnknownOutcomes.WAIT.minusMinutes(1));
+            rig.tracker.take();
+            final WritePathRig.Call again =
+                    () ->
+                            rig.takeResult(
+                                    "build",
+                                    offer,
+                                    WritePaths.resultOf(rig, ISSUES, plan)
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+            again.run();
+
+            assertThat(rig.tracker.take()).as("asked of the tracker meanwhile").isEmpty();
+            assertThat(handed(rig)).as("the result, as it was").isEqualTo(untold);
+
+            rig.untoldWaitPasses();
+            again.run();
+
+            final List<StandInTracker.Request> requests = rig.tracker.take();
+            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
+            for (final String issue : rig.issuesOf(STORY)) {
+                assertThat(executesOf(requests, "MoveTo " + issue))
+                        .as("the writes sent of %s", issue)
+                        .isEqualTo(1);
+                assertThat(rig.tracker.held(issue).body())
+                        .as("the plan of %s, once", issue)
+                        .containsOnlyOnce(plan);
+            }
+        }
+    }
+
     @Test
     void anotherResultOfTheSameOfferIsHeldToHowThePartsStoodAtTheFirst() throws Exception {
         // Harm: the task hands in other words after a lost answer, and they are written over what
@@ -357,6 +406,7 @@ class StageResultSavesTest {
                 rig.tracker.unknownOutcome(words -> true);
                 org.assertj.core.api.Assertions.catchThrowable(result::run);
                 rig.tracker.unknownOutcome(words -> false);
+                rig.untoldWaitPasses();
             }
             case LIMIT -> {
                 final java.time.Duration wait = java.time.Duration.ofMinutes(2);

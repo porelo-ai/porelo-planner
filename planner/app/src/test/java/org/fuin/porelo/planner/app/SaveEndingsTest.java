@@ -1604,7 +1604,7 @@ class SaveEndingsTest {
         // second time beside it.
         losesTheAnswer();
         final CommandGroup save = one(Kind.CREATE_ISSUE);
-        runner.untoldWaits(UnknownOutcomes.wait(Duration.ofSeconds(90).multipliedBy(5)));
+        outbox.untoldWaits(UnknownOutcomes.wait(Duration.ofSeconds(90).multipliedBy(5)));
         runner.submit(save);
 
         clock.pass(Duration.ofSeconds(90).plus(UnknownOutcomes.LAG).plusSeconds(1));

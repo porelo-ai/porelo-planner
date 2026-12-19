@@ -344,6 +344,11 @@ final class StageResults {
         if (known == null || !unsure(known) || !known.task().equals(task)) {
             return null;
         }
+        if (saves.queue().settling(java.util.Set.copyOf(known.issues()))) {
+            // Read or sent now, it would be judged on issues that do not show yet what its last try
+            // wrote; nothing is recorded, so it is asked for again.
+            throw HandedResults.refused(List.of(HandedResults.IN_FLIGHT));
+        }
         readAnew(known.issues());
         return known;
     }

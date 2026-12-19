@@ -59,6 +59,10 @@ class StageResultHttpTest {
 
     private WorkService service;
 
+    /** How many hand-ins to come find nothing can be recorded yet. */
+    private final java.util.concurrent.atomic.AtomicInteger settling =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     /** What each hand-in found the offer's status to be when it was taken. */
     private final List<String> statusAtHandIn = new java.util.concurrent.CopyOnWriteArrayList<>();
 
@@ -471,6 +475,41 @@ class StageResultHttpTest {
                 .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.NO_ANSWER);
     }
 
+    // Harm: a stopped task's result that is there, but waits until its last try can be told, is
+    // given up on as one Porelo never gave.
+    @Test
+    void aStoppedTasksResultThatCannotBeRecordedYetIsNeverCountedAsPoreloGivingNone()
+            throws Exception {
+        final String offer = started("In analysis", "box");
+        final var given =
+                new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Handed(
+                        handIn(offer, "M").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        for (int asked = 0; asked <= TaskFollower.MOST_NO_ANSWERS; asked++) {
+            porelo.script().then(given);
+        }
+        porelo.script()
+                .then(
+                        new org.fuin.porelo.planner.core.porelo.TaskResults.Result.NoAnswer(),
+                        new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Missing());
+        settling.set(TaskFollower.MOST_NO_ANSWERS + 1);
+        final TaskFollower follower =
+                follower(
+                        offer,
+                        org.fuin.porelo.planner.core.TaskRecord.End.STOPPED,
+                        new java.util.concurrent.atomic.AtomicInteger(),
+                        "box",
+                        "box",
+                        java.time.Duration.ofMillis(5));
+
+        follower.changed("project");
+
+        awaitStatus(offer, "STOPPED");
+        follower.close();
+        assertThat(projects.work("project").snapshot().results().get(offer).reason())
+                .as("asked again after the one answer Porelo did not give")
+                .isEqualTo(org.fuin.porelo.planner.core.ResultTaking.MISSING);
+    }
+
     // Harm: a result asked for on every pass, so the person's confirmation is overwritten, or
     // Porelo is asked for ever.
     @Test
@@ -558,6 +597,9 @@ class StageResultHttpTest {
                         PlanRequests::resultFromBytes,
                         (project, task, key, handIn) -> {
                             statusAtHandIn.add(status(key));
+                            if (settling.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {
+                                return org.fuin.porelo.planner.core.ResultTaking.Taken.UNAVAILABLE;
+                            }
                             return service.takeStageResult(project, task, key, handIn);
                         });
         return retry == null
