@@ -7,8 +7,8 @@ import static org.fuin.porelo.planner.app.SaveKind.MOVE;
 import static org.fuin.porelo.planner.app.SaveKind.STAGE_RESULT;
 import static org.fuin.porelo.planner.app.StandingSave.CALL;
 import static org.fuin.porelo.planner.app.StandingSave.GOES_ON;
-import static org.fuin.porelo.planner.app.StandingSave.RECORD;
 import static org.fuin.porelo.planner.app.StandingSave.TURN;
+import static org.fuin.porelo.planner.app.StandingSave.WORKER;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,16 +37,16 @@ final class SavesSideBySideGoals {
                     table(
                             besides(EDIT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
                             besides(CREATE, GOES_ON, TURN, GOES_ON, GOES_ON, GOES_ON),
-                            besides(MOVE, GOES_ON, GOES_ON, RECORD, RECORD, RECORD),
+                            besides(MOVE, GOES_ON, GOES_ON, WORKER, GOES_ON, GOES_ON),
                             besides(STAGE_RESULT, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON),
-                            besides(CORRECTION, GOES_ON, GOES_ON, RECORD, RECORD, RECORD)),
+                            besides(CORRECTION, GOES_ON, GOES_ON, GOES_ON, GOES_ON, GOES_ON)),
                     StandingSave.Hold.AT_ITS_CALL,
                     table(
                             besides(EDIT, CALL, CALL, CALL, CALL, CALL),
                             besides(CREATE, CALL, TURN, CALL, CALL, CALL),
-                            besides(MOVE, CALL, CALL, RECORD, RECORD, RECORD),
+                            besides(MOVE, CALL, CALL, WORKER, CALL, CALL),
                             besides(STAGE_RESULT, CALL, CALL, CALL, CALL, CALL),
-                            besides(CORRECTION, CALL, CALL, RECORD, RECORD, RECORD)));
+                            besides(CORRECTION, CALL, CALL, CALL, CALL, CALL)));
 
     /**
      * What is written of a queued move and an edit of its issue sent after it, in that order, and
@@ -76,18 +76,8 @@ final class SavesSideBySideGoals {
      */
     static final List<String> ASK_IN_THE_LOCK =
             List.of(
-                    "saveMoves",
-                    "saveMoves, as many closed beside them",
-                    "saveMoves, queued behind another of the same window",
-                    "moveIssues",
-                    "moveIssues, one the store cannot hold",
                     "applyBoardChange, size and state",
-                    "applyBoardChange, title, worker, blockers, story and state",
-                    "saveCorrection, a priority (four: 4 calls)",
-                    "saveCorrection, labels (four: 4 calls)",
-                    "resendSave, of a call",
-                    "previewCorrection, labels (four: 4 calls)",
-                    "opening, a group waits");
+                    "applyBoardChange, title, worker, blockers, story and state");
 
     /** A cell as it is compared and told: what is so, and the goal beside it when that differs. */
     static String besideGoal(final String what, final String goal) {

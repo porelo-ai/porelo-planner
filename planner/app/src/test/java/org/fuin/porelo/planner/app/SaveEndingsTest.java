@@ -75,8 +75,6 @@ class SaveEndingsTest {
     private static final List<String> STATES =
             List.of("Idea", "Backlog", "Building", "Finished", "Rejected");
 
-    private static final CommandRunner.Around NO_LOCK = (left, write) -> write.run();
-
     private static final Duration WAIT = Duration.ofMinutes(2);
 
     private static final Failure LIMITED = new Failure.RateLimited(WAIT, "Too many calls.");
@@ -428,11 +426,11 @@ class SaveEndingsTest {
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVING);
         restart();
         assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateEnum.SAVING);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         assertThat(writes).as("not sent before the wait").isEqualTo(1);
 
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         assertThat(writes).as("sent once more").isEqualTo(2);
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
@@ -471,8 +469,8 @@ class SaveEndingsTest {
         runner.submit(close);
         assertThat(comments()).hasSize(1);
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
+        runner.resumeDue();
 
         assertThat(state(close).state()).isEqualTo(SaveState.StateEnum.SAVED);
         assertThat(column(0)).isEqualTo("Rejected");
@@ -759,7 +757,7 @@ class SaveEndingsTest {
             restart();
         }
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         assertThat(column(2)).as("the rest is written").isEqualTo("Backlog");
         assertThat(outbox.pending()).as("nothing is held").isEmpty();
@@ -777,9 +775,9 @@ class SaveEndingsTest {
         final CommandGroup save = movingAll("Backlog").from("window-1");
         outbox.enqueue(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         assertThat(column(2)).as("the rest is written").isEqualTo("Backlog");
         assertThat(outbox.pending()).as("still offered to the person").hasSize(1);
@@ -810,9 +808,9 @@ class SaveEndingsTest {
         final CommandGroup save = movingAll("Backlog").by("task:alpha:coder");
         outbox.enqueue(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         // What names the task on a part written is a save of its own, which waits for no person.
         assertThat(outbox.pending())
@@ -834,7 +832,7 @@ class SaveEndingsTest {
                 moving(new Writes(Map.of(id(0), "Backlog"), Map.of())).by("task:alpha:coder");
         outbox.enqueue(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         away = false;
 
         assertThat(outbox.pending()).hasSize(1);
@@ -884,7 +882,7 @@ class SaveEndingsTest {
                 moving(new Writes(Map.of(id(0), "Backlog"), Map.of())).from("window-1");
         outbox.enqueue(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         away = false;
 
         assertThat(state(save).ending()).isEqualTo(SaveEnding.UNKNOWN);
@@ -920,7 +918,7 @@ class SaveEndingsTest {
         final CommandGroup save = movingAll("Backlog").from("window-1");
         outbox.enqueue(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
 
         assertThat(held())
                 .singleElement()
@@ -942,7 +940,7 @@ class SaveEndingsTest {
     /** Runs the worker over the groups queued until none may be sent now, then ends it. */
     private void worked() throws InterruptedException {
         final CommandRunner working = runner;
-        final Thread worker = Thread.ofPlatform().start(() -> working.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> working.work(() -> {}));
         final long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
         while (!working.queued().isEmpty() && System.nanoTime() < end) {
             Thread.sleep(5);
@@ -994,7 +992,7 @@ class SaveEndingsTest {
             restart();
         }
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         final String made =
                 memory.refs().stream()
@@ -1080,7 +1078,7 @@ class SaveEndingsTest {
         runner.submit(save);
 
         clock.pass(Duration.ofDays(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
     }
@@ -1299,7 +1297,7 @@ class SaveEndingsTest {
         assertThat(written.made().item()).startsWith("example-project#");
         assertThat(written.afterCreate(store)).as("a board to answer with").isNotNull();
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         assertThat(memory.refs().stream().map(memory::copyOf))
                 .as("the issues of that title at the tracker")
                 .filteredOn(entry -> entry.title.equals("The new issue"))
@@ -1481,7 +1479,7 @@ class SaveEndingsTest {
         final CommandGroup save = one(kind);
         runner.submit(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
 
         judgedAgain();
         judgedAgain();
@@ -1503,11 +1501,11 @@ class SaveEndingsTest {
         final CommandGroup save = one(kind);
         outbox.enqueue(save);
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         assertThat(stands(kind)).as("sent after the restart").isEqualTo(1);
 
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         judgedAgain();
 
         assertThat(stands(kind)).as("never sent again").isEqualTo(1);
@@ -1522,7 +1520,7 @@ class SaveEndingsTest {
         outbox.enqueue(save);
         outbox.begin(save.commands().getFirst().id());
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         judgedAgain();
         judgedAgain();
 
@@ -1746,7 +1744,7 @@ class SaveEndingsTest {
         memory.asPerson(made, entry -> entry.column = "Building");
         if (restarted) {
             restart();
-            runner.resume(outbox.waiting(), NO_LOCK);
+            runner.resume(outbox.waiting());
         }
         store.refresh();
         clock.pass(WAIT);
@@ -2022,7 +2020,7 @@ class SaveEndingsTest {
         restart();
         assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateEnum.SAVING);
         clock.pass(WAIT);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         assertThat(stands(Kind.CLOSE_WITH_REASON)).as("closed with its reason once").isEqualTo(1);
         assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
     }
@@ -2151,14 +2149,14 @@ class SaveEndingsTest {
                     return results;
                 });
         assertThat(runner.submit(byATask())).isInstanceOf(CommandOutcome.Done.class);
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         assertThat(named()).as("limited").isEmpty();
 
         restart();
         clock.pass(WAIT.plusSeconds(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
 
         assertThat(named()).hasSize(1);
         assertThat(named().getFirst()).contains("moved this from Idea to Backlog");
@@ -2183,13 +2181,13 @@ class SaveEndingsTest {
                 });
         try {
             runner.submit(byATask());
-            runner.resume(outbox.waiting(), NO_LOCK);
+            runner.resume(outbox.waiting());
         } catch (final StackOverflowError stopped) {
             // The planner dies here.
         }
 
         restart();
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         judgedAgain();
         judgedAgain();
 

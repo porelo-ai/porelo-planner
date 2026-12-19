@@ -431,6 +431,13 @@ final class StandInTracker implements IssueTracker {
                                                         label.description())));
     }
 
+    /** Another writer takes a label of a repository away. */
+    synchronized void labelsWithout(final String repository, final String label) {
+        if (labelList(new ScopeRef(scope(repository))).remove(label) == null) {
+            throw new IllegalArgumentException("The repository has no label " + label);
+        }
+    }
+
     /** A scope's labels as held now. */
     synchronized List<Label> labels(final String repository) {
         return List.copyOf(labelList(new ScopeRef(scope(repository))).values());
@@ -493,6 +500,16 @@ final class StandInTracker implements IssueTracker {
                 entry ->
                         entry.fields.put(
                                 new FieldName(FieldNames.PLAN), new FieldValue.Text(plan)));
+    }
+
+    /** Another writer sets an issue's priority at the tracker. */
+    void prioritized(final String id, final String priority) {
+        person(
+                held(id).reference(),
+                entry ->
+                        entry.fields.put(
+                                new FieldName(FieldNames.PRIORITY),
+                                new FieldValue.Option(priority)));
     }
 
     /** Sets an issue's size at the tracker, as a batch cut off after that field leaves it. */

@@ -263,6 +263,9 @@ final class WriteEach {
                             create.id(), create.story(), create.basis(), told, create.since());
             case Command.AddUnlisted add ->
                     new Command.AddUnlisted(add.id(), add.issue(), add.basis(), told);
+            case Command.CorrectLabels correct ->
+                    new Command.CorrectLabels(
+                            correct.id(), correct.repository(), correct.calls(), told);
             default -> command;
         };
     }

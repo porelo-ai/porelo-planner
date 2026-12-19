@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
-import org.fuin.porelo.planner.store.Touched;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -167,7 +166,7 @@ final class RunnerQueues implements ProjectQueues {
         /** The saves of runs and results among them whose marks in the record still stand. */
         private final Set<String> marked = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
-        /** The project's work, once its resume began; the saves held back run under its lock. */
+        /** The project's work, once its resume began: it settles the saves a stop left marked. */
         private volatile @Nullable WorkRun work;
 
         /** When the next run of the saves held back is set for, or null for none. */
@@ -238,12 +237,12 @@ final class RunnerQueues implements ProjectQueues {
                 cancel.run();
                 setFor = at;
                 final Duration delay = Duration.between(clock.instant(), at);
-                cancel = later.after(delay.isNegative() ? Duration.ZERO : delay, () -> due(now));
+                cancel = later.after(delay.isNegative() ? Duration.ZERO : delay, this::due);
             }
         }
 
         /** Sends again the saves whose wait passed, tells the windows, and sets the next run. */
-        private void due(final WorkRun now) {
+        private void due() {
             synchronized (this) {
                 if (drained) {
                     return;
@@ -253,7 +252,7 @@ final class RunnerQueues implements ProjectQueues {
             }
             boolean ended = false;
             try {
-                ended = runner.resumeDue(around(now));
+                ended = runner.resumeDue();
             } catch (final RuntimeException failed) {
                 // Drained meanwhile, or the outbox closed: what waits runs at the next open.
                 LOG.warn(
@@ -342,10 +341,9 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         /**
-         * Runs what waited at open on a thread of its own, each group under the work record's lock
-         * after any save in flight on its targets, then starts the project's worker on another and
-         * ends: the worker runs each group queued, in the order taken, until the queue drains.
-         * After each group either ran, the windows are told.
+         * Runs what waited at open on a thread of its own, each group in its turn, then starts the
+         * project's worker on another and ends: the worker runs each group queued, in the order
+         * taken, until the queue drains. After each group either ran, the windows are told.
          */
         @Override
         public Thread resumeAside(final WorkRun work) {
@@ -365,7 +363,7 @@ final class RunnerQueues implements ProjectQueues {
                                 Thread.ofPlatform()
                                         .name("planner-command-worker")
                                         .daemon(true)
-                                        .start(() -> worked(work));
+                                        .start(this::worked);
                             });
         }
 
@@ -412,16 +410,8 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         /** The project's worker: runs each group queued, then tells the windows what it wrote. */
-        private void worked(final WorkRun work) {
-            runner.work(
-                    (left, write) ->
-                            around(work)
-                                    .run(
-                                            left,
-                                            () -> {
-                                                write.run();
-                                                saved.run();
-                                            }));
+        private void worked() {
+            runner.work(saved);
         }
 
         @Override
@@ -446,7 +436,7 @@ final class RunnerQueues implements ProjectQueues {
         private void resumed(final WorkRun work) {
             final boolean ended;
             try {
-                ended = runner.resume(atOpen, around(work));
+                ended = runner.resume(atOpen);
             } catch (final RuntimeException closed) {
                 // Drained before it began, or the outbox closed: the next open runs what waits.
                 LOG.warn(
@@ -459,19 +449,6 @@ final class RunnerQueues implements ProjectQueues {
             if (ended) {
                 saved.run();
             }
-        }
-
-        /** Runs a group's write under the work record's lock after any save on what it touches. */
-        private CommandRunner.Around around(final WorkRun work) {
-            return (left, write) ->
-                    work.gate()
-                            .aloneAfter(
-                                    board -> Touched.by(left, board),
-                                    marked,
-                                    () -> {
-                                        write.run();
-                                        return true;
-                                    });
         }
 
         @Override

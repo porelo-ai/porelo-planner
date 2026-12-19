@@ -220,31 +220,42 @@ class SaveStatesHttpTest {
     }
 
     /**
-     * Queues both moves while the test holds the project's lock, so the worker, which writes under
-     * that lock, takes neither before both wait; a call within the lock takes it again.
+     * Queues both moves while a save of every issue stands before them, so the worker takes neither
+     * before both wait.
      */
     private List<String> queuedTogether(final String first, final String second) throws Exception {
         final List<String> saves = new ArrayList<>();
+        whileTheirTurnIsTaken(
+                () -> {
+                    try {
+                        saves.add(saveOf(move(first, "Review")));
+                        saves.add(saveOf(move(second, "Review")));
+                        for (final String save : saves) {
+                            assertThat(state(save).path("state").asString())
+                                    .as("a save the worker has not taken")
+                                    .isEqualTo("QUEUED");
+                        }
+                    } catch (final Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    return true;
+                });
+        return saves;
+    }
+
+    /** Runs a step while a save of every issue has its turn, behind which later saves wait. */
+    private void whileTheirTurnIsTaken(final java.util.function.Supplier<Boolean> step) {
         projects.given("alpha")
                 .work()
                 .gate()
-                .aloneAfter(
-                        _ -> java.util.Set.of(),
-                        () -> {
-                            try {
-                                saves.add(saveOf(move(first, "Review")));
-                                saves.add(saveOf(move(second, "Review")));
-                                for (final String save : saves) {
-                                    assertThat(state(save).path("state").asString())
-                                            .as("a save the worker has not taken")
-                                            .isEqualTo("QUEUED");
-                                }
-                            } catch (final Exception e) {
-                                throw new IllegalStateException(e);
-                            }
-                            return true;
-                        });
-        return saves;
+                .inTurn(
+                        board ->
+                                SaveNames.items(
+                                        board,
+                                        board.issues().stream()
+                                                .map(org.fuin.porelo.planner.store.Issue::id)
+                                                .toList()),
+                        gate -> gate.free(step));
     }
 
     private static String saveOf(final String answer) {
@@ -295,22 +306,18 @@ class SaveStatesHttpTest {
         // their own first move, so it is queued again or refused for a state the board no
         // longer shows.
         final List<String> answers = new ArrayList<>();
-        // Both posted while the test holds the project's lock, so the first save is still queued.
-        projects.given("alpha")
-                .work()
-                .gate()
-                .aloneAfter(
-                        _ -> java.util.Set.of(),
-                        () -> {
-                            try {
-                                answers.add(move("AB1", "Building"));
-                                answers.add(states("AB1", "Building"));
-                                answers.add(states("AB1", "Review"));
-                            } catch (final Exception e) {
-                                throw new IllegalStateException(e);
-                            }
-                            return true;
-                        });
+        // Both posted while an earlier save stands, so the first one is still queued.
+        whileTheirTurnIsTaken(
+                () -> {
+                    try {
+                        answers.add(move("AB1", "Building"));
+                        answers.add(states("AB1", "Building"));
+                        answers.add(states("AB1", "Review"));
+                    } catch (final Exception e) {
+                        throw new IllegalStateException(e);
+                    }
+                    return true;
+                });
 
         final JsonNode again = JSON.readTree(answers.get(1));
         assertThat(again.has("save")).as("a move to where the pending save leaves it").isFalse();

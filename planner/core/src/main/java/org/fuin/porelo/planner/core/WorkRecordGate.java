@@ -24,12 +24,13 @@ import org.fuin.porelo.planner.store.SaveOrder;
 import org.fuin.porelo.planner.store.SaveTurns;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Version;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The ways a board write of a person or an agent is made beside the runs: most need only their turn
- * among the saves and read the runs as the record was last written; a move, a correction and a save
- * sent again are serialized with the runs' saves under the work record's lock.
+ * among the saves and read the runs as the record was last written; a move alone is serialized with
+ * the runs' saves under the work record's lock.
  */
 public final class WorkRecordGate {
 
@@ -196,45 +197,6 @@ public final class WorkRecordGate {
      */
     public <T> T free(final Supplier<T> save) {
         return record.free(save);
-    }
-
-    /**
-     * Serializes a store write of the items named, such as a resent held save, with the runs'
-     * saves, and runs it once no save in flight writes or owns one of them, a stage result's among
-     * them: while one does it waits for that save to end, at most the record's own bound.
-     *
-     * <p>The items are named from the board read under the lock, anew after each wait, so a list
-     * that takes in an issue waits for the saves of the story that holds it by then.
-     *
-     * @param items the issues and stories the write touches, named from the board under the lock
-     * @param save the write
-     * @param <T> what the write answers
-     * @return what the write answered
-     * @throws StoreException.Busy when a save of the items still flies after the wait
-     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
-     */
-    public <T> T aloneAfter(final Function<Board, Set<String>> items, final Supplier<T> save) {
-        return aloneAfter(items, Set.of(), save);
-    }
-
-    /**
-     * As {@link #aloneAfter(Function, Supplier)}, waiting for none of the saves named: those left
-     * by a stop, which the queue sends one after another and whose runs and results are settled
-     * only once they ended, so one of them would wait for itself or for one behind it.
-     *
-     * @param items the issues and stories the write touches, named from the board under the lock
-     * @param left the ids of the saves left by a stop and not settled yet
-     * @param save the write
-     * @param <T> what the write answers
-     * @return what the write answered
-     * @throws StoreException.Busy when another save of the items still flies after the wait
-     * @throws WorkRefusal {@code WorkRunning} for a save in flight that names no id to wait on
-     */
-    public <T> T aloneAfter(
-            final Function<Board, Set<String>> items,
-            final Set<String> left,
-            final Supplier<T> save) {
-        return afterFlight(() -> items.apply(store.board()), left, session -> save.get());
     }
 
     /**
@@ -505,8 +467,8 @@ public final class WorkRecordGate {
     }
 
     /**
-     * Answers what the correction of one warning would write, read under the writer lock, writing
-     * nothing.
+     * Answers what the correction of one warning would write, writing nothing and waiting for no
+     * save.
      *
      * @param asked the correction
      * @return the preview, its targets with the versions the board holds
@@ -514,16 +476,16 @@ public final class WorkRecordGate {
      * @throws UnsupportedOperationException when the store offers no correction of the warning
      */
     public Corrections.Preview correctionPreview(final Corrections.Asked asked) {
-        return record.locked(session -> Corrections.check(store.board(), asked));
+        return Corrections.check(store.board(), asked);
     }
 
     /**
-     * Saves a correction whose preview the person confirmed: checked again on the board as it
-     * stands, before anything is written, its digest must be the one sent, so a stale, changed or
-     * repeated confirm writes nothing. A correction never writes a state, so it neither waits on
-     * nor stops a run at work. It holds the record's lock while the store writes, unlike a run's
-     * save: its check that no save in flight holds a target stands only while no run save can mark
-     * one, and a mark of its own would be a new kind of entry in the record.
+     * Saves a correction whose preview the person confirmed, as {@link #free} makes a save: worked
+     * out anew in its turn on the board as it stands, its digest must be the one sent, so a stale,
+     * changed or repeated confirm writes nothing. The store checks it once more on the story and
+     * its issues read right before the write, so a change of another writer refuses it too. A
+     * correction never writes a state, so it neither waits on nor stops a run at work; a run whose
+     * story it changes finds that by the story's version.
      *
      * @param asked the correction
      * @param basis the versions the person saw, its preview's targets among them
@@ -532,7 +494,8 @@ public final class WorkRecordGate {
      * @param branch its branch, or null
      * @return the board after the save
      * @throws StoreException.BasisIncomplete for a target the basis names no version for
-     * @throws StoreException.Changed for a target changed since the person saw it
+     * @throws StoreException.Changed for a target changed since the person saw it, or one whose
+     *     correction no longer fits its issues as they stand at the write
      * @throws WorkRefusal {@code PreviewChanged} when the preview answers another digest now
      * @throws Moves.Refused as {@link #correctionPreview} refuses it
      * @throws UnsupportedOperationException when the store offers no correction of the warning
@@ -572,8 +535,8 @@ public final class WorkRecordGate {
             final String repository,
             final @Nullable String branch,
             final BiFunction<Board, @Nullable Board, T> answer) {
-        return record.locked(
-                session -> {
+        return record.free(
+                () -> {
                     final Board board = store.board();
                     // The item corrected is the target, so one changed since it was seen is
                     // refused as changed before its warning is judged on what it stands at now.
@@ -585,8 +548,15 @@ public final class WorkRecordGate {
                             digest.getBytes(StandardCharsets.UTF_8))) {
                         throw WorkRefusal.correctionChanged();
                     }
-                    final Set<String> targets = preview.targets().keySet();
-                    RunGuards.refuseInFlight(run.read(session), targets, targets, null);
+                    final Recheck recheck = Corrections.recheck(board, asked);
+                    Basis judged = basis;
+                    for (final String read : recheck.from()) {
+                        // Kept with a save that waits, whose rule a restart has only versions for.
+                        final @Nullable Version version = Basis.of(board).of(read);
+                        if (version != null && judged.of(read) == null) {
+                            judged = judged.with(read, version);
+                        }
+                    }
                     return answer.apply(
                             board,
                             run.writtenBoard(
@@ -595,17 +565,17 @@ public final class WorkRecordGate {
                                             // A correction is the owner account's, no run's.
                                             "",
                                             preview.writes(),
-                                            basis,
-                                            Recheck.none(),
+                                            judged,
+                                            recheck,
                                             board,
                                             run.buildingEnds(board))));
                 });
     }
 
     /**
-     * Answers the calls a repository's correction would make, read under the writer lock, writing
-     * nothing: the repository's labels are read anew from its forge first, so no call is shown for
-     * a label someone else deleted or created since they were last read.
+     * Answers the calls a repository's correction would make, writing nothing and waiting for no
+     * save: the repository's labels are read anew from its forge first, so no call is shown for a
+     * label someone else deleted or created since they were last read.
      *
      * @param asked the correction
      * @return the calls with the revision they were read at
@@ -617,19 +587,16 @@ public final class WorkRecordGate {
         if (!store.keepsRepositoryLabels()) {
             throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
         }
-        return record.locked(
-                session ->
-                        Corrections.checkRepository(store.rereadLabels(asked.repository()), asked));
+        return Corrections.checkRepository(store.rereadLabels(asked.repository()), asked);
     }
 
     /**
-     * Makes the calls of a repository's correction whose preview the person confirmed: checked
-     * again under the writer lock on the repository's labels read anew from its forge, its digest
-     * must be the one sent, so a stale or repeated confirm, once the warning is gone or the labels
-     * changed since the preview, makes no call. It touches no item, so no run waits on it or is
-     * stopped. It holds the record's lock while the calls are made, unlike a run's save, so a
-     * second confirm reads the labels only after the first one's calls and is refused, not made
-     * twice.
+     * Makes the calls of a repository's correction whose preview the person confirmed, as {@link
+     * #free} makes a save: worked out anew in its turn, its digest must be the one sent, and the
+     * labels are read from the forge right before the calls, so a stale or repeated confirm, once
+     * the warning is gone or the labels changed since the preview, makes no call. A second confirm
+     * has its turn after the first one's calls and is refused, not made twice. It touches no item,
+     * so no run waits on it or is stopped.
      *
      * @param asked the correction
      * @param digest the preview's digest the window sends back
@@ -649,27 +616,56 @@ public final class WorkRecordGate {
         if (!store.keepsRepositoryLabels()) {
             throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED);
         }
-        return record.locked(
-                session -> {
-                    final Corrections.Labels preview =
-                            Corrections.checkRepository(
-                                    store.rereadLabels(asked.repository()), asked);
-                    if (!MessageDigest.isEqual(
-                            preview.digest(repository, branch).getBytes(StandardCharsets.UTF_8),
-                            digest.getBytes(StandardCharsets.UTF_8))) {
+        return record.free(
+                () -> {
+                    Corrections.Labels preview;
+                    try {
+                        preview = confirmed(store.board(), asked, digest, repository, branch);
+                    } catch (final Moves.Refused | WorkRefusal stale) {
+                        // The labels held may be older than the preview: judged as they stand now.
+                        preview =
+                                confirmed(
+                                        store.rereadLabels(asked.repository()),
+                                        asked,
+                                        digest,
+                                        repository,
+                                        branch);
+                    }
+                    // The command's id is the group's own, as an earlier one held stays in the
+                    // outbox.
+                    final String group = UUID.randomUUID().toString();
+                    try {
+                        return run.written(
+                                new CommandGroup(
+                                        group,
+                                        List.of(
+                                                new Command.CorrectLabels(
+                                                        group + "/0",
+                                                        asked.repository(),
+                                                        preview.calls(),
+                                                        Corrections.recheck(preview)))));
+                    } catch (final StoreException.Changed changed) {
+                        // The store read the labels anew and wrote nothing: told as the preview
+                        // would tell it now.
+                        Corrections.checkRepository(store.board(), asked);
                         throw WorkRefusal.correctionChanged();
                     }
-                    // Labels are no item of a story, so no save in flight holds them. The
-                    // command's id is the group's own, as an earlier one held stays in the outbox.
-                    final String group = UUID.randomUUID().toString();
-                    return run.written(
-                            new CommandGroup(
-                                    group,
-                                    List.of(
-                                            new Command.CorrectLabels(
-                                                    group + "/0",
-                                                    asked.repository(),
-                                                    preview.calls()))));
                 });
+    }
+
+    /** The correction worked out on a board, refused when it is not the one confirmed. */
+    private static Corrections.Labels confirmed(
+            final Board board,
+            final Corrections.Repository asked,
+            final String digest,
+            final String repository,
+            final @Nullable String branch) {
+        final Corrections.Labels preview = Corrections.checkRepository(board, asked);
+        if (!MessageDigest.isEqual(
+                preview.digest(repository, branch).getBytes(StandardCharsets.UTF_8),
+                digest.getBytes(StandardCharsets.UTF_8))) {
+            throw WorkRefusal.correctionChanged();
+        }
+        return preview;
     }
 }

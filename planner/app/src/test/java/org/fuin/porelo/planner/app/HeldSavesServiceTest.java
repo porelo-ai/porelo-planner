@@ -19,19 +19,13 @@ import org.fuin.porelo.planner.app.answers.EditSaved;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.fuin.porelo.planner.core.WorkRun;
-import org.fuin.porelo.planner.core.work.PendingSave;
-import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
-import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
-import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +56,9 @@ class HeldSavesServiceTest {
     private final Map<String, CommandOutbox.Saved> written = new java.util.HashMap<>();
 
     /** Whether the project's lock was held at each resend the outbox wrote. */
+    /** Holds the work record and the outbox, which gives the saves their turns. */
+    @org.junit.jupiter.api.io.TempDir private java.nio.file.Path directory;
+
     private final List<Boolean> locked = new ArrayList<>();
 
     private final CountDownLatch polls = new CountDownLatch(1);
@@ -134,6 +131,11 @@ class HeldSavesServiceTest {
                     public Board refresh() {
                         return current;
                     }
+
+                    @Override
+                    public org.fuin.porelo.planner.store.Tracker tracker() {
+                        return org.fuin.porelo.planner.store.Tracker.GITHUB;
+                    }
                 };
         saves =
                 new HeldSaves() {
@@ -144,7 +146,7 @@ class HeldSavesServiceTest {
 
                     @Override
                     public CommandOutcome resend(final String group) {
-                        locked.add(ProjectLock.held(projects, "alpha"));
+                        locked.add(records.held("alpha"));
                         resent.add(group);
                         kept.removeIf(each -> each.id().equals(group));
                         current = board("r2");
@@ -185,7 +187,11 @@ class HeldSavesServiceTest {
                         };
                     }
                 };
-        records = new WorkRecord(Map.of(), true, Duration.ofSeconds(3));
+        records =
+                new WorkRecord(
+                        Map.of("XDG_STATE_HOME", directory.toString()),
+                        false,
+                        Duration.ofSeconds(3));
         projects = new Projects((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
@@ -212,52 +218,15 @@ class HeldSavesServiceTest {
         service = new HeldSavesService(projects, changes, project -> saves);
     }
 
-    /** A run of ST1 whose save in flight writes ST1, or none when the mark is null. */
-    private static Snapshot runWith(final Snapshot record, final @Nullable PendingSave mark) {
-        return runWith(record, "ST1", mark);
-    }
-
-    /** A run of the story given whose save in flight is the mark, or none when it is null. */
-    private static Snapshot runWith(
-            final Snapshot record, final String story, final @Nullable PendingSave mark) {
-        final Map<String, Run> runs =
-                mark == null
-                        ? Map.of()
-                        : Map.of(
-                                story,
-                                new Run(
-                                        "55555555-5555-4555-8555-555555555555",
-                                        story,
-                                        "Finished",
-                                        "work",
-                                        "",
-                                        "",
-                                        0,
-                                        List.of(),
-                                        List.of(),
-                                        "",
-                                        List.of(),
-                                        Map.of(),
-                                        false,
-                                        false,
-                                        mark));
-        return new Snapshot(
-                record.generation() + 1,
-                runs,
-                record.ideas(),
-                record.results(),
-                record.followed(),
-                record.reports());
-    }
-
     @AfterEach
     void close() {
         polls.countDown();
         changes.close();
+        projects.forgetAll();
     }
 
     @Test
-    void aHeldSaveIsResentOnceUnderTheProjectsLockAndToldToEveryWindow() throws Exception {
+    void aHeldSaveIsResentOnceWithoutTheRecordsLockAndToldToEveryWindow() throws Exception {
         // Harm: a resend beside a run's save writes over it, or the windows keep showing the save
         // held and the board before it.
         kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
@@ -267,9 +236,7 @@ class HeldSavesServiceTest {
 
         assertThat(saved.revision()).as("the revision after the resend").isEqualTo("r2");
         assertThat(resent).as("the one resend").containsExactly(WINDOW);
-        assertThat(locked)
-                .as("the resend is written under the project's lock")
-                .containsExactly(true);
+        assertThat(locked).as("the resend holds no lock of the work record").containsExactly(false);
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the board after the resend")
                 .contains("r2");
@@ -280,23 +247,8 @@ class HeldSavesServiceTest {
         // Harm: a held save resent beside a save in flight that writes the same item, so the two
         // writes race, or one that never goes out once that save ended.
         kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
-        final WorkRun.Record record =
-                records.open("alpha", "git@example.org:a/porelo-store.git", null);
-        final PendingSave pending = new PendingSave(RUN, List.of("ST1"));
-        final WorkRun.Mark mark = record.mark(RUN, s -> runWith(s, pending));
 
-        final CompletableFuture<EditSaved> resending =
-                CompletableFuture.supplyAsync(() -> service.resend("alpha", WINDOW));
-        assertThatThrownBy(() -> resending.get(800, TimeUnit.MILLISECONDS))
-                .as("the resend is not answered while the save flies")
-                .isInstanceOf(TimeoutException.class);
-        assertThat(resent).as("nothing resent while the save flies").isEmpty();
-        record.outcome(mark, s -> runWith(s, null));
-
-        assertThat(resending.get(5, TimeUnit.SECONDS).revision())
-                .as("the revision after the resend")
-                .isEqualTo("r2");
-        assertThat(resent).as("resent once, after the save ended").containsExactly(WINDOW);
+        waitsForASaveOf("ST1", () -> service.resend("alpha", WINDOW));
     }
 
     @Test
@@ -351,38 +303,46 @@ class HeldSavesServiceTest {
                 "");
     }
 
-    /** Sends the held save while another story's run saves the issue: once, after that save. */
-    private void waitsForASaveOf(final String issue, final java.util.function.Supplier<?> sent)
+    /** Sends the held save while another save of the item has its turn: once, after that save. */
+    private void waitsForASaveOf(final String item, final java.util.function.Supplier<?> sent)
             throws Exception {
-        final WorkRun.Record record =
-                records.open("alpha", "git@example.org:a/porelo-store.git", null);
-        final PendingSave pending = new PendingSave(RUN, List.of(issue));
-        final WorkRun.Mark mark = record.mark(RUN, s -> runWith(s, "ST9", pending));
+        final CountDownLatch standing = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        final CompletableFuture<Boolean> other =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                projects.work("alpha")
+                                        .gate()
+                                        .inTurn(
+                                                board ->
+                                                        new org.fuin.porelo.planner.store.SaveOrder
+                                                                .Names(
+                                                                java.util.Set.of(item),
+                                                                java.util.Set.of()),
+                                                gate ->
+                                                        gate.free(
+                                                                () -> stands(standing, release))));
+        assertThat(standing.await(5, TimeUnit.SECONDS)).as("the save has its turn").isTrue();
 
         final CompletableFuture<?> resending = CompletableFuture.supplyAsync(sent);
         assertThatThrownBy(() -> resending.get(800, TimeUnit.MILLISECONDS))
-                .as("the resend is not answered while the issue's save flies")
+                .as("the resend is not answered while the save of the item stands")
                 .isInstanceOf(TimeoutException.class);
-        assertThat(resent).as("nothing resent while the save flies").isEmpty();
-        record.outcome(mark, s -> runWith(s, "ST9", null));
+        assertThat(resent).as("nothing resent while the save stands").isEmpty();
+        release.countDown();
 
+        assertThat(other.get(5, TimeUnit.SECONDS)).isTrue();
         resending.get(5, TimeUnit.SECONDS);
         assertThat(resent).as("resent once, after the save ended").containsExactly(WINDOW);
     }
 
-    @Test
-    void aSaveStillInFlightAfterTheWaitLeavesTheHeldSaveHeldAndAnswersBusy() {
-        // Harm: a held save sent beside a save that outlasts the wait, or dropped for it.
-        kept.add(group(WINDOW, CommandOutbox.State.REFUSED, false, ""));
-        final WorkRun.Record record =
-                records.open("alpha", "git@example.org:a/porelo-store.git", null);
-        record.mark(RUN, s -> runWith(s, new PendingSave(RUN, List.of("ST1"))));
-
-        assertThat(catchThrowable(() -> service.resend("alpha", WINDOW)))
-                .as("the resend after the wait")
-                .isInstanceOf(StoreException.Busy.class);
-        assertThat(resent).as("nothing resent").isEmpty();
-        assertThat(kept).as("the save stays held").hasSize(1);
+    private static boolean stands(final CountDownLatch standing, final CountDownLatch release) {
+        standing.countDown();
+        try {
+            return release.await(30, TimeUnit.SECONDS);
+        } catch (final InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @Test

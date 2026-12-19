@@ -2,14 +2,18 @@ package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Correction;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.RepositoryWarning;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Writes;
@@ -194,6 +198,58 @@ public final class Corrections {
                 "",
                 new Writes(Map.of(), Map.of(), Map.of(), Map.of(id, asked.choice())),
                 MovePreview.versions(board, Targets.of(board, new Operation.Correct(asked))));
+    }
+
+    /**
+     * The rule a correction is checked by again at its write, on the story and its issues read
+     * right before it: what the check found must still stand, since another writer may have raised
+     * an issue above the priority picked or set the story right meanwhile.
+     *
+     * @param board the board the correction was checked on
+     * @param asked the correction
+     * @return the recheck, which refuses as changed and names the story
+     */
+    static Recheck recheck(final Board board, final Asked asked) {
+        final Set<String> from = new LinkedHashSet<>(Set.of(asked.id()));
+        // Each issue too, whose sub-issues the story's least priority counts.
+        board.story(asked.id()).ifPresent(story -> from.addAll(story.issues()));
+        return new Recheck(
+                Set.of(Recheck.Need.STORY_ISSUES),
+                from,
+                dependencies -> {
+                    try {
+                        check(dependencies.board(), asked);
+                    } catch (final Moves.Refused refused) {
+                        final StoreException.Changed changed =
+                                new StoreException.Changed(List.of(asked.id()));
+                        changed.initCause(refused);
+                        throw changed;
+                    }
+                });
+    }
+
+    /**
+     * The rule a repository's calls are checked by at their write, on its labels read right before
+     * them: they must be the very calls the person confirmed.
+     *
+     * @param preview the calls confirmed
+     * @return the recheck, which refuses as changed and names the repository
+     */
+    static Recheck recheck(final Labels preview) {
+        final Repository asked = preview.asked();
+        return new Recheck(
+                Set.of(Recheck.Need.LABELS),
+                Set.of(asked.repository()),
+                dependencies -> {
+                    if (!dependencies
+                            .board()
+                            .repositoryWarning(asked.repository(), asked.warning())
+                            .map(RepositoryWarning::calls)
+                            .orElse(List.of())
+                            .equals(preview.calls())) {
+                        throw new StoreException.Changed(List.of(asked.repository()));
+                    }
+                });
     }
 
     /**

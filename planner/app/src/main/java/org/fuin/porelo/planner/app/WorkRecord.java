@@ -313,10 +313,23 @@ public final class WorkRecord implements AutoCloseable {
      *     for it again
      */
     public void forget(final String project) {
+        forget(project, drain);
+    }
+
+    /**
+     * Closes a project's writer as {@link #forget(String)} does, waiting no longer than the time
+     * given: what the project's queue left of the one time its close has.
+     *
+     * @param project the project
+     * @param within the most time to wait
+     * @throws WorkRefusal as {@link #forget(String)} throws it
+     */
+    void forget(final String project, final Duration within) {
         synchronized (gate(project)) {
             final Entry entry = entries.get(project);
             if (entry != null) {
-                entry.drain(drainBound());
+                final Duration most = drainBound();
+                entry.drain(within.compareTo(most) < 0 ? within : most);
                 entries.remove(project, entry);
             }
             kept.remove(project);

@@ -277,9 +277,17 @@ public final class DirectQueue implements CommandQueue {
                             store.saveResult(
                                     save.basis(), save.result(), save.stage(), save.recheck()),
                             null);
-            case Command.CorrectLabels labels ->
-                    new Written.Done(
-                            store.correctLabels(labels.repository(), labels.calls()), null);
+            case Command.CorrectLabels labels -> {
+                final Recheck recheck = labels.recheck();
+                recheck.rule()
+                        .accept(
+                                Dependencies.of(
+                                        recheck.needs().contains(Recheck.Need.LABELS)
+                                                ? store.rereadLabels(labels.repository())
+                                                : store.board()));
+                yield new Written.Done(
+                        store.correctLabels(labels.repository(), labels.calls()), null);
+            }
             case Command.Comment comment -> {
                 store.comment(comment.issue(), comment.text());
                 yield new Written.Done(null, null);

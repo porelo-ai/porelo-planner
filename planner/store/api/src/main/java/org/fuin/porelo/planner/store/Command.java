@@ -205,13 +205,16 @@ public sealed interface Command
     }
 
     /**
-     * The calls on one repository's labels, which carry no item's version.
+     * The calls on one repository's labels, which carry no item's version: the calls tell the
+     * labels they were worked out from, so the rule compares them with the labels read afresh.
      *
      * @param id the command's id
      * @param repository the repository's name
      * @param calls the calls, in order
+     * @param recheck the rule checked on the repository's labels read right before the calls
      */
-    record CorrectLabels(String id, String repository, List<RepositoryWarning.Call> calls)
+    record CorrectLabels(
+            String id, String repository, List<RepositoryWarning.Call> calls, Recheck recheck)
             implements Command {
 
         /** Checks the id and the name and copies the calls. */
@@ -221,14 +224,44 @@ public sealed interface Command
             calls = List.copyOf(calls);
         }
 
-        @Override
-        public Basis basis() {
-            return Basis.none();
+        /**
+         * The calls under the one rule every send of them keeps: no call is left to make that was
+         * not among them, so one made before may be made again and none is made over a label
+         * somebody changed since.
+         *
+         * @param id the command's id
+         * @param repository the repository's name
+         * @param calls the calls, in order
+         */
+        public CorrectLabels(
+                final String id,
+                final String repository,
+                final List<RepositoryWarning.Call> calls) {
+            this(id, repository, calls, noOther(repository, List.copyOf(calls)));
+        }
+
+        private static Recheck noOther(
+                final String repository, final List<RepositoryWarning.Call> calls) {
+            return new Recheck(
+                    Set.of(Recheck.Need.LABELS),
+                    Set.of(repository),
+                    dependencies -> {
+                        final List<RepositoryWarning.Call> now =
+                                dependencies
+                                        .board()
+                                        .repositoryWarning(
+                                                repository, RepositoryWarning.TOPIC_LABELS)
+                                        .map(RepositoryWarning::calls)
+                                        .orElse(List.of());
+                        if (!calls.containsAll(now)) {
+                            throw new StoreException.Changed(List.of(repository));
+                        }
+                    });
         }
 
         @Override
-        public Recheck recheck() {
-            return Recheck.none();
+        public Basis basis() {
+            return Basis.none();
         }
     }
 

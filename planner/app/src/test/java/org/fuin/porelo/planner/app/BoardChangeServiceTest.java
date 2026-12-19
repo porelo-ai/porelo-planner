@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -57,6 +58,8 @@ class BoardChangeServiceTest {
     /** Whether the project's lock was held at each write the store was asked for. */
     private final List<Boolean> locked = new ArrayList<>();
 
+    private final WorkRecord records = new WorkRecord(Map.of(), true);
+
     /** What the store refuses a write of fields with, or null when it writes. */
     private @Nullable RuntimeException refusing;
 
@@ -90,7 +93,7 @@ class BoardChangeServiceTest {
                     @Override
                     public Board setFields(
                             final Revision revision, final String issue, final Fields fields) {
-                        locked.add(ProjectLock.held(projects, "alpha"));
+                        locked.add(records.held("alpha"));
                         final RuntimeException refusal = refusing;
                         if (refusal != null) {
                             throw refusal;
@@ -120,7 +123,7 @@ class BoardChangeServiceTest {
                         return moved(current.issues());
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();

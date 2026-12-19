@@ -64,6 +64,10 @@ final class RuleReads {
         final Set<IssueRef> storyIssues = new LinkedHashSet<>();
         final Set<IssueRef> parents = new LinkedHashSet<>();
         for (final Recheck recheck : rechecks) {
+            if (recheck.needs().equals(Set.of(Recheck.Need.LABELS))) {
+                // Its names are repositories, whose labels are read beside the issues.
+                continue;
+            }
             needs.addAll(recheck.needs());
             final Deque<String> chain = new ArrayDeque<>();
             for (final String id : recheck.from()) {

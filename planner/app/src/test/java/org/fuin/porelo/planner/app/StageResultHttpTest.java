@@ -49,6 +49,9 @@ class StageResultHttpTest {
 
     private Projects projects;
 
+    /** The work records, for a test that holds one locked. */
+    private final WorkRecord workRecords = new WorkRecord(java.util.Map.of(), true);
+
     private final org.fuin.porelo.planner.core.porelo.FakeTaskResults porelo =
             new org.fuin.porelo.planner.core.porelo.FakeTaskResults();
 
@@ -66,7 +69,7 @@ class StageResultHttpTest {
     }
 
     private void serve() {
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work), workRecords);
         projects.put("project", "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -711,11 +714,10 @@ class StageResultHttpTest {
         final CompletableFuture<Boolean> holder =
                 CompletableFuture.supplyAsync(
                         () ->
-                                projects.work("project")
-                                        .gate()
-                                        .aloneAfter(
-                                                _ -> java.util.Set.of(),
-                                                () -> {
+                                workRecords
+                                        .open("project", "https://example.org/store.git", null)
+                                        .locked(
+                                                session -> {
                                                     locked.countDown();
                                                     return awaited(free);
                                                 }));

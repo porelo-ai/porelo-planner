@@ -279,9 +279,9 @@ public class BoardController {
     }
 
     /**
-     * Saves the correction of one warning whose preview the person confirmed, under the project's
-     * writer lock, writing nothing for a stale, changed or repeated confirm; it writes no state, so
-     * it stops no run.
+     * Saves the correction of one warning whose preview the person confirmed, in its turn among the
+     * project's saves, writing nothing for a stale, changed or repeated confirm; it writes no
+     * state, so it stops no run.
      *
      * @param project the project's name
      * @param body the confirmed correction

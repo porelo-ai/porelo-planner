@@ -48,6 +48,10 @@ import org.junit.jupiter.api.Test;
 class WorkServiceTest {
     private Store store;
     private Projects projects;
+
+    /** The work records, for a test that holds one locked. */
+    private final WorkRecord workRecords = new WorkRecord(java.util.Map.of(), true);
+
     private ChangesRegistry changes;
     private WorkService service;
     private final CountDownLatch releasePolls = new CountDownLatch(1);
@@ -56,7 +60,7 @@ class WorkServiceTest {
     @BeforeEach
     void serve() {
         store = new Store();
-        projects = new Projects(Openers.ruled(() -> store, () -> store.work));
+        projects = new Projects(Openers.ruled(() -> store, () -> store.work), workRecords);
         projects.put("project", "https://example.org/store.git", null);
         final var scheduler = Executors.newSingleThreadScheduledExecutor();
         scheduler.execute(
@@ -1178,11 +1182,13 @@ class WorkServiceTest {
                 final var owner =
                         threads.submit(
                                 () ->
-                                        projects.work("project")
-                                                .gate()
-                                                .aloneAfter(
-                                                        _ -> java.util.Set.of(),
-                                                        () -> {
+                                        workRecords
+                                                .open(
+                                                        "project",
+                                                        "https://example.org/store.git",
+                                                        null)
+                                                .locked(
+                                                        session -> {
                                                             held.countDown();
                                                             try {
                                                                 if (!release.await(

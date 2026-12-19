@@ -481,7 +481,7 @@ final class WritePaths {
                 each(
                         "saveCorrection, a priority",
                         "saveCorrection",
-                        "WorkRecordGate.correction",
+                        "",
                         (rig, n) -> {
                             final List<String> bodies = new ArrayList<>();
                             for (int at = 0; at < n; at++) {
@@ -497,7 +497,7 @@ final class WritePaths {
                 each(
                         "saveCorrection, labels",
                         "saveCorrection",
-                        "WorkRecordGate.labels",
+                        "",
                         (rig, n) -> {
                             final List<String> bodies = new ArrayList<>();
                             for (int at = 0; at < n; at++) {
@@ -513,7 +513,7 @@ final class WritePaths {
                 path(
                         "resendSave, of a call",
                         "resendSave",
-                        "WorkRecordGate.afterFlight",
+                        "",
                         (rig, n) -> {
                             final String save = heldSave(rig, n);
                             return () -> rig.call("POST", "/saves/{id}/resend", List.of(save), "");
@@ -840,7 +840,7 @@ final class WritePaths {
                 each(
                         "previewCorrection, a priority",
                         "previewCorrection",
-                        "WorkRecordGate.correctionPreview",
+                        "",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -855,7 +855,7 @@ final class WritePaths {
                 each(
                         "previewCorrection, labels",
                         "previewCorrection",
-                        "WorkRecordGate.labelsPreview",
+                        "",
                         (rig, n) ->
                                 () -> {
                                     for (int at = 0; at < n; at++) {
@@ -949,7 +949,7 @@ final class WritePaths {
                 path(
                         "opening, a group waits",
                         "",
-                        "WorkRecordGate.afterFlight",
+                        "",
                         (rig, n) -> {
                             stopped(rig, n, StandInTracker.Request::write, null);
                             return rig::reopen;
@@ -1135,8 +1135,7 @@ final class WritePaths {
                         null,
                         "No operation makes it: a board read past the tracker's lag after a window's"
                                 + " save held untold sends that save again once, as resendSave of"
-                                + " a call sends it, through the same lock user"
-                                + " WorkRecordGate.afterFlight and the same runner; its counts are"
+                                + " a call sends it, through the same runner; its counts are"
                                 + " that entry's. Keeping such a save written when the board shows it"
                                 + " is a write of the outbox alone, as a held save leaving on its own"
                                 + " is."));

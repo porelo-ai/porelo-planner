@@ -71,18 +71,16 @@ class WorkRunTest extends WorkRunSupport {
             final var saving =
                     executor.submit(
                             () ->
-                                    f.run.gate()
-                                            .aloneAfter(
-                                                    _ -> java.util.Set.of(),
-                                                    () -> {
-                                                        held.countDown();
-                                                        release.orTimeout(
-                                                                        30,
-                                                                        java.util.concurrent
-                                                                                .TimeUnit.SECONDS)
-                                                                .join();
-                                                        return true;
-                                                    }));
+                                    f.record.locked(
+                                            session -> {
+                                                held.countDown();
+                                                release.orTimeout(
+                                                                30,
+                                                                java.util.concurrent.TimeUnit
+                                                                        .SECONDS)
+                                                        .join();
+                                                return true;
+                                            }));
             try {
                 assertThat(held.await(5, TimeUnit.SECONDS))
                         .as("the save holds the record before the detail read begins")
@@ -121,18 +119,16 @@ class WorkRunTest extends WorkRunSupport {
             final var saving =
                     executor.submit(
                             () ->
-                                    f.run.gate()
-                                            .aloneAfter(
-                                                    _ -> java.util.Set.of(),
-                                                    () -> {
-                                                        held.countDown();
-                                                        release.orTimeout(
-                                                                        30,
-                                                                        java.util.concurrent
-                                                                                .TimeUnit.SECONDS)
-                                                                .join();
-                                                        return true;
-                                                    }));
+                                    f.record.locked(
+                                            session -> {
+                                                held.countDown();
+                                                release.orTimeout(
+                                                                30,
+                                                                java.util.concurrent.TimeUnit
+                                                                        .SECONDS)
+                                                        .join();
+                                                return true;
+                                            }));
             try {
                 assertThat(held.await(5, TimeUnit.SECONDS))
                         .as("the save holds the record")
@@ -199,16 +195,6 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(f.run.work("ST1").pending()).as("still the save's own mark").isNotNull();
         assertThat(f.run.work("ST1").halted()).as("not halted").isFalse();
         assertThat(f.record.writes).as("no reader wrote the record").isEqualTo(writes);
-    }
-
-    @Test
-    void aWriteOfItsOwnRunsUnderTheRecordsLock() {
-        // A write beside the record's would move the board under a run's save, which then halts.
-        final Fixture f = new Fixture();
-
-        assertThat(f.run.gate().aloneAfter(_ -> java.util.Set.of(), () -> f.record.held))
-                .as("the write runs while the record is held")
-                .isTrue();
     }
 
     @Test
@@ -2751,11 +2737,7 @@ class WorkRunTest extends WorkRunSupport {
         try {
             assertThat(
                             CompletableFuture.supplyAsync(
-                                            () ->
-                                                    f.run.gate()
-                                                            .aloneAfter(
-                                                                    _ -> java.util.Set.of(),
-                                                                    () -> "answered"))
+                                            () -> f.record.locked(session -> "answered"))
                                     .get(2, TimeUnit.SECONDS))
                     .as("another writer answered while the save is at the store")
                     .isEqualTo("answered");
@@ -2813,41 +2795,6 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(f.run.gate().worker("AA1", () -> "written"))
                 .as("the writer goes through once the end is settled")
                 .isEqualTo("written");
-    }
-
-    @Test
-    void aWriteOfAnIssueWhoseStageResultIsBeingSavedWaitsForThatSaveAndThenRunsOnce()
-            throws Exception {
-        // Harm: a resent save written beside a stage result's save, so the result stands on the
-        // board under a text it was never judged against, or one that never runs at all.
-        final Fixture f = new Fixture();
-        final Offered offer = f.order().tasks().getFirst();
-        f.start(offer);
-        final String issue = offer.task().issues().getFirst();
-        final String save = java.util.UUID.randomUUID().toString();
-        final WorkRun.Mark mark =
-                f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
-        final java.util.concurrent.atomic.AtomicInteger ran =
-                new java.util.concurrent.atomic.AtomicInteger();
-
-        final CompletableFuture<String> writing =
-                CompletableFuture.supplyAsync(
-                        () ->
-                                f.run.gate()
-                                        .aloneAfter(
-                                                board -> Set.of(issue),
-                                                () -> {
-                                                    ran.incrementAndGet();
-                                                    return issue;
-                                                }));
-        assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
-                .as("the write waits for the result's save")
-                .isTrue();
-        assertThat(ran.get()).as("nothing written while the save flies").isZero();
-        f.record.outcome(mark, s -> withResult(s, offer.offer(), null));
-
-        assertThat(writing.get(5, TimeUnit.SECONDS)).as("the write's answer").isEqualTo(issue);
-        assertThat(ran.get()).as("written once, after the save ended").isEqualTo(1);
     }
 
     @Test
@@ -2988,9 +2935,9 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
-    void aWriteStillBesideASaveAfterTheWaitAnswersBusyAndRunsNothing() {
-        // Harm: a resent save written after the wait ran out, beside the save that still flies,
-        // or one that answers something other than busy and loses the held save.
+    void aMoveStillBesideASaveAfterTheWaitAnswersBusyAndRunsNothing() {
+        // Harm: a move written after the wait ran out, beside the save that still flies,
+        // or one that answers something other than busy and loses the move.
         final Fixture f = new Fixture();
         f.start(f.order().tasks().getFirst());
         final PendingSave pending = pendingMark();
@@ -3001,9 +2948,9 @@ class WorkRunTest extends WorkRunSupport {
         assertThatThrownBy(
                         () ->
                                 f.run.gate()
-                                        .aloneAfter(
+                                        .movingIssues(
                                                 board -> Set.of("AA1"),
-                                                () -> {
+                                                (running, runs) -> {
                                                     ran.set(true);
                                                     return "written";
                                                 }))

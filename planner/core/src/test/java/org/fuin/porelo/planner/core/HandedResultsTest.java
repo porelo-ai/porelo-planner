@@ -1573,15 +1573,9 @@ class HandedResultsTest {
                                                         java.util.concurrent.CompletableFuture
                                                                 .supplyAsync(
                                                                         () ->
-                                                                                f.run.gate()
-                                                                                        .aloneAfter(
-                                                                                                board ->
-                                                                                                        java
-                                                                                                                .util
-                                                                                                                .Set
-                                                                                                                .of(),
-                                                                                                () ->
-                                                                                                        "answered"))
+                                                                                f.record.locked(
+                                                                                        session ->
+                                                                                                "answered"))
                                                                 .get(
                                                                         2,
                                                                         java.util.concurrent

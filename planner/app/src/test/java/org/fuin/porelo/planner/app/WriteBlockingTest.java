@@ -21,7 +21,6 @@ import tools.jackson.databind.JsonNode;
 class WriteBlockingTest {
 
     private static final String GOES_ON = StandingSave.GOES_ON;
-    private static final String RECORD = StandingSave.RECORD;
     private static final String SAVE = StandingSave.SAVE;
     private static final String CALL = StandingSave.CALL;
 
@@ -356,9 +355,8 @@ class WriteBlockingTest {
                     "the place watch, a place read",
                     "the settling of an offer whose work never lands",
                     "the take of an offer owed back");
-            // The first of the two is the worker's by then, which writes it under the record's
-            // lock.
-            all(PATHS, RECORD, "saveMoves, queued behind another of the same window");
+            // The first of the two is the worker's by then.
+            all(PATHS, CALL, "saveMoves, queued behind another of the same window");
             all(
                     SAME_ITEM,
                     StandingSave.TURN,

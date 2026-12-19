@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -40,6 +41,8 @@ class FieldsOfManyServiceTest {
 
     /** Whether the project's lock was held at each write the store was asked for. */
     private final List<Boolean> locked = new ArrayList<>();
+
+    private final WorkRecord records = new WorkRecord(Map.of(), true);
 
     /** How many writes lose to a change another writer made between the judging and the save. */
     private int changedWrites;
@@ -103,7 +106,7 @@ class FieldsOfManyServiceTest {
                     @Override
                     public Board setFields(
                             final Revision revision, final String issue, final Fields fields) {
-                        locked.add(ProjectLock.held(projects, "alpha"));
+                        locked.add(records.held("alpha"));
                         if (changedWrites > 0) {
                             // Another writer changed the issue between the judging and the save.
                             changedWrites--;
@@ -121,7 +124,7 @@ class FieldsOfManyServiceTest {
                         return current;
                     }
                 };
-        projects = new Projects((project, repository, branch) -> store);
+        projects = new Projects((project, repository, branch) -> store, records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();

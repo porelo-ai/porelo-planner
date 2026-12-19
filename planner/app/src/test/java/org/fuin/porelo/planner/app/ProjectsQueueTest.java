@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.nio.file.Path;
@@ -415,74 +416,71 @@ class ProjectsQueueTest {
 
     @Test
     void aGroupResumedAtOpenIsNeverWrittenBetweenTheStagesOfAMoveOnItsIssue() throws Exception {
-        // Harm: a save queued before a restart written between two stages of a move that holds
-        // the work record's lock, so the move is saved other than it was judged.
+        // Harm: a save queued before a restart written between two stages of a move of the same
+        // issue, so the move is saved other than it was judged.
         final String resumed = "00000000-0000-0000-0000-0000000000c1";
         final String first = "00000000-0000-0000-0000-0000000000c2";
         final String second = "00000000-0000-0000-0000-0000000000c3";
         opening = staging();
-        // An issue the move does not name: unlocked, nothing keeps its write from the move's.
-        queuedBefore(new CommandGroup(resumed, List.of(stage(resumed, "AB2", "Finished"))));
-
-        // The resume begins only once the move holds the work record's lock.
-        final CountDownLatch moving = new CountDownLatch(1);
-        final Projects projects = resumedAfter(durable(), moving);
-        final CountDownLatch told = new CountDownLatch(1);
-        projects.onSaved(project -> told.countDown());
+        queuedBefore(new CommandGroup(resumed, List.of(stage(resumed, "AA1", "Finished"))));
+        final CountDownLatch begin = new CountDownLatch(1);
+        final Projects projects = resumedAfter(durable(), begin);
         projects.put("alpha", A, null);
         final List<String> order = Collections.synchronizedList(new ArrayList<>());
-        final CountDownLatch firstWritten = new CountDownLatch(1);
-        final CountDownLatch resumedWritten = new CountDownLatch(1);
         stores.getLast().onWrite =
-                command -> {
-                    try {
-                        if (command.id().startsWith(resumed)) {
-                            // Gated so that, unlocked, it lands right after the first stage.
-                            firstWritten.await(10, TimeUnit.SECONDS);
-                            order.add("resumed");
-                            resumedWritten.countDown();
-                        } else if (command.id().startsWith(first)) {
-                            order.add("stage 1");
-                            firstWritten.countDown();
-                            resumedWritten.await(1, TimeUnit.SECONDS);
-                        } else {
-                            order.add("stage 2");
-                        }
-                    } catch (final InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new IllegalStateException(e);
-                    }
-                };
-        final WorkRun work = projects.work("alpha");
+                command ->
+                        order.add(
+                                command.id().startsWith(resumed)
+                                        ? "resumed"
+                                        : command.id().startsWith(first) ? "stage 1" : "stage 2");
         final org.fuin.porelo.planner.store.CommandQueue queue =
                 projects.queue("alpha", projects.store("alpha"));
+        final CompletableFuture<Boolean> move =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                projects.work("alpha")
+                                        .gate()
+                                        .inTurn(
+                                                board -> SaveNames.items(board, List.of("AA1")),
+                                                gate ->
+                                                        gate.movingIssues(
+                                                                board -> java.util.Set.of("AA1"),
+                                                                (running, runs) -> {
+                                                                    queue.submit(
+                                                                            new CommandGroup(
+                                                                                    first,
+                                                                                    List.of(
+                                                                                            stage(
+                                                                                                    first,
+                                                                                                    "AA1",
+                                                                                                    "Ready"))));
+                                                                    queue.submit(
+                                                                            new CommandGroup(
+                                                                                    second,
+                                                                                    List.of(
+                                                                                            stage(
+                                                                                                    second,
+                                                                                                    "AA1",
+                                                                                                    "Building"))));
+                                                                    return true;
+                                                                })));
+        assertThatThrownBy(() -> move.get(500, TimeUnit.MILLISECONDS))
+                .as("the move before the group left by the stop")
+                .isInstanceOf(java.util.concurrent.TimeoutException.class);
 
-        work.gate()
-                .movingIssues(
-                        board -> java.util.Set.of("AA1"),
-                        (running, runs) -> {
-                            moving.countDown();
-                            queue.submit(
-                                    new CommandGroup(first, List.of(stage(first, "AA1", "Ready"))));
-                            queue.submit(
-                                    new CommandGroup(
-                                            second, List.of(stage(second, "AA1", "Building"))));
-                            return true;
-                        });
+        begin.countDown();
 
-        assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+        assertThat(move.get(10, TimeUnit.SECONDS)).isTrue();
         assertThat(order)
-                .as("the resumed group written after the move's stages, never between them")
-                .containsExactly("stage 1", "stage 2", "resumed");
+                .as("the group left by the stop, then the move's stages one after another")
+                .containsExactly("resumed", "stage 1", "stage 2");
     }
 
     @Test
-    void aGroupResumedAtOpenIsWrittenOnlyAfterTheOutcomeOfASaveInFlightOnItsIssue()
-            throws Exception {
-        // Harm: a save queued before a restart written while a run's save or a stage result's save
-        // of the same issue is in flight, so that save is settled against a board it never judged.
+    void aNewSaveOfAnIssueWaitsForTheGroupResumedAtOpenOnIt() throws Exception {
+        // Harm: a save made after a restart written before one left by the stop on the same issue,
+        // which then writes the older change over it.
         final String resumed = "00000000-0000-0000-0000-0000000000c4";
-        final String save = "00000000-0000-0000-0000-0000000000d1";
         opening = staging();
         queuedBefore(new CommandGroup(resumed, List.of(stage(resumed, "AA1", "Finished"))));
         final WorkRecord records = durable(Duration.ofSeconds(10));
@@ -492,48 +490,27 @@ class ProjectsQueueTest {
         projects.onSaved(project -> told.countDown());
         projects.put("alpha", A, null);
         final List<String> order = Collections.synchronizedList(new ArrayList<>());
-        final CountDownLatch written = new CountDownLatch(1);
-        stores.getLast().onWrite =
-                command -> {
-                    order.add("resumed");
-                    written.countDown();
-                };
-        // A save of AA1 marked in flight, as a run's save or a stage result's save marks it.
-        final WorkRun.Record record = records.open("alpha", A, null);
-        final WorkRun.Mark mark =
-                record.mark(
-                        save,
-                        now ->
-                                now.withRuns(
-                                        now.generation(), Map.of("ST1", marked("ST1", "1", save))));
+        stores.getLast().onWrite = command -> order.add("resumed");
+        final CompletableFuture<Boolean> save =
+                newSave(projects, "AA1", () -> order.add("new save"));
 
-        try {
-            begin.countDown();
+        assertThatThrownBy(() -> save.get(500, TimeUnit.MILLISECONDS))
+                .as("the new save before the group left by the stop")
+                .isInstanceOf(java.util.concurrent.TimeoutException.class);
+        begin.countDown();
 
-            assertThat(written.await(1, TimeUnit.SECONDS))
-                    .as("nothing written while the save flies")
-                    .isFalse();
-            order.add("outcome");
-            record.outcome(
-                    mark,
-                    now -> now.withRuns(now.generation(), Map.of("ST1", run("ST1", "1", null))));
-            assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
-            assertThat(order)
-                    .as("the resumed group written after the save's outcome")
-                    .containsExactly("outcome", "resumed");
-        } finally {
-            // A mark already ended keeps the record as it is; a standing one would hold the close.
-            record.abandon(mark);
-        }
+        assertThat(save.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+        assertThat(order)
+                .as("the group left by the stop, then the new save")
+                .containsExactly("resumed", "new save");
     }
 
     @Test
-    void aStorysListResumedAtOpenIsWrittenOnlyAfterASaveInFlightOnAnIssueItTakesIn()
-            throws Exception {
-        // Harm: a queued change of a story's list written while a run of another story saves an
-        // issue that list takes in, since only the story was waited for.
+    void aNewSaveOfAnIssueWaitsForTheStorysListResumedAtOpenThatTakesItIn() throws Exception {
+        // Harm: a new save of an issue written before a queued change of a story's list that takes
+        // the issue in, since only the story was named.
         final String resumed = "00000000-0000-0000-0000-0000000000c7";
-        final String save = "00000000-0000-0000-0000-0000000000d3";
         final Board stages = staging();
         opening =
                 new Board(
@@ -562,87 +539,37 @@ class ProjectsQueueTest {
         projects.onSaved(project -> told.countDown());
         projects.put("alpha", A, null);
         final List<String> order = Collections.synchronizedList(new ArrayList<>());
-        final CountDownLatch written = new CountDownLatch(1);
-        stores.getLast().onWrite =
-                command -> {
-                    order.add("resumed");
-                    written.countDown();
-                };
-        final WorkRun.Record record = records.open("alpha", A, null);
-        final WorkRun.Mark mark =
-                record.mark(
-                        save,
-                        now ->
-                                now.withRuns(
-                                        now.generation(), Map.of("ST2", marked("ST2", "1", save))));
+        stores.getLast().onWrite = command -> order.add("resumed");
+        final CompletableFuture<Boolean> save =
+                newSave(projects, "AA1", () -> order.add("new save"));
 
-        try {
-            begin.countDown();
+        assertThatThrownBy(() -> save.get(500, TimeUnit.MILLISECONDS))
+                .as("the new save before the group left by the stop")
+                .isInstanceOf(java.util.concurrent.TimeoutException.class);
+        begin.countDown();
 
-            assertThat(written.await(1, TimeUnit.SECONDS))
-                    .as("nothing written while the issue's save flies")
-                    .isFalse();
-            order.add("outcome");
-            record.outcome(
-                    mark,
-                    now -> now.withRuns(now.generation(), Map.of("ST2", run("ST2", "1", null))));
-            assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
-            assertThat(order)
-                    .as("the list written after the save's outcome")
-                    .containsExactly("outcome", "resumed");
-        } finally {
-            record.abandon(mark);
-        }
+        assertThat(save.get(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
+        assertThat(order)
+                .as("the list left by the stop, then the new save")
+                .containsExactly("resumed", "new save");
     }
 
-    @Test
-    void aGroupResumedAtOpenBesideASaveThatOutlivesTheWaitStaysQueuedAndTheNextStillRuns()
-            throws Exception {
-        // Harm: a save queued before a restart written beside a save in flight on its issue that
-        // did not end in time; or one such group keeping every later one from its run.
-        final String held = "00000000-0000-0000-0000-0000000000c5";
-        final String next = "00000000-0000-0000-0000-0000000000c6";
-        final String save = "00000000-0000-0000-0000-0000000000d2";
-        opening = staging();
-        queuedBefore(
-                new CommandGroup(held, List.of(stage(held, "AA1", "Finished"))),
-                new CommandGroup(next, List.of(stage(next, "AB2", "Finished"))));
-        final WorkRecord records = durable(Duration.ofMillis(300));
-        final CountDownLatch begin = new CountDownLatch(1);
-        final Projects projects = resumedAfter(records, begin);
-        final CountDownLatch told = new CountDownLatch(1);
-        projects.onSaved(project -> told.countDown());
-        projects.put("alpha", A, null);
-        final List<String> written = Collections.synchronizedList(new ArrayList<>());
-        stores.getLast().onWrite = command -> written.add(command.id());
-        final WorkRun.Record record = records.open("alpha", A, null);
-        final WorkRun.Mark mark =
-                record.mark(
-                        save,
-                        now ->
-                                now.withRuns(
-                                        now.generation(), Map.of("ST1", marked("ST1", "1", save))));
-        try {
-            begin.countDown();
-
-            assertThat(told.await(10, TimeUnit.SECONDS)).as("the resume ended").isTrue();
-            assertThat(written).as("only the next group written").containsExactly(next + "/0");
-            assertThat(projects.held("alpha").groups())
-                    .filteredOn(group -> group.id().equals(held))
-                    .singleElement()
-                    .satisfies(
-                            group ->
-                                    assertThat(group.commands())
-                                            .as("the group still waits for the next open")
-                                            .allSatisfy(
-                                                    command ->
-                                                            assertThat(command.state())
-                                                                    .isEqualTo(
-                                                                            CommandOutbox.State
-                                                                                    .QUEUED)));
-        } finally {
-            record.abandon(mark);
-        }
+    /** Starts a new save of an issue, which waits for its turn behind the saves left by a stop. */
+    private static CompletableFuture<Boolean> newSave(
+            final Projects projects, final String issue, final Runnable written) {
+        return CompletableFuture.supplyAsync(
+                () ->
+                        projects.work("alpha")
+                                .gate()
+                                .inTurn(
+                                        board -> SaveNames.items(board, List.of(issue)),
+                                        gate ->
+                                                gate.free(
+                                                        () -> {
+                                                            written.run();
+                                                            return true;
+                                                        })));
     }
 
     /**
@@ -746,6 +673,11 @@ class ProjectsQueueTest {
         @Override
         public @Nullable CommandOutcome queue(final CommandGroup group) {
             return queue.queue(group);
+        }
+
+        @Override
+        public org.fuin.porelo.planner.store.SaveTurns turns() {
+            return queue.turns();
         }
 
         @Override
@@ -916,6 +848,46 @@ class ProjectsQueueTest {
         assertThat(old.writes.get()).as("written once").isEqualTo(1);
         assertThat(events)
                 .containsSubsequence("write " + A, "drained " + A, "open " + B, "resume " + B);
+    }
+
+    @Test
+    void aCloseWaitsForTheQueueAndTheRecordWithinOneTime() throws Exception {
+        // Harm: a project given anew or removed stands still for twice the time a close may wait,
+        // once for its queue and once more for its record.
+        final WorkRecord records = durable(Duration.ofSeconds(2));
+        final Projects projects = projects(records);
+        projects.put("alpha", A, null);
+        made.getFirst().drainTakes = Duration.ofMillis(1500);
+        final CountDownLatch locked = new CountDownLatch(1);
+        final CountDownLatch free = new CountDownLatch(1);
+        final CompletableFuture<Boolean> holder =
+                CompletableFuture.supplyAsync(
+                        () ->
+                                records.open("alpha", A, null)
+                                        .locked(
+                                                session -> {
+                                                    locked.countDown();
+                                                    try {
+                                                        return free.await(30, TimeUnit.SECONDS);
+                                                    } catch (final InterruptedException e) {
+                                                        throw new IllegalStateException(e);
+                                                    }
+                                                }));
+        try {
+            assertThat(locked.await(5, TimeUnit.SECONDS)).as("a save in the record").isTrue();
+
+            final long began = System.nanoTime();
+            assertThat(catchThrowable(() -> projects.put("alpha", B, null)))
+                    .as("the close, whose record's save does not end")
+                    .isInstanceOf(WorkRefusal.class);
+
+            assertThat(Duration.ofNanos(System.nanoTime() - began))
+                    .as("the whole close")
+                    .isBetween(Duration.ofMillis(1500), Duration.ofSeconds(3));
+        } finally {
+            free.countDown();
+        }
+        assertThat(holder.get(5, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
@@ -1174,6 +1146,9 @@ class ProjectsQueueTest {
 
         private int drainFails;
 
+        /** How long the groups under way still run once the drain began. */
+        private volatile Duration drainTakes = Duration.ZERO;
+
         private boolean resumedGiven;
 
         @Override
@@ -1275,6 +1250,12 @@ class ProjectsQueueTest {
             if (drainFails > 0) {
                 drainFails--;
                 events.add("not drained " + repository);
+                return false;
+            }
+            try {
+                Thread.sleep(drainTakes);
+            } catch (final InterruptedException e) {
+                Thread.currentThread().interrupt();
                 return false;
             }
             final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);

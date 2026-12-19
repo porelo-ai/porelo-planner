@@ -215,7 +215,8 @@ final class ReadDependencies implements Dependencies {
                 item.risk(),
                 item.estimate(),
                 item.minutes(),
-                item.priority(),
+                IssuePriority.read(
+                        FieldValues.words(now.fields().get(new FieldName(FieldNames.PRIORITY)))),
                 item.warnings(),
                 item.waitsOn(),
                 item.version(),

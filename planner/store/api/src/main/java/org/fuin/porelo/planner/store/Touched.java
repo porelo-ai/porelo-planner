@@ -149,7 +149,8 @@ public final class Touched {
             final Board board,
             final Map<String, List<String>> planned,
             final Set<String> read) {
-        if (recheck.needs().isEmpty()) {
+        if (recheck.needs().isEmpty() || recheck.needs().equals(Set.of(Recheck.Need.LABELS))) {
+            // A repository's labels are no item; the command that writes them names them.
             return;
         }
         final BoardIndex index = BoardIndex.of(board);

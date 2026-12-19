@@ -482,6 +482,11 @@ final class WritePathRig implements AutoCloseable {
 
     private volatile String waitedFor = "";
 
+    /** The state of a save as a window is told it, refused when the outbox knows none of it. */
+    String saveState(final String save) {
+        return saveStates.state(PROJECT, save).state().name();
+    }
+
     /** Whether the save a call waits for in {@link #ended} still stands in the queue. */
     boolean queuedStill() {
         return saveStates.state(PROJECT, waitedFor).state()

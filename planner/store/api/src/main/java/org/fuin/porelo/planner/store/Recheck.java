@@ -11,7 +11,7 @@ import java.util.function.Consumer;
  * @param needs what the store reads afresh into {@link Dependencies#board()} before the rule runs;
  *     none leaves the board as the store holds it
  * @param from the ids the reads start from: the issue whose blockers are walked, the story whose
- *     issues are read, the issue whose parent is read
+ *     issues are read, the issue whose parent is read; for labels alone the repositories' names
  * @param rule the rule, run once on the view read
  */
 public record Recheck(Set<Need> needs, Set<String> from, Consumer<Dependencies> rule) {
@@ -26,7 +26,10 @@ public record Recheck(Set<Need> needs, Set<String> from, Consumer<Dependencies> 
         STORY_ISSUES,
 
         /** The parent of each issue named. */
-        PARENT
+        PARENT,
+
+        /** The labels of each repository named, told as its warning; it reads no item. */
+        LABELS
     }
 
     /** Copies the needs and the ids. */

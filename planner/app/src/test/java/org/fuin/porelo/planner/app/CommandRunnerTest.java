@@ -58,8 +58,6 @@ class CommandRunnerTest {
     @TempDir Path directory;
 
     /** Runs a resumed group's write at once, as a project with no other writer would. */
-    private static final CommandRunner.Around NO_LOCK = (left, write) -> write.run();
-
     private static Issue issue(final String id, final String state) {
         return new Issue(
                 id,
@@ -408,40 +406,6 @@ class CommandRunnerTest {
         neverAtOnce(newIssue("c1", null), newIssue("c2", null));
     }
 
-    @Test
-    void aGroupWhoseLockWasNotHadKeepsItsPlaceWhileOthersAreWritten() throws Exception {
-        // Harm: a save whose lock was held a while left lying until the next start, or a later
-        // save of the same issue written before it.
-        final Fake store = new Fake();
-        final CommandRunner runner =
-                new CommandRunner(outbox(), store, Duration.ofMillis(200), () -> {});
-        final AtomicBoolean refusedOnce = new AtomicBoolean();
-        runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
-        runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
-        runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
-        final Thread worker =
-                Thread.ofPlatform()
-                        .start(
-                                () ->
-                                        runner.work(
-                                                (left, write) -> {
-                                                    if (refusedOnce.compareAndSet(false, true)) {
-                                                        throw new StoreException.Busy("held");
-                                                    }
-                                                    write.run();
-                                                }));
-        final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (writes(store, "c1") + writes(store, "c2") + writes(store, "c3") < 3
-                && System.nanoTime() < end) {
-            Thread.sleep(5);
-        }
-        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
-        worker.join(TimeUnit.SECONDS.toMillis(5));
-
-        assertThat(store.calls.stream().filter(call -> call.startsWith("write ")).toList())
-                .containsExactly("write c3", "write c1", "write c2");
-    }
-
     /**
      * A store that turns the first two writes of c1 away for the tracker's rate, before they wrote:
      * a run waits the first out itself and puts the save back to wait after the second.
@@ -480,7 +444,7 @@ class CommandRunnerTest {
                 new CommandRunner(outbox(), store, Duration.ofMillis(200), failingOnce());
         runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
 
         until(() -> writes(store, "c1") == 3 && writes(store, "c2") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
@@ -683,22 +647,24 @@ class CommandRunnerTest {
     void aGroupThatLeftTheOutboxBetweenItsTriesLeavesTheWorkersQueue() throws Exception {
         // Harm: the worker picks a group that is gone over and over and never sleeps.
         final CommandOutbox outbox = outbox();
-        final CommandRunner runner =
-                new CommandRunner(outbox, new Fake(), Duration.ofMillis(20), () -> {});
+        final Fake store = new Fake();
+        store.onGroup =
+                commands -> List.of(new CommandWritten.Failed("c1", limited(Duration.ofMillis(1))));
         final java.util.concurrent.atomic.AtomicInteger tries =
                 new java.util.concurrent.atomic.AtomicInteger();
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox,
+                        store,
+                        Duration.ofMillis(20),
+                        () -> {
+                            if (tries.incrementAndGet() == 2) {
+                                outbox.unqueue("g1");
+                            }
+                            throw new IllegalStateException("its next run could not be set");
+                        });
         runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
-        final Thread worker =
-                Thread.ofPlatform()
-                        .start(
-                                () ->
-                                        runner.work(
-                                                (left, write) -> {
-                                                    if (tries.incrementAndGet() == 2) {
-                                                        outbox.unqueue("g1");
-                                                    }
-                                                    throw new StoreException.Busy("held");
-                                                }));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         try {
             until(() -> tries.get() == 2);
             until(() -> runner.queued().isEmpty());
@@ -733,12 +699,12 @@ class CommandRunnerTest {
                         .needing(Map.of("c2", List.of())));
         runner.queue(new CommandGroup("g2", List.of(move("c3", "AB2", "Building"))).from("w2"));
         runner.queue(new CommandGroup("g3", List.of(move("c4", "AC3", "Building"))).from("w3"));
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         until(() -> writes(store, "c4") == 1);
         assertThat(writes(store, "c3")).as("not sent before the part that waits").isZero();
 
         clock.pass(Duration.ofMinutes(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         until(() -> writes(store, "c3") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
@@ -766,13 +732,13 @@ class CommandRunnerTest {
         runner.submit(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
         runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         until(() -> writes(store, "c3") == 1);
         assertThat(writes(store, "c2")).as("not sent before the one held back").isZero();
 
         limited.set(false);
         clock.pass(Duration.ofMinutes(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         until(() -> writes(store, "c2") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
@@ -928,7 +894,7 @@ class CommandRunnerTest {
         final Thread test = Thread.currentThread();
         stopsAsItNames(store, runner, thread -> thread != test);
 
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         worker.join(TimeUnit.SECONDS.toMillis(5));
 
         assertThat(worker.isAlive()).as("the worker ended").isFalse();
@@ -978,39 +944,25 @@ class CommandRunnerTest {
     }
 
     @Test
-    void aBegunStopEndsTheWaitOfAResumedGroupForItsLockAtOnceAndTheGroupStaysWaiting()
-            throws Exception {
-        // Harm: a group resumed at open gets its lock late in the stop and is cut in its write.
+    void aStopBeforeAResumedGroupBeginsLeavesItAndThoseBehindItWaiting() {
+        // Harm: a group resumed at open begun late in the stop is cut in its write, or lost.
         final Fake store = new Fake();
         final CommandOutbox first = outbox();
         first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
+        first.enqueue(new CommandGroup("g2", List.of(move("c2", "AB2", "Building"))));
         first.close();
         final CommandOutbox again = outbox();
         final CommandRunner runner = new CommandRunner(again, store);
-        final CountDownLatch waiting = new CountDownLatch(1);
-        final CompletableFuture<Boolean> resumed =
-                CompletableFuture.supplyAsync(
-                        () ->
-                                runner.resume(
-                                        again.waiting(),
-                                        (left, write) -> {
-                                            waiting.countDown();
-                                            try {
-                                                new CountDownLatch(1).await(10, TimeUnit.SECONDS);
-                                            } catch (final InterruptedException e) {
-                                                Thread.currentThread().interrupt();
-                                                throw new IllegalStateException("stopped");
-                                            }
-                                            write.run();
-                                        }));
-        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
+        stopsAsItNames(store, runner, thread -> true);
 
-        runner.takeNoMore();
+        final boolean ended = runner.resume(again.waiting());
 
-        assertThat(resumed).succeedsWithin(Duration.ofSeconds(5)).isEqualTo(false);
+        assertThat(ended).as("not every group run").isFalse();
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
-        assertThat(store.calls).as("nothing of the group written").isEmpty();
-        assertThat(state(outbox(), "g1", "c1")).isEqualTo(State.QUEUED);
+        assertThat(store.calls).as("nothing of the groups written").isEmpty();
+        final CommandOutbox next = outbox();
+        assertThat(state(next, "g1", "c1")).isEqualTo(State.QUEUED);
+        assertThat(state(next, "g2", "c2")).isEqualTo(State.QUEUED);
     }
 
     @Test
@@ -1099,10 +1051,10 @@ class CommandRunnerTest {
 
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
         runner.queue(new CommandGroup("g3", List.of(move("c3", "AB2", "Building"))).from("w3"));
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         until(() -> writes(store, "c3") == 1);
         assertThat(writes(store, "c2")).as("not before the one from before").isZero();
-        runner.resume(atOpen, NO_LOCK);
+        runner.resume(atOpen);
         until(() -> writes(store, "c2") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
@@ -1123,7 +1075,7 @@ class CommandRunnerTest {
         runner.opened();
 
         runner.queue(new CommandGroup("g2", List.of(move("c2", "AA1", "Review"))).from("w2"));
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         until(() -> writes(store, "c2") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
@@ -1160,7 +1112,7 @@ class CommandRunnerTest {
         final CommandRunner runner = new CommandRunner(outbox(), store);
         runner.queue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))).from("w1"));
         runner.queue(new CommandGroup("g2", List.of(later)).from("w2"));
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         until(() -> writes(store, "c2") == 1);
         assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
         worker.join(TimeUnit.SECONDS.toMillis(5));
@@ -1570,7 +1522,7 @@ class CommandRunnerTest {
 
         store.onWrite = command -> new Written.Done(null, null);
         clock.pass(Duration.ofHours(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         assertThat(outbox.pending()).as("written").isEmpty();
         assertThat(writes(store, "c1")).as("the part that stood, once").isEqualTo(1);
     }
@@ -1599,8 +1551,8 @@ class CommandRunnerTest {
         final CommandRunner runner = new CommandRunner(outbox, store);
         // No caller waits for its answer, so its refusal is held for the person.
         outbox.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        runner.resume(outbox.waiting(), NO_LOCK);
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
+        runner.resume(outbox.waiting());
         assertThat(store.calls.stream().filter(call -> call.equals("write c1")).count())
                 .as("never resumed on its own")
                 .isEqualTo(1);
@@ -1625,7 +1577,7 @@ class CommandRunnerTest {
                 new CommandGroup(
                         "g1",
                         List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Building"))));
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         store.onWrite = command -> new Written.Done(null, null);
         store.calls.clear();
         final CountDownLatch judging = new CountDownLatch(1);
@@ -1646,7 +1598,7 @@ class CommandRunnerTest {
                 CompletableFuture.supplyAsync(() -> runner.resend("g1"));
         assertThat(judging.await(5, TimeUnit.SECONDS)).as("queued again, being judged").isTrue();
 
-        runner.resume(outbox.waiting(), NO_LOCK);
+        runner.resume(outbox.waiting());
         assertThatThrownBy(() -> runner.resend("g1"))
                 .as("a second resend leaves the running group alone")
                 .isInstanceOf(IllegalStateException.class);
@@ -1660,65 +1612,9 @@ class CommandRunnerTest {
     }
 
     @Test
-    void aResumedGroupWritesNothingUntilTheLockOfItsTargetsIsHad() throws Exception {
-        // Harm: a group resumed at open written between the stages of a move that holds the work
-        // record's lock, so the move is saved other than it was judged.
-        final Fake store = new Fake();
-        final CommandOutbox first = outbox();
-        first.enqueue(
-                new CommandGroup(
-                        "g1",
-                        List.of(move("c1", "AA1", "Building"), move("c2", "AB2", "Building"))));
-        first.close();
-        final CommandOutbox again = outbox();
-        final CommandRunner runner = new CommandRunner(again, store);
-        final List<Set<String>> asked = Collections.synchronizedList(new ArrayList<>());
-        final CountDownLatch waiting = new CountDownLatch(1);
-        final CountDownLatch free = new CountDownLatch(1);
-
-        final CompletableFuture<Boolean> resumed =
-                CompletableFuture.supplyAsync(
-                        () ->
-                                runner.resume(
-                                        again.waiting(),
-                                        (left, write) -> {
-                                            asked.add(
-                                                    org.fuin.porelo.planner.store.Touched.by(
-                                                            left, store.board()));
-                                            waiting.countDown();
-                                            try {
-                                                if (!free.await(10, TimeUnit.SECONDS)) {
-                                                    throw new IllegalStateException("never free");
-                                                }
-                                            } catch (final InterruptedException e) {
-                                                Thread.currentThread().interrupt();
-                                                throw new IllegalStateException(e);
-                                            }
-                                            write.run();
-                                        }));
-        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
-
-        assertThat(store.calls).as("nothing judged or written while it waits").isEmpty();
-        assertThatThrownBy(() -> runner.resend("g1"))
-                .as("a resend meanwhile is told the group runs already")
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("runs already");
-        free.countDown();
-
-        assertThat(resumed.get(10, TimeUnit.SECONDS)).as("every group run").isTrue();
-        assertThat(asked)
-                .as("the targets of the group's commands")
-                .containsExactly(Set.of("AA1", "AB2"));
-        assertThat(store.calls)
-                .as("written once the lock is had")
-                .containsExactly("judge g1", "write c1", "write c2", "readAfter");
-        assertThat(again.pending()).isEmpty();
-    }
-
-    @Test
-    void aResumedGroupWhoseLockIsNotHadStaysWaitingAndTheNextIsRun() {
-        // Harm: a group dropped or half written when its wait for a staged move ended busy, or
-        // the groups after it never run.
+    void aResumedGroupWaitsForAnEarlierSaveOfItsIssueAndTheNextIsRun() throws Exception {
+        // Harm: a group resumed at open written beside a save of the same issue, or the groups
+        // after it left until that save ends.
         final Fake store = new Fake();
         final CommandOutbox first = outbox();
         first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
@@ -1726,114 +1622,39 @@ class CommandRunnerTest {
         first.close();
         final CommandOutbox again = outbox();
         final CommandRunner runner = new CommandRunner(again, store);
-
-        final boolean ended =
-                runner.resume(
-                        again.waiting(),
-                        (left, write) -> {
-                            if (org.fuin.porelo.planner.store.Touched.by(left, store.board())
-                                    .contains("AA1")) {
-                                throw new StoreException.Busy("porelo-lib");
-                            }
-                            write.run();
-                        });
-
-        assertThat(ended).isTrue();
-        assertThat(store.calls).containsExactly("judge g2", "write c2", "readAfter");
-        assertThat(state(again, "g1", "c1")).as("waits for the next open").isEqualTo(State.QUEUED);
-    }
-
-    @Test
-    void aDrainBegunWhileAResumedGroupWaitsForItsLockRunsNothingOfIt() throws Exception {
-        // Harm: a group written after the drain began, beside a new outbox of the project.
-        final Fake store = new Fake();
-        final CommandOutbox first = outbox();
-        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        first.close();
-        final CommandOutbox again = outbox();
-        final CommandRunner runner = new CommandRunner(again, store);
-        final CountDownLatch waiting = new CountDownLatch(1);
-        final CountDownLatch free = new CountDownLatch(1);
-        final CompletableFuture<Boolean> resumed =
+        final CountDownLatch standing = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        store.onWrite =
+                command -> {
+                    if (command.id().equals("c0")) {
+                        standing.countDown();
+                        try {
+                            release.await(10, TimeUnit.SECONDS);
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                    return new Written.Done(null, null);
+                };
+        final CompletableFuture<CommandOutcome> earlier =
                 CompletableFuture.supplyAsync(
                         () ->
-                                runner.resume(
-                                        again.waiting(),
-                                        (left, write) -> {
-                                            waiting.countDown();
-                                            try {
-                                                free.await(10, TimeUnit.SECONDS);
-                                            } catch (final InterruptedException e) {
-                                                Thread.currentThread().interrupt();
-                                            }
-                                            write.run();
-                                        }));
-        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
+                                runner.submit(
+                                        new CommandGroup(
+                                                "g0", List.of(move("c0", "AA1", "Review")))));
+        assertThat(standing.await(5, TimeUnit.SECONDS)).as("a save at the store").isTrue();
 
-        final CompletableFuture<Boolean> drained =
-                CompletableFuture.supplyAsync(() -> runner.drain(Duration.ofSeconds(10)));
-        // A call is answered busy once the drain began.
-        final long until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (!(org.assertj.core.api.Assertions.catchThrowable(() -> runner.forget("none"))
-                instanceof StoreException.Busy)) {
-            assertThat(System.nanoTime()).as("the drain began").isLessThan(until);
-            Thread.onSpinWait();
-        }
-        free.countDown();
+        assertThat(runner.resume(again.waiting())).as("every group tried").isTrue();
 
-        assertThat(resumed.get(10, TimeUnit.SECONDS)).as("not every group run").isFalse();
-        assertThat(drained.get(10, TimeUnit.SECONDS)).as("drained in time").isTrue();
-        assertThat(store.calls).as("nothing of the group written").isEmpty();
-    }
-
-    @Test
-    void aDrainEndsTheWaitOfAResumedGroupForItsLockAtOnceAndTheGroupStaysWaiting()
-            throws Exception {
-        // Harm: a reopen or shutdown held for the drain's whole bound by a resumed group waiting
-        // on a staged move's lock, then failing as the record unavailable.
-        final Fake store = new Fake();
-        final CommandOutbox first = outbox();
-        first.enqueue(new CommandGroup("g1", List.of(move("c1", "AA1", "Building"))));
-        first.close();
-        final CommandOutbox again = outbox();
-        final CommandRunner runner = new CommandRunner(again, store);
-        final CountDownLatch waiting = new CountDownLatch(1);
-        final CompletableFuture<Boolean> resumed = new CompletableFuture<>();
-        Thread.ofPlatform()
-                .daemon(true)
-                .start(
-                        () ->
-                                resumed.complete(
-                                        runner.resume(
-                                                again.waiting(),
-                                                (left, write) -> {
-                                                    waiting.countDown();
-                                                    try {
-                                                        // The lock a staged move holds, as the
-                                                        // record's wait meets it: ended only by an
-                                                        // interrupt.
-                                                        new CountDownLatch(1)
-                                                                .await(30, TimeUnit.SECONDS);
-                                                    } catch (final InterruptedException e) {
-                                                        Thread.currentThread().interrupt();
-                                                        throw new IllegalStateException(
-                                                                "The wait was stopped.");
-                                                    }
-                                                    write.run();
-                                                })));
-        assertThat(waiting.await(5, TimeUnit.SECONDS)).as("the resume waits").isTrue();
-
-        final long start = System.nanoTime();
-        final boolean drained = runner.drain(Duration.ofSeconds(4));
-        final long took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
-
-        assertThat(drained).as("drained in time").isTrue();
-        assertThat(took).as("the drain did not wait out its bound").isLessThan(2_000);
-        assertThat(resumed.get(5, TimeUnit.SECONDS)).as("not every group run").isFalse();
-        assertThat(store.calls).as("nothing of the group written").isEmpty();
-        assertThat(state(outbox(), "g1", "c1"))
-                .as("the group waits for the next open")
-                .isEqualTo(State.QUEUED);
+        assertThat(writes(store, "c1")).as("written beside the save of its issue").isZero();
+        assertThat(writes(store, "c2")).as("the group behind it").isEqualTo(1);
+        release.countDown();
+        assertThat(earlier.get(10, TimeUnit.SECONDS)).isInstanceOf(CommandOutcome.Done.class);
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
+        until(() -> writes(store, "c1") == 1);
+        assertThat(runner.drain(Duration.ofSeconds(5))).isTrue();
+        worker.join(TimeUnit.SECONDS.toMillis(5));
+        assertThat(again.pending()).isEmpty();
     }
 
     @Test
@@ -1846,7 +1667,7 @@ class CommandRunnerTest {
         final CommandOutbox again = outbox();
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting(), NO_LOCK);
+        runner.resume(again.waiting());
 
         assertThat(store.calls).containsExactly("judge g1", "write c1", "readAfter");
         assertThat(again.pending()).isEmpty();
@@ -2016,7 +1837,7 @@ class CommandRunnerTest {
         final List<String> atOpen = outbox.waiting();
         outbox.enqueue(new CommandGroup("live", List.of(move("c9", "AA1", "Building"))));
 
-        runner.resume(atOpen, NO_LOCK);
+        runner.resume(atOpen);
 
         assertThat(store.calls).as("the live group is not run").doesNotContain("write c9");
         assertThat(state(outbox, "live", "c9")).isEqualTo(State.QUEUED);
@@ -2057,7 +1878,7 @@ class CommandRunnerTest {
         store.judgeRefusal = new StoreException.Changed(List.of("AA1"));
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting(), NO_LOCK);
+        runner.resume(again.waiting());
 
         assertThat(state(again, "g1", "c1")).isEqualTo(State.REFUSED);
         assertThat(store.calls).doesNotContain("write c1");
@@ -2082,7 +1903,7 @@ class CommandRunnerTest {
                 };
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting(), NO_LOCK);
+        runner.resume(again.waiting());
 
         assertThat(store.calls).contains("judge g1", "judge g3");
     }
@@ -2103,7 +1924,7 @@ class CommandRunnerTest {
                 };
         final CommandRunner runner = new CommandRunner(again, store);
 
-        runner.resume(again.waiting(), NO_LOCK);
+        runner.resume(again.waiting());
 
         assertThat(again.pending()).as("done, nothing kept").isEmpty();
     }
@@ -2367,7 +2188,7 @@ class CommandRunnerTest {
         outbox.begin("c1");
         outbox.done("c1");
 
-        new CommandRunner(outbox, store).resume(outbox.waiting(), NO_LOCK);
+        new CommandRunner(outbox, store).resume(outbox.waiting());
 
         assertThat(written).extracting(Command::id).containsExactly("c2");
         assertThat(written.getFirst().basis())
@@ -2579,7 +2400,7 @@ class CommandRunnerTest {
         store.onWrite = command -> new Written.Done(null, null);
         final CommandRunner restarted = new CommandRunner(again, store);
 
-        assertThat(restarted.resume(again.waiting(), NO_LOCK)).isTrue();
+        assertThat(restarted.resume(again.waiting())).isTrue();
 
         assertThat(store.calls)
                 .as("only those not standing written, once each")
@@ -2708,7 +2529,7 @@ class CommandRunnerTest {
         lines.start();
         logger.addAppender(lines);
         try {
-            assertThat(new CommandRunner(again, store).resume(again.waiting(), NO_LOCK)).isTrue();
+            assertThat(new CommandRunner(again, store).resume(again.waiting())).isTrue();
         } finally {
             logger.detachAppender(lines);
             logger.setLevel(level);
@@ -2767,7 +2588,7 @@ class CommandRunnerTest {
     /** Opens the outbox again, resumes its runner, and closes it as a stop would. */
     private void restarted(final Fake store) {
         final CommandOutbox again = reopened(store);
-        assertThat(new CommandRunner(again, store).resume(again.waiting(), NO_LOCK)).isTrue();
+        assertThat(new CommandRunner(again, store).resume(again.waiting())).isTrue();
         again.close();
     }
 
@@ -3336,12 +3157,12 @@ class CommandRunnerTest {
         assertThat(outbox.nextWait()).contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
 
         clock.pass(Duration.ofSeconds(59));
-        assertThat(runner.resumeDue(NO_LOCK)).isTrue();
+        assertThat(runner.resumeDue()).isTrue();
         assertThat(writes(store, "c1")).as("not sent before the wait passed").isEqualTo(1);
 
         clock.pass(Duration.ofSeconds(1));
-        assertThat(runner.resumeDue(NO_LOCK)).isTrue();
-        runner.resumeDue(NO_LOCK);
+        assertThat(runner.resumeDue()).isTrue();
+        runner.resumeDue();
 
         assertThat(writes(store, "c1")).as("sent again once, after the wait").isEqualTo(2);
         assertThat(outbox.pending()).as("written").isEmpty();
@@ -3389,7 +3210,7 @@ class CommandRunnerTest {
                 .as("a part is written, so it is being saved and not only queued")
                 .isTrue();
         clock.pass(Duration.ofMinutes(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
         assertThat(store.calls)
                 .filteredOn(call -> call.startsWith("write"))
                 .containsExactly("write c1,c2", "write c2");
@@ -3435,7 +3256,7 @@ class CommandRunnerTest {
                                 .map(c -> (CommandWritten) new CommandWritten.Done(c.id(), null))
                                 .toList();
         clock.pass(Duration.ofMinutes(1));
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         assertThat(store.calls)
                 .as("judged again on the board as it then stands, and sent in the group's order")
@@ -3468,7 +3289,7 @@ class CommandRunnerTest {
 
         store.onGroup = commands -> List.of(new CommandWritten.Done("c1", null));
         clock.pass(wait);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
 
         assertThat(writes(store, "c1")).as("sent again by itself").isEqualTo(2);
         assertThat(outbox.pending()).as("written").isEmpty();
@@ -3492,8 +3313,8 @@ class CommandRunnerTest {
         final CommandOutbox again = outbox(clock);
         final CommandRunner runner = new CommandRunner(again, store);
         store.onGroup = commands -> List.of(new CommandWritten.Done("c1", null));
-        runner.resume(again.waiting(), NO_LOCK);
-        runner.resumeDue(NO_LOCK);
+        runner.resume(again.waiting());
+        runner.resumeDue();
 
         assertThat(writes(store, "c1")).as("not sent before the wait").isEqualTo(1);
         assertThat(again.nextWait())
@@ -3501,11 +3322,11 @@ class CommandRunnerTest {
                 .contains(java.time.Instant.parse("2026-01-05T08:01:00Z"));
 
         clock.pass(Duration.ofSeconds(30));
-        runner.resumeDue(NO_LOCK);
-        runner.resumeDue(NO_LOCK);
+        runner.resumeDue();
+        runner.resumeDue();
         again.close();
         final CommandOutbox third = outbox(clock);
-        new CommandRunner(third, store).resume(third.waiting(), NO_LOCK);
+        new CommandRunner(third, store).resume(third.waiting());
 
         assertThat(writes(store, "c1")).as("sent once after the wait").isEqualTo(2);
         assertThat(third.pending()).isEmpty();

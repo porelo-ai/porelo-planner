@@ -24,8 +24,9 @@ import org.springframework.stereotype.Service;
 
 /**
  * The list of the saves a project's outbox keeps for the person, and the resend and the drop of
- * one, each a whole use case: the project's lock, the check that the save is held, the store's
- * write and the windows told of it. It knows no HTTP; every refusal is the core's or the store's.
+ * one, each a whole use case: its turn among the saves, the check that the save is held, the
+ * store's write and the windows told of it. It knows no HTTP; every refusal is the core's or the
+ * store's.
  */
 @Service
 public class HeldSavesService {
@@ -126,12 +127,7 @@ public class HeldSavesService {
                                                         OutboxStates.unwritten(group.commands()),
                                                         on),
                                         gate ->
-                                                gate.aloneAfter(
-                                                        now ->
-                                                                Touched.by(
-                                                                        OutboxStates.unwritten(
-                                                                                group.commands()),
-                                                                        now),
+                                                gate.free(
                                                         () -> {
                                                             final Board before = store.board();
                                                             final var done =

@@ -72,13 +72,12 @@ final class CommandRunner implements CommandQueue {
     private final Object gate = new Object();
 
     /**
-     * Which save may run beside which. A turn is taken only by a thread that holds the lock its
-     * group's write needs, never waited for one with: so no save waits for the lock on a turn that
-     * the lock's holder waits for.
+     * Which save may run beside which: the one thing that keeps saves apart. No save waits for the
+     * work record's lock while it has its turn.
      */
     private final SaveOrder order = new SaveOrder(Integer.MAX_VALUE);
 
-    /** When the worker tries a group again whose lock it did not get; guarded by the gate. */
+    /** When the worker tries a group again that could not run; guarded by the gate. */
     private final Map<String, Retry> retries = new HashMap<>();
 
     /**
@@ -126,9 +125,6 @@ final class CommandRunner implements CommandQueue {
     private final ThreadLocal<Set<String>> excused = ThreadLocal.withInitial(HashSet::new);
 
     private volatile Duration callWait = CALL_WAIT;
-
-    /** The threads that wait for a group's lock, which a drain wakes; guarded by the gate. */
-    private final Set<Thread> waiting = new HashSet<>();
 
     /**
      * Runs one project's commands.
@@ -271,14 +267,14 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * The project's worker: runs the groups handed to it one after another, each the first whose
-     * turn it is, as a resumed group runs, under {@code around} and taken first, until the runner
-     * drains. A group whose end is refused or held is kept for the owner account as any run's is; a
-     * group another thread runs, as a resend, is passed over; a group whose wait for its lock fails
-     * keeps its place and is tried again, and only groups that touch nothing of it run before.
+     * turn it is, as a resumed group runs, taken first, until the runner drains. A group whose end
+     * is refused or held is kept for the owner account as any run's is; a group another thread
+     * runs, as a resend, is passed over; a group that could not run keeps its place and is tried
+     * again, and only groups that touch nothing of it run before.
      *
-     * @param around runs each group's write under the lock its items need
+     * @param written run after each group that had its turn, whatever became of it
      */
-    void work(final Around around) {
+    void work(final Runnable written) {
         while (true) {
             final String next;
             synchronized (gate) {
@@ -323,7 +319,7 @@ final class CommandRunner implements CommandQueue {
                     org.fuin.porelo.planner.store.CallPhases.open(nanos);
             boolean stopped = false;
             try {
-                if (!aside(List.of(next), around, true)) {
+                if (!aside(List.of(next), written, true)) {
                     stopped = true;
                     return;
                 }
@@ -431,25 +427,6 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * Runs the write of one group resumed at open under the lock its items need, such as the work
-     * record's lock after any save in flight on them, so it never lands between the stages of a
-     * move that holds that lock.
-     */
-    @FunctionalInterface
-    interface Around {
-
-        /**
-         * Runs the write once the items are free to write.
-         *
-         * @param left the group's commands not written yet, which name what the write touches
-         * @param write the group's run
-         * @throws RuntimeException when the lock is not had, such as {@code StoreException.Busy}
-         *     after the wait; the group then stays as it was
-         */
-        void run(List<Command> left, Runnable write);
-    }
-
-    /**
      * Runs the groups left waiting at open, one after another, until the runner drains. A group
      * queued since, by a submit or a resend whose thread handed it back, is its submitter's alone
      * and is never run here. First it names the task on each command of a task's group whose record
@@ -457,16 +434,13 @@ final class CommandRunner implements CommandQueue {
      * later start names it again.
      *
      * <p>Each group is taken first, so a resend of it meanwhile answers that it runs already, and
-     * then run inside {@code around} with its commands left to write: it waits there for the lock a
-     * staged move holds across its stages and for a save in flight on the same items. A group whose
-     * wait fails is logged and stays waiting for the next open; one the runner began to drain for
-     * while it waited is not run.
+     * then run once no earlier save of what it touches stands. One that cannot run now keeps its
+     * place and is tried again by the worker; none is begun once the runner began to drain.
      *
      * @param atOpen the groups waiting when the outbox opened, taken before the project was given
-     * @param around runs each group's write under the lock its items need
      * @return false when the runner began to drain before every group was run
      */
-    boolean resume(final java.util.Collection<String> atOpen, final Around around) {
+    boolean resume(final java.util.Collection<String> atOpen) {
         enter();
         try {
             // Writes whose record was due at the open were cut off before their comments were
@@ -480,7 +454,7 @@ final class CommandRunner implements CommandQueue {
                         made == null ? Map.of() : Map.of(found.command().id(), made));
             }
             return aside(
-                    outbox.waiting().stream().filter(atOpen::contains).toList(), around, false);
+                    outbox.waiting().stream().filter(atOpen::contains).toList(), () -> {}, false);
         } finally {
             leave();
         }
@@ -488,16 +462,15 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Sends again each group the tracker's wait held back whose wait has passed, as {@link #resume}
-     * runs a group: taken first, then run inside {@code around} on the board as it then stands.
+     * runs a group: taken first, then run on the board as it then stands.
      *
-     * @param around runs each group's write under the lock its items need
      * @return false when the runner began to drain before every group was run
      * @throws StoreException.Busy while the runner drains; every group stays waiting
      */
-    boolean resumeDue(final Around around) {
+    boolean resumeDue() {
         enter();
         try {
-            return aside(outbox.due(), around, false);
+            return aside(outbox.due(), () -> {}, false);
         } finally {
             leave();
         }
@@ -505,7 +478,7 @@ final class CommandRunner implements CommandQueue {
 
     /** Runs the groups given one after another, each taken first, as {@link #resume} says. */
     private boolean aside(
-            final List<String> groups, final Around around, final boolean queuedWork) {
+            final List<String> groups, final Runnable written, final boolean queuedWork) {
         for (final String group : groups) {
             if (closing()) {
                 return false;
@@ -515,7 +488,7 @@ final class CommandRunner implements CommandQueue {
                 continue;
             }
             try {
-                switch (resumed(group, around, queuedWork)) {
+                switch (resumed(group, written, queuedWork)) {
                     case DRAINED -> {
                         return false;
                     }
@@ -524,14 +497,13 @@ final class CommandRunner implements CommandQueue {
                 }
             } catch (final RuntimeException failed) {
                 if (closing()) {
-                    // The drain ended its wait: it stays waiting for the next open.
+                    // It stays waiting for the next open.
                     return false;
                 }
                 // One group's failure never keeps the next from its run.
                 LOG.warn("Group {} could not be run now: {}", LogText.of(group), cause(failed));
                 again(group, true);
             } finally {
-                awoken();
                 hand(group);
                 tried.accept(group);
             }
@@ -540,68 +512,35 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * Runs one group taken for the resume inside {@code around}, once its turn came. For a group
-     * queued for the worker, an {@link Error} the store's call threw goes on once the group is left
-     * begun on disk, as it went on to the caller when the caller wrote it: the worker dies as a
-     * planner that dies, and the next open settles the group against what the tracker holds.
+     * Runs one group taken for the resume if its turn came. For a group queued for the worker, an
+     * {@link Error} the store's call threw goes on once the group is left begun on disk, as it went
+     * on to the caller when the caller wrote it: the worker dies as a planner that dies, and the
+     * next open settles the group against what the tracker holds.
      */
-    private Resumed resumed(final String group, final Around around, final boolean queuedWork) {
+    private Resumed resumed(final String group, final Runnable written, final boolean queuedWork) {
         admitted(group);
-        final List<Command> left = OutboxStates.unwritten(outbox.told(group));
-        final java.util.concurrent.atomic.AtomicReference<Resumed> ran =
-                new java.util.concurrent.atomic.AtomicReference<>(Resumed.DRAINED);
-        synchronized (gate) {
-            if (stopping) {
-                return Resumed.DRAINED;
-            }
-            waiting.add(Thread.currentThread());
+        if (closing()) {
+            return Resumed.DRAINED;
         }
-        around.run(
-                left,
-                () -> {
-                    // The wait is over: no drain interrupts the write that follows.
-                    synchronized (gate) {
-                        waiting.remove(Thread.currentThread());
-                        if (stopping) {
-                            return;
-                        }
-                    }
-                    if (!turn(group)) {
-                        ran.set(Resumed.WAITS);
-                        return;
-                    }
-                    ran.set(Resumed.RAN);
-                    final CommandOutcome outcome = inTurn(group, false, true, true);
-                    if (queuedWork
-                            && outcome instanceof CommandOutcome.Refused refused
-                            && refused.cause() instanceof Error error) {
-                        throw error;
-                    }
-                });
-        return Objects.requireNonNull(ran.get());
-    }
-
-    /**
-     * Ends the resume's wait for a group, clearing an interrupt a drain gave it, so nothing after
-     * it, such as a file the outbox writes, is cut short by it.
-     */
-    private void awoken() {
-        final boolean drained;
-        synchronized (gate) {
-            waiting.remove(Thread.currentThread());
-            drained = stopping;
+        if (!turn(group)) {
+            return Resumed.WAITS;
         }
-        if (drained) {
-            Thread.interrupted();
+        final CommandOutcome outcome = inTurn(group, false, true, true);
+        if (queuedWork
+                && outcome instanceof CommandOutcome.Refused refused
+                && refused.cause() instanceof Error error) {
+            throw error;
         }
+        written.run();
+        return Resumed.RAN;
     }
 
     /**
      * Stops the runner: refuses new groups, waits for every group under way, each waiting for its
      * turn and each write already at the store, and the groups resumed at open, then closes the
-     * outbox, all within the time given. A resumed group still waiting for its lock is woken and
-     * stays waiting in the outbox for the next open. A command still at the store then stays begun
-     * in the file, and the next open settles it.
+     * outbox, all within the time given. A group whose turn has not come stays waiting in the
+     * outbox for the next open. A command still at the store then stays begun in the file, and the
+     * next open settles it.
      *
      * @param within the most time to wait
      * @return true when every group under way ended in time
@@ -631,7 +570,7 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Begins no other group, and waits for nothing: the worker ends after the group it runs, each
-     * group that waits for its lock stays waiting in the outbox for the next open, and a save on
+     * group whose turn has not come stays waiting in the outbox for the next open, and a save on
      * the call that waits for its turn is told it was not sent. A running save still sends its
      * groups. A second call changes nothing, so no thread is woken twice.
      */
@@ -643,8 +582,6 @@ final class CommandRunner implements CommandQueue {
             stopping = true;
             // The worker waiting for a group and the saves waiting for their turn end.
             gate.notifyAll();
-            // A group waiting for its lock is never run now; each such wait ends at once.
-            waiting.forEach(Thread::interrupt);
         }
     }
 
@@ -1117,8 +1054,8 @@ final class CommandRunner implements CommandQueue {
     }
 
     /**
-     * Runs a group whose caller waits for it and may hold the lock the waiting groups need: it goes
-     * ahead of those and waits only for the groups running now.
+     * Runs a group whose caller waits for it and may hold the work record's lock, which other calls
+     * wait for: it goes ahead of the waiting groups and waits only for those running now.
      *
      * @param named names the group anew
      * @param sends puts the group among those to send, once it begins and not before: one refused
@@ -1137,8 +1074,8 @@ final class CommandRunner implements CommandQueue {
         }
         synchronized (gate) {
             if (within == null) {
-                // It waits for no earlier save the tracker limited either: that one needs the lock
-                // this caller holds, so it would wait for itself, and the check of the versions
+                // It waits for no earlier save the tracker limited either: this
+                // caller may hold the work record's lock meanwhile, and the check of the versions
                 // refuses what would overwrite.
                 order.admitAhead(group, names);
             } else {
@@ -1381,8 +1318,8 @@ final class CommandRunner implements CommandQueue {
 
     /**
      * Has the worker try a group again that did not run, unless the outbox has nothing of it to
-     * send any more; it keeps its place meanwhile. One whose lock was not had is tried after a
-     * pause that grows.
+     * send any more; it keeps its place meanwhile. One that could not run is tried after a pause
+     * that grows.
      */
     private void again(final String group, final boolean failed) {
         final boolean gone = !outbox.toSend().contains(group);

@@ -1735,7 +1735,7 @@ paths:
       summary: Save the correction of one warning whose preview was confirmed
       description: >-
         Saves the correction its preview showed, once the person in the window or an agent through its tool confirmed
-        it, as a move is saved, under the person's own account. Under the writer lock, before anything
+        it, as a move is saved, under the person's own account. In its turn among the saves, before anything
         is written, the correction is checked again on the board as it stands: each of the preview's targets must
         stand at the version `seen` holds for it (ItemChanged; BasisIncomplete for one `seen` lacks), the warning must
         still stand on the item, no other warning may hold the item

@@ -1415,7 +1415,11 @@ public final class TrackerStore implements PlanningStore {
                 new ReadDependencies(board, ruled, seen, now.workflow(), parts.storyStates());
         if (checked) {
             for (final Recheck recheck : rechecks) {
-                recheck.rule().accept(dependencies);
+                recheck.rule()
+                        .accept(
+                                recheck.needs().contains(Recheck.Need.LABELS)
+                                        ? labelsNow(board, recheck.from())
+                                        : dependencies);
             }
         }
         final Batches batches = batches(held, seen, dependencies);
@@ -1424,6 +1428,15 @@ public final class TrackerStore implements PlanningStore {
         final Batches.Plan plan =
                 batches.plan(commands, board, comments(reader, batches.commentsNeeded(commands)));
         return new Planned(held, seen, plan);
+    }
+
+    /** The board with the labels of the repositories named, read afresh for a rule. */
+    private org.fuin.porelo.planner.store.Dependencies labelsNow(
+            final Board board, final Set<String> repositories) {
+        final RepositoryLabels labels = parts.labels();
+        repositories.forEach(labels::reread);
+        return org.fuin.porelo.planner.store.Dependencies.of(
+                board.withRepositories(labels.warnings(board.names()), board.faults()));
     }
 
     /**

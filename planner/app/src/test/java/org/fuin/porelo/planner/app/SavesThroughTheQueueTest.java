@@ -84,7 +84,6 @@ class SavesThroughTheQueueTest {
     /** The gate's ways a save is written through, under the work record's lock or beside it. */
     private static final Set<String> WAYS =
             Set.of(
-                    "aloneAfter",
                     "withRuns",
                     "newStory",
                     "storyIssues",
@@ -131,9 +130,7 @@ class SavesThroughTheQueueTest {
                         "BoardChangeWrites.judge",
                         "BoardChangeWrites.storyWritten",
                         // Queues its save, which gets its place then; nothing is written there.
-                        "MoveService.queuedIssues",
-                        // The worker, whose group has its own turn, asked for under the lock.
-                        "Runner.around");
+                        "MoveService.queuedIssues");
     }
 
     @Test

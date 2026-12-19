@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The corrections of a board's warnings: what one would write, written only after the person saw it
- * and confirmed it, each under the project's lock with the windows told of it.
+ * and confirmed it, each in its turn among the saves with the windows told of it.
  */
 @Service
 public class CorrectionService {
@@ -72,9 +72,9 @@ public class CorrectionService {
     }
 
     /**
-     * Saves the correction of one warning whose preview the person confirmed, under the project's
-     * writer lock, writing nothing for a stale, changed or repeated confirm; it writes no state, so
-     * it stops no run. The project's windows are told of it.
+     * Saves the correction of one warning whose preview the person confirmed, in its turn among the
+     * project's saves, writing nothing for a stale, changed or repeated confirm; it writes no
+     * state, so it stops no run. The project's windows are told of it.
      *
      * @param name the project's checked name
      * @param asked the checked correction

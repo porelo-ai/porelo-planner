@@ -512,9 +512,9 @@ public class BoardService {
     }
 
     /**
-     * Saves the correction of one warning whose preview the person confirmed, under the project's
-     * writer lock, writing nothing for a stale, changed or repeated confirm; it writes no state, so
-     * it stops no run. The project's windows are told of it.
+     * Saves the correction of one warning whose preview the person confirmed, in its turn among the
+     * project's saves, writing nothing for a stale, changed or repeated confirm; it writes no
+     * state, so it stops no run. The project's windows are told of it.
      *
      * @param name the project's checked name
      * @param asked the checked correction

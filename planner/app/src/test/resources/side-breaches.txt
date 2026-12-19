@@ -109,7 +109,6 @@ tracker app.ReleaseNotes -> wiring app.StoreConfiguration
 tracker app.ReleaseNotes -> wiring app.WorkCommands
 tracker app.RunnerQueues -> planner app.OutboxResave
 tracker app.RunnerQueues -> planner core.RefusedEventResave
-tracker app.RunnerQueues -> planner core.WorkRecordGate
 tracker app.RunnerQueues -> planner core.WorkRun
 tracker app.TrackerController -> wiring app.Projects
 tracker app.TrackerService -> wiring app.Projects

@@ -676,7 +676,7 @@ public final class ChangesRegistry implements AutoCloseable {
             synchronized (settling.computeIfAbsent(project, name -> new Object())) {
                 settled = HeldSettling.settle(project, saves, board, readAt, saves.clock());
             }
-            // Outside the judgment's lock: a resend waits for the work record's lock, under which
+            // Outside the judgment's lock: a resend waits for its turn, and in a save's turn
             // a save may tell this registry. The runner sends a group only as it was judged.
             dropped =
                     settled
@@ -722,7 +722,7 @@ public final class ChangesRegistry implements AutoCloseable {
 
     /**
      * Sends a held window's group whose write the tracker did not tell again, as a person's resend
-     * is sent: after every run's save in flight of an issue or story it touches.
+     * is sent: in its turn, after every earlier save of what it touches.
      */
     org.fuin.porelo.planner.store.CommandOutcome resentAlone(
             final String project,
@@ -737,12 +737,7 @@ public final class ChangesRegistry implements AutoCloseable {
                 .gate()
                 .inTurn(
                         board -> org.fuin.porelo.planner.store.Touched.restored(left, board),
-                        gate ->
-                                gate.aloneAfter(
-                                        board ->
-                                                org.fuin.porelo.planner.store.Touched.by(
-                                                        left, board),
-                                        () -> saves.resendUntold(group.id(), tried, judged)));
+                        gate -> gate.free(() -> saves.resendUntold(group.id(), tried, judged)));
     }
 
     /**

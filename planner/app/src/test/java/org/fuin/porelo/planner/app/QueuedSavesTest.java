@@ -43,8 +43,6 @@ class QueuedSavesTest {
     @TempDir Path directory;
 
     /** Runs a group's write at once, as a project with no other writer would. */
-    private static final CommandRunner.Around NO_LOCK = (left, write) -> write.run();
-
     private static final Fields SIZE = new Fields(Set.of(Fields.Field.SIZE), "M", null, null, null);
 
     private static final Fields LARGER =
@@ -157,7 +155,7 @@ class QueuedSavesTest {
 
     /** Runs the worker over the groups queued until it has nothing left, then drains. */
     private static void worked(final CommandRunner runner) throws InterruptedException {
-        final Thread worker = Thread.ofPlatform().start(() -> runner.work(NO_LOCK));
+        final Thread worker = Thread.ofPlatform().start(() -> runner.work(() -> {}));
         final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (!runner.queued().isEmpty() && System.nanoTime() < end) {
             Thread.sleep(10);

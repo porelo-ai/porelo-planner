@@ -556,8 +556,9 @@ public final class Projects {
         try {
             // The old queue first: its groups end, or are refused, before the record they settle
             // in closes and before a new outbox of the project can open.
-            drained(project, known);
-            records.forget(project);
+            final Closing time = new Closing(records.drainBound());
+            drained(project, known, time);
+            records.forget(project, time.left());
         } finally {
             if (known != null) {
                 retired(project, known);
@@ -769,16 +770,34 @@ public final class Projects {
         }
     }
 
+    /**
+     * The one time a project's close has, which its queue and then its record wait within: the
+     * record last, since a save that ends writes into it.
+     */
+    private static final class Closing {
+
+        private final long end;
+
+        Closing(final Duration within) {
+            end = System.nanoTime() + within.toNanos();
+        }
+
+        /** What is left of it, never less than none. */
+        Duration left() {
+            return Duration.ofNanos(Math.max(0, end - System.nanoTime()));
+        }
+    }
+
     /** Drains the project's queue left from before, then the one of the project as given. */
-    private void drained(final String project, final @Nullable Entry known) {
+    private void drained(final String project, final @Nullable Entry known, final Closing time) {
         final ProjectQueue left = draining.get(project);
         if (left != null) {
-            drainedOrKept(project, left, records.drainBound());
+            drainedOrKept(project, left, time.left());
             draining.remove(project, left);
         }
         final @Nullable ProjectQueue kept = known == null ? null : known.kept();
         if (kept != null) {
-            drainedOrKept(project, kept, records.drainBound());
+            drainedOrKept(project, kept, time.left());
         }
     }
 
@@ -838,8 +857,9 @@ public final class Projects {
                 if (known == null) {
                     continue;
                 }
+                final Closing time = new Closing(records.drainBound());
                 try {
-                    drained(project, known);
+                    drained(project, known, time);
                 } catch (final org.fuin.porelo.planner.core.WorkRefusal refused) {
                     LOG.warn(
                             "Project {} is forgotten while its queue still writes; its record's"
@@ -851,7 +871,7 @@ public final class Projects {
                     continue;
                 }
                 try {
-                    records.forget(project);
+                    records.forget(project, time.left());
                 } catch (final org.fuin.porelo.planner.core.WorkRefusal refused) {
                     LOG.warn(
                             "Project {} is forgotten while a save of it goes on: {}",
@@ -898,15 +918,16 @@ public final class Projects {
      *     project did not end in time
      */
     private void closed(final String project, final Entry known) {
+        final Closing time = new Closing(records.drainBound());
         try {
-            drained(project, known);
+            drained(project, known, time);
         } catch (final WorkRefusal refused) {
             records.keep(project);
             retire(project, known);
             throw removedWhileSaving(project, refused);
         }
         try {
-            records.forget(project);
+            records.forget(project, time.left());
         } catch (final WorkRefusal refused) {
             throw removedWhileSaving(project, refused);
         } finally {

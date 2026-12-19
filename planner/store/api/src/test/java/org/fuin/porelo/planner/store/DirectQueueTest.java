@@ -112,6 +112,21 @@ class DirectQueueTest {
             return called("setFields", basis, issue, fields, recheck);
         }
 
+        /** The labels the rule of a correction finds, as a warning or none. */
+        private List<RepositoryWarning> labelled = List.of();
+
+        @Override
+        public Board rereadLabels(final String repository) {
+            final Board held = boardAt("held");
+            return new Board(
+                            held.revision(),
+                            held.workflow(),
+                            held.stories(),
+                            held.issues(),
+                            ProjectRepository.named(List.of("porelo-lib")))
+                    .withRepositories(labelled, List.of());
+        }
+
         @Override
         public Board correctLabels(
                 final String repository, final List<RepositoryWarning.Call> calls) {
@@ -146,6 +161,57 @@ class DirectQueueTest {
                 new Writes(Map.of(issue, state), Map.of()),
                 SEEN.with(issue, Version.of("v-" + issue)),
                 Recheck.none());
+    }
+
+    @Test
+    void labelsAreWrittenOnlyWhileNoOtherCallIsLeftThanThoseKept() {
+        // Harm: a correction kept through a rate limit or a stop writes over a label somebody
+        // changed since; or one that stands in part is never finished.
+        final RepositoryWarning confirmed =
+                new RepositoryWarning(
+                        "porelo-lib",
+                        RepositoryWarning.TOPIC_LABELS,
+                        List.of("security"),
+                        List.of("bug"),
+                        List.of(),
+                        null);
+        final CommandGroup kept =
+                new CommandGroup(
+                        "g1",
+                        List.of(new Command.CorrectLabels("c1", "porelo-lib", confirmed.calls())));
+        final Recording changed = new Recording();
+        changed.labelled =
+                List.of(
+                        new RepositoryWarning(
+                                "porelo-lib",
+                                RepositoryWarning.TOPIC_LABELS,
+                                List.of("security", "tests"),
+                                List.of("bug"),
+                                List.of(),
+                                null));
+        final Recording partly = new Recording();
+        partly.labelled =
+                List.of(
+                        new RepositoryWarning(
+                                "porelo-lib",
+                                RepositoryWarning.TOPIC_LABELS,
+                                List.of("security"),
+                                List.of(),
+                                List.of(),
+                                null));
+
+        assertThat(new DirectQueue(changed).submit(kept))
+                .as("a label gone since")
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused ->
+                                assertThat(refused.cause())
+                                        .isInstanceOf(StoreException.Changed.class));
+        assertThat(changed.calls).as("nothing written").isEmpty();
+        assertThat(new DirectQueue(partly).submit(kept))
+                .as("one call made before")
+                .isInstanceOf(CommandOutcome.Done.class);
+        assertThat(partly.calls).containsExactly("correctLabels");
     }
 
     @Test

@@ -40,6 +40,8 @@ class WritePathsWholeTest {
     private static Set<String> lockUsers() {
         return new ClassFileImporter()
                         .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+                        // The core's tests come as a jar, which the option above does not know.
+                        .withImportOption(location -> !location.contains("-tests.jar"))
                         .importPackages("org.fuin.porelo.planner")
                         .stream()
                         .flatMap(type -> type.getAccessesFromSelf().stream())
