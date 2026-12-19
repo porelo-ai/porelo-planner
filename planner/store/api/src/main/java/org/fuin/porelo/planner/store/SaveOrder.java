@@ -175,6 +175,36 @@ public final class SaveOrder {
         return admitted(save, entry);
     }
 
+    /**
+     * Has a save take the place of one that waits, which leaves the table, as one judged since it
+     * arrived does. It waits until it runs, as one of {@link #admitKept}.
+     *
+     * @param arrived the id the place was given to; a save not in the table has none to give, and
+     *     the new one enters behind every other
+     * @param save the save's id, no other save's in the table
+     * @param names what it touches
+     * @return waiting or closed
+     */
+    public synchronized Answer replaces(
+            final String arrived, final String save, final Names names) {
+        final Entry entry = new Entry(names, null, true, false);
+        if (closed || !saves.containsKey(arrived)) {
+            return admitted(save, entry);
+        }
+        absent(save);
+        final Map<String, Entry> all = new LinkedHashMap<>(saves);
+        saves.clear();
+        all.forEach(
+                (id, each) -> {
+                    if (id.equals(arrived)) {
+                        saves.put(save, entry);
+                    } else {
+                        saves.put(id, each);
+                    }
+                });
+        return Answer.WAITING;
+    }
+
     private Answer admitted(final String save, final Entry entry) {
         if (closed) {
             return Answer.CLOSED;

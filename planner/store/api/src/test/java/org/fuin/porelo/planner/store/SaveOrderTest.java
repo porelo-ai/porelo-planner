@@ -53,6 +53,20 @@ class SaveOrderTest {
         assertThat(order.start(save, names, NOW)).as("starting " + save).isEqualTo(Answer.WAITING);
     }
 
+    @Test
+    void aSaveThatTakesOverAPlaceStandsWhereItStood() {
+        // Harm: a save judged since it arrived loses its place to one of its item that came later.
+        order.admitKept("arrived", writes("AA1"));
+        order.admitKept("later", writes("AA1"));
+        order.replaces("arrived", "save", writes("AA1", "AA2"));
+        order.admitKept("last", writes("AA2"));
+
+        assertThat(order.holds("arrived")).as("the place was taken over").isFalse();
+        assertThat(ready(NOW, "save", "later", "last")).containsExactly("save");
+        order.finished("save");
+        assertThat(ready(NOW, "later", "last")).containsExactly("later", "last");
+    }
+
     // ------------------------------------------------------------------ random sequences
 
     /** One save as the test keeps it, beside the table and by its own count. */

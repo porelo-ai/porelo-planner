@@ -150,6 +150,9 @@ final class WritePathRig implements AutoCloseable {
     /** Run as each save whose caller waits for it is handed to the queue, before it is taken. */
     volatile Runnable atSubmit = () -> {};
 
+    /** Runs once a batch of moves is judged, before it is queued. */
+    volatile Runnable atQueue = () -> {};
+
     /** The workers of the projects opened before this rig's. */
     private final Set<Thread> otherWorkers = workers();
 
@@ -220,6 +223,8 @@ final class WritePathRig implements AutoCloseable {
                             (proxy, method, given) -> {
                                 if (method.getName().equals("submit")) {
                                     atSubmit.run();
+                                } else if (method.getName().equals("queue")) {
+                                    atQueue.run();
                                 }
                                 try {
                                     return method.invoke(queue, given);

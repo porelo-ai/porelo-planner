@@ -195,6 +195,28 @@ final class CommandRunner implements CommandQueue {
         return () -> unplaced(id);
     }
 
+    /** The place of the save this thread judges before it queues it, or null. */
+    private final ThreadLocal<@Nullable String> arrived = new ThreadLocal<>();
+
+    @Override
+    public Placed arrives(final SaveOrder.Names names) {
+        if (arrived.get() != null) {
+            return Placed.NONE;
+        }
+        final String place = "arrived:" + java.util.UUID.randomUUID();
+        order.admitKept(place, names);
+        arrived.set(place);
+        return () -> {
+            arrived.remove();
+            synchronized (gate) {
+                // Nothing once a group took the place over.
+                if (order.finished(place)) {
+                    gate.notifyAll();
+                }
+            }
+        };
+    }
+
     /** Gives up the place of a group that was not submitted. */
     private void unplaced(final String group) {
         synchronized (gate) {
@@ -275,7 +297,13 @@ final class CommandRunner implements CommandQueue {
             synchronized (gate) {
                 // Taken in the order of the outbox: no other group is queued between the two.
                 outbox.enqueue(group);
-                order.admitKept(group.id(), names);
+                final @Nullable String place = arrived.get();
+                if (place == null) {
+                    order.admitKept(group.id(), names);
+                } else {
+                    order.replaces(place, group.id(), names);
+                    arrived.remove();
+                }
                 queued.addLast(group.id());
                 gate.notifyAll();
             }

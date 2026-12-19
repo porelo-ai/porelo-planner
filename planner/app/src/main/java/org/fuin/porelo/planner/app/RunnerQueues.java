@@ -271,6 +271,11 @@ final class RunnerQueues implements ProjectQueues {
         }
 
         @Override
+        public Placed arrives(final org.fuin.porelo.planner.store.SaveOrder.Names names) {
+            return runner.arrives(names);
+        }
+
+        @Override
         public CommandOutcome submit(final CommandGroup group) {
             return runner.submit(group);
         }

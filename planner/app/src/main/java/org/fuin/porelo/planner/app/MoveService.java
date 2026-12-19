@@ -145,9 +145,14 @@ public class MoveService {
             final @Nullable String digest,
             final boolean confirm) {
         final BoardProjects.Given given = projects.given(name);
-        final Confirmed batch = confirmed(name, given, moves, basis, digest, confirm);
         final CommandQueue queue = queues.queue(name, given.store());
-        try {
+        // Before anything is judged: a later save of one of the issues waits behind this one.
+        try (CommandQueue.Placed _ =
+                queue.arrives(
+                        SaveNames.items(
+                                given.store().board(),
+                                moves.stream().map(Moves.Move::id).toList()))) {
+            final Confirmed batch = confirmed(name, given, moves, basis, digest, confirm);
             final Queued queued =
                     given.saves()
                             .batches()
@@ -418,7 +423,12 @@ public class MoveService {
             final Caller caller) {
         final PlanningStore store = given.store();
         final CommandQueue queue = queues.queue(name, store);
-        try {
+        // Before anything is judged: a later save of one of the issues waits behind this one.
+        try (CommandQueue.Placed _ =
+                queue.arrives(
+                        SaveNames.items(
+                                store.board(),
+                                asks.stream().map(MoveIssues.Ask::issue).toList()))) {
             return given.saves()
                     .withRuns(
                             runs -> {

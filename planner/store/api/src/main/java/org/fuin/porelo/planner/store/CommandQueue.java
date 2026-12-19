@@ -35,6 +35,19 @@ public interface CommandQueue {
     }
 
     /**
+     * Gives a save that is still to be judged its place behind every save that came before, so a
+     * later save of what it touches is not written while it is judged. It never waits. The next
+     * group this thread gives to {@link #queue} takes the place over; until then, and where none is
+     * queued, closing it gives it up.
+     *
+     * @param names what the save's request touches, as far as it tells
+     * @return its place
+     */
+    default Placed arrives(final SaveOrder.Names names) {
+        return Placed.NONE;
+    }
+
+    /**
      * Writes a group's commands in order, stopping at the first refused.
      *
      * @param group the group

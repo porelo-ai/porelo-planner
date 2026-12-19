@@ -47,6 +47,11 @@ final class CallerQueue implements CommandQueue {
     }
 
     @Override
+    public Placed arrives(final org.fuin.porelo.planner.store.SaveOrder.Names names) {
+        return queue.arrives(names);
+    }
+
+    @Override
     public CommandOutcome submit(final CommandGroup group) {
         return submitted(group, queue::submit);
     }

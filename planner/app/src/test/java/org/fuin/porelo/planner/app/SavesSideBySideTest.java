@@ -240,6 +240,134 @@ class SavesSideBySideTest {
         }
     }
 
+    /** The ways a batch of moves reaches the queue. */
+    private enum Batch {
+        AN_AGENTS,
+        THE_WINDOWS
+    }
+
+    /** The ways a later save of the same issue comes in. */
+    private enum Later {
+        EDIT,
+        FIELDS_OF_MANY,
+        BOARD_CHANGE,
+        BATCH
+    }
+
+    static java.util.stream.Stream<org.junit.jupiter.params.provider.Arguments> laterSaves() {
+        return java.util.Arrays.stream(Batch.values())
+                .flatMap(
+                        batch ->
+                                java.util.Arrays.stream(Later.values())
+                                        .map(
+                                                later ->
+                                                        org.junit.jupiter.params.provider.Arguments
+                                                                .of(batch, later)));
+    }
+
+    @ParameterizedTest(name = "{0} batch, then {1}")
+    @org.junit.jupiter.params.provider.MethodSource("laterSaves")
+    void aBatchOfMovesStillJudgedIsWrittenBeforeALaterSaveOfItsIssue(
+            final Batch batch, final Later later) throws Exception {
+        // Harm: a batch answered as queued is held as changed, for a save that came after it.
+        try (WritePathRig rig = rig("judged-" + batch + later)) {
+            final String issue = rig.issuesOf(51).getFirst();
+            final String moves = WritePaths.moves(List.of(issue));
+            final String confirmed =
+                    batch == Batch.AN_AGENTS
+                            ? moves
+                            : Previewed.moves(
+                                    moves,
+                                    rig.call("POST", "/moves/preview", List.of(), moves)
+                                            .toString());
+            final WritePathRig.Call save = after(rig, later, issue);
+            rig.tracker.take();
+            final java.util.concurrent.CountDownLatch judged =
+                    new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.CountDownLatch goOn =
+                    new java.util.concurrent.CountDownLatch(1);
+            final java.util.concurrent.atomic.AtomicBoolean first =
+                    new java.util.concurrent.atomic.AtomicBoolean(true);
+            rig.atQueue =
+                    () -> {
+                        if (first.compareAndSet(true, false)) {
+                            judged.countDown();
+                            reached(goOn);
+                        }
+                    };
+            final java.util.concurrent.atomic.AtomicReference<JsonNode> end =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            final CompletableFuture<Void> moved = new CompletableFuture<>();
+            StandingSave.started(
+                            () -> {
+                                final var answer =
+                                        batch == Batch.AN_AGENTS
+                                                ? rig.send(
+                                                        "POST",
+                                                        "/states",
+                                                        List.of(),
+                                                        confirmed,
+                                                        new Caller("task:walk:coord"))
+                                                : rig.send(
+                                                        "POST", "/moves", List.of(), confirmed,
+                                                        null);
+                                end.set(
+                                        rig.ended(
+                                                WritePathRig.JSON.readTree(
+                                                        answer.getContentAsString())));
+                            },
+                            moved)
+                    .start();
+            reached(judged);
+            final CompletableFuture<Void> saved = new CompletableFuture<>();
+            final Thread thread = StandingSave.started(save, saved);
+            thread.start();
+            final String does;
+            try {
+                does = StandingSave.seen(rig, thread, saved);
+            } finally {
+                goOn.countDown();
+            }
+            moved.get(15, TimeUnit.SECONDS);
+            saved.handle((none, failed) -> none).get(15, TimeUnit.SECONDS);
+
+            assertThat(end.get().path("state").asString())
+                    .as("the batch's end: %s", end.get())
+                    .isEqualTo("SAVED");
+            assertThat(does).as("what the later save does").isEqualTo(StandingSave.TURN);
+            assertThat(
+                            rig.tracker.take().stream()
+                                    .filter(StandInTracker.Request::write)
+                                    .findFirst()
+                                    .orElseThrow()
+                                    .sends("MoveTo " + issue))
+                    .as("the batch is written first")
+                    .isTrue();
+        }
+    }
+
+    /** A save of the issue that comes after the batch. */
+    private static WritePathRig.Call after(
+            final WritePathRig rig, final Later later, final String issue) {
+        return switch (later) {
+            case EDIT -> SaveKind.size(rig, issue);
+            case FIELDS_OF_MANY -> {
+                final String body = WritePaths.sizes(List.of(issue));
+                yield () -> rig.call("PUT", "/fields", List.of(), body);
+            }
+            case BOARD_CHANGE -> {
+                final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                body.withArray("updates").addObject().put("issue", issue).put("size", "L");
+                yield () -> rig.call("POST", "/changes", List.of(), body.toString());
+            }
+            case BATCH -> {
+                final ObjectNode body = WritePathRig.JSON.createObjectNode();
+                body.withArray("moves").addObject().put("issue", issue).put("to", "Idea");
+                yield () -> rig.ended(rig.call("POST", "/states", List.of(), body.toString()));
+            }
+        };
+    }
+
     @ParameterizedTest
     @EnumSource(
             value = SaveKind.class,

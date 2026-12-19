@@ -1375,7 +1375,7 @@ final class WritePaths {
         return body.toString();
     }
 
-    private static String sizes(final List<String> ids) {
+    static String sizes(final List<String> ids) {
         final ObjectNode body = WritePathRig.JSON.createObjectNode();
         ids.forEach(id -> body.withArray("issues").addObject().put("issue", id).put("size", "L"));
         return body.toString();
