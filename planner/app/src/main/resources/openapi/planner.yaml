@@ -611,8 +611,7 @@ paths:
         open issues is refused the same way, as a fault on `story.priority` naming the issue. An issue another story holds leaves that story in
         the same save, as setStoryIssues moves it, and the story it leaves stays, if need be without issues, while an
         issue another story holds only under Also needs in its body is refused, since this call never changes that body;
-        an issue
-        a started task works, or one of its sub-issues, refuses the call (WorkRunning) and nothing is made. The issues
+        work at an issue goes on with it: the run that started on it keeps it, as setStoryIssues says. The issues
         become the story's issues in the order named and keep their own fields, and the story's state follows theirs. Every issue named is a target: it is checked against the version `seen` holds
         for it, read again from the tracker where the store keeps one, before anything is written; an issue changed
         since is ItemChanged, one without a version BasisIncomplete, and one hung under another parent there is
@@ -625,9 +624,8 @@ paths:
         holds is not linked again, and it keeps the priority it holds. A story a person made, or one another request
         made, is never taken. A store that makes no story from issues that stand answers NotOffered before the body
         is checked. A run whose story is gone is dropped before the new story is written, so the new story never
-        takes it over; a gone story's run with a task still at work refuses the call,
-        as does a started task that works one of the issues named or a sub-issue of one (WorkRunning, naming that
-        issue). A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
+        takes it over; a gone story's run with a task still at work refuses the call
+        (WorkRunning). A StoryRequest JSON body is at most 1048576 bytes; a StoryFromIssuesRequest body is at most
         65536 bytes. The changes stream announces the new board as it does after any
         save.
       tags: [tracker]
@@ -753,7 +751,10 @@ paths:
         list is refused (EditNotAllowed) for a story the board
         shows only in part, since a list written whole would drop the issue not shown, and a list that hangs in or
         takes out an issue a warning holds back; one kept in the list may be reordered. An issue a started task works,
-        or one of its sub-issues, is not taken out (WorkRunning). On GitHub an issue becomes the story's sub-issue,
+        or one of its sub-issues, may be taken out or hung into another story: the run that started on it keeps it, and
+        its results and the stages after them are written to the issue wherever it stands. An offer of that run not
+        started yet, on an issue it never worked, is no longer its to start. On GitHub an issue becomes the story's
+        sub-issue,
         and one the story's body names under Also needs keeps its place after the sub-issues and is not taken out by
         this call. An issue hung in that has a higher priority than the story's raises the story to it in the same save,
         while the issue is open and before review; a story the planner cannot set refuses the call (MoveNotAllowed). A
@@ -1110,7 +1111,9 @@ paths:
         step. A Start without `passOver` over a run any of whose issues holds a reason, a stopped run's STOPPED
         included, is refused with RunChanged whatever `replaces` names. The run named in `replaces` or `passOver` is
         checked against the one standing before anything else about it. Work at work, readings waiting for a choice, and lost working records refuse work; every added field is
-        optional. A rework rule's start of issues standing outside the readings that name it, such as in Review, needs
+        optional. An issue the run of another story began before it joined this one, and goes on with, is left out and
+        named in the proposal's `held`; the story's other issues start, and a start that names it, or that finds no
+        other issue, is refused with WorkNotAllowed and the same words. A rework rule's start of issues standing outside the readings that name it, such as in Review, needs
         `findings`, and without them is refused with the conflict ReworkNeedsFindings naming the first such issue;
         `findings` on any other start is refused as InvalidSettings. The start is first judged as its order judges
         it, its chosen `repositories` among them, writing nothing; then the findings are written as the Findings
@@ -2365,7 +2368,7 @@ paths:
       x-mcp: false the person chooses how a stopped reading goes on
       summary: Choose how a stopped reading continues
       description: >-
-        Checks story membership, stopped status, exact completed round and the versions `seen` holds for its targets:
+        Checks the story's run, stopped status, exact completed round and the versions `seen` holds for its targets:
         the issue and every deferred issue of the story it reconciles, so a window sends the versions of the story's
         issues. The choice clears the stop
         before an offer leaves. REVIEW_ANYWAY retains findings and saves the rule's done state. ONE_MORE_ROUND
@@ -2376,7 +2379,8 @@ paths:
         BLOCKED, takes ONE_MORE_ROUND, a new reader of the same build, and REVIEW_ANYWAY; it refuses REWORK as
         ReworkNeedsFindings, since nothing guides it. It
         keeps no findings, as no other stopped reading does, so it is known by that once a failed choice has renamed
-        its reason NEXT_STEP_UNAVAILABLE. Neither counts a reading. Stopped or halted runs refuse choices. The body
+        its reason NEXT_STEP_UNAVAILABLE. Neither counts a reading. Stopped or halted runs refuse choices, and so
+        does an issue that joined another story whose run goes on with it (WorkNotAllowed). The body
         is at most 65536 bytes.
       tags: [plan]
       requestBody:
@@ -2874,9 +2878,8 @@ paths:
         names the stories raised in `raised`; a story that cannot be set refuses the issue instead. A story given a
         priority below the highest of its open issues as the call leaves them is refused (MoveNotAllowed, naming the
         issue), while a call that lowers the issues and their story together is saved. An issue given a story leaves
-        its old story and joins the new one, as setStoryIssues moves it, and is refused alone (WorkRunning) while a task
-        works it there or a save of its run is being written. The answer names every item once, issues first, in the
-        order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others, and no running
+        its old story and joins the new one, as setStoryIssues moves it; work at it goes on. The answer names every
+        item once, issues first, in the order sent: SAVED, UNCHANGED or REFUSED with the refusal; an item refused never stops the others, and no running
         work refuses the whole call. The JSON body
         is at most 65536 bytes. The changes stream announces the new board as it does after any save.
       tags: [tracker]
@@ -4377,10 +4380,8 @@ components:
       description: >-
         A target of the write changed since the version `seen` holds for it, on the tracker too where the store keeps
         one (ItemChanged, naming each such target and answering it as it stands, or gone), `seen` holds no version for a
-        target (BasisIncomplete, naming each), or a started task of a run works an issue the change takes out of its
-        story or an issue a new story would take, or a run whose story is gone still has a task at work (WorkRunning,
-        naming the story, and for a new story over issues that stand the issue named that the run works,
-        itself or through a sub-issue), or an issue a new story would take belongs to another story (IssueInStory,
+        target (BasisIncomplete, naming each), or, for a new story, a run whose story is gone still has a task at work
+        (WorkRunning, naming the story), or an issue a new story would take belongs to another story (IssueInStory,
         naming the issue, the story holding it - by its id on the board, by its tracker reference when the board does
         not hold it, or empty when neither is known - and the field of the request that named the issue). On a local
         project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
@@ -7801,8 +7802,8 @@ components:
           default: []
           description: >-
             The story's open issues held back, in story order, each with why: by a warning about their state, parent,
-            blockers or id, or, for the building work alone, by an open blocker or wait. No task of this proposal names
-            them. A Start naming one is refused.
+            blockers or id, as the run of another story began it and goes on with it, or, for the building work alone, by
+            an open blocker or wait. No task of this proposal names them. A Start naming one is refused.
           items:
             $ref: '#/components/schemas/HeldIssue'
         noModel:

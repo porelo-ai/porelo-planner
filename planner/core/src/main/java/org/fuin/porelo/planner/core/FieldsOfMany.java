@@ -1,19 +1,16 @@
 package org.fuin.porelo.planner.core;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Story;
@@ -158,20 +155,16 @@ public final class FieldsOfMany {
      * issue given a story joins it as {@link Edits#storyIssues} moves it, and a story never stands
      * below its open issues as the call leaves them: an issue given a priority above its story's,
      * or joining a lower story, raises the story, and a story given a priority below an open issue
-     * is refused. An issue another story holds, over which a task is at work, is refused.
+     * is refused. Work at an issue that joins another story goes on with it.
      *
      * @param board the board the call is judged on
      * @param issues the issues' fields and stories, in the order sent
      * @param stories the stories' priorities, in the order sent
-     * @param running answers the runs with tasks at work over what a change of membership touches
      * @return what became of each item and what saving the rest writes
      */
     public static Judged judge(
-            final Board board,
-            final List<IssueAsk> issues,
-            final List<StoryAsk> stories,
-            final MovePreview.Running running) {
-        return new Judging(board, issues, stories, running).judge();
+            final Board board, final List<IssueAsk> issues, final List<StoryAsk> stories) {
+        return new Judging(board, issues, stories).judge();
     }
 
     /** The state of one judging, changed only while it runs. */
@@ -182,8 +175,6 @@ public final class FieldsOfMany {
         private final List<IssueAsk> issues;
 
         private final List<StoryAsk> stories;
-
-        private final MovePreview.Running running;
 
         private final @Nullable RuntimeException[] issueRefusal;
 
@@ -207,15 +198,10 @@ public final class FieldsOfMany {
         /** The stories raised with each issue of the call. */
         private final Map<String, List<String>> raised = new LinkedHashMap<>();
 
-        Judging(
-                final Board board,
-                final List<IssueAsk> issues,
-                final List<StoryAsk> stories,
-                final MovePreview.Running running) {
+        Judging(final Board board, final List<IssueAsk> issues, final List<StoryAsk> stories) {
             this.board = board;
             this.issues = issues;
             this.stories = stories;
-            this.running = running;
             this.issueRefusal = new RuntimeException[issues.size()];
             this.storyRefusal = new RuntimeException[stories.size()];
             this.fieldsChange = new boolean[issues.size()];
@@ -307,7 +293,7 @@ public final class FieldsOfMany {
             }
         }
 
-        /** Refuses each issue over which a task is at work that another story holds. */
+        /** Gathers the issues that join each story and refuses those its new list cannot hold. */
         private void memberships() {
             for (int i = 0; i < issues.size(); i++) {
                 final @Nullable String story = issues.get(i).story();
@@ -316,16 +302,6 @@ public final class FieldsOfMany {
                 }
             }
             for (final Map.Entry<String, List<Integer>> entry : joining.entrySet()) {
-                for (final int i : entry.getValue()) {
-                    final String issue = issues.get(i).issue();
-                    if (heldElsewhere(entry.getKey(), issue)) {
-                        final List<MovePreview.Owned> owned =
-                                running.over(withSubIssues(issue), Set.of());
-                        if (!owned.isEmpty()) {
-                            issueRefusal[i] = WorkRefusal.workRunning(owned.getFirst().story());
-                        }
-                    }
-                }
                 final List<Integer> live = live(entry.getValue());
                 if (live.isEmpty()) {
                     continue;
@@ -690,26 +666,6 @@ public final class FieldsOfMany {
 
         private Set<String> membersTargets(final String story, final List<Integer> live) {
             return Targets.of(board, new Operation.SetStoryIssues(story, list(story, live)));
-        }
-
-        private boolean heldElsewhere(final String story, final String issue) {
-            return BoardIndex.of(board).stories(issue).stream()
-                    .anyMatch(other -> !other.id().equals(story));
-        }
-
-        /** The issue and its sub-issues, at any depth. */
-        private Set<String> withSubIssues(final String issue) {
-            final Set<String> all = new LinkedHashSet<>(Set.of(issue));
-            final ArrayDeque<String> pending = new ArrayDeque<>(all);
-            final BoardIndex index = BoardIndex.of(board);
-            while (!pending.isEmpty()) {
-                for (final Issue child : index.children(pending.remove())) {
-                    if (all.add(child.id())) {
-                        pending.add(child.id());
-                    }
-                }
-            }
-            return all;
         }
     }
 

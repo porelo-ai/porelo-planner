@@ -10,7 +10,6 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.planner.app.answers.BatchSaved;
 import org.fuin.porelo.planner.app.answers.ItemResult;
 import org.fuin.porelo.planner.core.FieldsOfMany;
-import org.fuin.porelo.planner.core.MovePreview;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WrittenVersions;
@@ -90,15 +89,7 @@ public class FieldsOfManyService {
             return given.saves()
                     .inTurn(
                             board -> names(board, issues, stories),
-                            turn ->
-                                    turn.joining(
-                                            running ->
-                                                    saved(
-                                                            name,
-                                                            given.store(),
-                                                            issues,
-                                                            stories,
-                                                            running)));
+                            turn -> turn.free(() -> saved(name, given.store(), issues, stories)));
         } catch (final UnsupportedOperationException e) {
             throw WorkRefusal.notOffered(
                     name, "This planner does not set the fields of many issues.");
@@ -148,11 +139,10 @@ public class FieldsOfManyService {
             final String name,
             final PlanningStore store,
             final List<FieldsOfMany.IssueAsk> issues,
-            final List<FieldsOfMany.StoryAsk> stories,
-            final MovePreview.Running running) {
+            final List<FieldsOfMany.StoryAsk> stories) {
         Board board = store.board();
         for (int attempt = 0; ; attempt++) {
-            final FieldsOfMany.Judged judged = FieldsOfMany.judge(board, issues, stories, running);
+            final FieldsOfMany.Judged judged = FieldsOfMany.judge(board, issues, stories);
             if (judged.steps().isEmpty()) {
                 // Nothing changes, so no repository is locked or asked.
                 return answer(board, board, judged, true);

@@ -84,7 +84,7 @@ final class StartOrders {
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
                     // A proposal judged on a run whose save is in flight would be tentative.
-                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(story), null);
+                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(story));
                     // An issue of no story is proposed for as a story of that one issue.
                     final Board board =
                             NoStoryRuns.with(store.board(), story, snapshot.runs().values());
@@ -127,8 +127,7 @@ final class StartOrders {
                         record.locked(
                                 session -> {
                                     final Snapshot snapshot = parts.saves.read(session);
-                                    RunGuards.refuseInFlight(
-                                            snapshot, Set.of(), Set.of(storyId), null);
+                                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId));
                                     final Board board =
                                             beforeOwed(
                                                     ordered(snapshot, storyId),
@@ -330,7 +329,7 @@ final class StartOrders {
         return record.locked(
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
-                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId), null);
+                    RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId));
                     final Board read = ordered(snapshot, storyId);
                     final Work work = rules.current();
                     final Run earlier = snapshot.runs().get(storyId);
@@ -802,11 +801,13 @@ final class StartOrders {
         }
         if (run == null
                 && (board.workflow().working().contains(story.state())
-                                && !heldByManual(board, story)
+                                && !heldByAnother(board, snapshot, story)
                         || board.issues().stream()
                                 .anyMatch(
                                         i ->
                                                 i.worker() != Worker.MANUAL
+                                                        && !RunGuards.beganElsewhere(
+                                                                snapshot, id, i.id())
                                                         && (story.issues().contains(i.id())
                                                                 || i.parent() != null
                                                                         && story.issues()
@@ -823,14 +824,18 @@ final class StartOrders {
     }
 
     /**
-     * Whether the story stands in its state because an issue a person works stands there; a state a
-     * person set on the story stands over its issues, so nothing holds it.
+     * Whether the story stands in its state because an issue a person works, or one the run of
+     * another story began, stands there; a state a person set on the story stands over its issues,
+     * so nothing holds it.
      */
-    private static boolean heldByManual(final Board board, final Story story) {
+    private static boolean heldByAnother(
+            final Board board, final Snapshot snapshot, final Story story) {
         return board.issues().stream()
                 .anyMatch(
                         i ->
-                                i.worker() == Worker.MANUAL
+                                (i.worker() == Worker.MANUAL
+                                                || RunGuards.beganElsewhere(
+                                                        snapshot, story.id(), i.id()))
                                         && i.state().equals(story.state())
                                         && (story.issues().contains(i.id())
                                                 || i.parent() != null

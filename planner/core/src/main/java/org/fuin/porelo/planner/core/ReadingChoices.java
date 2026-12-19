@@ -68,13 +68,17 @@ final class ReadingChoices {
                 saves.locked(
                         session -> {
                             final Snapshot snapshot = saves.read(session);
-                            RunGuards.refuseInFlight(
-                                    snapshot, Set.of(issueId), Set.of(story), null);
+                            RunGuards.refuseInFlight(snapshot, Set.of(issueId), Set.of(story));
                             final Board board =
                                     NoStoryRuns.with(store.board(), snapshot.runs().values());
                             final Work work = rules.current();
                             final Story found = WorkProposal.story(board, story);
-                            BoardHolds.unlessFree(board, story, found.state(), "");
+                            NextStep.heldStory(board, story, List.of(issueId))
+                                    .ifPresent(
+                                            held -> {
+                                                throw WorkRefusal.notAllowed(
+                                                        found.state(), "", held);
+                                            });
                             BoardHolds.unlessFree(board, issueId, "", "");
                             final Issue issue =
                                     board.issue(issueId)
@@ -89,6 +93,12 @@ final class ReadingChoices {
                                                 + ", so no agent's reading or rework starts on"
                                                 + " it.");
                             }
+                            RunGuards.elsewhere(snapshot, story, issueId)
+                                    .ifPresent(
+                                            why -> {
+                                                throw WorkRefusal.notAllowed(
+                                                        issue.state(), issue.state(), why);
+                                            });
                             final Run run = snapshot.runs().get(story);
                             final NextStep.Progress previous =
                                     run == null ? null : run.issues().get(issueId);
@@ -96,10 +106,7 @@ final class ReadingChoices {
                                     || run.stopped()
                                     || run.halted()
                                     || previous == null
-                                    || !previous.rounds().stopped()
-                                    || !(found.issues().contains(issueId)
-                                            || issue.parent() != null
-                                                    && found.issues().contains(issue.parent()))) {
+                                    || !previous.rounds().stopped()) {
                                 throw WorkRefusal.readingNotStopped(issueId);
                             }
                             Edits.unchanged(board, seen, Set.of(issueId));
@@ -139,7 +146,7 @@ final class ReadingChoices {
                                             .reduce((left, right) -> right)
                                             .orElseThrow(
                                                     () -> WorkRefusal.readingNotStopped(issueId));
-                            if (!NextStep.owns(board, reading.binding())
+                            if (!NextStep.keeps(board, reading.binding())
                                     || !issue.state().equals(reading.binding().state())) {
                                 throw WorkRefusal.readingNotStopped(issueId);
                             }

@@ -339,6 +339,7 @@ class NextStepTest {
                         () ->
                                 NextStep.started(
                                         board("Review", "Review"),
+                                        List.of(),
                                         binding(List.of("AA1"), "MAIN", "Building")))
                 .as("a changed source state has the state-write refusal")
                 .isInstanceOf(Moves.Refused.class);
@@ -394,31 +395,31 @@ class NextStepTest {
     }
 
     @Test
-    void anIssueMovedToAnotherStoryOrRepositoryCannotBeWritten() {
-        // Prevents an old offer from writing work reassigned outside its bound scope.
+    void anIssueThatLeftItsStoryKeepsItsRunsNextStepAndOneOfAnotherRepositoryDoesNot() {
+        // Harm: work planned into another story while an agent did it is lost at its end; or an
+        // old end writes an issue that stands for another repository's work by now.
         final Board source = board("Building", "Review");
-        final Story story =
-                new Story("ST1", "Story", "Building", "High", null, List.of(), "", null);
-        final Board board =
-                new Board(
-                        source.revision(),
-                        source.workflow(),
-                        List.of(story),
-                        source.issues(),
-                        source.repositories());
-        final NextStep.Result next =
-                NextStep.after(
-                        board,
-                        rules(),
-                        binding(List.of("AA1"), "MAIN", "Building"),
-                        new WorkEnds.Done(),
-                        Map.of(),
-                        "",
-                        BUILT);
-        assertThat(next.writes().none()).as("foreign ownership produces no store write").isTrue();
-        assertThat(next.progress().get("AA1").needsYou())
-                .as("lost ownership needs attention")
-                .isTrue();
+        final Board left = WorkRunSupport.withIssues(source, "ST1", List.of());
+        final Board elsewhere = WorkRunSupport.inRepository(source, "AA1", "beta");
+
+        final NextStep.Result kept = afterBuild(left);
+        final NextStep.Result lost = afterBuild(elsewhere);
+
+        assertThat(kept.writes().issues()).as("the end's write").containsEntry("AA1", "Reading");
+        assertThat(kept.tasks()).as("the reader that follows").hasSize(1);
+        assertThat(lost.writes().none()).as("no write to the other repository's issue").isTrue();
+        assertThat(lost.progress().get("AA1").needsYou()).as("the person is asked").isTrue();
+    }
+
+    private static NextStep.Result afterBuild(final Board board) {
+        return NextStep.after(
+                board,
+                rules(),
+                binding(List.of("AA1"), "MAIN", "Building"),
+                new WorkEnds.Done(),
+                Map.of(),
+                "",
+                BUILT);
     }
 
     static java.util.stream.Stream<Role> rolesThatRead() {
@@ -501,7 +502,11 @@ class NextStepTest {
         final Board board = ManualIssues.of(board("Backlog", "Finished"), "AA1");
 
         assertThatThrownBy(
-                        () -> NextStep.started(board, binding(List.of("AA1"), "MAIN", "Building")))
+                        () ->
+                                NextStep.started(
+                                        board,
+                                        List.of(),
+                                        binding(List.of("AA1"), "MAIN", "Building")))
                 .as("the start of the stale offer is refused")
                 .isInstanceOf(WorkRefusal.class)
                 .hasMessageContaining("AA1");
@@ -885,6 +890,7 @@ class NextStepTest {
                         () ->
                                 NextStep.started(
                                         heldBoard("Backlog", "Backlog"),
+                                        List.of(),
                                         binding(List.of("AA1"), "MAIN", "Building")))
                 .as("the start is refused")
                 .isInstanceOf(WorkRefusal.class)

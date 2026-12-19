@@ -586,9 +586,9 @@ class BoardChangeReadsTest {
     }
 
     @Test
-    void aStoryRefusedByAClosingRecordLeavesEachItemItsOwnAnswer() throws Exception {
-        // Harm: the call ends in an error though issues of it stand, so the caller sends them all
-        // again.
+    void anIssueJoinsItsStoryWhileTheWorkRecordCloses() throws Exception {
+        // Harm: a save of the board fails for the record of the runs, so an issue's fields stand
+        // and its story does not.
         final ObjectNode body = sizes(WritePathRig.free(0));
         ((ObjectNode) body.withArray("updates").get(0)).put("story", WritePathRig.story(9));
         final Thread closing =
@@ -616,10 +616,19 @@ class BoardChangeReadsTest {
 
         assertThat(results.size()).as("the answers").isEqualTo(1);
         assertThat(results.get(0).toString())
-                .as("the issue whose size stands and whose story was refused")
-                .contains("PartlySaved")
-                .contains("(fields)")
-                .contains("WorkRecordUnavailable");
+                .as("the issue whose size and story were written")
+                .contains("SAVED")
+                .doesNotContain("PartlySaved");
+        rig.projects.store(WritePathRig.PROJECT).refresh();
+        assertThat(
+                        rig.projects
+                                .store(WritePathRig.PROJECT)
+                                .board()
+                                .story(WritePathRig.story(9))
+                                .orElseThrow()
+                                .issues())
+                .as("the issues of the story joined")
+                .contains(WritePathRig.free(0));
     }
 
     @Test

@@ -2,7 +2,6 @@ package org.fuin.porelo.planner.core;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,7 +23,6 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.SaveOrder;
 import org.fuin.porelo.planner.store.SaveTurns;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
 import org.jspecify.annotations.Nullable;
 
@@ -193,39 +191,12 @@ public final class ItemSaves {
      * @throws WorkRefusal {@code WorkRunning} while a task of a gone story's run still works
      */
     public <C, T> T newStory(final Function<Board, C> check, final BiFunction<Board, C, T> save) {
-        return newStory(List.of(), check, save);
-    }
-
-    /**
-     * Saves a new story over issues that stand on the board, as {@link #newStory(Function,
-     * BiFunction)} saves one, and refuses it while a started task works one of those issues or a
-     * sub-issue of one: the task's results would land in a story it was not started for.
-     *
-     * @param issues the issues the new story takes
-     * @param check checks the story against the board and answers what the save takes; asked again
-     *     when a run was dropped
-     * @param save the write, given the board and what the check answered
-     * @param <C> what the check answers
-     * @param <T> what the write answers
-     * @return what the write answered
-     * @throws StoreException.Busy when a save of a gone story's run still flies after the wait
-     * @throws WorkRefusal {@code WorkRunning} while a started task works an issue taken, naming the
-     *     issue, or a task of a gone story's run still works
-     */
-    public <C, T> T newStory(
-            final List<String> issues,
-            final Function<Board, C> check,
-            final BiFunction<Board, C, T> save) {
-        issues.forEach(Ids::issue);
         while (true) {
             final List<T> saved =
                     way.save(
                             () -> {
                                 final Board board = store.board();
                                 final C checked = check.apply(board);
-                                for (final String issue : issues) {
-                                    runs.refuseWorked(withSubIssues(board, issue), issue);
-                                }
                                 if (runs.keepsGone(board)) {
                                     return List.of();
                                 }
@@ -240,12 +211,9 @@ public final class ItemSaves {
     }
 
     /**
-     * Saves a story's new issue list as {@link #free} makes a save, refusing it while a started
-     * task works an issue it takes out or takes from another story, or one of its sub-issues: the
-     * task's results would no longer belong to the story it works for. The board is read, checked
-     * and compared with the list in the save's turn, and the runs read after it, so an issue hung
-     * in and started while the save waited is never taken out unseen, and a stale or wrong list is
-     * refused as such before any run is asked.
+     * Saves a story's new issue list as {@link #free} makes a save, checked against the board in
+     * the save's turn. Work at an issue that joins or leaves the story refuses nothing: the run
+     * that started on an issue keeps it, wherever it stands.
      *
      * @param story the story's id
      * @param issues the story's new issue list
@@ -253,7 +221,6 @@ public final class ItemSaves {
      * @param save the write, given that board
      * @param <T> what the write answers
      * @return what the write answered
-     * @throws WorkRefusal {@code WorkRunning} while a started task owns an issue taken out
      */
     public <T> T storyIssues(
             final String story,
@@ -266,38 +233,8 @@ public final class ItemSaves {
                 () -> {
                     final Board board = store.board();
                     check.accept(board);
-                    final Set<String> owned = new HashSet<>();
-                    final List<String> before =
-                            board.story(story).map(Story::issues).orElse(List.of());
-                    before.stream()
-                            .filter(issue -> !issues.contains(issue))
-                            .forEach(issue -> owned.addAll(withSubIssues(board, issue)));
-                    // One hung in from another story leaves that story's run as one taken out. An
-                    // issue of no story hung in leaves no story: its run stays a run of no story,
-                    // read under the story of its one issue, and the board shows the issue in the
-                    // story it was hung into.
-                    board.stories().stream()
-                            .filter(other -> !other.id().equals(story))
-                            .flatMap(other -> other.issues().stream())
-                            .filter(issue -> issues.contains(issue) && !before.contains(issue))
-                            .forEach(issue -> owned.addAll(withSubIssues(board, issue)));
-                    runs.refuseWorked(owned, null);
                     return save.apply(board);
                 });
-    }
-
-    /**
-     * Makes a batch of issue writes that puts issues into stories as {@link #free} makes a save. A
-     * save of a run that is written meanwhile does not refuse it: that run finds the story changed
-     * by its version. The runs it is given tell whether one works an issue that would leave its
-     * story, with a started task or by a save in flight.
-     *
-     * @param save the judging and the save, given the running work as the record stands
-     * @param <T> what the save answers
-     * @return what the save answered
-     */
-    public <T> T joining(final Function<MovePreview.Running, T> save) {
-        return way.save(() -> save.apply(runs.atWork()));
     }
 
     /**
@@ -316,7 +253,7 @@ public final class ItemSaves {
         return way.save(
                 () -> {
                     final Set<String> owned = withSubIssues(store.board(), issue);
-                    runs.refuseWorked(owned, null);
+                    runs.refuseWorked(owned);
                     return save.get();
                 });
     }

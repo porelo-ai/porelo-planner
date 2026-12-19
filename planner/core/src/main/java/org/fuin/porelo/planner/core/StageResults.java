@@ -146,10 +146,7 @@ final class StageResults {
                             // A result is never judged on a run, or saved beside a save, still in
                             // flight.
                             RunGuards.refuseInFlight(
-                                    snapshot,
-                                    Set.copyOf(binding.issues()),
-                                    Set.of(run.story()),
-                                    null);
+                                    snapshot, Set.copyOf(binding.issues()), Set.of(run.story()));
                             final StageResult.Kind kind = binding.rule().result();
                             if (kind == null || !binding.role().handsBackResult()) {
                                 throw HandedResults.refused(
@@ -1181,19 +1178,20 @@ final class StageResults {
      */
     private static @Nullable String unowned(
             final Board board, final NextStep.Binding binding, final Map<String, String> reached) {
-        java.util.Optional<String> held = board.holdsWork(binding.story());
+        java.util.Optional<String> held =
+                NextStep.heldStory(board, binding.story(), binding.issues());
         for (final String id : binding.issues()) {
             held = held.or(() -> board.holdsEdit(id));
         }
         if (held.isPresent()) {
             return held.get();
         }
-        if (!NextStep.owns(board, binding)) {
-            return "The issues no longer belong to story "
-                    + binding.story()
-                    + " in repository "
+        if (!NextStep.keeps(board, binding)) {
+            return "The issues are no longer in repository "
                     + binding.repository()
-                    + ".";
+                    + ", or story "
+                    + binding.story()
+                    + " of their run is gone.";
         }
         for (final String id : binding.issues()) {
             final Issue issue = board.issue(id).orElseThrow();

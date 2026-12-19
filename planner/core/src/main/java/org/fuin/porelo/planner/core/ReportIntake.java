@@ -163,7 +163,7 @@ final class ReportIntake {
                 return new Answered(parts.saves.answer(run, known.following()));
             }
             final Board board = NoStoryRuns.with(store.board(), run);
-            if (!NextStep.owns(board, known.binding()) || asksAlready(run, known)) {
+            if (!NextStep.owns(board, run.offers(), known.binding()) || asksAlready(run, known)) {
                 // An offer whose issues were moved away by hand, or whose issues all ask the
                 // person already, keeps nothing of the refusal: the report is answered as a
                 // resend, so nothing is raised that no Start of it could clear or that hides the
@@ -651,7 +651,7 @@ final class ReportIntake {
             return refused(snapshot, draft, known, task, refused, run);
         }
         if (report.event() == Event.STARTED) {
-            if (!NextStep.owns(board, known.binding())) {
+            if (!NextStep.owns(board, run.offers(), known.binding())) {
                 throw RunSaves.conflict(task, report.event(), "The offered ownership has changed.");
             }
             for (final Run other : snapshot.runs().values()) {
@@ -677,7 +677,7 @@ final class ReportIntake {
                     .anyMatch(o -> task.equals(o.task()) && !resumes(run, known, task, o))) {
                 throw RunSaves.conflict(task, report.event(), "The task is already bound.");
             }
-            writes = NextStep.started(board, known.binding());
+            writes = NextStep.started(board, run.offers(), known.binding());
             // Issues already in the working state that no take of the run holds are another
             // planner's: the task is not refused, but nothing moves them and the person is asked.
             final Map<String, String> anothers = Takes.anothers(board, run.offers(), known);

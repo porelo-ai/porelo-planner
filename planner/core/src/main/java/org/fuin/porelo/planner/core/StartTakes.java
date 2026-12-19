@@ -280,7 +280,7 @@ final class StartTakes {
             return new Judged.Free();
         }
         try {
-            return new Judged.Move(from, NextStep.started(board, binding));
+            return new Judged.Move(from, NextStep.started(board, run.offers(), binding));
         } catch (final WorkRefusal refused) {
             // The start's report judges such an offer as it did before any take.
             return new Judged.Free();
@@ -301,7 +301,7 @@ final class StartTakes {
             return null;
         }
         final NextStep.Binding binding = offer.binding();
-        final boolean warned = board.holdsWork(run.story()).isPresent();
+        final boolean warned = NextStep.heldStory(board, run.story(), binding.issues()).isPresent();
         final List<String> left = new ArrayList<>();
         final List<String> gone = new ArrayList<>();
         final List<String> why = new ArrayList<>();
@@ -311,7 +311,7 @@ final class StartTakes {
                 return new Judged.Unread(id);
             }
             final boolean ready = issue != null && binding.rule().from().contains(issue.state());
-            if (issue == null || !NextStep.owns(board, binding, id)) {
+            if (issue == null || !NextStep.owns(board, run.offers(), binding, id)) {
                 why.add(id + " left the story");
             } else if (issue.worker() == Worker.MANUAL) {
                 why.add(id + " is worked by a person");

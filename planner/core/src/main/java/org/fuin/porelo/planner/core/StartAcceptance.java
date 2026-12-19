@@ -5,6 +5,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.planner.core.work.PassOver;
 import org.fuin.porelo.planner.core.work.Run;
@@ -64,6 +65,12 @@ final class StartAcceptance {
             @Override
             public Set<String> again(final String story) {
                 return again;
+            }
+
+            /** Supplies why another story's run keeps an issue it began. */
+            @Override
+            public Optional<String> elsewhere(final String story, final String issue) {
+                return RunGuards.elsewhere(snapshot, story, issue);
             }
 
             /** Supplies actual task activity rather than workflow-state guesses. */

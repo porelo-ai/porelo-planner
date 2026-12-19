@@ -1381,7 +1381,7 @@ final class WritePaths {
         return body.toString();
     }
 
-    private static void story(final ObjectNode story) {
+    static void story(final ObjectNode story) {
         story.put("title", "Tag stories").put("gain", "People find them.");
         story.put("test", "Tag one.").put("priority", "High");
     }

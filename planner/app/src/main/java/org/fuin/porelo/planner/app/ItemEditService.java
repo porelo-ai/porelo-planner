@@ -272,7 +272,6 @@ public class ItemEditService {
                                     board -> SaveNames.newStory(board, existing),
                                     turn ->
                                             turn.newStory(
-                                                    existing,
                                                     board -> {
                                                         final Basis judged =
                                                                 SaveNames.seen(

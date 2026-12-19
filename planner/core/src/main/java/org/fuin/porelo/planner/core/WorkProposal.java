@@ -202,6 +202,14 @@ public record WorkProposal(
         default Set<String> again(final String story) {
             return Set.of();
         }
+
+        /**
+         * Answers why the story's work leaves an issue of it out: the run of another story began it
+         * and goes on with it. Empty when no other run does.
+         */
+        default java.util.Optional<String> elsewhere(final String story, final String issue) {
+            return java.util.Optional.empty();
+        }
     }
 
     /** Proposes work without inventing running records. */
@@ -247,7 +255,12 @@ public record WorkProposal(
         bounded(story, to, rule.order());
         // An issue held back, by a warning or by a blocker not done, is offered on no path.
         final List<Held> held = new ArrayList<>();
-        final List<Issue> open = free(board, work, to, issues(board, story, to, held), held);
+        final List<Issue> open = new ArrayList<>();
+        for (final Issue issue : free(board, work, to, issues(board, story, to, held), held)) {
+            running.elsewhere(id, issue.id())
+                    .ifPresentOrElse(
+                            why -> held.add(new Held(issue.id(), why)), () -> open.add(issue));
+        }
         if (picked != null) {
             for (final Held each : held) {
                 if (picked.contains(each.issue())) {

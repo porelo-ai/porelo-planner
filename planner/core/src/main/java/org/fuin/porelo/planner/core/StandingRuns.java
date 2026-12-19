@@ -31,13 +31,8 @@ final class StandingRuns implements RunsBeside {
     }
 
     @Override
-    public MovePreview.Running atWork() {
-        return RunGuards.atWork(saves.standing());
-    }
-
-    @Override
-    public void refuseWorked(final Set<String> issues, final @Nullable String named) {
-        RunGuards.refuseOwned(saves.snapshot(), issues, Set.of(), named);
+    public void refuseWorked(final Set<String> issues) {
+        RunGuards.refuseOwned(saves.snapshot(), issues, Set.of());
     }
 
     @Override

@@ -110,8 +110,9 @@ void main() {
     expect(seen.map((reply) => reply.revision), ['r1']);
   });
 
-  // Harm: mock refusals omit contract fields that the window needs to explain a refused edit.
-  test('mock story list refusals name the issues field and the story with running work', () async {
+  // Harm: a mock refusal omits the field the window needs to explain a refused edit, or the mock refuses a change the
+  // planner makes.
+  test('a mock story list refusal names the issues field, and an issue at work leaves its story', () async {
     final source = MockPlanningSource();
     addTearDown(source.end);
     final data = smallBoard();
@@ -130,14 +131,8 @@ void main() {
       ),
     );
     ((data['stories'] as List).first['issues'] as List).first['atWork'] = true;
-    await expectLater(
-      source.setStoryIssues('demo', 'S1', [], seenOn(source.board('demo'))),
-      throwsA(
-        isA<PlanningRefusal>()
-            .having((error) => error.name, 'name', 'WorkRunning')
-            .having((error) => error.parameters['story'], 'story', 'S1'),
-      ),
-    );
+    await source.setStoryIssues('demo', 'S1', [], seenOn(source.board('demo')));
+    expect(((source.board('demo')['stories'] as List).first as Map)['issues'], isEmpty);
   });
 
   // Harm: the standalone mock issue opens without its criteria or leaks detail-only fields into list replies.

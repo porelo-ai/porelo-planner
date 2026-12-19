@@ -1883,7 +1883,7 @@ class ReadingPlacesTest extends WorkRunSupport {
 
     @Test
     void aMergeOfWorkThatMayNotMoveAsksThePersonWhyAndKeepsItsPlace() {
-        // Harm: work held on the board, worked by a person, or no longer the story's moved to
+        // Harm: work held on the board, worked by a person, or now another repository's moved to
         // Review by the planner, or its place forgotten so no later read finds it.
         final Map<String, java.util.function.UnaryOperator<Board>> bars =
                 new java.util.LinkedHashMap<>();
@@ -1905,7 +1905,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 b.issues(),
                                 b.repositories()));
         bars.put("a person's", b -> ManualIssues.of(b, "AA1"));
-        bars.put("no longer the story's", WorkRunTest::withoutStoryIssues);
+        bars.put("in another repository", b -> WorkRunSupport.inRepository(b, "AA1", "beta"));
         for (final var bar : bars.entrySet()) {
             final Fixture f = reviewedAtThePlace();
             f.store.current = bar.getValue().apply(f.store.current);
@@ -1927,6 +1927,53 @@ class ReadingPlacesTest extends WorkRunSupport {
                     .as("%s: the place is kept", bar.getKey())
                     .containsKey("AA1");
         }
+    }
+
+    @Test
+    void whatIsReadAtAPlaceStartsNothingOnAnIssueAnotherStorysRunWorksByNow() {
+        // Harm: the points of a reading send a second author to an issue that joined another story,
+        // whose run works it.
+        final Fixture returned = new Fixture();
+        noReading(returned);
+        waiting(returned);
+        returned.record.value =
+                withRun(returned.record.value, atWorkUnder(returned.run.work("ST1"), "ST9"));
+
+        assertThat(
+                        returned.run.placeRead(
+                                "ST1",
+                                "AA1",
+                                atTask(answer(ReviewOpen.Decision.RETURNED, 1, 0, 0))))
+                .as("the person is asked")
+                .isEqualTo(WorkRun.PlaceOutcome.NEEDS_YOU);
+        assertThat(returned.told)
+                .as("one line says why")
+                .anyMatch(line -> line.contains("the run of ST9 goes on with AA1"));
+    }
+
+    @Test
+    void whatIsReadAtAPlaceIsWrittenToAnIssueThatLeftItsStory() {
+        // Harm: the points and the merge of work an agent did are lost to the person once its
+        // issue is planned in another story.
+        final Fixture returned = new Fixture();
+        noReading(returned);
+        waiting(returned);
+        returned.store.current = withoutStoryIssues(returned.store.board());
+        final Fixture merged = reviewedAtThePlace();
+        merged.store.current = withoutStoryIssues(merged.store.board());
+
+        assertThat(
+                        returned.run.placeRead(
+                                "ST1",
+                                "AA1",
+                                atTask(answer(ReviewOpen.Decision.RETURNED, 1, 0, 0))))
+                .as("the points send the author back")
+                .isEqualTo(WorkRun.PlaceOutcome.REWORK);
+        merged.run.placeRead("ST1", "AA1", atTask(at(COMMIT, ReviewOpen.Decision.MERGED, 0, 0)));
+
+        assertThat(merged.store.board().issue("AA1").orElseThrow().state())
+                .as("the state the merge writes")
+                .isEqualTo("Review");
     }
 
     @Test
@@ -2476,7 +2523,9 @@ class ReadingPlacesTest extends WorkRunSupport {
         cases.put(
                 "a person works it",
                 b -> changed(b, "AA1", i -> i.withWorkerAndRisk(Worker.MANUAL, i.risk())));
-        cases.put("it no longer belongs to story ST1", WorkRunTest::withoutStoryIssues);
+        cases.put(
+                "it is no longer in repository alpha",
+                b -> WorkRunSupport.inRepository(b, "AA1", "beta"));
         for (final Map.Entry<String, java.util.function.UnaryOperator<Board>> each :
                 cases.entrySet()) {
             final Fixture f = new Fixture();

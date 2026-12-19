@@ -6,6 +6,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import org.fuin.porelo.planner.core.work.Claim;
+import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.Ids;
@@ -203,38 +205,103 @@ public final class NextStep {
         }
     }
 
-    /** Checks that every issue still belongs to the offer's story and repository. */
-    public static boolean owns(final Board board, final Binding binding) {
-        final Story story = board.story(binding.story()).orElse(null);
-        if (story == null) {
+    /**
+     * Whether the issues of work a task of the run was started on are still there for it. The run
+     * keeps them by the issue, in whichever story they stand by then; only their repository must
+     * still be the one the work is bound to.
+     *
+     * @param board the board
+     * @param binding the started work
+     * @return true when its results and next stages can be written to every issue of it
+     */
+    public static boolean keeps(final Board board, final Binding binding) {
+        return whole(binding)
+                && binding.issues().stream().allMatch(id -> keeps(board, binding, id));
+    }
+
+    private static boolean keeps(final Board board, final Binding binding, final String id) {
+        return board.story(binding.story()).isPresent()
+                && board.issue(id)
+                        .filter(issue -> binding.repository().equals(issue.repository()))
+                        .isPresent();
+    }
+
+    /**
+     * Whether a run may start offered work: it keeps each issue it took up before, and any other
+     * must still stand in the run's story, so an issue nobody worked yet goes with its story.
+     *
+     * @param board the board
+     * @param offers the run's offers
+     * @param binding the offered work
+     * @return true when every issue is the run's to start on
+     */
+    static boolean owns(final Board board, final List<Offer> offers, final Binding binding) {
+        return whole(binding)
+                && board.story(binding.story()).isPresent()
+                && binding.issues().stream().allMatch(id -> owns(board, offers, binding, id));
+    }
+
+    /** Whether one issue of offered work is the run's to start on, as {@link #owns} says. */
+    static boolean owns(
+            final Board board, final List<Offer> offers, final Binding binding, final String id) {
+        if (!keeps(board, binding, id)) {
             return false;
         }
-        for (final String id : binding.issues()) {
-            if (!owns(board, binding, id)) {
-                return false;
-            }
-        }
+        return stands(board, binding.story(), id)
+                || offers.stream().anyMatch(offer -> tookUp(offer, id));
+    }
+
+    /** Whether the issue stands in the story, itself or under an issue of it. */
+    private static boolean stands(final Board board, final String story, final String id) {
+        final List<String> issues = board.story(story).map(Story::issues).orElse(List.of());
+        final String parent = board.issue(id).map(Issue::parent).orElse(null);
+        return issues.contains(id) || parent != null && issues.contains(parent);
+    }
+
+    /**
+     * Why the board holds back the story a run's work was started for, as far as it concerns that
+     * work: a warning on a story says nothing of an issue that has left it.
+     *
+     * @param board the board
+     * @param story the run's story
+     * @param issues the issues of the work, or none where the story itself is worked
+     * @return the warning's words, or empty when none holds this work
+     */
+    static Optional<String> heldStory(
+            final Board board, final String story, final List<String> issues) {
+        return issues.isEmpty() || issues.stream().anyMatch(id -> stands(board, story, id))
+                ? board.holdsWork(story)
+                : Optional.empty();
+    }
+
+    /** Whether the offer's task was started on the issue, or its Start sent with a take of it. */
+    static boolean tookUp(final Offer offer, final String id) {
+        final Claim claim = offer.claim();
+        return offer.binding().issues().contains(id)
+                && (offer.status().equals("STARTED")
+                        || offer.status().equals("ENDED")
+                        || claim != null && claim.startSent() && !claim.owedBack());
+    }
+
+    /** A reading is of one issue alone. */
+    private static boolean whole(final Binding binding) {
         return !binding.reading() || binding.issues().size() == 1;
     }
 
-    /** Whether one issue still belongs to the work of a binding, in its story and repository. */
-    static boolean owns(final Board board, final Binding binding, final String id) {
-        final Story story = board.story(binding.story()).orElse(null);
-        final Issue issue = board.issue(id).orElse(null);
-        return story != null
-                && issue != null
-                && binding.repository().equals(issue.repository())
-                && (story.issues().contains(id)
-                        || issue.parent() != null && story.issues().contains(issue.parent()));
-    }
-
-    /** Plans entry to an offered state; only STARTED calls this. */
-    public static Writes started(final Board board, final Binding binding) {
-        BoardHolds.unlessFree(board, binding.story(), "", binding.state());
-        for (final String id : binding.issues()) {
-            BoardHolds.unlessFree(board, id, "", binding.state());
+    /**
+     * Plans entry to an offered state; only STARTED calls this.
+     *
+     * @param board the board
+     * @param offers the run's offers
+     * @param binding the offered work
+     * @return the writes
+     */
+    static Writes started(final Board board, final List<Offer> offers, final Binding binding) {
+        final Optional<String> held = held(board, binding);
+        if (held.isPresent()) {
+            throw WorkRefusal.notAllowed("", binding.state(), held.get());
         }
-        if (!owns(board, binding)) {
+        if (!owns(board, offers, binding)) {
             throw WorkRefusal.notAllowed(
                     "", "", "The offered issues no longer belong to this work.");
         }
@@ -336,14 +403,8 @@ public final class NextStep {
             // A hand edit since the start leaves the issue in doubt, so no next step is taken.
             return unavailable(binding, progress, held.get());
         }
-        if (!owns(board, binding)) {
-            return unavailable(
-                    binding,
-                    progress,
-                    "it no longer belongs to story "
-                            + binding.story()
-                            + " in repository "
-                            + binding.repository());
+        if (!keeps(board, binding)) {
+            return unavailable(binding, progress, lost(binding));
         }
         if (judgment instanceof WorkEnds.NeedsOperator needs) {
             return stopsReading(binding, needs.reason())
@@ -540,13 +601,13 @@ public final class NextStep {
         final Map<String, String> unavailable = new LinkedHashMap<>();
         final String target = successState(binding.rule());
         final WorkRule next = WorkRules.check(board.workflow(), work).rules().get(target);
-        final boolean owned = owns(board, binding);
+        final boolean owned = keeps(board, binding);
         // As at a build's end, a reading the build's state leads to must have a sound rule.
         final boolean reading =
                 board.workflow().working().contains(target) || target.equals(binding.rule().then());
-        final Optional<String> storyHeld = board.holdsWork(binding.story());
         for (final String id : binding.issues()) {
-            final Optional<String> held = storyHeld.or(() -> board.holdsWork(id));
+            final Optional<String> held =
+                    heldStory(board, binding.story(), List.of(id)).or(() -> board.holdsWork(id));
             if (held.isPresent()) {
                 if (progress.containsKey(id)) {
                     unavailable(progress, unavailable, id, held.get());
@@ -1011,7 +1072,7 @@ public final class NextStep {
     /** Every issue of the binding asks the person, each with the one line saying why. */
     /** Why the board holds back the binding's story or one of its issues, if it does. */
     private static Optional<String> held(final Board board, final Binding binding) {
-        Optional<String> held = board.holdsWork(binding.story());
+        Optional<String> held = heldStory(board, binding.story(), binding.issues());
         for (final String id : binding.issues()) {
             held = held.or(() -> board.holdsWork(id));
         }
@@ -1033,6 +1094,15 @@ public final class NextStep {
             final String why) {
         progress.put(id, progress(progress, id).attention("NEXT_STEP_UNAVAILABLE"));
         unavailable.put(id, why);
+    }
+
+    /** Why a run no longer keeps an issue it worked, as {@link #keeps} judges it. */
+    static String lost(final Binding binding) {
+        return "it is no longer in repository "
+                + binding.repository()
+                + ", or story "
+                + binding.story()
+                + " of its run is gone";
     }
 
     private static String movedMeanwhile(final Issue issue, final Binding binding) {

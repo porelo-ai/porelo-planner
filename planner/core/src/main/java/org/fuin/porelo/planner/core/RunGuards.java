@@ -3,7 +3,9 @@ package org.fuin.porelo.planner.core;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
@@ -86,26 +88,6 @@ final class RunGuards {
     }
 
     /**
-     * As {@link #owners}, with the run beside them whose save in flight writes one of the issues or
-     * stories or whose run owns one: its task may be about to start. Such a save shows only in the
-     * record as it stands, never in the last settled one a reader is given.
-     *
-     * @param snapshot the record with the marks of the saves in flight
-     */
-    static MovePreview.Running atWork(final Snapshot snapshot) {
-        final MovePreview.Running started = owners(snapshot);
-        return (issues, stories) -> {
-            final List<MovePreview.Owned> owned = started.over(issues, stories);
-            final InFlight flying = inFlight(snapshot, issues, stories);
-            return !owned.isEmpty() || flying == null
-                    ? owned
-                    : List.of(
-                            new MovePreview.Owned(
-                                    flying.run().story(), flying.run().id(), List.of(), List.of()));
-        };
-    }
-
-    /**
      * The runs of the record that work an issue now: a run of a story holding it, or one whose
      * offer names it, with a task offered or started. A run whose tasks all ended or stopped holds
      * nothing, so its story's issues can be moved by hand again.
@@ -133,6 +115,45 @@ final class RunGuards {
         return offer.status().equals("OFFERED") || offer.status().equals("STARTED");
     }
 
+    /**
+     * Why a run starts nothing on an issue: the run of another story goes on with it, as a task was
+     * started on it there and the next one is offered or at work. An issue keeps the run that began
+     * it when it joins another story, so the runs of both would start work on it otherwise.
+     *
+     * @param story the run's own story
+     * @param issue the issue
+     * @return the words naming the other story, or empty when no other run goes on with it
+     */
+    static Optional<String> elsewhere(
+            final Snapshot snapshot, final String story, final String issue) {
+        return others(snapshot, story)
+                .filter(
+                        run ->
+                                run.offers().stream()
+                                        .anyMatch(
+                                                o ->
+                                                        working(o)
+                                                                && o.binding()
+                                                                        .issues()
+                                                                        .contains(issue)))
+                .filter(run -> began(run, issue))
+                .map(run -> "The run of " + run.story() + " goes on with " + issue + ".")
+                .findFirst();
+    }
+
+    /** Whether the run of another story began work on the issue, at work now or not. */
+    static boolean beganElsewhere(final Snapshot snapshot, final String story, final String issue) {
+        return others(snapshot, story).anyMatch(run -> began(run, issue));
+    }
+
+    private static Stream<Run> others(final Snapshot snapshot, final String story) {
+        return snapshot.runs().values().stream().filter(run -> !run.story().equals(story));
+    }
+
+    private static boolean began(final Run run, final String issue) {
+        return run.offers().stream().anyMatch(o -> NextStep.tookUp(o, issue));
+    }
+
     static boolean owns(final Run run, final Set<String> issues, final Set<String> stories) {
         return stories.contains(run.story())
                 || run.offers().stream()
@@ -147,16 +168,11 @@ final class RunGuards {
      * save.
      */
     static void refuseInFlight(
-            final Snapshot snapshot,
-            final Set<String> issues,
-            final Set<String> stories,
-            final @Nullable String named) {
+            final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
         final InFlight flying = inFlight(snapshot, issues, stories);
-        if (flying == null) {
-            return;
+        if (flying != null) {
+            throw WorkRefusal.workRunning(flying.run().story());
         }
-        final Run run = flying.run();
-        throw running(run, named);
     }
 
     /**
@@ -198,28 +214,13 @@ final class RunGuards {
     /** Refuses a change of a story or an issue that a run with a started task owns. */
     static void refuseOwned(
             final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
-        refuseOwned(snapshot, issues, stories, null);
-    }
-
-    /** Refuses as above, naming the issue a new story would take when one is given. */
-    static void refuseOwned(
-            final Snapshot snapshot,
-            final Set<String> issues,
-            final Set<String> stories,
-            final @Nullable String named) {
-        refuseInFlight(snapshot, issues, stories, named);
+        refuseInFlight(snapshot, issues, stories);
         for (final Run run : snapshot.runs().values()) {
             if (run.offers().stream().anyMatch(o -> o.status().equals("STARTED"))
                     && owns(run, issues, stories)) {
-                throw running(run, named);
+                throw WorkRefusal.workRunning(run.story());
             }
         }
-    }
-
-    private static WorkRefusal running(final Run run, final @Nullable String named) {
-        return named == null
-                ? WorkRefusal.workRunning(run.story())
-                : WorkRefusal.workRunning(run.story(), named);
     }
 
     /** Whether a person works the issue; an issue the board lacks is not theirs. */

@@ -92,21 +92,6 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses a new story over an issue a started task of a run works, itself or through one of its
-     * sub-issues, naming the run's story and the issue named that blocks the story.
-     *
-     * @param story the run's story
-     * @param issue the issue the new story would take
-     * @return the refusal
-     */
-    public static WorkRefusal workRunning(final String story, final String issue) {
-        return new WorkRefusal(
-                "WorkRunning",
-                "The story already has active work.",
-                Map.of("story", story, "issue", issue));
-    }
-
-    /**
      * Refuses a batch of moves whose preview, computed again before the save, answers another
      * digest than the one the person confirmed; it names nothing the window could send back.
      *

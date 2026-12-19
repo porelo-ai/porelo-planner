@@ -74,7 +74,6 @@ class BoardWalksTest {
                     entry("core.StoryRules", "the stories' rules over the board, once per answer"),
                     entry("core.Targets", "a new story's title over all stories, once per edit"),
                     entry("core.Velocity", "samples all finished issues once"),
-                    entry("core.ItemSaves", "a story list's other holders, once per change"),
                     entry("core.Workers", "a rule over all issues, once per worker change"),
                     entry("core.WrittenVersions", "the holders of what a save wrote, once"),
                     entry("core.plan.PlanFacts", "a plan's sub-issues over all issues, once"),

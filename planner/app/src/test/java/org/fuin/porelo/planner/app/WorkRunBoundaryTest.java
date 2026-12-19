@@ -29,7 +29,6 @@ class WorkRunBoundaryTest {
                     "withRuns",
                     "newStory",
                     "storyIssues",
-                    "joining",
                     "worker",
                     "correctionPreview",
                     "correction",

@@ -311,6 +311,39 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
+    void aReadingChoiceOnAnIssueAnotherStorysRunWorksByNowIsRefused() {
+        // Harm: the issue joined another story whose run works it, and the choice for its stopped
+        // reading starts a second task on it.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        for (final Offered reader : f.readers()) {
+            f.run.report(
+                    "reader-" + reader.task().issues().getFirst(),
+                    new Report(
+                            reader.offer(),
+                            Event.ENDED,
+                            "box",
+                            "workstation",
+                            ended("Findings:\n1. blocking | - | - | Preserve data")));
+        }
+        f.record.value = withRun(f.record.value, atWorkUnder(f.run.work("ST1"), "ST9"));
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.choose(
+                                        "ST1",
+                                        "AA1",
+                                        1,
+                                        ReadingCycle.Choice.REWORK,
+                                        "",
+                                        Basis.of(f.store.board()),
+                                        null))
+                .as("a choice for an issue at work under another story")
+                .isInstanceOf(WorkRefusal.class)
+                .hasMessage("The run of ST9 goes on with AA1.");
+    }
+
+    @Test
     void aReadingChoiceOnAnIssueHeldBackOrNamedTwiceIsRefusedWithItsWords() {
         // A rework chosen over an issue the store could not fully read, or over one of two
         // issues with one id, would work whichever the planner happened to find.
@@ -628,42 +661,6 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
-    void aStorysIssueListTakingOutAnIssueARunningTaskOwnsIsRefused() {
-        // An issue taken out of its story under a running task leaves the task's results with no
-        // story to land in.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        f.start(f.order().tasks().getFirst());
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final WorkRefusal refused =
-                catchThrowableOfType(
-                        WorkRefusal.class,
-                        () ->
-                                f.run.itemSaves()
-                                        .storyIssues(
-                                                "ST1",
-                                                without(f.store.current, "AA1"),
-                                                board -> {},
-                                                board -> {
-                                                    saved.set(true);
-                                                    return board;
-                                                }));
-
-        assertThat(refused).as("a running task owns AA1").isNotNull();
-        assertThat(refused.name()).as("the owning run refuses it").isEqualTo("WorkRunning");
-        assertThat(saved).as("a refused list never reaches the save").isFalse();
-        final Boolean held =
-                f.run.itemSaves()
-                        .storyIssues(
-                                "ST1",
-                                f.store.current.story("ST1").orElseThrow().issues(),
-                                board -> {},
-                                board -> f.record.held);
-        assertThat(held).as("the record held while a list is saved").isFalse();
-    }
-
-    @Test
     void aNewStoryDropsTheRunOfAStoryThatIsGoneBeforeItIsSaved() {
         // A new story saved under a gone story's id would take that story's run over.
         final Fixture f = new Fixture();
@@ -681,103 +678,6 @@ class WorkRunTest extends WorkRunSupport {
         final Map<String, Run> atSave =
                 f.run.itemSaves()
                         .newStory(
-                                board -> board,
-                                (board, checked) -> {
-                                    assertThat(f.record.held).as("the record held").isFalse();
-                                    return f.record.value.runs();
-                                });
-
-        assertThat(atSave).as("the runs the record holds while the story is saved").isEmpty();
-    }
-
-    @Test
-    void aNewStoryTakingAnIssueARunningTaskWorksIsRefusedBeforeItIsSaved() {
-        // Harm: an issue a started task works hung into a new story, so the task's results land
-        // in a story it was not started for.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        f.start(f.order().tasks().getFirst());
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final WorkRefusal refused =
-                catchThrowableOfType(
-                        WorkRefusal.class,
-                        () ->
-                                f.run.itemSaves()
-                                        .newStory(
-                                                List.of("AA1"),
-                                                board -> board,
-                                                (board, checked) -> {
-                                                    saved.set(true);
-                                                    return board;
-                                                }));
-
-        assertThat(refused).as("a running task works AA1").isNotNull();
-        assertThat(refused.name()).as("the owning run refuses it").isEqualTo("WorkRunning");
-        assertThat(refused.parameters().get("issue"))
-                .as("the issue named that the run works")
-                .isEqualTo("AA1");
-        assertThat(saved).as("a refused story never reaches the save").isFalse();
-    }
-
-    @Test
-    void aNewStoryTakingAnIssueWhoseSubIssueARunningTaskWorksIsRefusedNamingTheIssue() {
-        // Harm: a parent hung into a new story while a task works its sub-issue, or a refusal
-        // that does not say which issue named blocks the story, so the person cannot take it out.
-        final Fixture f = new Fixture();
-        final Board board = NextStepTest.board("Backlog", "Backlog");
-        f.store.current =
-                new Board(
-                        board.revision(),
-                        board.workflow(),
-                        List.of(
-                                new Story(
-                                        "ST1",
-                                        "Story",
-                                        "Backlog",
-                                        "High",
-                                        null,
-                                        List.of("AA1.1"),
-                                        "",
-                                        null)),
-                        board.issues(),
-                        board.repositories());
-        f.start(f.order().tasks().getFirst());
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final WorkRefusal refused =
-                catchThrowableOfType(
-                        WorkRefusal.class,
-                        () ->
-                                f.run.itemSaves()
-                                        .newStory(
-                                                List.of("AA1"),
-                                                b -> b,
-                                                (b, checked) -> {
-                                                    saved.set(true);
-                                                    return b;
-                                                }));
-
-        assertThat(refused).as("a running task works AA1.1 under AA1").isNotNull();
-        assertThat(refused.name()).as("the owning run refuses it").isEqualTo("WorkRunning");
-        assertThat(refused.parameters())
-                .as("the story and the issue named, never the run's tasks")
-                .containsOnly(Map.entry("story", "ST1"), Map.entry("issue", "AA1"));
-        assertThat(saved).as("a refused story never reaches the save").isFalse();
-    }
-
-    @Test
-    void aNewStoryOverIssuesDropsTheRunOfAStoryThatIsGoneBeforeItIsSaved() {
-        // Harm: the planner stops after the story was saved and before the gone story's run was
-        // dropped, so the new story stands with the old one's run when their ids are the same.
-        final Fixture f = new Fixture();
-        f.order();
-        withoutStories(f);
-
-        final Map<String, Run> atSave =
-                f.run.itemSaves()
-                        .newStory(
-                                List.of("AA1"),
                                 board -> board,
                                 (board, checked) -> {
                                     assertThat(f.record.held).as("the record held").isFalse();
@@ -1006,9 +906,9 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
-    void aStorysListAndAnIssuesWorkerAreRefusedWhileASaveOfTheirRunIsInFlight() {
-        // Harm: an issue taken out of its story, or handed to a person, while the run's save that
-        // starts its task is written: the record does not show the task as started yet.
+    void anIssuesWorkerIsRefusedWhileASaveOfItsRunIsInFlight() {
+        // Harm: an issue handed to a person while the run's save that starts its task
+        // is written: the record does not show the task as started yet.
         final Fixture f = new Fixture();
         f.order();
         f.record.value = withRun(f.record.value, marked(f.run.work("ST1"), pendingMark()));
@@ -1017,24 +917,6 @@ class WorkRunTest extends WorkRunSupport {
                 .as("who works the issue")
                 .isInstanceOfSatisfying(
                         WorkRefusal.class, e -> assertThat(e.name()).isEqualTo("WorkRunning"));
-        assertThatThrownBy(
-                        () ->
-                                f.run.itemSaves()
-                                        .storyIssues(
-                                                "ST1",
-                                                without(f.store.current, "AA1"),
-                                                board -> {},
-                                                board -> "saved"))
-                .as("the issue taken out")
-                .isInstanceOfSatisfying(
-                        WorkRefusal.class, e -> assertThat(e.name()).isEqualTo("WorkRunning"));
-        assertThat(
-                        f.run.itemSaves()
-                                .<List<MovePreview.Owned>>joining(
-                                        at -> at.over(Set.of("AA1"), Set.of())))
-                .as("the run told to a call that would take the issue into another story")
-                .singleElement()
-                .satisfies(owned -> assertThat(owned.story()).isEqualTo("ST1"));
     }
 
     /** The board with no story any more, as after the last was taken away by hand. */
@@ -1047,36 +929,6 @@ class WorkRunTest extends WorkRunSupport {
                         List.of(),
                         source.issues(),
                         source.repositories());
-    }
-
-    @Test
-    void anIssueHungInAndStartedMeanwhileIsNotTakenOutUnderItsRunningTask() {
-        // A list planned on the board from before an issue was hung in and started would take
-        // that issue out from under its task, which never saw the list.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        f.start(f.order().tasks().getFirst());
-        final Board now = f.store.current;
-        final Board before = withIssues(now, "ST1", without(now, "AA1"));
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final WorkRefusal refused =
-                catchThrowableOfType(
-                        WorkRefusal.class,
-                        () ->
-                                f.run.itemSaves()
-                                        .storyIssues(
-                                                "ST1",
-                                                without(before, "AA1"),
-                                                board -> {},
-                                                board -> {
-                                                    saved.set(true);
-                                                    return board;
-                                                }));
-
-        assertThat(refused).as("the issue hung in meanwhile under a running task").isNotNull();
-        assertThat(refused.name()).as("the owning run refuses it").isEqualTo("WorkRunning");
-        assertThat(saved).as("a refused list never reaches the save").isFalse();
     }
 
     @Test
@@ -2883,72 +2735,6 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(f.run.itemSaves().worker("AA1", () -> "written"))
                 .as("the writer goes through once the end is settled")
                 .isEqualTo("written");
-    }
-
-    @Test
-    void aCallThatPutsIssuesIntoStoriesIsToldOfAStageResultBeingSaved() {
-        // Harm: an issue taken into another story while its result is written, so the result lands
-        // in a story its task was not started for.
-        final Fixture f = new Fixture();
-        final Offered offer = f.order().tasks().getFirst();
-        f.start(offer);
-        final String issue = offer.task().issues().getFirst();
-        final String save = java.util.UUID.randomUUID().toString();
-        f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
-        final Snapshot before = f.record.value;
-
-        assertThat(
-                        f.run.itemSaves()
-                                .<List<MovePreview.Owned>>joining(
-                                        running -> running.over(Set.of(issue), Set.of())))
-                .as("the run of the issue")
-                .singleElement()
-                .satisfies(owned -> assertThat(owned.story()).isEqualTo("ST1"));
-        assertThat(f.record.value).as("the record unchanged").isEqualTo(before);
-    }
-
-    @Test
-    void aCallThatPutsIssuesIntoStoriesIsToldOfARunsSaveInFlight() {
-        // Harm: an issue taken out of a story a run's save writes at the same moment.
-        final Fixture f = new Fixture();
-        f.order();
-        final PendingSave pending =
-                new PendingSave(java.util.UUID.randomUUID().toString(), List.of("ST1"));
-        // A reader of the durable record is answered the run as it was before its save's mark.
-        f.record.shown = f.record.value;
-        f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
-
-        assertThat(
-                        f.run.itemSaves()
-                                .<List<MovePreview.Owned>>joining(
-                                        running -> running.over(Set.of(), Set.of("ST1"))))
-                .as("the run whose save writes the story")
-                .extracting(MovePreview.Owned::story)
-                .containsExactly("ST9");
-    }
-
-    @Test
-    void aCallThatPutsIssuesIntoStoriesRunsOnceWithTheRunningWorkAndWithoutTheLock() {
-        // Harm: a field edit of many that waits for the record's lock, or is judged without the
-        // work that runs.
-        final Fixture f = new Fixture();
-        final Offered offer = f.order().tasks().getFirst();
-        f.start(offer);
-        final String issue = offer.task().issues().getFirst();
-        final java.util.concurrent.atomic.AtomicInteger ran =
-                new java.util.concurrent.atomic.AtomicInteger();
-
-        final boolean over =
-                f.run.itemSaves()
-                        .joining(
-                                running -> {
-                                    ran.incrementAndGet();
-                                    assertThat(f.record.held).as("the record held").isFalse();
-                                    return !running.over(Set.of(issue), Set.of()).isEmpty();
-                                });
-
-        assertThat(ran.get()).as("the batch ran once").isEqualTo(1);
-        assertThat(over).as("the running work given to the judging").isTrue();
     }
 
     @Test

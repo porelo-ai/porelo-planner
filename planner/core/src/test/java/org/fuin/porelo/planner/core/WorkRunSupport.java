@@ -961,6 +961,30 @@ abstract class WorkRunSupport {
                 .withMoves(record.moves());
     }
 
+    /** A run of another story with a started task on every issue the run's offers name. */
+    static Run atWorkUnder(final Run run, final String story) {
+        return new Run(
+                "other-" + run.id(),
+                run.plan(),
+                story,
+                run.to(),
+                run.mode(),
+                run.comment(),
+                run.coordinator(),
+                run.readingRounds(),
+                run.issueReadingRounds(),
+                run.repositories(),
+                run.since(),
+                run.offers().stream().map(o -> RunSaves.withStatus(o, "STARTED")).toList(),
+                run.issues(),
+                false,
+                false,
+                null,
+                Map.of(),
+                List.of(),
+                List.of());
+    }
+
     /** The run with a save's mark set. */
     static Run marked(final Run run, final PendingSave mark) {
         // The run keeps the plan it belongs to, so a plan's test sees its own run marked.
@@ -1641,6 +1665,32 @@ abstract class WorkRunSupport {
                 board.stories(),
                 board.issues().stream().map(i -> i.id().equals(id) ? change.apply(i) : i).toList(),
                 board.repositories());
+    }
+
+    /** The board with an issue in another repository. */
+    static Board inRepository(final Board board, final String id, final String repository) {
+        final Board wider =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        board.stories(),
+                        board.issues(),
+                        org.fuin.porelo.planner.store.ProjectRepository.named(
+                                List.of("alpha", repository)));
+        return changed(
+                wider,
+                id,
+                issue ->
+                        new Issue(
+                                issue.id(),
+                                repository,
+                                issue.title(),
+                                issue.state(),
+                                issue.size(),
+                                List.of(),
+                                issue.parent(),
+                                null,
+                                issue.text()));
     }
 
     /** The run stopped or halted as given. */
@@ -2438,7 +2488,7 @@ abstract class WorkRunSupport {
         /** One issue's state is the aggregate in this fixture. */
         @Override
         public String storyState(final List<String> states) {
-            return states.getFirst();
+            return states.isEmpty() ? "Backlog" : states.getFirst();
         }
     }
 }

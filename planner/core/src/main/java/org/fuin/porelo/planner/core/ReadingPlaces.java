@@ -980,7 +980,7 @@ final class ReadingPlaces {
         final Work work = rules.current();
         final Issue issue = board.issue(issueId).orElseThrow();
         final WorkRule rule = WorkRules.check(board.workflow(), work).rules().get(issue.state());
-        String why = barred(board, run, bound, issue);
+        String why = barred(snapshot, board, run, bound, issue);
         if (why == null && rule == null) {
             why = "the state " + issue.state() + " has no sound rule naming where done work goes";
         }
@@ -1150,14 +1150,17 @@ final class ReadingPlaces {
                         bound.binding().mode(),
                         bound.binding().rule());
         final java.util.Optional<String> held =
-                board.holdsWork(run.story()).or(() -> board.holdsWork(issueId));
+                NextStep.heldStory(board, run.story(), List.of(issueId))
+                        .or(() -> board.holdsWork(issueId));
         String why = null;
         if (held.isPresent()) {
             why = held.get();
-        } else if (!NextStep.owns(board, scope)) {
-            why = "it no longer belongs to story " + run.story();
+        } else if (!NextStep.keeps(board, scope)) {
+            why = NextStep.lost(scope);
         } else if (issue.worker() == Worker.MANUAL) {
             why = "a person works it";
+        } else if (elsewhere(snapshot, run, issueId).isPresent()) {
+            why = elsewhere(snapshot, run, issueId).get();
         } else if (!Takes.held(board, run.offers(), issueId)) {
             why = Takes.said(issue.state());
         } else if (target == null || rule == null) {
@@ -1280,12 +1283,23 @@ final class ReadingPlaces {
         return rule == null || !rule.role().readsAnothersWork() ? null : rule;
     }
 
+    /** Why the run leaves the issue to the run of another story, worded within a line. */
+    private static java.util.Optional<String> elsewhere(
+            final Snapshot snapshot, final Run run, final String issue) {
+        return RunGuards.elsewhere(snapshot, run.story(), issue)
+                .map(why -> "t" + why.substring(1, why.length() - 1));
+    }
+
     /**
      * Why no run of the issue may be offered at its place, or null when one may: work held, the
-     * issue no longer the story's, or a person working it.
+     * issue no longer there for the run, or a person working it.
      */
     private static @Nullable String barred(
-            final Board board, final Run run, final Offer bound, final Issue issue) {
+            final Snapshot snapshot,
+            final Board board,
+            final Run run,
+            final Offer bound,
+            final Issue issue) {
         final NextStep.Binding scope =
                 new NextStep.Binding(
                         run.story(),
@@ -1296,15 +1310,20 @@ final class ReadingPlaces {
                         bound.binding().mode(),
                         bound.binding().rule());
         final java.util.Optional<String> held =
-                board.holdsWork(run.story()).or(() -> board.holdsWork(issue.id()));
+                NextStep.heldStory(board, run.story(), List.of(issue.id()))
+                        .or(() -> board.holdsWork(issue.id()));
         if (held.isPresent()) {
             return held.get();
         }
-        if (!NextStep.owns(board, scope)) {
-            return "it no longer belongs to story " + run.story();
+        if (!NextStep.keeps(board, scope)) {
+            return NextStep.lost(scope);
         }
         if (issue.worker() == Worker.MANUAL) {
             return "a person works it";
+        }
+        final java.util.Optional<String> elsewhere = elsewhere(snapshot, run, issue.id());
+        if (elsewhere.isPresent()) {
+            return elsewhere.get();
         }
         if (!Takes.held(board, run.offers(), issue.id())) {
             return Takes.said(issue.state());
@@ -1333,7 +1352,8 @@ final class ReadingPlaces {
             final @Nullable String unreviewable) {
         final Work work = rules.current();
         final Issue issue = board.issue(issueId).orElseThrow();
-        String why = unreviewable != null ? unreviewable : barred(board, run, bound, issue);
+        String why =
+                unreviewable != null ? unreviewable : barred(snapshot, board, run, bound, issue);
         if (why == null && NextStep.waitsForChildren(board, work, issue, issue.state())) {
             why = "its sub-issues have not reached " + issue.state();
         }

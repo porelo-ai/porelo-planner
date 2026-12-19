@@ -268,6 +268,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   one. A deleted draft ends as one PLAN_ENDED with the reason DRAFT_DELETED before it ever ran; its log is kept, and no
   plan path answers it after. Without the homeserver every one of these paths is refused as
   PlansNeedHomeserver before its request is read, changing nothing.
+- **A run keeps an issue it has started on by the issue, not by the story it stands in.** A person may put the issue
+  into another story, or into none, at any time: its task goes on, its result and the stages after it are written to
+  the issue. The story it joined starts its other issues and leaves this one out, named with the run that goes on with
+  it, so no second work starts on it. A warning on the story it left holds nothing of it. An issue a run has not
+  started on yet goes with its story, and the old offer of it starts nothing. A run still ends when its issue moves to
+  another repository or when the story it was started for is gone.
 - **A release orders each story of the plan by itself into it.** Right after the PLAN_STARTED, each story of the
   scope is ordered with its chosen issues alone, toward the state its backlog leads to, in the first mode its work rule
   offers, as a Start that names the released plan; the run it makes names that plan, and the write of the run carries

@@ -3072,38 +3072,26 @@ class ReportIntakeTest extends WorkRunSupport {
     }
 
     @Test
-    void aStartOnABoardThatMovedItsIssueAwayStaysUnderNeedsYouNamingWhy() {
-        // Harm: a start saved for issues the moved board no longer gives this story, or a run
-        // halted by a refusal that came before anything was written.
+    void aStartWhoseIssueLeavesTheStoryDuringItsSaveIsSavedAndOneOfAnotherRepositoryIsNot() {
+        // Harm: a task that runs is lost to the person as its issue was planned elsewhere in the
+        // moment its start was saved; or a run halted by a refusal that wrote nothing.
+        final Fixture left = new Fixture();
+        left.store.moves.add(WorkRunSupport::withoutStoryIssues);
+        left.start(left.order().tasks().getFirst());
+        assertThat(left.run.active("ST1")).as("the task at work").containsExactly("task");
+        assertThat(left.store.board().issue("AA1").orElseThrow().state())
+                .as("the started issue")
+                .isEqualTo("Building");
+
         final Fixture f = new Fixture();
         final Offered offer = f.order().tasks().getFirst();
-        f.store.moves.add(
-                board ->
-                        new Board(
-                                board.revision(),
-                                board.workflow(),
-                                board.stories().stream()
-                                        .map(
-                                                s ->
-                                                        new Story(
-                                                                s.id(),
-                                                                s.title(),
-                                                                s.state(),
-                                                                s.priority(),
-                                                                null,
-                                                                List.of(),
-                                                                s.description(),
-                                                                s.link()))
-                                        .toList(),
-                                board.issues(),
-                                board.repositories()));
-        final Throwable refused = catchThrowable(() -> f.start(offer));
-        assertThat(refused)
-                .as("the refusal names that the issues are no longer the story's")
-                .isInstanceOf(WorkRefusal.class)
-                .satisfies(
-                        e ->
-                                assertThat(((WorkRefusal) e).parameters().get("reason"))
+        f.store.moves.add(board -> WorkRunSupport.inRepository(board, "AA1", "beta"));
+        assertThat(catchThrowable(() -> f.start(offer)))
+                .as("the refusal names that the issues are no longer the run's")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused ->
+                                assertThat(refused.parameters().get("reason"))
                                         .as("why")
                                         .isEqualTo("The offered ownership has changed."));
         final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));

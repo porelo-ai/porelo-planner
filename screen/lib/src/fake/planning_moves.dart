@@ -591,9 +591,6 @@ Map<String, dynamic> applyPlanningStoryIssues(
       refuse('An issue belongs to one story and cannot be a sub-issue.');
     }
   }
-  for (final issue in previous) {
-    if (!ids.contains(issue['id']) && issue['atWork'] == true) throw mockRefusal('WorkRunning', {'story': story});
-  }
   target['issues'] = [for (final id in ids) all[id]!];
   board['issues'] = [
     for (final entry in all.entries)

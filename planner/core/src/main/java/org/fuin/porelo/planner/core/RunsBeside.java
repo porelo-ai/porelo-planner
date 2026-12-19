@@ -4,7 +4,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.Board;
-import org.jspecify.annotations.Nullable;
 
 /**
  * What a board write of a person or an agent asks of the runs it is made beside. Every answer is
@@ -20,20 +19,12 @@ public interface RunsBeside {
     Moves.Runs holding();
 
     /**
-     * The runs whose started tasks, or whose saves in flight, own what a batch touches.
-     *
-     * @return the runs at work
-     */
-    MovePreview.Running atWork();
-
-    /**
      * Refuses a write of issues one of which a started task or a save in flight works.
      *
      * @param issues the issues
-     * @param named the issue the refusal names, or null for none
      * @throws WorkRefusal {@code WorkRunning} naming the story and its tasks
      */
-    void refuseWorked(Set<String> issues, @Nullable String named);
+    void refuseWorked(Set<String> issues);
 
     /**
      * The board a story is read on: when the id names a run of an issue of no story, with the story

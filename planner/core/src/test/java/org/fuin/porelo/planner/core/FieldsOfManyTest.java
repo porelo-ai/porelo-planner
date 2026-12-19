@@ -20,8 +20,6 @@ import org.junit.jupiter.api.Test;
 /** Fields of many issues and priorities of stories set in one call, each item judged alone. */
 class FieldsOfManyTest {
 
-    private static final MovePreview.Running NOTHING_RUNS = (issues, stories) -> List.of();
-
     private static final Fields NONE =
             new Fields(EnumSet.noneOf(Fields.Field.class), null, null, null, null);
 
@@ -69,7 +67,7 @@ class FieldsOfManyTest {
             final Board board,
             final List<FieldsOfMany.IssueAsk> issues,
             final List<FieldsOfMany.StoryAsk> stories) {
-        return FieldsOfMany.judge(board, issues, stories, NOTHING_RUNS);
+        return FieldsOfMany.judge(board, issues, stories);
     }
 
     /** The name of the item's refusal, or empty for an item not refused. */
@@ -474,45 +472,6 @@ class FieldsOfManyTest {
                                     .as("the story, the issues it gains and the story one leaves")
                                     .containsExactlyInAnyOrder("ST1", "ST2", "PL2", "PL3");
                         });
-    }
-
-    @Test
-    void anIssueAnotherStoryHoldsThatATaskWorksIsRefusedAndTheOthersAreSaved() {
-        // Harm: a started task's result no longer belonging to the story it works for.
-        final MovePreview.Running running =
-                (issues, stories) ->
-                        issues.contains("PL2")
-                                ? List.of(
-                                        new MovePreview.Owned(
-                                                "ST2", "run", List.of("t1"), List.of()))
-                                : List.of();
-
-        final FieldsOfMany.Judged judged =
-                FieldsOfMany.judge(
-                        board(
-                                List.of(story("ST1", "Low"), story("ST2", "Low", "PL2")),
-                                issue("PL2", "Low"),
-                                issue("PL3", "Low")),
-                        List.of(joining("PL2", "ST1"), joining("PL3", "ST1")),
-                        List.of(),
-                        running);
-
-        assertThat(judged.items())
-                .as("the worked issue is refused, the free one saved")
-                .extracting(FieldsOfMany.Item::item, FieldsOfMany.Item::outcome)
-                .containsExactly(
-                        tuple("PL2", FieldsOfMany.Outcome.REFUSED),
-                        tuple("PL3", FieldsOfMany.Outcome.SAVED));
-        assertThat(refusalName(judged.items().getFirst()))
-                .as("the refusal naming the work")
-                .isEqualTo("WorkRunning");
-        assertThat(judged.steps())
-                .as("the list holds the free issue alone")
-                .singleElement()
-                .isInstanceOfSatisfying(
-                        FieldsOfMany.Members.class,
-                        members ->
-                                assertThat(members.issues()).as("the list").containsExactly("PL3"));
     }
 
     @Test
