@@ -1,0 +1,2 @@
+title: A planner that ends no longer writes into a plan a hold whose reason is gone, which could stand until the next start.
+type: fixed

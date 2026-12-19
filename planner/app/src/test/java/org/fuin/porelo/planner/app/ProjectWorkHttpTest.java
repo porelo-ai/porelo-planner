@@ -516,10 +516,24 @@ class ProjectWorkHttpTest {
     // as held for good.
     @Test
     void aPlannerStartedAnewEndsTheHoldItsPlanStillNamesOnceTheHoldIsGone() throws Exception {
-        try (OfferStarter first = starter(offer -> new PoreloStarts.Outcome.NoAnswer(), held())) {
+        final var passes = new java.util.concurrent.CompletableFuture<Thread>();
+        final StartsHolds standing = held();
+        try (OfferStarter first =
+                starter(
+                        offer -> new PoreloStarts.Outcome.NoAnswer(),
+                        () -> {
+                            passes.complete(Thread.currentThread());
+                            return standing.read();
+                        })) {
             release(first, "ST1");
             eventually("the plan held", () -> held(plan()));
         }
+        // A pass under way at the close still ends, and would write its old reason again.
+        assertThat(
+                        passes.get(10, java.util.concurrent.TimeUnit.SECONDS)
+                                .join(Duration.ofSeconds(10)))
+                .as("the stopped planner's passes ended within 10 s")
+                .isTrue();
         try (OfferStarter again =
                 starter(offer -> new PoreloStarts.Outcome.NoAnswer(), StartsHolds.Held.None::new)) {
             again.changed("project");

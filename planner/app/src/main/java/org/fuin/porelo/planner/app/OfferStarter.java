@@ -301,6 +301,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             while (more) {
                 final List<CompletableFuture<Void>> asked;
                 synchronized (this) {
+                    // Closed before this thread began or while it waited: a pass now would write
+                    // old reasons into the plan.
+                    if (closed) {
+                        return;
+                    }
                     asked = waiters.remove(project);
                     if (asked != null) {
                         flying.put(project, asked);

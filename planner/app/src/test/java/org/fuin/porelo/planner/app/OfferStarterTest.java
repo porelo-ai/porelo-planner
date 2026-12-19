@@ -727,6 +727,36 @@ class OfferStarterTest {
     }
 
     @Test
+    void aStarterClosedBetweenItsPassesRunsNoFurtherPass() throws Exception {
+        // Harm: the close wakes the waiting starter into one more pass, which writes a hold into
+        // the plan whose reason is gone by the next start.
+        final var reads = new java.util.concurrent.atomic.AtomicInteger();
+        final var passes = new java.util.concurrent.CompletableFuture<Thread>();
+        // With a pause of an hour, only the close can wake the waiting starter.
+        final OfferStarter closing =
+                another(
+                        () -> {
+                            passes.complete(Thread.currentThread());
+                            reads.incrementAndGet();
+                            return new StartsHolds.Held.None();
+                        },
+                        SHORT,
+                        Duration.ofHours(1));
+        service.handingOver(closing);
+        starts.then(
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of())));
+        order(service, "UNATTENDED");
+        final Thread pass = passes.get(10, TimeUnit.SECONDS);
+        eventually(() -> closing.idle() && pass.getState() == Thread.State.TIMED_WAITING);
+        final int before = reads.get();
+
+        assertThat(closing.closeIfIdle()).as("idle between its passes: closed").isTrue();
+
+        assertThat(pass.join(Duration.ofSeconds(10))).as("its thread ended").isTrue();
+        assertThat(reads.get()).as("the holds read, once per pass").isEqualTo(before);
+    }
+
+    @Test
     void aStarterWhosePassIsUnderWayIsNotClosedByTheIdleCheck() throws Exception {
         // Harm: the planner ends in the middle of a pass that calls Start.
         final OfferStarter busy =
