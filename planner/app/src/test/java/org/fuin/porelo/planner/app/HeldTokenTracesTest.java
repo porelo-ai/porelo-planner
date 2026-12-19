@@ -21,6 +21,7 @@ import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.app.answers.SaveState;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -104,7 +105,12 @@ class HeldTokenTracesTest {
                                 + "\", \"to\": \"Analyzed\"}]}";
                 final String preview = answer(mvc, "/projects/alpha/moves/preview", body);
                 answers.add(preview);
-                answers.add(answer(mvc, "/projects/alpha/moves", Previewed.moves(body, preview)));
+                final String queued =
+                        answer(mvc, "/projects/alpha/moves", Previewed.moves(body, preview));
+                answers.add(queued);
+                // The call only queues the move, and a project closed before its worker began it
+                // leaves it unsent, so the save's end is waited for.
+                ended(new HeldSavesService(projects, changes, projects::held), projects, queued);
             }
             projects.forgetAll();
         } finally {
@@ -135,6 +141,22 @@ class HeldTokenTracesTest {
             }
         }
         assertThat(files).as("the planner's files were there to read").isPositive();
+    }
+
+    /** Waits until the save a call queued has failed and left the queue's worker. */
+    private static void ended(
+            final HeldSavesService saves, final Projects projects, final String queued)
+            throws Exception {
+        final String save = WritePathRig.JSON.readTree(queued).path("save").asString("");
+        assertThat(save).as("the save named in %s", queued).isNotEmpty();
+        final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (saves.state(StandInBoard.PROJECT, save).state() != SaveState.StateEnum.HELD
+                || !projects.held(StandInBoard.PROJECT).working(save).isEmpty()) {
+            assertThat(System.nanoTime() - until)
+                    .as("the wait for the end of save %s, past its limit", save)
+                    .isNegative();
+            Thread.sleep(5);
+        }
     }
 
     private static String answer(final MockMvc mvc, final String path, final String body)
