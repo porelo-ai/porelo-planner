@@ -208,17 +208,12 @@ public final class Moves {
      *
      * @param board the board the window shows
      * @param moves the moves, in the order sent
-     * @param running answers the work running over the items the batch touches
      * @param runs answers the runs of this planner over an issue an agent works
      * @return the preview
      * @throws Refused when the save would refuse the batch
      */
-    public static MovePreview preview(
-            final Board board,
-            final List<Move> moves,
-            final MovePreview.Running running,
-            final Runs runs) {
-        return MovePreview.of(board, moves, plan(board, moves, runs), running);
+    public static MovePreview preview(final Board board, final List<Move> moves, final Runs runs) {
+        return MovePreview.of(board, moves, plan(board, moves, runs));
     }
 
     /**

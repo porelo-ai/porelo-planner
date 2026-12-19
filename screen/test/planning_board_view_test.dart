@@ -169,28 +169,38 @@ void _withIssueOf(MockPlanningSource backend, String repository) {
   backend.push('checkout', data);
 }
 
-/// A source whose preview of any move warns of running work, issues carried along and a story that will not fit
-/// them, two issues each, under the digest the save checks.
+/// A source where a run works over any move, and whose preview warns of issues carried along and a story that will not
+/// fit them, two issues each, under the digest the save checks.
 class _ThreeWarnings extends MockPlanningSource {
+  @override
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async => const [
+    RunAtWork(story: 'StoryOne', run: 'run-1', tasks: ['reader-1', 'worker-2']),
+  ];
+
+  @override
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  }) async => StoryWorkStatus.from(const {'work': null});
+
   @override
   Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
     final preview = previewPlanningMove(board(project), {'moves': moves.map((move) => move.toMap()).toList()});
     Map<String, dynamic> issue(String id) => {'id': id, 'repository': 'other', 'from': 'Ready', 'to': 'Review'};
-    Map<String, dynamic> warning(String kind, {List<String> tasks = const []}) => {
+    Map<String, dynamic> warning(String kind) => {
       'kind': kind,
       'item': 'StoryOne',
       'from': 'Ready',
       'to': 'Review',
-      'tasks': tasks,
       'issues': [issue('OT1'), issue('OT2')],
     };
     return MovePreview.from({
       ...preview,
-      'warnings': [
-        warning(MoveWarning.runningWork, tasks: ['reader-1', 'worker-2']),
-        warning(MoveWarning.issuesAlong),
-        warning(MoveWarning.skipsStates),
-      ],
+      'warnings': [warning(MoveWarning.issuesAlong), warning(MoveWarning.skipsStates)],
     });
   }
 }
@@ -230,7 +240,7 @@ Future<void> _confirmAndCancelInView(WidgetTester tester, {required double above
   expect(_lastWarning, findsOneWidget);
   final scrollable = find.ancestor(of: _lastWarning, matching: find.byType(Scrollable)).first;
   final viewport = tester.getRect(scrollable);
-  final first = tester.getRect(find.byKey(const Key('planning-move-warning-item RUNNING_WORK StoryOne')));
+  final first = tester.getRect(find.byKey(const Key('planning-move-stops StoryOne')));
   expect(viewport.intersect(first), first, reason: 'the first warning is in view once the move is asked about');
   expect(
     tester.getSize(find.byKey(const Key('planning-board-sideways'))).height,

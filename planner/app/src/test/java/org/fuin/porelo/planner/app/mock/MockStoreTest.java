@@ -634,8 +634,7 @@ class MockStoreTest {
                         new Moves.Move(true, "ST5", "Finished"),
                         new Moves.Move(true, "ST6", "Finished"));
 
-        final MovePreview preview =
-                Moves.preview(board, moves, (issues, stories) -> List.of(), NO_RUNS);
+        final MovePreview preview = Moves.preview(board, moves, NO_RUNS);
         final Moves.Planned planned = Moves.check(board, moves, NO_RUNS);
         final Board after = mock.save(FIRST, new Writes(planned.issues(), planned.stories()));
 

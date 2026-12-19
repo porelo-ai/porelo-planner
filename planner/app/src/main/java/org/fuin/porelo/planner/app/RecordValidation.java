@@ -64,6 +64,13 @@ final class RecordValidation {
         doc.results().forEach(HandedResults::validate);
         doc.planEvents().keySet().forEach(RecordValidation::planId);
         doc.markings().forEach(RecordValidation::checkedMarking);
+        doc.moves()
+                .waiting()
+                .forEach(
+                        (story, issues) -> {
+                            Ids.story(story);
+                            issues.keySet().forEach(Ids::issue);
+                        });
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(

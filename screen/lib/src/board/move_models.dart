@@ -151,8 +151,27 @@ class IssueMove extends BoardMove {
   Map<String, dynamic> toMap() => {'issue': issue, 'to': to, 'reason': ?planningReason(reason)};
 }
 
-/// The planner's answer to a batch of moves taken into the project's queue: the save's id, every item it moves, each
-/// once, and every run a confirmed batch stopped before it was queued.
+/// A batch of moves as a save sends it: the moves, the versions seen, and the digest of the preview the person was
+/// shown. A stop made for the batch sends the very same, so the planner judges it before it stops anything.
+class MoveBatch {
+  /// Takes the batch's parts; [confirm] says whether the person confirmed what the preview warned of.
+  const MoveBatch(this.moves, this.seen, {required this.digest, this.confirm = false});
+
+  /// The moves, in the order they are saved.
+  final List<BoardMove> moves;
+
+  /// The version of each item the batch changes, by id, as the preview named it.
+  final Map<String, String> seen;
+
+  /// The preview's digest.
+  final String digest;
+
+  /// Whether the person confirmed the preview's warnings.
+  final bool confirm;
+}
+
+/// The planner's answer to a batch of moves taken into the project's queue: the save's id and every item it moves,
+/// each once.
 class SaveQueued {
   /// Reads the fields the planner sends.
   SaveQueued.from(Map<String, dynamic> map)
@@ -161,8 +180,7 @@ class SaveQueued {
         if (map['items'] case final List<dynamic> items)
           for (final item in items.whereType<Map<String, dynamic>>())
             (id: readText(item, 'id'), state: readText(item, 'state')),
-      ],
-      stopped = readRecords(map['stopped'], StoppedRun.from);
+      ];
 
   /// The queued save, which the board's pending saves and held saves name; absent when the save changes nothing and
   /// every item is UNCHANGED.
@@ -170,9 +188,6 @@ class SaveQueued {
 
   /// Each item the save moves, with its state in the queue.
   final List<({String id, String state})> items;
-
-  /// Each run a confirmed save stopped, whose tasks the window ends; empty when it stopped none.
-  final List<StoppedRun> stopped;
 }
 
 /// A save of the planner's queue not yet ended: QUEUED while it waits, SAVING while it is written, with what it
@@ -192,28 +207,6 @@ class PendingSave {
 
   /// What it changes.
   final List<HeldChange> changes;
-}
-
-/// A run a confirmed save of moves stopped, with each task at work the window must end.
-class StoppedRun {
-  /// Reads one entry of a save's answer.
-  StoppedRun.from(Map<String, dynamic> map)
-    : story = readText(map, 'story'),
-      run = readText(map, 'run'),
-      tasks = [
-        if (map['tasks'] case final List<dynamic> tasks)
-          for (final task in tasks.whereType<Map<String, dynamic>>())
-            (task: readText(task, 'task'), container: readText(task, 'containerId')),
-      ];
-
-  /// The run's story.
-  final String story;
-
-  /// The run's id.
-  final String run;
-
-  /// Each task at work, with the container it runs in.
-  final List<({String task, String container})> tasks;
 }
 
 /// The correction of one warning on exactly one story, one issue or one repository, with the person's choice.
@@ -351,18 +344,14 @@ class MovedIssue {
 
 /// One harm a move can do, which the person confirms or cancels before it is saved.
 class MoveWarning {
-  /// Takes a warning's parts; [local] marks one the window adds of its own knowledge, which no digest covers.
+  /// Takes a warning's parts.
   const MoveWarning(
     this.kind,
     this.item, {
     this.from = '',
     this.to = '',
-    this.run,
-    this.tasks = const [],
-    this.offers = const [],
     this.issues = const [],
     this.skipped = const [],
-    this.local = false,
   });
 
   /// Reads one warning of a preview.
@@ -371,18 +360,11 @@ class MoveWarning {
       item = readText(map, 'item'),
       from = readText(map, 'from'),
       to = readText(map, 'to'),
-      run = map['run'] is String ? map['run'] as String : null,
-      tasks = readStrings(map['tasks']),
-      offers = readStrings(map['offers']),
       issues = [
         if (map['issues'] case final List<dynamic> issues)
           for (final issue in issues.whereType<Map<String, dynamic>>()) MovedIssue.from(issue),
       ],
-      skipped = readStrings(map['skipped']),
-      local = false;
-
-  /// Running agent tasks a stop ends before the move.
-  static const runningWork = 'RUNNING_WORK';
+      skipped = readStrings(map['skipped']);
 
   /// Issues a story's move carries along from a working state or another repository.
   static const issuesAlong = 'ISSUES_ALONG';
@@ -402,23 +384,11 @@ class MoveWarning {
   /// The state the move sets.
   final String to;
 
-  /// The run whose tasks [runningWork] names, or null.
-  final String? run;
-
-  /// The tasks at work a stop ends.
-  final List<String> tasks;
-
-  /// The offers not yet started a stop voids.
-  final List<String> offers;
-
   /// The issues it names.
   final List<MovedIssue> issues;
 
   /// The waiting states a move forward passes.
   final List<String> skipped;
-
-  /// Whether the window added it of its own knowledge.
-  final bool local;
 }
 
 /// What a move would do, answered before it is saved, with the digest its save sends back.
@@ -471,18 +441,6 @@ class MovePreview {
 
   /// What the move can do harm by; empty when it is saved without asking.
   final List<MoveWarning> warnings;
-
-  /// A copy with [more] warnings the window adds of its own knowledge.
-  MovePreview withWarnings(List<MoveWarning> more) => more.isEmpty
-      ? this
-      : MovePreview(
-          revision: revision,
-          digest: digest,
-          targets: targets,
-          issues: issues,
-          stories: stories,
-          warnings: [...warnings, ...more],
-        );
 }
 
 /// A preview's targets as the planner answers them, by id, or null unless each is an id with a version, named once.

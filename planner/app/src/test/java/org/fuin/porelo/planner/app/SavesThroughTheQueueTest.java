@@ -87,7 +87,6 @@ class SavesThroughTheQueueTest {
                     "withRuns",
                     "newStory",
                     "storyIssues",
-                    "movingIssues",
                     "joining",
                     "worker",
                     "correction",
@@ -108,8 +107,8 @@ class SavesThroughTheQueueTest {
                         method.getMethodCallsFromSelf().stream()
                                 .filter(
                                         call ->
-                                                Set.of("ItemSaves", "WorkRecordGate")
-                                                        .contains(
+                                                "ItemSaves"
+                                                        .equals(
                                                                 call.getTargetOwner()
                                                                         .getSimpleName()))
                                 .map(JavaAccess::getName)

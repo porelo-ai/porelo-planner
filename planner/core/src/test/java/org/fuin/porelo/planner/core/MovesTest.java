@@ -599,11 +599,7 @@ class MovesTest {
                 .containsExactly(entry("ST1", "Finished"));
 
         final MovePreview preview =
-                Moves.preview(
-                        ready,
-                        List.of(story("ST1", "Finished")),
-                        (issues, stories) -> List.of(),
-                        NO_RUNS);
+                Moves.preview(ready, List.of(story("ST1", "Finished")), NO_RUNS);
         assertThat(preview.warnings())
                 .as("only the issues carried along are asked about")
                 .extracting(MovePreview.Warning::kind)
@@ -627,11 +623,7 @@ class MovesTest {
                                 story("ST2", "Backlog", "PL1", "PL2")),
                         List.of(issue("PL1", "Review", null), issue("PL2", "Backlog", null)));
         final MovePreview preview =
-                Moves.preview(
-                        shared,
-                        List.of(story("ST1", "Finished")),
-                        (issues, stories) -> List.of(),
-                        NO_RUNS);
+                Moves.preview(shared, List.of(story("ST1", "Finished")), NO_RUNS);
         assertThat(preview.warnings())
                 .as("the carried issue is named for ST1's move")
                 .filteredOn(warning -> MovePreview.ISSUES_ALONG.equals(warning.kind()))
@@ -774,11 +766,7 @@ class MovesTest {
                 .containsExactly(entry("PL7", "Backlog"));
         assertThat(planned.moved()).as("the window's expected issues").containsExactly("PL7");
         final MovePreview preview =
-                Moves.preview(
-                        outside,
-                        List.of(issue("PL7", "Backlog")),
-                        (issues, stories) -> List.of(),
-                        NO_RUNS);
+                Moves.preview(outside, List.of(issue("PL7", "Backlog")), NO_RUNS);
         assertThat(preview.issues())
                 .as("the preview moves it from the state it stands in")
                 .containsExactly(

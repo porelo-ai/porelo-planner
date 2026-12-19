@@ -15,8 +15,6 @@ import org.fuin.porelo.planner.app.answers.MovedIssue;
 import org.fuin.porelo.planner.app.answers.MovedStory;
 import org.fuin.porelo.planner.app.answers.QueuedItem;
 import org.fuin.porelo.planner.app.answers.SaveQueued;
-import org.fuin.porelo.planner.app.answers.StoppedRun;
-import org.fuin.porelo.planner.app.answers.StoppedTask;
 import org.fuin.porelo.planner.app.answers.TrackerProblem;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.MovePreview;
@@ -25,7 +23,6 @@ import org.fuin.porelo.planner.core.Rules;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WrittenVersions;
-import org.fuin.porelo.planner.core.work.MoveSaved;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -47,7 +44,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The moves of issues and stories: their preview, their save as a batch and through stages, and
- * what a move answers, each under the project's lock with the windows told of it.
+ * what a move answers, with the windows told of it.
  */
 @Service
 public class MoveService {
@@ -128,18 +125,18 @@ public class MoveService {
 
     /**
      * Takes a batch of moves into the project's queue, and only the batch whose preview the person
-     * saw: the names, the preview's digest and the confirmations are judged under the project's
-     * lock against the board as it stands, a confirmed batch stops the runs at work over what
-     * moves, and the batch is queued as one group, which the project's worker writes later. The
-     * project's windows are told of it.
+     * saw: the names, the preview's digest and the versions seen are judged against the board as it
+     * stands, and the batch is queued as one group, which the project's worker writes later. A task
+     * at work on an item neither refuses it nor is stopped by it. The project's windows are told of
+     * it.
      *
      * @param name the project's checked name
      * @param moves the checked moves, in order
      * @param basis the versions the person saw
      * @param digest the digest of the batch's preview, or null for a batch that confirms every
      *     warning, which the planner's own preview then stands for
-     * @param confirm whether a story may stand where its issues do not fit
-     * @return the save queued, the issues it moves and the runs it stopped
+     * @param confirm whether the person confirmed the preview's warnings
+     * @return the save queued and the issues it moves
      */
     public SaveQueued saveMoves(
             final String name,
@@ -148,11 +145,68 @@ public class MoveService {
             final @Nullable String digest,
             final boolean confirm) {
         final Projects.Given given = projects.given(name);
+        final Confirmed batch = confirmed(name, given, moves, basis, digest, confirm);
+        final CommandQueue queue = queues.queue(name, given.store());
+        try {
+            final Queued queued =
+                    given.work()
+                            .moves(
+                                    moves,
+                                    batch.seen(),
+                                    batch.digest(),
+                                    given.repository(),
+                                    given.branch(),
+                                    batch.laid(),
+                                    (board, runs) ->
+                                            new Queued(
+                                                    null, Moves.check(board, moves, runs).moved()),
+                                    runs ->
+                                            queued(
+                                                    name,
+                                                    batch.laid().apply(given.store().board()),
+                                                    queue,
+                                                    batch.seen(),
+                                                    moves,
+                                                    runs));
+            // A batch that changes nothing queues no save: its items stand unchanged.
+            final QueuedItem.StateEnum state =
+                    queued.save() == null
+                            ? QueuedItem.StateEnum.UNCHANGED
+                            : QueuedItem.StateEnum.QUEUED;
+            return new SaveQueued(
+                    queued.save(),
+                    queued.moved().stream()
+                            .distinct()
+                            .map(id -> new QueuedItem(id, state))
+                            .toList());
+        } catch (final UnsupportedOperationException e) {
+            throw movesNotOffered(name);
+        } finally {
+            changes.saved(name);
+        }
+    }
+
+    /**
+     * A batch as the person confirmed it.
+     *
+     * @param laid lays the window's saves still to be written on a board: the one the person sees
+     * @param seen the versions the person saw, their own saves written since lifted
+     * @param digest the digest of the preview confirmed
+     */
+    private record Confirmed(
+            org.fuin.porelo.planner.core.LaidBoard laid, Basis seen, String digest) {}
+
+    private Confirmed confirmed(
+            final String name,
+            final Projects.Given given,
+            final List<Moves.Move> moves,
+            final Basis basis,
+            final @Nullable String digest,
+            final boolean confirm) {
         refuseReasons(given.store(), moves);
         if (digest == null && !confirm || digest != null && !DIGEST.matcher(digest).matches()) {
             throw WorkRefusal.moveNotAllowed("", "", "", "The body names no preview's digest.");
         }
-        // Judged on the board the person sees: the window's saves still to be written laid on it.
         final org.fuin.porelo.planner.core.LaidBoard laid =
                 PendingBoard.of(projects.held(name), WINDOW);
         final String judged;
@@ -168,48 +222,51 @@ public class MoveService {
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
-        final CommandQueue queue = queues.queue(name, given.store());
         // The person's own save written since the window saw an item is no change to refuse for.
-        final Basis seen = queue.seenBy(WINDOW, basis, given.store().board());
+        final Basis seen =
+                queues.queue(name, given.store()).seenBy(WINDOW, basis, given.store().board());
+        return new Confirmed(laid, seen, judged);
+    }
+
+    /**
+     * Judges a batch as {@link #saveMoves} judges it, writing nothing, for a run stopped for it.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param batch the checked batch
+     * @return the issues it moves
+     */
+    Set<String> judged(final String name, final Projects.Given given, final Batch batch) {
+        final Confirmed confirmed =
+                confirmed(
+                        name, given, batch.moves(), batch.seen(), batch.digest(), batch.confirm());
         try {
-            final MoveSaved<Queued> saved =
-                    given.work()
-                            .moves(
-                                    moves,
-                                    seen,
-                                    judged,
-                                    confirm,
-                                    given.repository(),
-                                    given.branch(),
-                                    laid,
-                                    (board, runs) ->
-                                            new Queued(
-                                                    null, Moves.check(board, moves, runs).moved()),
-                                    runs ->
-                                            queued(
-                                                    name,
-                                                    laid.apply(given.store().board()),
-                                                    queue,
-                                                    seen,
-                                                    moves,
-                                                    runs));
-            final Queued queued = saved.saved();
-            // A batch that changes nothing queues no save: its items stand unchanged.
-            final QueuedItem.StateEnum state =
-                    queued.save() == null
-                            ? QueuedItem.StateEnum.UNCHANGED
-                            : QueuedItem.StateEnum.QUEUED;
-            return new SaveQueued(
-                    queued.save(),
-                    queued.moved().stream()
-                            .distinct()
-                            .map(id -> new QueuedItem(id, state))
-                            .toList(),
-                    stopped(saved.stopped()));
+            return given.work()
+                    .judged(
+                            batch.moves(),
+                            confirmed.seen(),
+                            confirmed.digest(),
+                            given.repository(),
+                            given.branch(),
+                            confirmed.laid());
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
-        } finally {
-            changes.saved(name);
+        }
+    }
+
+    /**
+     * A checked batch of moves as the window sends it to save.
+     *
+     * @param moves the moves, in order
+     * @param seen the versions the person saw
+     * @param digest the preview's digest, or null
+     * @param confirm whether the person confirmed the preview's warnings
+     */
+    record Batch(List<Moves.Move> moves, Basis seen, @Nullable String digest, boolean confirm) {
+
+        /** Copies the moves. */
+        Batch {
+            moves = List.copyOf(moves);
         }
     }
 
@@ -227,10 +284,10 @@ public class MoveService {
     }
 
     /**
-     * Judges a batch under the project's lock on the board the store holds with the window's
-     * pending saves laid on it, and queues it as one group of the person's window: the store checks
-     * each command's target again when the worker writes it, and the moves' rules on the parents
-     * and stories' issues it reads then.
+     * Judges a batch on the board the store holds with the window's pending saves laid on it, and
+     * queues it as one group of the person's window: the store checks each command's target again
+     * when the worker writes it, and the moves' rules on the parents and stories' issues it reads
+     * then.
      */
     private Queued queued(
             final String name,
@@ -281,13 +338,13 @@ public class MoveService {
 
     /**
      * Takes many issues' moves into the project's queue in one call: each move is judged by the
-     * rules at once under the project's lock, those the rules refuse are answered with their
-     * refusal, and the rest are queued as one save, which the project's worker writes later;
-     * nothing waits for the tracker. A task's move into a closed state is refused as PersonOnly
-     * before it is judged, and the batch's other moves go on. A batch that passes an issue through
-     * states on its way is written step by step on the call, as each step is judged on the board
-     * the steps before it leave, and its moves that stand are answered queued with the save that
-     * getSave reads, written or stopped, when anything of it was written.
+     * rules at once, those the rules refuse are answered with their refusal, and the rest are
+     * queued as one save, which the project's worker writes later; nothing waits for the tracker. A
+     * task's move into a closed state is refused as PersonOnly before it is judged, and the batch's
+     * other moves go on. A batch that passes an issue through states on its way is written step by
+     * step on the call, as each step is judged on the board the steps before it leave, and its
+     * moves that stand are answered queued with the save that getSave reads, written or stopped,
+     * when anything of it was written.
      *
      * @param name the project's checked name
      * @param asks the moves
@@ -346,10 +403,10 @@ public class MoveService {
     }
 
     /**
-     * Judges a batch of plain moves under the project's lock on the board the store holds and
-     * queues what the rules allow as one group; a move the store cannot write is answered refused
-     * and the rest judged again without it. The window's group is queued as the person's window's,
-     * so a later save of the person is judged behind it and its moves are the person's.
+     * Judges a batch of plain moves on the board the store holds and queues what the rules allow as
+     * one group; a move the store cannot write is answered refused and the rest judged again
+     * without it. The window's group is queued as the person's window's, so a later save of the
+     * person is judged behind it and its moves are the person's.
      */
     private org.fuin.porelo.planner.app.answers.MovesQueued queuedIssues(
             final String name,
@@ -359,11 +416,9 @@ public class MoveService {
         final PlanningStore store = given.store();
         final CommandQueue queue = queues.queue(name, store);
         try {
-            return given.work()
-                    .gate()
-                    .movingIssues(
-                            board -> touched(board, asks),
-                            (running, runs) -> {
+            return given.saves()
+                    .withRuns(
+                            runs -> {
                                 final Map<Integer, ItemResult> unsaved = new java.util.HashMap<>();
                                 final List<Integer> left = new ArrayList<>();
                                 for (int at = 0; at < asks.size(); at++) {
@@ -382,11 +437,7 @@ public class MoveService {
                                             left.stream().map(asks::get).toList();
                                     final MoveIssues.Judged judged =
                                             MoveIssues.judge(
-                                                    board,
-                                                    now,
-                                                    store.keepsReasons(),
-                                                    running,
-                                                    runs);
+                                                    board, now, store.keepsReasons(), runs);
                                     final MovePreview preview = judged.preview();
                                     @Nullable String save = null;
                                     CommandOutcome.@Nullable Refused stopped = null;
@@ -585,33 +636,15 @@ public class MoveService {
                 warning.item(),
                 warning.from(),
                 warning.to(),
-                warning.run(),
-                warning.tasks(),
-                warning.offers(),
                 warning.issues().stream().map(MoveService::movedIssue).toList(),
                 warning.skipped());
-    }
-
-    /** The runs a confirmed save stopped, as the window ends their tasks. */
-    private static List<StoppedRun> stopped(
-            final List<org.fuin.porelo.planner.core.work.StoppedRun> runs) {
-        return runs.stream()
-                .map(
-                        run ->
-                                new StoppedRun(
-                                        run.story(),
-                                        run.run(),
-                                        run.tasks().stream()
-                                                .map(t -> new StoppedTask(t.task(), t.container()))
-                                                .toList()))
-                .toList();
     }
 
     /**
      * Refuses a batch carrying a reason on a store that keeps none, in its preview and before its
      * save's digest, so a window that offered one anyway learns it before anything is asked.
      */
-    private static void refuseReasons(final PlanningStore store, final List<Moves.Move> moves) {
+    static void refuseReasons(final PlanningStore store, final List<Moves.Move> moves) {
         if (store.keepsReasons()) {
             return;
         }
@@ -622,7 +655,7 @@ public class MoveService {
         }
     }
 
-    private static WorkRefusal movesNotOffered(final String name) {
+    static WorkRefusal movesNotOffered(final String name) {
         return WorkRefusal.notOffered(name, "This planner does not save moves.");
     }
 
@@ -647,9 +680,9 @@ public class MoveService {
 
     /**
      * Moves many issues as {@link #moveMany(String, Projects.Given, List, Map)} does within the
-     * call's time: the batch is judged as one, so the time is checked once, when the work lock is
-     * held and before the first save; spent, nothing is written and every move is answered
-     * CallTimeSpent, otherwise the whole batch is saved as judged.
+     * call's time: the batch is judged as one, so the time is checked once, in the save's turn and
+     * before the first save; spent, nothing is written and every move is answered CallTimeSpent,
+     * otherwise the whole batch is saved as judged.
      *
      * @param name the project's checked name
      * @param given the project's entry
@@ -665,8 +698,7 @@ public class MoveService {
             final Map<String, List<String>> written,
             final CallBudget.Started started) {
         try {
-            return given.work()
-                    .gate()
+            return given.saves()
                     .inTurn(
                             board ->
                                     SaveNames.items(
@@ -674,12 +706,11 @@ public class MoveService {
                                             asks.stream()
                                                     .map(MoveIssues.Ask::issue)
                                                     .collect(java.util.stream.Collectors.toSet())),
-                            gate ->
-                                    gate.movingIssues(
-                                            board -> touched(board, asks),
-                                            (running, runs) -> {
+                            turn ->
+                                    turn.withRuns(
+                                            runs -> {
                                                 if (started.spent()) {
-                                                    // The time went before the lock was had:
+                                                    // The time went before the save's turn came:
                                                     // nothing is written.
                                                     return notStarted(given.store().board(), asks);
                                                 }
@@ -689,16 +720,11 @@ public class MoveService {
                                                                                 ask.through()
                                                                                         .isEmpty())
                                                         ? movedIssues(
-                                                                name,
-                                                                given.store(),
-                                                                asks,
-                                                                running,
-                                                                runs)
+                                                                name, given.store(), asks, runs)
                                                         : staged(
                                                                 name,
                                                                 given.store(),
                                                                 asks,
-                                                                running,
                                                                 runs,
                                                                 written);
                                             }));
@@ -722,16 +748,6 @@ public class MoveService {
         return refused(issue, items.refused(CallBudget.spent(issue)));
     }
 
-    /** The issues the moves name and the stories that hold them, as a save in flight may own. */
-    private static Set<String> touched(final Board board, final List<MoveIssues.Ask> asks) {
-        final Set<String> items = new LinkedHashSet<>();
-        for (final MoveIssues.Ask ask : asks) {
-            items.add(ask.issue());
-        }
-        items.addAll(StoryRules.holding(board, Set.copyOf(items)));
-        return items;
-    }
-
     /**
      * Moves issues through their stages: the whole batch is judged first, every step of each move
      * on the board the steps before it leave, so a step the rules refuse saves nothing of its
@@ -742,21 +758,18 @@ public class MoveService {
      * on, its own items as the steps before left them, so a change of another item between the
      * steps refuses none. An issue whose earlier step stood and that someone else changed since is
      * refused alone, never judged again over that change; any other item a step writes that changed
-     * is judged again, once, on the board as it stands. The work running was read under the work
-     * lock the whole call holds, which no run takes before the call ends, so it is judged once for
-     * every step. A step the store fails after an earlier one of the issue stood answers the issue
-     * as PartlySaved, and nothing more is tried against that store.
+     * is judged again, once, on the board as it stands. The runs are read once for every step, as
+     * they were last written. A step the store fails after an earlier one of the issue stood
+     * answers the issue as PartlySaved, and nothing more is tried against that store.
      */
     private SavedMoves staged(
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final MovePreview.Running running,
             final Moves.Runs runs,
             final Map<String, List<String>> written) {
         final Board board = store.board();
-        final MoveIssues.Judged judged =
-                MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
+        final MoveIssues.Judged judged = MoveIssues.judge(board, asks, store.keepsReasons(), runs);
         final Map<Integer, ItemResult> answered = new java.util.HashMap<>();
         final Map<Integer, List<String>> stood = new java.util.HashMap<>();
         final Map<String, String> versions = new java.util.TreeMap<>();
@@ -813,7 +826,6 @@ public class MoveService {
                                                                             asks.get(one),
                                                                             stood.get(one))))
                                             .toList(),
-                                    running,
                                     runs,
                                     held,
                                     moved);
@@ -891,7 +903,7 @@ public class MoveService {
         SavedMoves last = null;
         if (!targets.isEmpty() && stopped == null) {
             try {
-                last = movedIssues(name, store, targets, running, runs, held, moved);
+                last = movedIssues(name, store, targets, runs, held, moved);
                 versions.putAll(last.answer().versions());
             } catch (final StoreException failure) {
                 stopped = refusal(store, failure);
@@ -1121,9 +1133,8 @@ public class MoveService {
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final MovePreview.Running running,
             final Moves.Runs runs) {
-        return movedIssues(name, store, asks, running, runs, null, Set.of());
+        return movedIssues(name, store, asks, runs, null, Set.of());
     }
 
     /**
@@ -1179,7 +1190,6 @@ public class MoveService {
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final MovePreview.Running running,
             final Moves.Runs runs,
             final @Nullable Board held,
             final Set<String> moved) {
@@ -1207,7 +1217,6 @@ public class MoveService {
                                         name,
                                         store,
                                         left.stream().map(asks::get).toList(),
-                                        running,
                                         runs,
                                         against,
                                         recheck,
@@ -1441,7 +1450,6 @@ public class MoveService {
             final String name,
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
-            final MovePreview.Running running,
             final Moves.Runs runs,
             final @Nullable Board held,
             final boolean recheck,
@@ -1449,7 +1457,7 @@ public class MoveService {
         Board board = held == null ? store.board() : held;
         for (int attempt = 0; ; attempt++) {
             final MoveIssues.Judged judged =
-                    MoveIssues.judge(board, asks, store.keepsReasons(), running, runs);
+                    MoveIssues.judge(board, asks, store.keepsReasons(), runs);
             final MovePreview preview = judged.preview();
             if (preview == null) {
                 // Nothing changes, so no repository is locked or asked.

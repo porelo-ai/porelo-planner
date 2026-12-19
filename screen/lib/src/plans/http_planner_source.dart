@@ -9,6 +9,8 @@ import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
 import '../shared/http/planning_json.dart';
 import '../board/board_json.dart';
+import '../board/board_work.dart';
+import '../board/move_models.dart';
 import '../shared/http/project_calls.dart';
 import '../shared/planning_limits.dart';
 import 'plan_draft.dart';
@@ -477,15 +479,54 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
   }
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run}) async {
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async {
+    final answer = await _calls.write(
+      project,
+      ['work', 'moves'],
+      {
+        'moves': [for (final move in moves) move.toMap()],
+      },
+      revision: false,
+    );
+    bool texts(Object? listed) => listed is List && listed.every((each) => each is String && each.trim().isNotEmpty);
+    // An answer read as no run would send the move over running tasks unasked.
+    if (answer['runs'] case final List<dynamic> runs
+        when runs.every(
+          (run) =>
+              run is Map<String, dynamic> &&
+              run['story'] is String &&
+              PlanningJson.storyId.hasMatch(run['story'] as String) &&
+              texts([run['run']]) &&
+              texts(run['tasks']) &&
+              texts(run['offers']),
+        )) {
+      return [for (final run in runs) RunAtWork.from(run as Map<String, dynamic>)];
+    }
+    throw const PlanningRefusal('BadAnswer', {}, 'The planner did not answer a readable list of the runs at work.');
+  }
+
+  @override
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  }) async {
     PlanningJson.checked('story', story, PlanningJson.storyId);
-    final local = PlanningRun.on(this, project, story)..cancel();
+    final local = PlanningRun.on(this, project, story);
+    // A stop made for a move may be refused with it, and then the run goes on.
+    if (move == null) local.cancel();
     final answer = await _calls.write(
       project,
       ['stories', story, 'work', 'stop'],
-      run == null ? null : {'run': run},
+      run == null
+          ? null
+          : {'run': run, 'tasks': ?tasks, 'offers': ?offers, if (move != null) 'move': BoardJson.batch(move)},
       revision: false,
     );
+    if (move != null) local.cancel();
     final status = _status(answer, nullable: true);
     local.observe(status.work);
     return status;

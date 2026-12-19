@@ -20,8 +20,6 @@ class MoveIssuesStoryTest {
 
     private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
-    private static final MovePreview.Running NOTHING_RUNS = (issues, stories) -> List.of();
-
     private final Board board =
             new Board(
                     new Revision("r1"),
@@ -52,7 +50,7 @@ class MoveIssuesStoryTest {
     }
 
     private MoveIssues.Judged judge(final MoveIssues.Ask... asks) {
-        return MoveIssues.judge(board, List.of(asks), true, NOTHING_RUNS, NO_RUNS);
+        return MoveIssues.judge(board, List.of(asks), true, NO_RUNS);
     }
 
     private static String refusalName(final MoveIssues.Item item) {
@@ -142,7 +140,6 @@ class MoveIssuesStoryTest {
                                 real,
                                 List.of(new MoveIssues.Ask("ST5", "Backlog", null)),
                                 true,
-                                NOTHING_RUNS,
                                 NO_RUNS)
                         .items()
                         .getFirst();

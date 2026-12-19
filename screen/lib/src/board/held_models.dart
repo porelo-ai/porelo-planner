@@ -293,7 +293,7 @@ class HeldSave {
   /// Reads the fields the planner reports.
   HeldSave.from(Map<String, dynamic> map)
     : id = readText(map, 'id'),
-      run = map['run'] == true,
+      byPlanner = map['byPlanner'] == true,
       earlier = map['earlier'] == true,
       // A save kept from elsewhere is never written here, whatever a board says.
       resendable = map['resendable'] == true && map['earlier'] != true,
@@ -311,8 +311,8 @@ class HeldSave {
   /// The save's id, which a resend or a drop names.
   final String id;
 
-  /// Whether a run saves it, rather than a window.
-  final bool run;
+  /// Whether the planner made it for work it follows, rather than the person.
+  final bool byPlanner;
 
   /// Whether it was kept from another repository or branch the project named before.
   final bool earlier;

@@ -5,14 +5,17 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
 import org.fuin.porelo.planner.app.answers.IssueList;
 import org.fuin.porelo.planner.app.answers.IssueReply;
 import org.fuin.porelo.planner.app.answers.ItemRefreshed;
+import org.fuin.porelo.planner.app.answers.MovesOverWork;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
+import org.fuin.porelo.planner.app.answers.RunAtWork;
 import org.fuin.porelo.planner.app.answers.StoryReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
 import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
@@ -22,10 +25,13 @@ import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.MinutesLeft;
+import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.RunOverMoves;
 import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.core.ShownRun;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
@@ -864,12 +870,58 @@ public class WorkService {
         return ends;
     }
 
-    /** Stops follow-ups against the named run. */
+    /**
+     * Answers each run with tasks at work over what a batch of moves touches, writing nothing.
+     *
+     * @param project the project's checked name
+     * @param moves the checked moves, in order
+     * @return the runs
+     */
+    public MovesOverWork movesOverWork(final String project, final List<Moves.Move> moves) {
+        final Projects.Given given = projects.given(project);
+        MoveService.refuseReasons(given.store(), moves);
+        final List<RunOverMoves> runs;
+        try {
+            runs =
+                    given.work()
+                            .over(
+                                    moves,
+                                    PendingBoard.of(projects.held(project), MoveService.WINDOW));
+        } catch (final UnsupportedOperationException e) {
+            throw MoveService.movesNotOffered(project);
+        }
+        return new MovesOverWork(
+                runs.stream()
+                        .map(
+                                run ->
+                                        new RunAtWork(
+                                                run.story(),
+                                                run.from(),
+                                                run.to(),
+                                                run.run(),
+                                                run.tasks(),
+                                                run.offers()))
+                        .toList());
+    }
+
+    /**
+     * Stops follow-ups against the run the person was shown.
+     *
+     * @param project the project's checked name
+     * @param checked the story's checked id
+     * @param shown what the person was shown of the run
+     * @param judged judges, right before the stop, the moves it is made for and answers the issues
+     *     they move; what it throws refuses the stop
+     * @return the story's work after the stop
+     */
     public StoryWorkReply stopStoryWork(
-            final String project, final String checked, final @Nullable String run) {
+            final String project,
+            final String checked,
+            final ShownRun shown,
+            final java.util.function.Function<Projects.Given, Set<String>> judged) {
         final Projects.Given given = projects.given(project);
         try {
-            Run stopped = given.work().stop(checked, run);
+            Run stopped = given.work().stop(checked, shown, () -> judged.apply(given));
             if (stopped != null) {
                 final Stopping stopping = stopTasks(project, given.work(), stopped, true);
                 stopped = stopping.run();

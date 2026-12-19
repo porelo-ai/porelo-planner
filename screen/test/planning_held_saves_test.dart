@@ -35,7 +35,7 @@ List<Map<String, dynamic>> _held() => [
     'tries': [
       {'at': '2026-05-06T07:10:00Z', 'result': 'REFUSED', 'reason': 'I2 was changed elsewhere since it was read.'},
     ],
-    'run': false,
+    'byPlanner': false,
     'earlier': false,
     'resendable': true,
     'commands': [
@@ -57,7 +57,7 @@ List<Map<String, dynamic>> _held() => [
         'reason': 'Only part of the save may have been written to S1.',
       },
     ],
-    'run': true,
+    'byPlanner': true,
     'earlier': false,
     'resendable': false,
     'commands': [_command(_halted, 0, 'S1', 'HELD', 'PartlySaved', 'S1')],
@@ -72,7 +72,7 @@ List<Map<String, dynamic>> _held() => [
     'tries': [
       {'at': '2026-05-06T07:10:00Z', 'result': 'REFUSED', 'reason': 'S2 was changed elsewhere since it was read.'},
     ],
-    'run': false,
+    'byPlanner': false,
     'earlier': true,
     'resendable': false,
     'repository': 'git@example.org:a/old.git',
@@ -241,7 +241,7 @@ void main() {
   test('a save kept from elsewhere is never resendable, whatever the board says', () {
     final save = HeldSave.from({
       'id': _elsewhere,
-      'run': false,
+      'byPlanner': false,
       'earlier': true,
       'resendable': true,
       'commands': <dynamic>[],
@@ -344,6 +344,20 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('held-save-details $_window')), findsNothing, reason: 'closed again');
     expect(source.resent, isEmpty);
+  });
+
+  // Harm: the person waits for GitHub to answer and resends a save that is refused each time, since the item changed.
+  testWidgets('a save refused for a changed item says that resending it is refused again', (tester) async {
+    await _shown(tester, [
+      {..._held().first, 'ending': 'REFUSED'},
+    ]);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+
+    final help = tester.widget<Text>(find.byKey(const Key('held-save-help $_window'))).data!;
+    expect(help, contains('so it is refused again while that change stands'));
+    expect(help, contains('make the change anew on the item as it stands now'));
+    expect(help, isNot(contains('once GitHub answers again')));
   });
 
   // Harm: the person cannot tell which of two items is the save's, so it is made a third time or the wrong one is kept.
@@ -939,7 +953,7 @@ void main() {
       'tries': [
         {'at': '2026-05-06T07:10:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
       ],
-      'run': false,
+      'byPlanner': false,
       'earlier': false,
       'resendable': true,
       'commands': [
@@ -1054,7 +1068,7 @@ void main() {
         {'at': '2026-05-06T07:10:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
         {'at': '2026-05-06T08:20:00Z', 'result': 'HELD', 'reason': 'Only part of the save may have been written.'},
       ],
-      'run': false,
+      'byPlanner': false,
       'earlier': false,
       'resendable': true,
       'commands': [

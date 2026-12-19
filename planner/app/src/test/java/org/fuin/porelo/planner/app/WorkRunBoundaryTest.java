@@ -12,7 +12,6 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.ItemSaves;
-import org.fuin.porelo.planner.core.WorkRecordGate;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.junit.jupiter.api.Test;
@@ -30,7 +29,6 @@ class WorkRunBoundaryTest {
                     "withRuns",
                     "newStory",
                     "storyIssues",
-                    "movingIssues",
                     "joining",
                     "worker",
                     "correctionPreview",
@@ -89,8 +87,7 @@ class WorkRunBoundaryTest {
                         .map(call -> call.getOrigin().getFullName())
                         .collect(Collectors.toCollection(TreeSet::new));
         final Set<String> offered =
-                Stream.of(ItemSaves.class, WorkRecordGate.class)
-                        .flatMap(type -> Stream.of(type.getDeclaredMethods()))
+                Stream.of(ItemSaves.class.getDeclaredMethods())
                         .map(method -> method.getName())
                         .collect(Collectors.toCollection(TreeSet::new));
 

@@ -92,6 +92,15 @@ public final class RequestBodies {
         }
     }
 
+    /** A member bound to the type the call's own body has; refused when it does not fit. */
+    static <T> T bound(final JsonNode node, final Class<T> type) {
+        try {
+            return JSON.treeToValue(node, type);
+        } catch (final JacksonException invalid) {
+            throw WorkRefusal.invalidSettings();
+        }
+    }
+
     /** A member that must be a text. */
     static String text(final JsonNode node, final String name) {
         final JsonNode value = node.path(name);

@@ -74,10 +74,7 @@ final class SavesSideBySideGoals {
      * the order of the counts. The goal is none: a path leaves this list when its rows say so, and
      * none is added.
      */
-    static final List<String> ASK_IN_THE_LOCK =
-            List.of(
-                    "applyBoardChange, size and state",
-                    "applyBoardChange, title, worker, blockers, story and state");
+    static final List<String> ASK_IN_THE_LOCK = List.of();
 
     /** A cell as it is compared and told: what is so, and the goal beside it when that differs. */
     static String besideGoal(final String what, final String goal) {

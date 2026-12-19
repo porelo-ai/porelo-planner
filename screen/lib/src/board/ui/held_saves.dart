@@ -636,7 +636,7 @@ class BoardHeldSaveLine extends StatelessWidget {
                 key: Key('held-save-moves-back $id ${change.target}'),
                 style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error),
               ),
-          if (save.earlier || save.run || save.correctsLabels)
+          if (save.earlier || save.byPlanner || save.correctsLabels)
             Text(
               planningHeldSaveSource(save),
               key: Key('held-save-source $id'),
@@ -957,6 +957,11 @@ class BoardHeldSaveLine extends StatelessWidget {
       return 'The planner does not send this save again. Drop it once you have checked the issue on GitHub: the '
           'board then shows GitHub\'s value again.';
     }
+    if (save.ending == 'REFUSED' && planningHeldSaveReasonShort(save) == 'Changed on GitHub') {
+      return 'The item was changed on GitHub after you made this save. A resend is still checked against the item as '
+          'you saw it then, so it is refused again while that change stands. Drop the save and make the change anew on '
+          'the item as it stands now.';
+    }
     if (save.movesBack) {
       return 'The issue stands past this save, so sending it again would move the issue back. Drop it: the board '
           'then shows GitHub\'s value again. Resend anyway only if you want the issue back there.';
@@ -1180,7 +1185,7 @@ String planningHeldTryLine(HeldSave save, int at, HeldTry tried, {DateTime? now}
       : at == 0
       ? (save.earlier
             ? 'saved elsewhere'
-            : save.run
+            : save.byPlanner
             ? 'saved by a run'
             : 'saved on the board')
       : at < saves
@@ -1231,7 +1236,7 @@ String planningHeldSaveSource(HeldSave save) {
       multiline: false,
     );
   }
-  if (save.run) return 'A save of a run.';
+  if (save.byPlanner) return 'A save of a run.';
   for (final command in save.commands) {
     if (command.kind == 'CORRECT_LABELS' && command.state != 'DONE') {
       return planningShown(

@@ -268,13 +268,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     final answer = await _calls.write(
       project,
       ['moves'],
-      {
-        'requestKey': ?requestKey,
-        'seen': PlanningJson.seenOf(seen),
-        'moves': [for (final move in moves) move.toMap()],
-        'digest': digest,
-        'confirm': confirm,
-      },
+      {'requestKey': ?requestKey, ...BoardJson.batch(MoveBatch(moves, seen, digest: digest, confirm: confirm))},
       revision: false,
     );
     final save = answer['save'];
@@ -291,10 +285,6 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
         ) ||
         (save == null && items.any((item) => (item as Map<String, dynamic>)['state'] == 'QUEUED'))) {
       throw const PlanningRefusal('BadAnswer', {}, 'The planner did not confirm the queued save and its items.');
-    }
-    // Every task a confirmed save stopped must be ended, so an answer that names them unreadably is refused whole.
-    if (!PlanningJson.stoppedReadable(answer['stopped'])) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not say which runs the save stopped.');
     }
     return SaveQueued.from(answer);
   }

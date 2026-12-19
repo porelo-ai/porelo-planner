@@ -42,6 +42,9 @@ final class HeldQueue implements CommandQueue {
     /** What the queue tells of groups by their ids, as one that keeps its groups does. */
     final java.util.Map<String, Known> known = new java.util.HashMap<>();
 
+    /** The saves that ended, as the test adds them. */
+    final NumberedSaves saves = new NumberedSaves();
+
     HeldQueue(final PlanningStore store) {
         this.direct = new DirectQueue(store);
     }
@@ -53,6 +56,11 @@ final class HeldQueue implements CommandQueue {
         entered = in;
         release = out;
         return new CountDownLatch[] {in, out};
+    }
+
+    @Override
+    public org.fuin.porelo.planner.store.EndedSaves ended() {
+        return saves;
     }
 
     @Override

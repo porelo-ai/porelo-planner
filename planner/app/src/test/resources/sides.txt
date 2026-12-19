@@ -205,6 +205,7 @@ core.LaidBoard tracker
 core.MinutesLeft tracker
 core.MoveIssues tracker
 core.MovePreview tracker
+core.MoveReactions planner
 core.MoveSaves tracker
 core.Moves tracker
 core.NeverLands planner
@@ -235,6 +236,7 @@ core.Role planner
 core.Rules tracker
 core.RunCommands tracker
 core.RunGuards planner
+core.RunOverMoves planner
 core.RunParts planner
 core.RunPlace planner
 core.RunReads planner
@@ -243,6 +245,7 @@ core.RunStops planner
 core.RunsBeside tracker
 core.SaveOutcomes tracker
 core.SearchIndex tracker
+core.ShownRun planner
 core.StageOrder planner
 core.StageResults planner
 core.StandingRuns planner
@@ -265,7 +268,6 @@ core.Work planner
 core.WorkEnds planner
 core.WorkOrder planner
 core.WorkProposal planner
-core.WorkRecordGate planner
 core.WorkRefusal neutral
 core.WorkRule planner
 core.WorkRules planner

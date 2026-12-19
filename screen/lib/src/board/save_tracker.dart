@@ -400,6 +400,10 @@ extension SaveTracker on ProjectBoard {
   /// takes it into its queue at once and answers the save's id; the board shows when it was written or held. A
   /// refusal at once takes the card back; one for a board changed meanwhile reads the board again and asks anew.
   ///
+  /// The [runs] at work over it are stopped first, each as the person was shown it and for this very batch, so the
+  /// planner stops nothing for a move it would refuse. A run that changed since is asked about anew, and no move goes
+  /// out after a stop that failed.
+  ///
   /// When the answer is lost, its card waits on the board and holds nothing else while the planner is asked what
   /// became of the save, which goes on after this returns.
   Future<void> _save(
@@ -410,10 +414,23 @@ extension SaveTracker on ProjectBoard {
     TrackerSource source,
     String name, {
     bool confirmed = false,
+    List<RunAtWork> runs = const [],
+    String? starting,
   }) {
     final lost = Completer<void>();
     return Future.any([
-      _saveToEnd(key, move, preview, revision, source, name, confirmed: confirmed, onLost: lost.complete),
+      _saveToEnd(
+        key,
+        move,
+        preview,
+        revision,
+        source,
+        name,
+        confirmed: confirmed,
+        runs: runs,
+        starting: starting,
+        onLost: lost.complete,
+      ),
       lost.future,
     ]);
   }
@@ -426,6 +443,8 @@ extension SaveTracker on ProjectBoard {
     TrackerSource source,
     String name, {
     required bool confirmed,
+    required List<RunAtWork> runs,
+    required String? starting,
     required void Function() onLost,
   }) async {
     final shown = _pending[key];
@@ -435,12 +454,32 @@ extension SaveTracker on ProjectBoard {
     var wasLost = false;
     bool ended() => wasLost && !identical(_pending[key], shown);
     void answered() {
+      shown?.stopping = false;
       shown?.sending = false;
       shown?.lookedUp = false;
       shown?.unanswered = false;
     }
 
+    final batch = MoveBatch([move], preview.targets, digest: preview.digest, confirm: confirmed);
+    final stopped = <String>[];
+    // What a refusal leaves out: the tasks an earlier stop ended, and a stop nobody answered.
+    String words(Object error) {
+      final open = shown?.stopping == true && stopped.length < runs.length && SaveKeys.lost(error)
+          ? ' The planner did not say whether it stopped the tasks of ${runs[stopped.length].story}; look at its work '
+                'before you move it again.'
+          : '';
+      final ended = stopped.isEmpty ? '' : ' The tasks of ${stopped.join(', ')} were stopped.';
+      return '${planningFailureWords(error)}$open$ended';
+    }
+
     try {
+      if (runs.isNotEmpty) {
+        shown?.stopping = true;
+        await work.stopFor(runs, batch, stopped.add);
+        shown?.stopping = false;
+      }
+      if (starting != null) work.stopping(starting);
+      // Confirmed and its tasks stopped, the move goes out whatever the board shows by now.
       final reply = await saveKeys.send(
         source: source,
         project: name,
@@ -449,10 +488,10 @@ extension SaveTracker on ProjectBoard {
         stands: () => _sameBoard(source, name) && !ended(),
         call: (requestKey) => source.saveMoves(
           name,
-          [move],
-          preview.targets,
-          digest: preview.digest,
-          confirm: confirmed,
+          batch.moves,
+          batch.seen,
+          digest: batch.digest,
+          confirm: batch.confirm,
           requestKey: requestKey,
         ),
         // Whether it was written, waits or is held shows on the board by the save's id.
@@ -466,10 +505,6 @@ extension SaveTracker on ProjectBoard {
         },
       );
       answered();
-      // The planner stops the runs' tasks itself.
-      for (final each in reply.stopped) {
-        work.stopping(each.story);
-      }
       if (!_sameBoard(source, name)) return;
       if (ended()) return;
       final save = reply.save;
@@ -513,11 +548,11 @@ extension SaveTracker on ProjectBoard {
       }
       _changed();
     } on PlanningRefusal catch (error) {
+      final detail = words(error);
       answered();
       if (!_sameBoard(source, name)) return;
       if (ended()) return;
-      final detail = planningFailureWords(error);
-      if (error.name == 'ItemChanged' || error.name == 'BasisIncomplete' || error.name == 'PreviewChanged') {
+      if (const {'ItemChanged', 'BasisIncomplete', 'PreviewChanged', 'RunChanged'}.contains(error.name)) {
         // Never saved unseen: the stream is opened anew, its first board taken, and the move previewed and asked
         // about anew.
         try {
@@ -579,11 +614,12 @@ extension SaveTracker on ProjectBoard {
         _changed();
       }
     } catch (error) {
+      final detail = words(error);
       answered();
       if (_sameBoard(source, name) && !ended()) {
         _keepRefusal(error, action: true);
-        final words = planningShown('${move.id} was not moved: ${planningFailureWords(error)}');
-        _addProblem(identical(_pending[key], shown) ? _refuseCard(key, words) : words);
+        final said = planningShown('${move.id} was not moved: $detail');
+        _addProblem(identical(_pending[key], shown) ? _refuseCard(key, said) : said);
         _changed();
       }
     }

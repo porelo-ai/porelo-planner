@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
 import org.fuin.porelo.planner.core.work.Marking;
+import org.fuin.porelo.planner.core.work.MovesRead;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
@@ -268,7 +269,8 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, ReportTaking.Followed> followed,
             Map<String, ReportTaking.Mark> reports,
             Map<String, List<PlanStore.Line>> planEvents,
-            Map<String, Marking> markings) {}
+            Map<String, Marking> markings,
+            MovesRead moves) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";
@@ -1336,7 +1338,8 @@ public final class WorkRecord implements AutoCloseable {
                     laid(seen.followed(), now.followed(), written.followed(), false),
                     laid(seen.reports(), now.reports(), written.reports(), false),
                     written.planEvents(),
-                    laid(seen.markings(), now.markings(), written.markings(), false));
+                    laid(seen.markings(), now.markings(), written.markings(), false),
+                    MovesRead.merged(now.moves(), seen.moves(), written.moves()));
         }
 
         /**

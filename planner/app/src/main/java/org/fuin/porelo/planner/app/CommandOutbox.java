@@ -2099,6 +2099,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
     }
 
     @Override
+    public synchronized long newest() {
+        return ended;
+    }
+
+    @Override
     public synchronized void past(final long number) {
         // Kept with the next save that ends, the first to need it.
         ended = Math.max(ended, number);

@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
@@ -67,6 +68,11 @@ final class RunSaves {
         this.record = record;
         this.told = told;
         this.queue = queue;
+    }
+
+    /** The runs with tasks at work over what a batch of moves touches. */
+    List<RunOverMoves> over(final List<Moves.Move> moves, final LaidBoard laid) {
+        return RunGuards.over(snapshot(), laid.apply(store.board()), moves);
     }
 
     /** Where the building of an issue ends under the work rules as they stand now. */
@@ -456,26 +462,38 @@ final class RunSaves {
      * @throws WorkRefusal {@code RunChanged} when the run named is not the one standing
      */
     @Nullable Run stop(final String story, final @Nullable String named) {
+        return stop(story, new ShownRun(named, null, null), Set::of);
+    }
+
+    /**
+     * As {@link #stop(String, String)}, only while the run has nothing at work beside what the
+     * person was shown, and only once {@code judged} passes the moves it is stopped for, asked
+     * right before the stop. An owed take lets go of the issues they move, so no give-back stands
+     * between the stop and the moves.
+     */
+    @Nullable Run stop(
+            final String story, final ShownRun shown, final Supplier<Set<String>> judged) {
         Ids.story(story);
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);
                             final Run run = snapshot.runs().get(story);
-                            if (named != null && (run == null || !run.id().equals(named))) {
-                                throw WorkRefusal.runChanged(
-                                        story, "The run named is not the one standing.");
-                            }
+                            shown.check(story, run);
+                            final Set<String> moved = judged.get();
                             // A running story left off the board must still be stoppable.
                             if (run == null) {
                                 WorkProposal.story(store.board(), story);
-                            }
-                            if (run == null || run.stopped()) {
-                                return java.util.Optional.ofNullable(run);
+                                return java.util.Optional.<Run>empty();
                             }
                             final Draft draft = new Draft(run);
-                            draft.stopped = true;
-                            draft.voidOffers();
-                            draft.progress.replaceAll((id, p) -> p.attention("STOPPED"));
+                            if (!run.stopped()) {
+                                draft.stopped = true;
+                                draft.voidOffers();
+                                draft.progress.replaceAll((id, p) -> p.attention("STOPPED"));
+                            }
+                            if (!MoveReactions.letGo(draft, moved) && run.stopped()) {
+                                return java.util.Optional.of(run);
+                            }
                             final Run stopped = draft.freeze();
                             session.write(replace(snapshot, stopped));
                             return java.util.Optional.of(stopped);

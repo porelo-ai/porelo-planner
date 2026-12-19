@@ -625,9 +625,9 @@ public final class Projects {
                             new CallerQueue(project, queue),
                             planSetup(project, store::board, rules, velocities.of(project, store)),
                             place);
-            // Its plans read the saves that ended before they were opened, first of all: a save
-            // made from here on is numbered above what they read.
-            work.plansOpened();
+            // Its runs and plans read the saves that ended before they were opened, first of all:
+            // a save made from here on is numbered above what they read.
+            work.opened();
             // What its plans need is held again before anything else of it goes on.
             place.look();
             // Readers no longer repair, so a save that died midway is settled here, once; one the

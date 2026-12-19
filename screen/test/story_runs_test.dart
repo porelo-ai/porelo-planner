@@ -41,7 +41,14 @@ class _Source extends FakePlanningSource {
       StoryWorkOrder.from(servedOrder(), request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run}) async {
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  }) async {
     stops++;
     if (stopError case final error?) throw error;
     return StoryWorkStatus.from({

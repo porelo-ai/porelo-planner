@@ -219,17 +219,9 @@ class MoveReasonsTest {
         // Harm: a reason typed after the preview makes the save refused as changed, or a bad one
         // passes the preview to be refused only on save.
         final MovePreview without =
-                Moves.preview(
-                        READY,
-                        List.of(story("ST1", "Finished")),
-                        (issues, stories) -> List.of(),
-                        NO_RUNS);
+                Moves.preview(READY, List.of(story("ST1", "Finished")), NO_RUNS);
         final MovePreview with =
-                Moves.preview(
-                        READY,
-                        List.of(reason(story("ST1", "Finished"), WHY)),
-                        (issues, stories) -> List.of(),
-                        NO_RUNS);
+                Moves.preview(READY, List.of(reason(story("ST1", "Finished"), WHY)), NO_RUNS);
         assertThat(with.digest("https://example.org/a.git", null))
                 .isEqualTo(without.digest("https://example.org/a.git", null));
         final Moves.Refused refused =
@@ -239,7 +231,6 @@ class MoveReasonsTest {
                                 Moves.preview(
                                         READY,
                                         List.of(reason(story("ST3", "Review"), WHY)),
-                                        (issues, stories) -> List.of(),
                                         NO_RUNS));
         assertThat(refused).as("the preview refuses it too").isNotNull();
         assertThat(refused.name()).isEqualTo("MoveNotAllowed");

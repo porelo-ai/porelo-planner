@@ -1265,7 +1265,7 @@ class HeldSavesEndpointTest {
         // through the outbox instead of its run, which then never clears its refusal.
         saves.kept.add(refused(RUN, true));
         final JsonNode halted = held(changes.subscribe("alpha").firstFrame());
-        assertThat(halted.path(0).path("run").asBoolean()).as("a run's group").isTrue();
+        assertThat(halted.path(0).path("byPlanner").asBoolean()).as("a run's group").isTrue();
         assertThat(halted.path(0).path("resendable").asBoolean())
                 .as("a halted run's group is not offered to resend")
                 .isFalse();
@@ -1306,7 +1306,7 @@ class HeldSavesEndpointTest {
 
         final JsonNode shown = held(changes.subscribe("alpha").firstFrame());
         assertThat(ids(shown)).as("the run's group").containsExactly(RUN);
-        assertThat(shown.path(0).path("run").asBoolean()).as("told as a run's").isTrue();
+        assertThat(shown.path(0).path("byPlanner").asBoolean()).as("told as a run's").isTrue();
         assertThat(shown.path(0).path("resendable").asBoolean()).as("not resendable").isFalse();
 
         mvc.perform(post("/projects/alpha/saves/" + RUN + "/resend"))

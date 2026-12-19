@@ -613,6 +613,15 @@ public final class ChangesRegistry implements AutoCloseable {
      */
     private void noteSaved(final String project) {
         try {
+            // First what the runs do about the moves, so a window told of the save finds it done.
+            projects.work(project).savesEnded();
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "The runs of project {} did not look at a save: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(e.getMessage())));
+        }
+        try {
             projects.work(project).allPlans().forEach(Plans::saved);
         } catch (final RuntimeException e) {
             LOG.warn(

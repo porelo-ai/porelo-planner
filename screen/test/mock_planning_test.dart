@@ -6,6 +6,16 @@ import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/fake_planning.dart';
+import 'support/served_story_work.dart';
+
+/// A stand-in that notes the tasks a stop ends.
+class _EndsTasks extends MockPlanningSource {
+  final endedTasks = <String>[];
+
+  @override
+  void endTask(String project, String story, String task, String container) =>
+      endedTasks.add('$project $story $task $container');
+}
 
 void main() {
   // Harm: appending an issue refuses a story's existing tracker sub-issues instead of preserving them.
@@ -248,7 +258,7 @@ void main() {
           {
             'id': save,
             'saves': [save],
-            'run': false,
+            'byPlanner': false,
             'earlier': false,
             'resendable': true,
             'reason': 'S1 was changed elsewhere since it was read.',
@@ -345,6 +355,43 @@ void main() {
     );
     expect(source.moveCalls.single['seen'], preview.targets);
     expect(source.board('demo')['revision'], before);
+  });
+
+  // Harm: a scenario sees a run stopped for a move the planner would refuse, or tasks stopped it never showed.
+  test('the mock answers the runs over a move, and stops one only as shown and for a move it takes', () async {
+    final source = _EndsTasks();
+    final board = source.board('demo');
+    final story = (board['stories'] as List).cast<Map<String, dynamic>>().firstWhere((each) => each['id'] == 'ST291');
+    story['work'] = {
+      ...servedWork(),
+      'tasks': [servedRunTask(task: 'build'), servedRunTask(task: 'done', active: false)],
+    };
+    const moves = [StoryMove('ST291', 'Rejected')];
+    final preview = await source.previewMoves('demo', moves);
+    final batch = MoveBatch(moves, preview.targets, digest: preview.digest, confirm: true);
+
+    final over = (await source.movesOverWork('demo', moves)).single;
+    expect((over.story, over.to, over.run), ('ST291', 'Rejected', servedWork()['run']));
+    expect(over.tasks, ['build'], reason: 'only what works now');
+    final issue = (story['issues'] as List).first['id'] as String;
+    expect((await source.movesOverWork('demo', [IssueMove(issue, 'Rejected')])).single.to, '');
+
+    Future<StoryWorkStatus> stop(List<String> tasks, [MoveBatch? move]) =>
+        source.stopStoryWork('demo', 'ST291', run: over.run, tasks: tasks, offers: const [], move: move ?? batch);
+    Matcher refused(String name) => throwsA(isA<PlanningRefusal>().having((error) => error.name, 'name', name));
+    await expectLater(stop(['other']), refused('RunChanged'));
+    await expectLater(stop(['build'], MoveBatch(moves, preview.targets, digest: 'f' * 64)), refused('PreviewChanged'));
+    source.refusedStory = 'ST291';
+    await expectLater(stop(['build']), refused('WorkNotAllowed'));
+    source.refusedStory = null;
+    expect(source.endedTasks, isEmpty, reason: 'a refused stop ends no task');
+    expect(await source.movesOverWork('demo', moves), hasLength(1));
+
+    await stop(['build']);
+    expect(source.endedTasks, ['demo ST291 build container-build']);
+    expect(await source.movesOverWork('demo', moves), isEmpty);
+    await source.saveMoves('demo', moves, batch.seen, digest: batch.digest, confirm: true);
+    expect(mockPlanningStory(source.board('demo'), 'ST291')!['state'], 'Rejected', reason: 'the same batch is saved');
   });
 
   // Harm: the window's tests move an open story between open states against a mock that lets it, where the planner

@@ -243,9 +243,6 @@ Map<String, dynamic> previewPlanningMove(Map<String, dynamic> source, Map<String
     'item': item,
     'from': from,
     'to': to,
-    'run': null,
-    'tasks': <String>[],
-    'offers': <String>[],
     'issues': issues,
     'skipped': <String>[],
   };

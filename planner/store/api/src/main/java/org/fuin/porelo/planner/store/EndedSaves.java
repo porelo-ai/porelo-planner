@@ -59,6 +59,16 @@ public interface EndedSaves {
     Since since(long after);
 
     /**
+     * The number of the newest save that ended, 0 for none: asked at every look, so a queue that
+     * keeps many answers it without going through them.
+     *
+     * @return the number
+     */
+    default long newest() {
+        return since(Long.MAX_VALUE).newest();
+    }
+
+    /**
      * Numbers the saves to come above a number a reader has read, as after the kept saves were lost
      * with their count: a new save would else carry a number the reader takes for one read already.
      *

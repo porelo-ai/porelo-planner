@@ -64,7 +64,6 @@ class BoardWalksTest {
                     entry("core.GiveBacks", "maps the board once per offer owed back"),
                     entry("core.MinutesLeft", "samples all finished issues once per board"),
                     entry("core.MoveIssues", "maps the board once per step of a batch"),
-                    entry("core.MoveSaves", "a rule over all issues, once per batch saved"),
                     entry("core.Moves", "plans a batch over all issues, once per batch"),
                     entry("core.NextStep", "a rule over all sub-issues, once per writes"),
                     entry("core.RunReads", "a run's reads over all issues, once per judgment"),

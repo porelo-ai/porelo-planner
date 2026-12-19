@@ -148,7 +148,7 @@ class WritePathCountsTest {
                 .containsExactlyElementsOf(SavesSideBySideGoals.ASK_IN_THE_LOCK);
         assertThat(rows.values())
                 .as("the rows of each, for one item and for four")
-                .containsOnly(2L);
+                .allMatch(asking -> asking == 2L);
     }
 
     @Test

@@ -317,7 +317,7 @@ class GiveBackTest extends WorkRunSupport {
         refuse(f, build);
 
         moved(
-                f.run,
+                f,
                 List.of(new Moves.Move(false, "AA1", "Review")),
                 () -> {
                     f.store.current = moved(f.store.current, "AA1", "Review");
@@ -335,5 +335,19 @@ class GiveBackTest extends WorkRunSupport {
                 .as("not asked again")
                 .isFalse();
         assertThat(f.told).as("nothing told").noneMatch(line -> line.contains("moved since"));
+    }
+
+    // Harm: the stop made for a move gives the issue back first, so the move the person confirmed
+    // is refused as changed and the run was stopped for nothing.
+    @Test
+    void aStopMadeForAMoveLeavesTheIssuesOfTheMoveWhereTheyStand() {
+        final Fixture f = new Fixture();
+        final Offered build = taken(f, false);
+
+        f.run.stop("ST1", new ShownRun(null, null, null), () -> java.util.Set.of("AA1"));
+        f.run.giveBack();
+
+        assertThat(offer(f, build).status()).as("withdrawn").isEqualTo("VOID");
+        assertThat(state(f, "AA1")).as("left for the move").isEqualTo("Building");
     }
 }

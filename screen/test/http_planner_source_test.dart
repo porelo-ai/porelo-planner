@@ -630,6 +630,96 @@ void main() {
     expect(jsonDecode(planner.calls.last.body), {'run': run}, reason: 'the stop names the run it ends');
   });
 
+  // Harm: the stop made for a move names other facts than the person confirmed, or another batch than the save after
+  // it, so the planner stops tasks for a move it then refuses.
+  test('a stop for a move sends what the person was shown and the batch the save sends after it', () async {
+    final (planner, source) = await startedSources();
+    const run = '00000000-0000-4000-9000-000000000001';
+    const offer = '00000000-0000-4000-8000-000000000002';
+    const moves = [StoryMove('ST1', 'Finished')];
+    planner.routes['POST /projects/demo/work/moves'] = () => HttpReply(200, {
+      'runs': [
+        {
+          'story': 'ST1',
+          'from': 'Building',
+          'to': 'Finished',
+          'run': run,
+          'tasks': ['build'],
+          'offers': [offer],
+        },
+      ],
+    });
+    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, {'work': servedWork()});
+    planner.routes['POST /projects/demo/moves'] = () => HttpReply(202, {
+      'save': sentSave,
+      'items': [
+        {'id': 'ST1', 'state': 'QUEUED'},
+      ],
+    });
+
+    final over = (await source.planner.movesOverWork('demo', moves)).single;
+    expect(jsonDecode(planner.calls.last.body), {
+      'moves': [
+        {'story': 'ST1', 'to': 'Finished'},
+      ],
+    });
+    expect((over.story, over.from, over.to, over.run), ('ST1', 'Building', 'Finished', run));
+    expect(over.tasks, ['build']);
+    expect(over.offers, [offer]);
+    await source.planner.stopStoryWork(
+      'demo',
+      'ST1',
+      run: over.run,
+      tasks: over.tasks,
+      offers: over.offers,
+      move: const MoveBatch(moves, sentSeen, digest: sentDigest, confirm: true),
+    );
+    final stop = jsonDecode(planner.calls.last.body) as Map<String, dynamic>;
+    await source.tracker.saveMoves('demo', moves, sentSeen, digest: sentDigest, confirm: true);
+    // The save's own key is no part of the batch: the stop saves nothing.
+    final save = (jsonDecode(planner.calls.last.body) as Map<String, dynamic>)..remove('requestKey');
+    expect(stop, {
+      'run': run,
+      'tasks': ['build'],
+      'offers': [offer],
+      'move': save,
+    });
+  });
+
+  // Harm: an answer the window cannot read is taken as nothing at work, and the move goes over running tasks unasked.
+  test('runs over a move that cannot be read are refused as a bad answer', () async {
+    final (planner, source) = await startedSources();
+    final good = {'story': 'ST1', 'from': '', 'to': '', 'run': 'run-1', 'tasks': <Object>[], 'offers': <Object>[]};
+    for (final answer in <Map<String, dynamic>>[
+      {},
+      {'runs': 1},
+      {
+        'runs': ['ST1'],
+      },
+      for (final field in ['story', 'run', 'tasks', 'offers'])
+        {
+          'runs': [
+            {...good}..remove(field),
+          ],
+        },
+      {
+        'runs': [
+          {
+            ...good,
+            'tasks': [1],
+          },
+        ],
+      },
+    ]) {
+      planner.routes['POST /projects/demo/work/moves'] = () => HttpReply(200, answer);
+      expect(
+        (await refusalOf(source.planner.movesOverWork('demo', const [StoryMove('ST1', 'Finished')]))).name,
+        'BadAnswer',
+        reason: '$answer',
+      );
+    }
+  });
+
   // Harm: a malformed work envelope is accepted as no run or as a successful cancellation.
   test('work reads and stops refuse malformed success answers', () async {
     final (planner, source) = await startedSources();

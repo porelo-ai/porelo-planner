@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.ShownRun;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
@@ -31,6 +32,7 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Strict, bounded bodies of the plans' and runs' operations; the window's facts are choices to
@@ -67,11 +69,18 @@ public final class PlanRequests {
             @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String findings) {}
 
     /**
-     * A stop's body, which may name the run the person saw.
+     * The body of a stop, read by hand: empty, or the run the window saw with what it showed of it.
      *
      * @param run the run, or null for whichever stands
+     * @param tasks the tasks at work the person was shown, or null
+     * @param offers the offers not yet started they were shown, or null
+     * @param move the moves the run is stopped for, or null
      */
-    public record StopRequest(@JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String run) {}
+    public record StopRequest(
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String run,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> tasks,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> offers,
+            @JsonInclude(JsonInclude.Include.NON_NULL) BoardController.@Nullable MovesBody move) {}
 
     /**
      * A repository's work as the window sends it back, read by hand so an unknown role or choice is
@@ -622,19 +631,71 @@ public final class PlanRequests {
     }
 
     /**
-     * Reads a stop's body: empty, or an object naming at most the run the person saw.
+     * A stop's body.
+     *
+     * @param shown what the person saw of the run
+     * @param move the moves the run is stopped for, or null for none
+     */
+    record Stop(ShownRun shown, BoardController.@Nullable MovesBody move) {}
+
+    /** What a stop's body holds. */
+    private static final Set<String> STOP_MEMBERS = Set.of("run", "tasks", "offers", "move");
+
+    /** What a batch of moves beside a stop may hold; a key of its save is passed over. */
+    private static final Set<String> MOVE_MEMBERS =
+            Set.of("seen", "moves", "digest", "confirm", "requestKey");
+
+    /**
+     * Reads a stop's body: empty, or an object naming the run the person saw, and beside it what
+     * they saw of it and the moves it is stopped for.
      *
      * @param request the request
-     * @return the run named, or null when none is
+     * @return the stop asked for
      */
-    static @Nullable String stop(final HttpServletRequest request) {
-        final byte[] bytes = RequestBodies.readBytes(request, 65536);
+    static Stop stop(final HttpServletRequest request) {
+        final byte[] bytes = RequestBodies.readBytes(request, AccessFilter.MOST_TEXT_BODY);
         if (bytes.length == 0) {
-            return null;
+            return new Stop(new ShownRun(null, null, null), null);
         }
         final JsonNode body = RequestBodies.object(bytes);
-        RequestBodies.fields(body, Set.of("run"));
-        return body.has("run") ? run(body, "run") : null;
+        RequestBodies.fields(body, STOP_MEMBERS);
+        if (!body.has("run") && !body.isEmpty()) {
+            throw WorkRefusal.invalidSettings();
+        }
+        final ShownRun shown =
+                new ShownRun(
+                        body.has("run") ? run(body, "run") : null,
+                        shown(body, "tasks"),
+                        shown(body, "offers"));
+        if (!body.has("move")) {
+            return new Stop(shown, null);
+        }
+        final JsonNode move = body.path("move");
+        RequestBodies.fields(move, MOVE_MEMBERS);
+        return new Stop(
+                shown,
+                RequestBodies.bound(
+                        ((ObjectNode) move).without("requestKey"),
+                        BoardController.MovesBody.class));
+    }
+
+    /** Reads what a person was shown of a run, or null when the body does not name it. */
+    private static @Nullable List<String> shown(final JsonNode body, final String name) {
+        if (!body.has(name)) {
+            return null;
+        }
+        final JsonNode list = RequestBodies.array(body, name);
+        if (list.size() > MOST_CHOSEN) {
+            throw WorkRefusal.invalidSettings();
+        }
+        final List<String> shown = new ArrayList<>();
+        for (final JsonNode each : list) {
+            if (!each.isString()) {
+                throw WorkRefusal.invalidSettings();
+            }
+            shown.add(each.asString());
+        }
+        return shown;
     }
 
     /**

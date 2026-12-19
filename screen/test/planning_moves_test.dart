@@ -139,6 +139,46 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
     return BoardSnapshot.from(data);
   }
 
+  /// What went out to the planner for a confirmed move, in order: each stop with what it named, then the save.
+  final sent = <String>[];
+
+  /// The runs at work over any move.
+  List<RunAtWork> over = const [];
+
+  /// What the planner answers in place of the runs over a move.
+  Object? overFailure;
+
+  /// What each stop fails with, by its story.
+  final stopFailures = <String, Object>{};
+
+  /// While set, a stop answers only once the test completes it.
+  Completer<void>? stopGate;
+
+  /// The batches the stops were made for.
+  final stopsFor = <MoveBatch?>[];
+
+  @override
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async {
+    if (overFailure case final error?) throw error;
+    return over;
+  }
+
+  @override
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  }) async {
+    stopsFor.add(move);
+    if (stopGate case final gate?) await gate.future;
+    if (stopFailures[story] case final error?) throw error;
+    sent.add('stop $story $run $tasks $offers');
+    return StoryWorkStatus.from(const {'work': null});
+  }
+
   final previewed = <Map<String, dynamic>>[];
   final digests = <String>[];
   final confirms = <bool>[];
@@ -184,6 +224,7 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
       'revision': data['revision'],
     };
     calls.add(parameters);
+    sent.add('save ${moves.map((move) => move.id).join(' ')}');
     seens.add(seen);
     mockCheckSeen(data, seen, seen.keys);
     digests.add(digest);
@@ -202,7 +243,6 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
       'items': [
         for (final move in moves) {'id': move.id, 'state': 'QUEUED'},
       ],
-      'stopped': <Object>[],
     };
     if (!writes) return SaveQueued.from(answer);
     // This stand-in warns only of what a test sets, so it saves as confirmed: a story that would not fit its issues is
@@ -451,9 +491,6 @@ void main() {
         'item': 'StoryOne',
         'from': 'Ready',
         'to': 'Rejected',
-        'run': null,
-        'tasks': <String>[],
-        'offers': <String>[],
         'issues': [
           {'id': 'IssueOne', 'repository': 'other', 'from': 'Ready', 'to': 'Rejected'},
         ],
@@ -492,41 +529,134 @@ void main() {
     expect(backend.confirms, [true]);
   });
 
-  // Harm: the screen stops tasks beside the save, which stops the run itself, or sends a stop of its own first.
-  test('a confirmed move over running work stops nothing itself and leaves the run\'s tasks to its save', () async {
-    backend.warnings = [
-      {
-        'kind': 'RUNNING_WORK',
-        'item': 'StoryTwo',
-        'from': 'Ready',
-        'to': 'Rejected',
-        'run': 'run-1',
-        'tasks': ['build'],
-        'offers': <String>[],
-        'issues': <Object>[],
-        'skipped': <String>[],
-      },
+  /// A run at work on [story] with [tasks].
+  RunAtWork running(String story, {List<String> tasks = const ['build'], List<String> offers = const []}) =>
+      RunAtWork(story: story, run: 'run-$story', from: 'Ready', to: 'Rejected', tasks: tasks, offers: offers);
+
+  // Harm: a move goes over a story whose tasks work on, or its tasks are stopped, without the person being asked.
+  test('a move over running work is asked about, and on yes each run is stopped before the save', () async {
+    backend.over = [
+      running('StoryTwo', offers: ['o-1']),
+      running('StoryOne', tasks: ['read', 'test']),
     ];
-    backend.reply = (answer) => {
-      ...answer,
-      'stopped': [
-        {
-          'story': 'StoryTwo',
-          'run': 'run-1',
-          'tasks': [
-            {'task': 'build', 'containerId': 'box'},
-          ],
-        },
-      ],
-    };
     final moving = board.move('StoryTwo', 'Rejected');
     await pumpEventQueue();
-    expect(board.question, isNotNull, reason: 'the running work is asked about');
+    expect(board.question?.runs.map((run) => run.story), ['StoryTwo', 'StoryOne']);
+    expect(board.question?.stops, isTrue);
+    expect(backend.sent, isEmpty, reason: 'nothing is stopped or saved before the person said yes');
+
     await board.confirmMove();
     await moving;
-    expect(backend.calls, hasLength(1), reason: 'the save alone went out; a stop of its own would have failed first');
-    expect(backend.confirms, [true], reason: 'the save carries the confirmation that lets it stop the run');
+
+    expect(backend.sent, [
+      'stop StoryTwo run-StoryTwo [build] [o-1]',
+      'stop StoryOne run-StoryOne [read, test] []',
+      'save StoryTwo',
+    ]);
+    expect(backend.confirms, [true]);
+    for (final batch in backend.stopsFor) {
+      expect(
+        (batch!.moves.single.toMap(), batch.seen, batch.digest, batch.confirm).toString(),
+        ({'story': 'StoryTwo', 'to': 'Rejected'}, backend.seens.single, backend.digests.single, true).toString(),
+        reason: 'the stop is made for the very batch saved',
+      );
+    }
     expect(board.moveProblem, isNull);
+  });
+
+  test('a move over running work that is cancelled stops nothing and sends nothing', () async {
+    backend.over = [running('StoryTwo')];
+    final moving = board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    board.cancelMove();
+    await moving;
+    expect(backend.stopsFor, isEmpty);
+    expect(backend.sent, isEmpty);
+    expect(board.pending, isEmpty);
+  });
+
+  // Harm: the planner cannot tell what works on a story, and the move goes out as if nothing did.
+  test('a move whose running work could not be asked is not sent, and can be made again', () async {
+    for (final failure in <Object>[
+      const PlanningRefusal('RecordUnavailable', {}, 'The work record is closed.'),
+      const PlanningRefusal('Http404', {}, 'the planner answered HTTP 404'),
+      const PlanningUnsupported('no plans'),
+    ]) {
+      backend.overFailure = failure;
+      await board.move('StoryTwo', 'Rejected');
+      expect(backend.sent, isEmpty, reason: '$failure');
+      expect(board.pending, isEmpty);
+      expect(board.question, isNull);
+      expect(board.moveProblem, contains('the planner could not tell which tasks work on it. Try again.'));
+    }
+    backend.overFailure = null;
+    await board.move('StoryTwo', 'Rejected');
+    expect(backend.sent, ['save StoryTwo'], reason: 'the person tried again');
+  });
+
+  // Harm: tasks the person was never shown are stopped, or the move goes out beside a run that still works.
+  test('a run that changed since is asked about anew with what works now', () async {
+    backend.over = [running('StoryTwo')];
+    final moving = board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    backend.stopFailures['StoryTwo'] = const PlanningRefusal('RunChanged', {'story': 'StoryTwo'});
+    backend.over = [
+      running('StoryTwo', tasks: ['build', 'read']),
+    ];
+    await board.confirmMove();
+    await pumpEventQueue();
+    expect(backend.sent, isEmpty, reason: 'nothing was stopped and nothing saved');
+    expect(board.question?.again, isTrue);
+    expect(board.question?.runs.single.tasks, ['build', 'read']);
+
+    backend.stopFailures.clear();
+    await board.confirmMove();
+    await moving;
+    expect(backend.sent, ['stop StoryTwo run-StoryTwo [build, read] []', 'save StoryTwo']);
+  });
+
+  // Harm: a run is stopped for a move the planner refuses, or the move is sent after its refusal.
+  test('a move refused at the stop is shown as refused and is never saved', () async {
+    backend.over = [running('StoryTwo')];
+    backend.stopFailures['StoryTwo'] = const PlanningRefusal('MoveNotAllowed', {}, 'Its issues are not closed.');
+    final moving = board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    await board.confirmMove();
+    await moving;
+    expect(backend.sent, isEmpty);
+    expect(board.moveProblem, 'StoryTwo was not moved: Its issues are not closed.');
+    expect(board.pending, isEmpty);
+    expect(board.question, isNull);
+  });
+
+  // Harm: the person takes a run for working whose tasks the refused move had already stopped, or may have.
+  test('a failure after a stop says which tasks were stopped and which may be', () async {
+    backend.over = [running('StoryTwo'), running('StoryOne')];
+    backend.stopFailures['StoryOne'] = const PlanningRefusal('TimedOut', {}, 'No answer within 30 s.');
+    final moving = board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    await board.confirmMove();
+    await moving;
+    expect(backend.sent, ['stop StoryTwo run-StoryTwo [build] []'], reason: 'no save after a stop left open');
+    expect(board.moveProblem, contains('did not say whether it stopped the tasks of StoryOne'));
+    expect(board.moveProblem, contains('The tasks of StoryTwo were stopped.'));
+  });
+
+  // Harm: a second move of the card reaches the planner while its run is being stopped, and the first is saved over it.
+  test('a card whose run is being stopped takes no other move until its move is sent', () async {
+    backend.over = [running('StoryTwo')];
+    backend.stopGate = Completer<void>();
+    final moving = board.move('StoryTwo', 'Rejected');
+    await pumpEventQueue();
+    final confirming = board.confirmMove();
+    await pumpEventQueue();
+    await board.move('StoryTwo', 'Ready');
+    expect(backend.previewed, hasLength(1));
+    expect(board.moveProblem, contains('being stopped'));
+    backend.stopGate!.complete();
+    await confirming;
+    await moving;
+    expect(backend.sent.last, 'save StoryTwo');
   });
 
   // Harm: a saved move's issue states stay stale until a watch arrives.

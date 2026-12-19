@@ -16,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
-import org.fuin.porelo.planner.core.work.MoveSaved;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
@@ -26,8 +25,6 @@ import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
-import org.fuin.porelo.planner.core.work.StoppedRun;
-import org.fuin.porelo.planner.core.work.StoppedTask;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -759,10 +756,8 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(refused).as("a running task works AA1.1 under AA1").isNotNull();
         assertThat(refused.name()).as("the owning run refuses it").isEqualTo("WorkRunning");
         assertThat(refused.parameters())
-                .as("the run's story, its tasks and the issue named")
-                .containsEntry("story", "ST1")
-                .containsEntry("issue", "AA1")
-                .containsKey("tasks");
+                .as("the story and the issue named, never the run's tasks")
+                .containsOnly(Map.entry("story", "ST1"), Map.entry("issue", "AA1"));
         assertThat(saved).as("a refused story never reaches the save").isFalse();
     }
 
@@ -2851,77 +2846,6 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
-    void aMoveOfAnIssueWhoseStageResultIsBeingSavedWaitsForThatSaveAndThenRunsOnce()
-            throws Exception {
-        // Harm: a move through stages written beside a stage result's save of the same issue, so
-        // the result lands between two stages of the move.
-        final Fixture f = new Fixture();
-        final Offered offer = f.order().tasks().getFirst();
-        f.start(offer);
-        final String issue = offer.task().issues().getFirst();
-        final String save = java.util.UUID.randomUUID().toString();
-        final WorkRun.Mark mark =
-                f.record.mark(save, s -> withResult(s, offer.offer(), pendingResult(issue, save)));
-        final java.util.concurrent.atomic.AtomicInteger ran =
-                new java.util.concurrent.atomic.AtomicInteger();
-
-        final CompletableFuture<String> moving =
-                CompletableFuture.supplyAsync(
-                        () ->
-                                f.run.gate()
-                                        .movingIssues(
-                                                board -> Set.of(issue),
-                                                (running, runs) -> {
-                                                    ran.incrementAndGet();
-                                                    return issue;
-                                                }));
-        assertThat(f.record.awaiting.await(5, TimeUnit.SECONDS))
-                .as("the move waits for the result's save")
-                .isTrue();
-        assertThat(ran.get()).as("nothing moved while the save flies").isZero();
-        f.record.outcome(mark, s -> withResult(s, offer.offer(), null));
-
-        assertThat(moving.get(5, TimeUnit.SECONDS)).as("the move's answer").isEqualTo(issue);
-        assertThat(ran.get()).as("moved once, after the save ended").isEqualTo(1);
-    }
-
-    @Test
-    void aMoveOfAnIssueThatJoinedAStoryBeforeTheLockWaitsForASaveOfThatStory() {
-        // Harm: a move named from a board read before the lock misses the story an issue joined
-        // meanwhile, so it is written beside a run's save of that story.
-        final Fixture f = new Fixture();
-        f.order();
-        final Board now = f.store.current;
-        f.store.current = withIssues(now, "ST1", List.of());
-        f.record.onLock = () -> f.store.current = now;
-        final PendingSave pending =
-                new PendingSave(java.util.UUID.randomUUID().toString(), List.of("ST1"));
-        f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
-        final java.util.concurrent.atomic.AtomicBoolean ran =
-                new java.util.concurrent.atomic.AtomicBoolean();
-
-        assertThatThrownBy(
-                        () ->
-                                f.run.gate()
-                                        .movingIssues(
-                                                board -> withStories(board, "AA1"),
-                                                (running, runs) -> {
-                                                    ran.set(true);
-                                                    return "moved";
-                                                }))
-                .as("the move waits for the save of the story the issue joined, then gives up")
-                .isInstanceOf(StoreException.Busy.class);
-        assertThat(ran).as("nothing moved beside the story's save").isFalse();
-    }
-
-    /** The issue and the stories that hold it, as a move of many names them. */
-    private static Set<String> withStories(final Board board, final String issue) {
-        final Set<String> items = new java.util.LinkedHashSet<>(Set.of(issue));
-        items.addAll(StoryRules.holding(board, Set.of(issue)));
-        return items;
-    }
-
-    @Test
     void aCallThatPutsIssuesIntoStoriesIsToldOfAStageResultBeingSaved() {
         // Harm: an issue taken into another story while its result is written, so the result lands
         // in a story its task was not started for.
@@ -2985,31 +2909,6 @@ class WorkRunTest extends WorkRunSupport {
 
         assertThat(ran.get()).as("the batch ran once").isEqualTo(1);
         assertThat(over).as("the running work given to the judging").isTrue();
-    }
-
-    @Test
-    void aMoveStillBesideASaveAfterTheWaitAnswersBusyAndRunsNothing() {
-        // Harm: a move written after the wait ran out, beside the save that still flies,
-        // or one that answers something other than busy and loses the move.
-        final Fixture f = new Fixture();
-        f.start(f.order().tasks().getFirst());
-        final PendingSave pending = pendingMark();
-        f.record.mark(pending.id(), s -> withRun(s, otherStory(f.run.work("ST1"), "ST9", pending)));
-        final java.util.concurrent.atomic.AtomicBoolean ran =
-                new java.util.concurrent.atomic.AtomicBoolean();
-
-        assertThatThrownBy(
-                        () ->
-                                f.run.gate()
-                                        .movingIssues(
-                                                board -> Set.of("AA1"),
-                                                (running, runs) -> {
-                                                    ran.set(true);
-                                                    return "written";
-                                                }))
-                .as("the write after the wait")
-                .isInstanceOf(StoreException.Busy.class);
-        assertThat(ran).as("the write did not run").isFalse();
     }
 
     @Test
@@ -3711,7 +3610,7 @@ class WorkRunTest extends WorkRunSupport {
         f.halted();
 
         moved(
-                f.run,
+                f,
                 List.of(new Moves.Move(false, "AA1", "Review")),
                 () -> f.store.save(f.store.board().revision(), writes("AA1", "Review")));
 
@@ -3729,18 +3628,16 @@ class WorkRunTest extends WorkRunSupport {
         final MovePreview preview = f.run.preview(moves);
         final String answered =
                 f.run.moves(
-                                moves,
-                                preview.basis(),
-                                preview.digest("https://example.org/own.git", null),
-                                false,
-                                "https://example.org/own.git",
-                                null,
-                                (board, held) -> "answered",
-                                runs -> {
-                                    throw new AssertionError(
-                                            "a save reached by a move to the same state");
-                                })
-                        .saved();
+                        moves,
+                        preview.basis(),
+                        preview.digest("https://example.org/own.git", null),
+                        "https://example.org/own.git",
+                        null,
+                        LaidBoard.NONE,
+                        (board, held) -> "answered",
+                        runs -> {
+                            throw new AssertionError("a save reached by a move to the same state");
+                        });
 
         assertThat(answered).as("the move is answered").isEqualTo("answered");
         assertThat(f.record.locks).as("neither preview nor save took the lock").isEqualTo(before);
@@ -3762,9 +3659,9 @@ class WorkRunTest extends WorkRunSupport {
                                         moves,
                                         Basis.none().with("AA1", Version.of("older")),
                                         preview.digest("https://example.org/own.git", null),
-                                        false,
                                         "https://example.org/own.git",
                                         null,
+                                        LaidBoard.NONE,
                                         (board, held) -> {
                                             throw new AssertionError("a move that changes nothing");
                                         },
@@ -3789,41 +3686,15 @@ class WorkRunTest extends WorkRunSupport {
                                         moves,
                                         preview.basis(),
                                         preview.digest("https://example.org/old.git", null),
-                                        false,
                                         "https://example.org/new.git",
                                         null,
+                                        LaidBoard.NONE,
                                         (board, held) -> {
                                             throw new AssertionError("a move that changes nothing");
                                         },
                                         runs -> true));
 
         assertThat(conflictOf(refused)).as("refused").isEqualTo("PreviewChanged");
-    }
-
-    @Test
-    void aMoveThatChangesAStateStillWaitsForTheLock() {
-        // Harm: two saves of one project written at once over each other.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Review"));
-        final int before = f.record.locks;
-
-        final MovePreview preview = f.run.preview(moves);
-        f.run.moves(
-                moves,
-                preview.basis(),
-                preview.digest("https://example.org/own.git", null),
-                false,
-                "https://example.org/own.git",
-                null,
-                (board, held) -> {
-                    throw new AssertionError("a move that changes nothing");
-                },
-                runs -> "saved");
-
-        assertThat(f.record.locks)
-                .as("the save under the lock, the preview without it")
-                .isEqualTo(before + 1);
     }
 
     @Test
@@ -3841,9 +3712,9 @@ class WorkRunTest extends WorkRunSupport {
                                         moves,
                                         preview.basis(),
                                         preview.digest("https://example.org/old.git", null),
-                                        false,
                                         "https://example.org/new.git",
                                         null,
+                                        LaidBoard.NONE,
                                         (board, held) -> {
                                             throw new AssertionError("a move that changes nothing");
                                         },
@@ -3852,140 +3723,6 @@ class WorkRunTest extends WorkRunSupport {
         assertThat(refused).as("refused").isInstanceOf(WorkRefusal.class);
         assertThat(conflictOf(refused)).isEqualTo("PreviewChanged");
         assertThat(saved).as("nothing reaches the store").isFalse();
-    }
-
-    @Test
-    void aSaveWhoseRunningTasksChangedSinceItsPreviewIsRefusedAndWritesNothing() {
-        // Harm: a move confirmed over the work it showed, saved over a task started since.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final List<Offered> tasks = f.order().tasks();
-        final Offered main = role(tasks, "MAIN");
-        final Offered child = role(tasks, "BUILDER");
-        f.start(main);
-        startChild(f, child);
-        final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final Basis revision = Basis.of(f.store.board());
-        final MovePreview preview = f.run.preview(moves);
-        assertThat(preview.warnings().getFirst().tasks()).as("the tasks at work shown").hasSize(2);
-        endMain(f, main);
-        assertThat(Basis.of(f.store.board()))
-                .as("only the running work changed, not the board")
-                .isEqualTo(revision);
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final Throwable refused =
-                catchThrowable(
-                        () ->
-                                f.run.moves(
-                                        moves,
-                                        preview.basis(),
-                                        preview.digest("https://example.org/own.git", null),
-                                        false,
-                                        "https://example.org/own.git",
-                                        null,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
-
-        assertThat(refused).as("refused").isInstanceOf(WorkRefusal.class);
-        assertThat(conflictOf(refused)).isEqualTo("PreviewChanged");
-        assertThat(saved).as("nothing reaches the store").isFalse();
-    }
-
-    @Test
-    void aConfirmedSaveWhoseRunningTasksChangedSinceItsPreviewStopsNothing() {
-        // Harm: the move's stop ends a task the person was never shown, started while the
-        // confirmation stood open.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        final List<Offered> tasks = f.order().tasks();
-        final Offered main = role(tasks, "MAIN");
-        final Offered child = role(tasks, "BUILDER");
-        f.start(main);
-        startChild(f, child);
-        final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final Basis revision = Basis.of(f.store.board());
-        final MovePreview preview = f.run.preview(moves);
-        endMain(f, main);
-        assertThat(Basis.of(f.store.board())).as("the board as shown").isEqualTo(revision);
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final Throwable refused =
-                catchThrowable(
-                        () ->
-                                f.run.moves(
-                                        moves,
-                                        preview.basis(),
-                                        preview.digest("https://example.org/own.git", null),
-                                        true,
-                                        "https://example.org/own.git",
-                                        null,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
-
-        assertThat(refused).as("refused").isInstanceOf(WorkRefusal.class);
-        assertThat(conflictOf(refused)).isEqualTo("PreviewChanged");
-        assertThat(saved).as("nothing reaches the store").isFalse();
-        assertThat(java.util.Objects.requireNonNull(f.run.work("ST1")).stopped())
-                .as("the run goes on")
-                .isFalse();
-        assertThat(f.active("ST1")).as("the task still at work goes on").hasSize(1);
-    }
-
-    @Test
-    void aConfirmedSaveOverRunningWorkStopsItsRunAndNamesTheTasksToEnd() {
-        // Harm: agents left working on a story that moved on, or a stop the window cannot end
-        // because it does not know which tasks it stopped.
-        final Fixture f = new Fixture();
-        final Offered main = role(f.order().tasks(), "MAIN");
-        f.start(main);
-        final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
-        final MovePreview preview = f.run.preview(moves);
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final Throwable unconfirmed =
-                catchThrowable(
-                        () ->
-                                f.run.moves(
-                                        moves,
-                                        preview.basis(),
-                                        preview.digest("https://example.org/own.git", null),
-                                        false,
-                                        "https://example.org/own.git",
-                                        null,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
-        assertThat(conflictOf(unconfirmed)).as("unconfirmed").isEqualTo("WorkRunning");
-        assertThat(java.util.Objects.requireNonNull(f.run.work("ST1")).stopped())
-                .as("an unconfirmed save stops nothing")
-                .isFalse();
-
-        final MoveSaved<Boolean> answer =
-                f.run.moves(
-                        moves,
-                        preview.basis(),
-                        preview.digest("https://example.org/own.git", null),
-                        true,
-                        "https://example.org/own.git",
-                        null,
-                        (board, held) -> {
-                            throw new AssertionError("a move that changes nothing");
-                        },
-                        runs -> saved.getAndSet(true));
-
-        assertThat(saved).as("the move is saved").isTrue();
-        final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
-        assertThat(run.stopped()).as("the run is recorded stopped with the save").isTrue();
-        assertThat(answer.stopped())
-                .as("the run stopped and the task the window must end, with its container")
-                .containsExactly(
-                        new StoppedRun("ST1", run.id(), List.of(new StoppedTask("task", "box"))));
     }
 
     @Test
@@ -4116,40 +3853,6 @@ class WorkRunTest extends WorkRunSupport {
     }
 
     @Test
-    void anIssueMoveInAStoryWhoseRunHasAStartedTaskIsRefusedAsWorkRunning() {
-        // Harm: work moved under a running agent, through an issue its task was not given.
-        final Fixture f = new Fixture();
-        f.start(role(f.order().tasks(), "MAIN"));
-        withSecondIssueAndOtherStory(f);
-        final List<Moves.Move> moves = List.of(new Moves.Move(false, "AA2", "Review"));
-        final MovePreview preview = f.run.preview(moves);
-        assertThat(preview.warnings())
-                .as("the story's running work is shown before the save")
-                .extracting(MovePreview.Warning::kind, MovePreview.Warning::item)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("RUNNING_WORK", "ST1"));
-        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-
-        final Throwable refused =
-                catchThrowable(
-                        () ->
-                                f.run.moves(
-                                        moves,
-                                        preview.basis(),
-                                        preview.digest("https://example.org/own.git", null),
-                                        false,
-                                        "https://example.org/own.git",
-                                        null,
-                                        (board, held) -> {
-                                            throw new AssertionError("a move that changes nothing");
-                                        },
-                                        runs -> saved.getAndSet(true)));
-
-        assertThat(refused).as("refused").isInstanceOf(WorkRefusal.class);
-        assertThat(conflictOf(refused)).as("as running work").isEqualTo("WorkRunning");
-        assertThat(saved).as("nothing reaches the store").isFalse();
-    }
-
-    @Test
     void anAgentsIssueIsMovedIntoAWorkingStateByHandOnceTheRunOfItsStoryStopped() {
         // Harm: a story that once had a run here keeps its issues from being set working for good.
         final Fixture f = new Fixture();
@@ -4164,10 +3867,7 @@ class WorkRunTest extends WorkRunSupport {
         withSecondIssueAndOtherStory(f);
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
 
-        moved(
-                f.run,
-                List.of(new Moves.Move(false, "AA2", "Building")),
-                () -> saved.getAndSet(true));
+        moved(f, List.of(new Moves.Move(false, "AA2", "Building")), () -> saved.getAndSet(true));
 
         assertThat(saved).as("saved once no task of the story's run works").isTrue();
     }
@@ -4215,9 +3915,9 @@ class WorkRunTest extends WorkRunSupport {
                                         moves,
                                         Basis.none().with("AA1", Version.of("another")),
                                         preview.digest("https://example.org/own.git", null),
-                                        false,
                                         "https://example.org/own.git",
                                         null,
+                                        LaidBoard.NONE,
                                         (board, held) -> {
                                             throw new AssertionError("a move that changes nothing");
                                         },

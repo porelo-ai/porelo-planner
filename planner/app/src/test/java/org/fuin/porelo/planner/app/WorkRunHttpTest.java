@@ -53,7 +53,7 @@ class WorkRunHttpTest {
                         Executors.newSingleThreadScheduledExecutor());
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects, changes, projects::queue),
                                 RunOperations.over(projects, changes))
                         .setControllerAdvice(new Problems(projects))
                         .build();
@@ -91,7 +91,7 @@ class WorkRunHttpTest {
                         projects::held);
         mvc =
                 MockMvcBuilders.standaloneSetup(
-                                new BoardController(projects, changes),
+                                new BoardController(projects, changes, projects::queue),
                                 RunOperations.over(projects, changes),
                                 new HeldSavesController(projects, changes, projects::held))
                         .setControllerAdvice(new Problems(projects))
@@ -157,7 +157,7 @@ class WorkRunHttpTest {
 
         final JsonNode held = heldOnTheBoard();
         assertThat(held).as("the end's save is held on the board").hasSize(1);
-        assertThat(held.path(0).path("run").asBoolean()).as("as a run's").isTrue();
+        assertThat(held.path(0).path("byPlanner").asBoolean()).as("as a run's").isTrue();
         assertThat(held.path(0).path("resendable").asBoolean()).as("resendable").isTrue();
         final String save = held.path(0).path("id").asString();
         final int saves = store.saves;
@@ -223,14 +223,9 @@ class WorkRunHttpTest {
                 .as("preparing an offer starts nothing")
                 .isEmpty();
         call("/tasks/build/events", event(offer, "STARTED", ""), 200);
-        final JsonNode refusedMove =
-                call(
-                        "/moves",
-                        Previewed.moves(MOVE_AA1, call("/moves/preview", MOVE_AA1, 200).toString()),
-                        409);
-        assertThat(refusedMove.path("type").asString())
-                .as("active ownership protects window moves")
-                .endsWith(":WorkRunning");
+        assertThat(call("/work/moves", MOVE_AA1, 200).at("/runs/0/story").asString())
+                .as("the window is told of the run before it moves the issue")
+                .isEqualTo("ST1");
         final JsonNode ended = call("/tasks/build/events", event(offer, "ENDED", "Built"), 200);
         assertThat(ended.propertyNames())
                 .as("every event carries work, revision and next tasks")
@@ -294,38 +289,74 @@ class WorkRunHttpTest {
     }
 
     @Test
-    void aConfirmedMoveOverRunningWorkAnswersTheRunItStoppedAndTheTaskToEnd() throws Exception {
-        // Harm: a stop the window cannot end because the save does not say which tasks it stopped.
-        final JsonNode order =
-                call(
-                        "/stories/ST1/work",
-                        "{\"project\":\"project\",\"story\":\"ST1\",\"to\":\"Building\",\"mode\":\"AGENT\",\"seen\":"
-                                + Seens.of(store.board())
-                                + ",\"readingRounds\":1}",
-                        200);
-        final String offer = order.at("/tasks/0/offer").asString();
+    void theWindowAsksWhatAMoveWouldStopAndStopsExactlyThat() throws Exception {
+        // Harm: the person is not asked before tasks are ended, or the stop gives the issue back
+        // and the move they confirmed is then refused.
+        final String offer = offerWork("ST1").at("/tasks/0/offer").asString();
         call("/tasks/build/events", event(offer, "STARTED", ""), 200);
+        final String run = projects.work("project").work("ST1").id();
+        final int saves = store.saves;
+
+        final JsonNode shown = call("/work/moves", MOVE_AA1, 200).at("/runs/0");
+        assertThat(shown.path("story").asString()).isEqualTo("ST1");
+        assertThat(shown.path("run").asString()).isEqualTo(run);
+        assertThat(shown.path("tasks")).isEqualTo(JSON.readTree("[\"build\"]"));
+
         final JsonNode preview = call("/moves/preview", MOVE_AA1, 200);
-        assertThat(preview.at("/warnings/0/kind").asString()).isEqualTo("RUNNING_WORK");
-        final var save = (tools.jackson.databind.node.ObjectNode) JSON.readTree(MOVE_AA1);
-        save.put("digest", preview.path("digest").asString());
-        save.set("seen", Previewed.seen(preview));
-        save.put("confirm", true);
+        final var move = (tools.jackson.databind.node.ObjectNode) JSON.readTree(MOVE_AA1);
+        move.put("digest", preview.path("digest").asString());
+        move.set("seen", Previewed.seen(preview));
+        move.put("requestKey", "00000000-0000-4000-8000-0000000000aa");
+        final var stop = JSON.createObjectNode().put("run", run);
+        stop.set("tasks", shown.path("tasks"));
+        stop.set("offers", shown.path("offers"));
+        stop.set("move", move);
 
-        final JsonNode saved = call("/moves", JSON.writeValueAsString(save), 202);
+        final var other = stop.deepCopy();
+        ((tools.jackson.databind.node.ObjectNode) other.path("move"))
+                .put("digest", Previewed.NO_DIGEST);
+        assertThat(
+                        call("/stories/ST1/work/stop", JSON.writeValueAsString(other), 409)
+                                .path("type")
+                                .asString())
+                .as("a move its save would refuse")
+                .endsWith(":PreviewChanged");
+        assertThat(projects.work("project").work("ST1").stopped()).as("the run goes on").isFalse();
 
-        assertThat(saved.at("/stopped/0/story").asString()).isEqualTo("ST1");
-        assertThat(saved.at("/stopped/0/run").asString())
-                .as("the run the preview named")
-                .isEqualTo(preview.at("/warnings/0/run").asString());
-        assertThat(saved.at("/stopped/0/tasks"))
-                .as("the task the window must end, with its container")
-                .isEqualTo(
-                        JSON.readTree(
-                                "[{\"task\":\"build\",\"containerId\":\"box-" + offer + "\"}]"));
-        assertThat(projects.work("project").work("ST1").stopped())
-                .as("the run is recorded stopped")
-                .isTrue();
+        call("/stories/ST1/work/stop", JSON.writeValueAsString(stop), 200);
+        assertThat(projects.work("project").work("ST1").stopped()).as("stopped").isTrue();
+        assertThat(store.saves).as("the stop saves nothing of the move").isEqualTo(saves);
+
+        call("/moves", Previewed.moves(MOVE_AA1, preview.toString()), 202);
+    }
+
+    @Test
+    void aMoveOfAnIssueATaskWorksOnIsSavedAndAsksThePerson() throws Exception {
+        // Harm: a move refused for the plan's sake, or a task surprised by it with nobody told.
+        final String offer = offerWork("ST1").at("/tasks/0/offer").asString();
+        call("/tasks/build/events", event(offer, "STARTED", ""), 200);
+
+        call(
+                "/moves",
+                Previewed.moves(MOVE_AA1, call("/moves/preview", MOVE_AA1, 200).toString()),
+                202);
+
+        final Run run = projects.work("project").work("ST1");
+        assertThat(run.stopped()).as("the run goes on").isFalse();
+        assertThat(projects.work("project").active("ST1")).as("with its task").hasSize(1);
+        assertThat(run.issues().get("AA1").reason())
+                .as("the person is asked")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+    }
+
+    @Test
+    void aStopThatShowsARunsWorkWithoutNamingTheRunIsRefused() throws Exception {
+        // Harm: a stop checked against nothing ends a run the person never saw.
+        offerWork("ST1");
+
+        assertThat(call("/stories/ST1/work/stop", "{\"tasks\":[]}", 400).path("type").asString())
+                .endsWith(":InvalidSettings");
+        assertThat(projects.work("project").work("ST1").stopped()).isFalse();
     }
 
     @Test

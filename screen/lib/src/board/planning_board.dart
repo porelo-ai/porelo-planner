@@ -116,6 +116,10 @@ class PendingMove {
   /// The requested destination.
   final String to;
 
+  /// Whether the runs at work over it are being stopped, before its save is sent: until then its card takes no other
+  /// move, which would reach the planner first.
+  bool stopping = false;
+
   /// Whether a save of this move went unanswered in time and may still land.
   bool unanswered = false;
 
@@ -173,16 +177,19 @@ class _SaveWait {
   bool reading = false;
 }
 
-/// A move whose preview warned, or one into a closed state whose store keeps a reason: it waits for the person's
-/// Confirm or Cancel, and nothing is saved before.
+/// A move whose preview warned, one over work that would be stopped first, or one into a closed state whose store keeps
+/// a reason: it waits for the person's Confirm or Cancel, and nothing is stopped or saved before.
 class MoveQuestion {
-  /// Takes the move, its preview and the revision the preview was answered for; [asksReason] offers the reason, which
-  /// starts as the one the move carries, so a move asked about again keeps what was typed.
+  /// Takes the move, its preview and the revision the preview was answered for, with the [runs] at work over it and
+  /// the story whose start the planner does not report yet, [starting]; [asksReason] offers the reason, which starts as
+  /// the one the move carries, so a move asked about again keeps what was typed.
   MoveQuestion(
     this.key,
     this.move,
     this.preview,
     this.revision, {
+    this.runs = const [],
+    this.starting,
     this.again = false,
     this.asksReason = false,
     this.corrects,
@@ -206,8 +213,18 @@ class MoveQuestion {
   /// The move as it is saved.
   final BoardMove move;
 
-  /// The preview shown, with the warnings the window added.
+  /// The preview shown.
   final MovePreview preview;
+
+  /// The runs with tasks at work over the move, each stopped before it is saved.
+  final List<RunAtWork> runs;
+
+  /// The story of a start this window handed on that the planner does not report yet, which is stopped first too; null
+  /// for none.
+  final String? starting;
+
+  /// Whether the move stops work, so its confirmation says so.
+  bool get stops => runs.isNotEmpty || starting != null;
 
   /// The revision the save goes against.
   final String revision;
@@ -215,7 +232,7 @@ class MoveQuestion {
   /// Whether planning changed since the person confirmed it, so it is asked anew.
   final bool again;
 
-  /// What the person confirms.
+  /// What the preview warns of.
   List<MoveWarning> get warnings => preview.warnings;
 }
 

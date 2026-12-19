@@ -640,7 +640,6 @@ void main() {
       final answer = await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
       expect(answer.save, 'save-1');
       expect([for (final item in answer.items) (item.id, item.state)], [('S2', 'QUEUED')]);
-      expect(answer.stopped, isEmpty);
       expect(source.queuedSaves, isEmpty);
       expect(source.boards['demo']!['pendingSaves'], isEmpty);
       expect((source.boards['demo']!['stories'] as List).cast<Map<String, dynamic>>()[1]['state'], 'Done');
@@ -654,7 +653,6 @@ void main() {
       'items': [
         {'id': 'I1', 'state': 'QUEUED'},
       ],
-      'stopped': <Object>[],
     });
     expect(answer.save, '11111111-1111-4111-8111-111111111111');
     expect(answer.items.single.id, 'I1');
@@ -663,7 +661,6 @@ void main() {
       'items': [
         {'id': 'I1', 'state': 'UNCHANGED'},
       ],
-      'stopped': <Object>[],
     });
     expect(unchanged.save, isNull);
     expect(unchanged.items.single.state, 'UNCHANGED');

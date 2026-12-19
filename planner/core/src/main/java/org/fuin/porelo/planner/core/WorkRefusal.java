@@ -81,20 +81,30 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses a new story over an issue a started task of a run works, itself or through one of its
-     * sub-issues, naming the run's story, its tasks and the issue named that blocks the story.
+     * Refuses a write of the board beside a run's started task, naming only the story whose work it
+     * is.
      *
      * @param story the run's story
-     * @param tasks the run's started tasks
+     * @return the refusal
+     */
+    public static WorkRefusal workRunning(final String story) {
+        return new WorkRefusal(
+                "WorkRunning", "The story already has active work.", Map.of("story", story));
+    }
+
+    /**
+     * Refuses a new story over an issue a started task of a run works, itself or through one of its
+     * sub-issues, naming the run's story and the issue named that blocks the story.
+     *
+     * @param story the run's story
      * @param issue the issue the new story would take
      * @return the refusal
      */
-    public static WorkRefusal workRunning(
-            final String story, final List<String> tasks, final String issue) {
+    public static WorkRefusal workRunning(final String story, final String issue) {
         return new WorkRefusal(
                 "WorkRunning",
                 "The story already has active work.",
-                Map.of("story", story, "tasks", List.copyOf(tasks), "issue", issue));
+                Map.of("story", story, "issue", issue));
     }
 
     /**

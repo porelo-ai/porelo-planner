@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../shared/client.dart';
 import '../shared/directory_path.dart';
 import '../board/board_models.dart';
+import '../board/board_work.dart';
 import '../board/held_models.dart';
 import '../board/move_models.dart';
 import '../plans/run_models.dart';
@@ -1172,7 +1173,6 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       final listed = moves.map((move) => move.toMap()).toList();
       moveCalls.add({'project': project, 'moves': List.of(listed), 'seen': seen, 'digest': digest, 'confirm': confirm});
       final current = board(project);
-      final left = _left(project, current);
       final chained = <String>{
         for (final save in _queued.values)
           if (save.project == project)
@@ -1180,14 +1180,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         for (final save in _queued.values)
           if (save.project == project) ...save.written,
       };
-      final previewed = _previewOrNull(current, listed);
-      final previewedLeft = _previewOrNull(left, listed);
-      if (previewed?['digest'] != digest && previewedLeft?['digest'] != digest) {
-        throw mockRefusal('PreviewChanged', const {});
-      }
+      final (left, preview) = _previewedAs(project, listed, digest);
       final targets = [
-        for (final target in ((previewedLeft ?? previewed)!['targets'] as List).cast<Map<String, dynamic>>())
-          target['id'] as String,
+        for (final target in (preview['targets'] as List).cast<Map<String, dynamic>>()) target['id'] as String,
       ];
       String? stale;
       try {
@@ -1197,10 +1192,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       }
       if (moveGate case final gate?) await gate.future;
       if (moveHeld case final held?) await held.future;
-      if (refusedStory != null && listed.any((move) => move['story'] == refusedStory)) {
-        throw mockRefusal('org.fuin.porelo.Tasks1.WorkNotAllowed', {'story': refusedStory, 'detail': refusalDetail});
-      }
-      if (moveFailure case final failure?) throw failure;
+      _refuseMoves(listed);
       // A move to the state its item already holds, on the board the earlier saves leave, changes nothing: it is
       // answered UNCHANGED, and a batch of such moves alone queues no save, as the planner answers.
       final standing = board(project);
@@ -1214,7 +1206,6 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           'items': [
             for (final id in unchanged) {'id': id, 'state': 'UNCHANGED'},
           ],
-          'stopped': <Object>[],
         });
       }
       listed.removeWhere((move) => unchanged.contains(move['story'] ?? move['issue']));
@@ -1235,10 +1226,34 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
             {'id': item, 'state': 'QUEUED'},
           for (final item in unchanged) {'id': item, 'state': 'UNCHANGED'},
         ],
-        'stopped': <Object>[],
       });
     },
   );
+
+  /// The board the pending saves of [project] leave, with the preview of [listed] on it, refused as `PreviewChanged`
+  /// where neither it nor the board shown answers [digest] for them.
+  (Map<String, dynamic>, Map<String, dynamic>) _previewedAs(
+    String project,
+    List<Map<String, dynamic>> listed,
+    String digest,
+  ) {
+    final current = board(project);
+    final left = _left(project, current);
+    final previewed = _previewOrNull(current, listed);
+    final previewedLeft = _previewOrNull(left, listed);
+    if (previewed?['digest'] != digest && previewedLeft?['digest'] != digest) {
+      throw mockRefusal('PreviewChanged', const {});
+    }
+    return (left, (previewedLeft ?? previewed)!);
+  }
+
+  /// Refuses [listed] as [refusedStory] or [moveFailure] says.
+  void _refuseMoves(List<Map<String, dynamic>> listed) {
+    if (refusedStory != null && listed.any((move) => move['story'] == refusedStory)) {
+      throw mockRefusal('org.fuin.porelo.Tasks1.WorkNotAllowed', {'story': refusedStory, 'detail': refusalDetail});
+    }
+    if (moveFailure case final failure?) throw failure;
+  }
 
   /// The state the story or issue [id] holds on [board], or null where the board holds no such item.
   static String? _stateOf(Map<String, dynamic> board, String id) {
@@ -1333,7 +1348,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           'tries': [
             {'at': DateTime.now().toUtc().toIso8601String(), 'result': 'HELD', 'reason': reason},
           ],
-          'run': false,
+          'byPlanner': false,
           'earlier': false,
           'resendable': true,
           'commands': [
@@ -2021,8 +2036,53 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       StoryWorkStatus.from(work.call('GetStoryWork', {'project': project, 'story': story}));
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run}) async =>
-      StoryWorkStatus.from(work.call('StopStoryWork', {'project': project, 'story': story, 'run': ?run}));
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async {
+    final listed = moves.map((move) => move.toMap()).toList();
+    // Refused as the preview refuses the batch, and read on the same board.
+    final preview = previewPlanningMove(_left(project, board(project)), {'moves': listed});
+    final answer = work.call('MovesOverWork', {
+      'project': project,
+      'moves': listed,
+      'carried': [for (final issue in (preview['issues'] as List).cast<Map<String, dynamic>>()) issue['id']],
+    });
+    return [for (final run in (answer['runs'] as List).cast<Map<String, dynamic>>()) RunAtWork.from(run)];
+  }
+
+  /// Judges [move] first, as the save of it would be judged, then refuses as `RunChanged` a run that is another than
+  /// [run] or has other [tasks] or [offers] by now; only then it stops the run and has each task at work ended by
+  /// [endTask].
+  @override
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  }) async {
+    if (move != null) {
+      final listed = move.moves.map((each) => each.toMap()).toList();
+      final (left, _) = _previewedAs(project, listed, move.digest);
+      _refuseMoves(listed);
+      applyPlanningMove(left, {'moves': listed, 'confirm': move.confirm});
+    }
+    final answer = work.call('StopStoryWork', {
+      'project': project,
+      'story': story,
+      'run': ?run,
+      'tasks': ?tasks,
+      'offers': ?offers,
+      if (move != null) 'moves': true,
+    });
+    for (final task in (answer['ends'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+      endTask(project, story, task['task'] as String, task['containerId'] as String? ?? '');
+    }
+    return StoryWorkStatus.from({'work': answer['work']});
+  }
+
+  /// Ends [task] of a stopped run in its [container], as the planner ends it through Porelo; does nothing here. A
+  /// stand-in with machines of its own overrides it.
+  void endTask(String project, String story, String task, String container) {}
 
   /// Takes an event of a task as the planner's follow of it would, so a test drives a run through its tasks.
   Future<TaskEventResolution> taskEvent(

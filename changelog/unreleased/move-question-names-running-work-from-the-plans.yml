@@ -1,0 +1,2 @@
+title: A move over running work asks the planner's plans which agent tasks it stops, stops exactly those before it is saved, and is not sent while the planner cannot say what runs.
+type: changed

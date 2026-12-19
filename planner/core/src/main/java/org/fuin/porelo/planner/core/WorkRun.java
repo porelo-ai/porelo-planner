@@ -9,7 +9,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Ended;
-import org.fuin.porelo.planner.core.work.MoveSaved;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
@@ -31,10 +30,10 @@ import org.jspecify.annotations.Nullable;
 public final class WorkRun implements RefusedEventResave {
 
     private final RunParts parts;
-    private final WorkRecordGate gate;
     private final ItemSaves itemSaves;
     private final IdeaReports ideas;
     private final MoveSaves moveSaves;
+    private final MoveReactions reactions;
     private final StageResults results;
     private final ReadingChoices choices;
     private final GiveBacks giveBacks;
@@ -156,7 +155,10 @@ public final class WorkRun implements RefusedEventResave {
                 plan == null
                         ? null
                         : new PlanRecording(given, plan, clock, store::board, queue::ended);
-        final Record record = recording == null ? given : recording;
+        this.reactions =
+                new MoveReactions(
+                        recording == null ? given : recording, queue::ended, store::board, told);
+        final Record record = reactions;
         this.recording = recording;
         if (recording != null) {
             features.reads(recording::plansNow);
@@ -182,16 +184,9 @@ public final class WorkRun implements RefusedEventResave {
                         p -> new ReportIntake(p, store, record, clock, waiting),
                         p -> new ReadingPlaces(p, store, rules, record, told),
                         p -> new RunSaves(p, store, rules, record, told, queue));
-        this.moveSaves = new MoveSaves(store, record, parts.saves);
+        this.moveSaves = new MoveSaves(store, record::latest);
         this.results = new StageResults(store, record, told, parts.saves);
         this.choices = new ReadingChoices(store, rules, record, parts.saves);
-        this.gate =
-                new WorkRecordGate(
-                        parts.saves,
-                        moveSaves,
-                        store,
-                        new WorkRecordGate.Plain(record),
-                        queue.turns());
         this.itemSaves = new ItemSaves(new StandingRuns(parts.saves, record), store, queue);
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
@@ -201,7 +196,7 @@ public final class WorkRun implements RefusedEventResave {
                         rules,
                         record,
                         queue,
-                        record instanceof PlanRecording kept ? kept::host : null,
+                        recording == null ? null : recording::host,
                         parts.saves::tell);
         this.releases =
                 new PlanReleases(
@@ -270,12 +265,16 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * The gate through which a move of issues is serialized with the runs' saves.
+     * Answers each run with tasks at work over what a batch of moves touches, for the question a
+     * person is asked before the moves; writes nothing and takes no lock.
      *
-     * @return the gate
+     * @param moves the moves, in the order sent
+     * @param laid lays the saves still to be written on a board the store holds
+     * @return the runs, each once
+     * @throws Moves.Refused when the save would refuse the batch itself
      */
-    public WorkRecordGate gate() {
-        return gate;
+    public List<RunOverMoves> over(final List<Moves.Move> moves, final LaidBoard laid) {
+        return parts.saves.over(moves, laid);
     }
 
     /**
@@ -309,13 +308,23 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Has every plan of the project read the saves that ended while it was not open, before a save
-     * is made anew.
+     * Reads the saves that ended before the project was opened, first of all: the runs answer the
+     * moves among them and the plans note them. A save made from here on is numbered above what is
+     * read.
      */
-    public void plansOpened() {
+    public void opened() {
+        reactions.opened();
         if (recording != null) {
             recording.opened();
         }
+    }
+
+    /**
+     * Has the runs answer the moves of the saves that ended since the last look; called after a
+     * save, and never waits for the work record's lock.
+     */
+    public void savesEnded() {
+        reactions.ended();
     }
 
     /**
@@ -1102,6 +1111,25 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Stops the run a person was shown, as {@link #stop(String, String)} does, and only while it
+     * has no task at work and no offer beside those shown.
+     *
+     * @param story the story
+     * @param shown what the person was shown of the run
+     * @param judged judges, right before the stop, the moves the run is stopped for and answers the
+     *     issues they move; what it throws refuses the stop. Those issues stay where they stand
+     *     instead of being given back
+     * @return the run, or null when none is recorded
+     * @throws WorkRefusal {@code RunChanged} when the run is another one or has more at work
+     */
+    public @Nullable Run stop(
+            final String story,
+            final ShownRun shown,
+            final java.util.function.Supplier<Set<String>> judged) {
+        return parts.saves.stop(story, shown, judged);
+    }
+
+    /**
      * Records one reading choice before its offers can leave the record lock.
      *
      * @param story the story
@@ -1201,8 +1229,7 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Answers what a batch of moves would do, read with the work last written and without waiting
-     * for a save in flight, writing nothing; the confirmed save judges it again under the lock.
+     * Answers what a batch of moves would do, writing nothing; the confirmed save judges it again.
      *
      * @param moves the moves, in the order sent
      * @return the preview, its targets with the versions the board holds
@@ -1226,73 +1253,63 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Serializes a window move with report ownership checks and the store save itself, and saves
-     * only the batch whose preview the person confirmed: computed again under the writer lock,
-     * before anything is stopped or written, its digest must be the one sent. A confirmed save
-     * stops each run with tasks at work over what moves, which the preview named and the digest
-     * covers, and records the stop with the save; an unconfirmed one is refused while such a run
-     * stands. Before the digest, the targets the preview finds now are checked against the versions
-     * the person saw.
+     * Saves only the batch whose preview the person confirmed: computed again, its digest must be
+     * the one sent, and the targets it finds now are first checked against the versions the person
+     * saw. It is a save as any other, beside the runs: none is stopped, and none refuses it.
      *
      * @param moves the moves, in the order sent
      * @param basis the versions the person saw, the preview's targets among them
      * @param digest the preview's digest the window sends back
-     * @param confirm whether the person confirmed the preview's warnings
-     * @param repository the project's own repository, which the digest covers
-     * @param branch its branch, or null
-     * @param unchanged the answer to a batch that changes nothing, given the board it was judged on
-     *     and the runs last written; it never reaches the store, since it runs outside the lock
-     * @param save the save, given the runs the record holds under the lock
-     * @param <T> what the save answers
-     * @return what the save answered and the runs it stopped
-     * @throws StoreException.BasisIncomplete for a target the basis names no version for
-     * @throws StoreException.Changed for a target changed since the person saw it
-     * @throws WorkRefusal {@code PreviewChanged} when the preview answers another digest now, or
-     *     {@code WorkRunning} while a running work owns what moves and the save is not confirmed
-     */
-    public <T> MoveSaved<T> moves(
-            final List<Moves.Move> moves,
-            final Basis basis,
-            final String digest,
-            final boolean confirm,
-            final String repository,
-            final @Nullable String branch,
-            final BiFunction<Board, Moves.Runs, T> unchanged,
-            final Function<Moves.Runs, T> save) {
-        return moveSaves.moves(
-                moves, basis, digest, confirm, repository, branch, LaidBoard.NONE, unchanged, save);
-    }
-
-    /**
-     * Saves a window's moves as {@link #moves(List, Basis, String, boolean, String, String,
-     * BiFunction, Function)} does, judged on the board the store holds with what is still to be
-     * written laid on it: the preview, the digest and the stopped runs are those of that board, and
-     * an issue whose state the save takes from it is settled as moved.
-     *
-     * @param moves the moves, in the order sent
-     * @param basis the versions the person saw
-     * @param digest the preview's digest the window sends back
-     * @param confirm whether the person confirmed the preview's warnings
      * @param repository the project's own repository, which the digest covers
      * @param branch its branch, or null
      * @param laid lays the saves still to be written on a board the store holds
-     * @param unchanged the answer to a batch that changes nothing
-     * @param save the save, given the runs the record holds under the lock
+     * @param unchanged the answer to a batch that changes nothing, given the board it was judged on
+     *     and the runs last written; it never reaches the store
+     * @param save the save, given the runs last written
      * @param <T> what the save answers
-     * @return what the save answered and the runs it stopped
+     * @return what the save answered
+     * @throws StoreException.BasisIncomplete for a target the basis names no version for
+     * @throws StoreException.Changed for a target changed since the person saw it
+     * @throws WorkRefusal {@code PreviewChanged} when the preview answers another digest now
      */
-    public <T> MoveSaved<T> moves(
+    public <T> T moves(
             final List<Moves.Move> moves,
             final Basis basis,
             final String digest,
-            final boolean confirm,
             final String repository,
             final @Nullable String branch,
             final LaidBoard laid,
             final BiFunction<Board, Moves.Runs, T> unchanged,
             final Function<Moves.Runs, T> save) {
-        return moveSaves.moves(
-                moves, basis, digest, confirm, repository, branch, laid, unchanged, save);
+        return moveSaves.moves(moves, basis, digest, repository, branch, laid, unchanged, save);
+    }
+
+    /**
+     * Judges a confirmed batch of moves as {@link #moves} does before its save, writing nothing,
+     * for a stop made for it.
+     *
+     * @param moves the moves, in the order sent
+     * @param basis the versions the person saw
+     * @param digest the preview's digest
+     * @param repository the project's own repository
+     * @param branch its branch, or null
+     * @param laid lays the saves still to be written on a board the store holds
+     * @return the issues the batch moves
+     */
+    public Set<String> judged(
+            final List<Moves.Move> moves,
+            final Basis basis,
+            final String digest,
+            final String repository,
+            final @Nullable String branch,
+            final LaidBoard laid) {
+        return moveSaves
+                .judge(moves, basis, digest, repository, branch, laid)
+                .preview()
+                .issues()
+                .stream()
+                .map(MovePreview.MovedIssue::id)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
     }
 
     /**

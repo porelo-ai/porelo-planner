@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -18,6 +19,7 @@ import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReportTaking;
+import org.fuin.porelo.planner.core.ShownRun;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
@@ -56,6 +58,9 @@ class WorkServiceTest {
     private WorkService service;
     private final CountDownLatch releasePolls = new CountDownLatch(1);
     private final AtomicInteger reports = new AtomicInteger();
+
+    /** A stop that says nothing of the run it stops. */
+    private static final ShownRun NOT_SHOWN = new ShownRun(null, null, null);
 
     @BeforeEach
     void serve() {
@@ -364,13 +369,18 @@ class WorkServiceTest {
                                         service.stopStoryWork(
                                                 "project",
                                                 "ST1",
-                                                java.util.UUID.randomUUID().toString()));
+                                                new ShownRun(
+                                                        java.util.UUID.randomUUID().toString(),
+                                                        null,
+                                                        null),
+                                                given -> Set.of()));
         assertThat(refusal.name()).as("the window saw another run").isEqualTo("RunChanged");
         assertThat(projects.work("project").snapshot().runs().get("ST1").stopped())
                 .as("a stale stop changed nothing")
                 .isFalse();
         try (var window = changes.subscribe("project")) {
-            service.stopStoryWork("project", "ST1", run.id());
+            service.stopStoryWork(
+                    "project", "ST1", new ShownRun(run.id(), null, null), given -> Set.of());
             assertThat(announced(window).work().runs().get("ST1").stopped())
                     .as("the stop reaches other windows even at the same board revision")
                     .isTrue();
@@ -399,7 +409,7 @@ class WorkServiceTest {
                         new TaskHelds(),
                         new org.fuin.porelo.planner.core.RunStops(lookup, stops));
 
-        stopping.stopStoryWork("project", "ST1", null);
+        stopping.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         assertThat(lookup.script().calls())
                 .as("the task is found by its offer's key")
@@ -424,7 +434,7 @@ class WorkServiceTest {
         stops.script().then(new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.Stopped());
         final String began = projects.work("project").snapshot().runs().get("ST1").since();
 
-        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+        stopping(lookup, stops).stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         assertThat(lookup.manyCalls())
                 .as("one lookup of the offer's key, from the run's start less the skew")
@@ -452,8 +462,8 @@ class WorkServiceTest {
                         org.fuin.porelo.planner.core.RunStops.unavailable(),
                         stocks);
 
-        stopping.stopStoryWork("project", "ST1", null);
-        stopping.stopStoryWork("project", "ST1", null);
+        stopping.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
+        stopping.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
         assertThat(stocks.ends().calls())
                 .as("a stop never waits for Porelo: the starter's pass makes the call")
                 .isEmpty();
@@ -494,7 +504,7 @@ class WorkServiceTest {
                         new TaskHelds(),
                         new org.fuin.porelo.planner.core.RunStops(lookup, stops));
 
-        final var reply = stopping.stopStoryWork("project", "ST1", null);
+        final var reply = stopping.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         final var issue = reply.work().issues().getFirst();
         assertThat(String.valueOf(issue.reason())).as("the person is asked").isEqualTo("STOP_HELD");
@@ -948,7 +958,7 @@ class WorkServiceTest {
         final TaskFollower follower = followerOver(through, (project, since) -> List.of());
         through.owingStops(follower::changed);
 
-        through.stopStoryWork("project", "ST1", null);
+        through.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         final Offer said =
                 projects.work("project").snapshot().runs().get("ST1").offers().getFirst();
@@ -972,7 +982,7 @@ class WorkServiceTest {
         lookup.script().then(LISTED);
         stops.script().then(new org.fuin.porelo.planner.core.porelo.TaskStops.Outcome.Stopped());
 
-        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+        stopping(lookup, stops).stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         assertThat(
                         projects.work("project")
@@ -997,7 +1007,7 @@ class WorkServiceTest {
         final var lookup = new org.fuin.porelo.planner.core.porelo.FakeTaskLookup();
         final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
 
-        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+        stopping(lookup, stops).stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         assertThat(statusOf(offer)).as("ended by the planner's own report").isEqualTo("STOPPED");
     }
@@ -1011,7 +1021,7 @@ class WorkServiceTest {
         final var stops = new org.fuin.porelo.planner.core.porelo.FakeTaskStops();
         lookup.script().then(LISTED);
 
-        stopping(lookup, stops).stopStoryWork("project", "ST1", null);
+        stopping(lookup, stops).stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of());
 
         assertThat(stops.script().calls()).as("nothing was stopped").isEmpty();
         assertThat(
@@ -1163,7 +1173,7 @@ class WorkServiceTest {
                                         start(Basis.of(store.board())),
                                         WorkService.FindingsWrite.NONE),
                         () -> service.taskEvent("project", "build", started(offer)),
-                        () -> service.stopStoryWork("project", "ST1", null),
+                        () -> service.stopStoryWork("project", "ST1", NOT_SHOWN, given -> Set.of()),
                         () -> service.discussIdea("project", "Keep the data.", false, null, null),
                         () ->
                                 service.chooseReading(
@@ -1391,7 +1401,11 @@ class WorkServiceTest {
                                         started(java.util.UUID.randomUUID().toString())),
                         () ->
                                 service.stopStoryWork(
-                                        "project", "ST1", java.util.UUID.randomUUID().toString()),
+                                        "project",
+                                        "ST1",
+                                        new ShownRun(
+                                                java.util.UUID.randomUUID().toString(), null, null),
+                                        given -> Set.of()),
                         () ->
                                 service.chooseReading(
                                         "project", "AA1", choice(1, Basis.of(store.board()))));

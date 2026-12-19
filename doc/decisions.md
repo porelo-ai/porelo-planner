@@ -205,8 +205,17 @@ Start or a move of it allows, and what holds for it are always computed from its
 of its own for an open story. An open story moves only through a Start, which moves its issues, or by hand to close
 it or to reopen it once closed. A story is set Finished only once every issue of it stands in Review, Finished or Rejected, so a story is never
 closed over open work; that move takes its issues that stand where the work rules' last work leads, and only those,
-to Finished with it, and only a person sets it. A story moved to an open state takes no issue along. An issue move in a story
-whose run has started is refused as `WorkRunning` unless the person confirms stopping that run.
+to Finished with it, and only a person sets it. A story moved to an open state takes no issue along.
+
+## A move is the tracker's, stopping a run is the plan's
+
+A move of a story or an issue is an ordinary save: it takes no lock of the work record and names no plan, run or task.
+The plan reacts once the move has ended: it clears what the run asked about the issue, lifts a halt, drops a refused
+start, lets go of what the run had taken, and asks the person when a task still works on the issue. The work record
+keeps the number of the last ended save it read, in the same write as the reaction, so a move that ended right before
+the planner stopped is answered once after the start. The window asks the plan which runs a move touches, shows the
+person their tasks once, and stops the run through the plan before it sends the move; the stop judges the move again,
+so a run is not ended for a move that would be refused.
 
 ## The planner is built for Linux alone
 

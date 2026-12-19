@@ -71,7 +71,7 @@ final class WritePaths {
                 path(
                         "saveMoves",
                         "saveMoves",
-                        "MoveSaves.moves",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             frees(n).forEach(
@@ -91,7 +91,7 @@ final class WritePaths {
                 path(
                         "saveMoves, as many closed beside them",
                         "saveMoves",
-                        "MoveSaves.moves",
+                        "",
                         (rig, n) -> {
                             final ObjectNode body = WritePathRig.JSON.createObjectNode();
                             for (int at = 0; at < n; at++) {
@@ -115,7 +115,7 @@ final class WritePaths {
                 path(
                         "saveMoves, queued behind another of the same window",
                         "saveMoves",
-                        "MoveSaves.moves",
+                        "",
                         (rig, n) -> {
                             final List<String> ids = frees(n);
                             final String first = moves(ids);
@@ -156,7 +156,7 @@ final class WritePaths {
                 path(
                         "moveIssues",
                         "moveIssues",
-                        "WorkRecordGate.afterFlight",
+                        "",
                         (rig, n) -> {
                             final String body = moves(frees(n));
                             return () -> rig.ended(rig.call("POST", "/states", List.of(), body));
@@ -165,7 +165,7 @@ final class WritePaths {
                 path(
                         "moveIssues, one the store cannot hold",
                         "moveIssues",
-                        "WorkRecordGate.afterFlight",
+                        "",
                         (rig, n) -> {
                             final List<String> asked = frees(n);
                             // The first: the store writes each alone after a refusal before
@@ -874,6 +874,15 @@ final class WritePaths {
                         (rig, n) -> {
                             final String body = moves(frees(n));
                             return () -> rig.call("POST", "/moves/preview", List.of(), body);
+                        }));
+        all.add(
+                path(
+                        "movesOverWork",
+                        "movesOverWork",
+                        "",
+                        (rig, n) -> {
+                            final String body = moves(frees(n));
+                            return () -> rig.call("POST", "/work/moves", List.of(), body);
                         }));
         all.add(
                 each(

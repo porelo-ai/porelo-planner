@@ -189,8 +189,10 @@ class ApiMatchesDescriptionTest {
                     Map.entry("MoveQueued", org.fuin.porelo.planner.app.answers.MoveQueued.class),
                     Map.entry("SaveState", org.fuin.porelo.planner.app.answers.SaveState.class),
                     Map.entry("PendingSave", org.fuin.porelo.planner.app.answers.PendingSave.class),
-                    Map.entry("StoppedRun", org.fuin.porelo.planner.app.answers.StoppedRun.class),
-                    Map.entry("StoppedTask", org.fuin.porelo.planner.app.answers.StoppedTask.class),
+                    Map.entry(
+                            "MovesOverWork",
+                            org.fuin.porelo.planner.app.answers.MovesOverWork.class),
+                    Map.entry("RunAtWork", org.fuin.porelo.planner.app.answers.RunAtWork.class),
                     Map.entry("MovePreview", org.fuin.porelo.planner.app.answers.MovePreview.class),
                     Map.entry("Target", org.fuin.porelo.planner.app.answers.Target.class),
                     Map.entry("MovedIssue", org.fuin.porelo.planner.app.answers.MovedIssue.class),
@@ -1176,14 +1178,14 @@ class ApiMatchesDescriptionTest {
         assertThat(
                         description
                                 .at(
-                                        "/components/schemas/TrackerProblemParameters/properties/tasks/type")
+                                        "/components/schemas/PlanProblemParameters/allOf/1/properties/tasks/type")
                                 .asText())
                 .as("running task names are an array rather than a string")
                 .isEqualTo("array");
         assertThat(
                         description
                                 .at(
-                                        "/components/schemas/TrackerProblemParameters/properties/tasks/items/type")
+                                        "/components/schemas/PlanProblemParameters/allOf/1/properties/tasks/items/type")
                                 .asText())
                 .as("each running task has a string name")
                 .isEqualTo("string");
@@ -1299,6 +1301,14 @@ class ApiMatchesDescriptionTest {
             assertThat(field.at("/allOf/0/$ref").asText())
                     .as("%s refers to the role's schema", name)
                     .isEqualTo("#/components/schemas/TaskRole");
+            return;
+        }
+        if (raw == BoardController.MovesBody.class) {
+            // A batch of moves beside a stop is described where it stands, so its schema is named
+            // within.
+            assertThat(field.at("/allOf/0/$ref").asText())
+                    .as("%s refers to the batch's schema", name)
+                    .isEqualTo("#/components/schemas/Moves");
             return;
         }
         if (raw.isRecord()) {

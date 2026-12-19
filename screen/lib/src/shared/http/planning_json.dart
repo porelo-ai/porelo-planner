@@ -39,21 +39,6 @@ abstract final class PlanningJson {
     for (final entry in seen.entries) checked('item', entry.key, itemId): checked('version', entry.value, versionId),
   };
 
-  static bool stoppedReadable(Object? stopped) {
-    bool text(Object? value) => value is String && value.trim().isNotEmpty;
-    return stopped is List &&
-        stopped.every(
-          (run) =>
-              run is Map<String, dynamic> &&
-              text(run['story']) &&
-              text(run['run']) &&
-              run['tasks'] is List &&
-              (run['tasks'] as List).every(
-                (task) => task is Map<String, dynamic> && text(task['task']) && text(task['containerId']),
-              ),
-        );
-  }
-
   /// [label] as a refusal may name it: a label name the tracker could hold, or empty.
   static String labelShown(String label) => _labelName.hasMatch(label) ? label : '';
 

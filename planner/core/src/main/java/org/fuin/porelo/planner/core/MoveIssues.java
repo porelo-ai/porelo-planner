@@ -136,12 +136,12 @@ public final class MoveIssues {
     /**
      * Judges the moves: the whole batch is checked, and a move named by a refusal is dropped and
      * the rest checked again, until the rest stand; a refusal naming no move of the batch refuses
-     * all that are left. A move over running work is refused, since no person confirms it here.
+     * all that are left. A task at work on an issue refuses no move of it: its run asks the person
+     * once the move is written.
      *
      * @param board the board the moves are judged on
      * @param asks the moves, in the order sent
      * @param keepsReasons whether the store keeps a reason with a closed issue
-     * @param running answers the runs with tasks at work over what a move touches
      * @param runs answers the runs of this planner over an issue an agent works
      * @return what each move came to and what saving the rest writes
      */
@@ -149,7 +149,6 @@ public final class MoveIssues {
             final Board board,
             final List<Ask> asks,
             final boolean keepsReasons,
-            final MovePreview.Running running,
             final Moves.Runs runs) {
         final @Nullable RuntimeException[] refusals = new RuntimeException[asks.size()];
         final Set<String> once = new HashSet<>();
@@ -215,11 +214,9 @@ public final class MoveIssues {
                 refusals[at] = refused;
                 continue;
             }
-            if (!runningOver(judgedOn, live, moves, refusals, running)) {
-                break;
-            }
+            break;
         }
-        return answer(board, asks, refusals, moves, planned, running, runs);
+        return answer(board, asks, refusals, moves, planned, runs);
     }
 
     private static Judged answer(
@@ -228,7 +225,6 @@ public final class MoveIssues {
             final @Nullable RuntimeException[] refusals,
             final List<Moves.Move> moves,
             final Moves.Planned planned,
-            final MovePreview.Running running,
             final Moves.Runs runs) {
         final List<Item> items = new ArrayList<>();
         for (int i = 0; i < asks.size(); i++) {
@@ -247,30 +243,8 @@ public final class MoveIssues {
                 items.add(new Item(ask.issue(), Outcome.UNCHANGED, state, null));
             }
         }
-        final MovePreview preview =
-                planned.none() ? null : Moves.preview(board, moves, running, runs);
+        final MovePreview preview = planned.none() ? null : Moves.preview(board, moves, runs);
         return new Judged(items, moves, planned, preview);
-    }
-
-    /** Refuses each live move a run with tasks at work owns, and answers whether any was. */
-    private static boolean runningOver(
-            final Board board,
-            final List<Integer> live,
-            final List<Moves.Move> moves,
-            final @Nullable RuntimeException[] refusals,
-            final MovePreview.Running running) {
-        boolean refused = false;
-        for (int at = 0; at < live.size(); at++) {
-            final List<Moves.Move> one = List.of(moves.get(at));
-            final List<MovePreview.Owned> owned =
-                    running.over(Moves.touched(board, one), Moves.stories(board, one));
-            if (!owned.isEmpty()) {
-                refusals[live.get(at)] =
-                        WorkRefusal.workRunning(owned.getFirst().story(), owned.getFirst().tasks());
-                refused = true;
-            }
-        }
-        return refused;
     }
 
     /**

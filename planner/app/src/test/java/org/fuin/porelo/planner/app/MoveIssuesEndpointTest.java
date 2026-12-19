@@ -277,6 +277,9 @@ class MoveIssuesEndpointTest {
     void close() {
         changes.close();
         if (records != null) {
+            // Its worker ends first, as at the planner's stop, so it writes no file after the
+            // close.
+            changes.projects().forgetAll();
             records.close();
         }
     }

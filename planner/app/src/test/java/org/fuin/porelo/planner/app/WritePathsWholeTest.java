@@ -58,10 +58,9 @@ class WritePathsWholeTest {
                 && !lock(access.getOrigin().getOwner());
     }
 
-    /** Whether a class is the record, or the gate's own way to its lock. */
+    /** Whether a class is the record. */
     private static boolean lock(final com.tngtech.archunit.core.domain.JavaClass type) {
-        return type.isAssignableTo(WorkRun.Record.class)
-                || type.isAssignableTo("org.fuin.porelo.planner.core.WorkRecordGate$Locks");
+        return type.isAssignableTo(WorkRun.Record.class);
     }
 
     private static String user(final JavaCodeUnit origin) {
@@ -98,7 +97,7 @@ class WritePathsWholeTest {
         final Set<String> users = lockUsers();
 
         // The one in a generic call, which a search of the text misses.
-        assertThat(users).as("the users read").contains("MoveSaves.moves", "StageResults.result");
+        assertThat(users).as("the users read").contains("StandingRuns.drop", "StageResults.result");
         assertThat(covered(WritePaths.Entry::lockUsers))
                 .as("the users of the lock with an entry; a new one gets its entry and its counts")
                 .containsExactlyElementsOf(users);

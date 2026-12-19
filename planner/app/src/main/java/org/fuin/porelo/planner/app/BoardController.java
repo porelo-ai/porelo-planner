@@ -115,7 +115,7 @@ public class BoardController {
      * @param seen the versions the person saw, by item id: the preview's targets
      * @param moves the moves, in order
      * @param digest the digest of the batch's preview
-     * @param confirm whether a story may stand where its issues do not fit
+     * @param confirm whether the person confirmed the preview's warnings
      */
     public record MovesBody(
             @Nullable Map<String, String> seen,
@@ -195,22 +195,30 @@ public class BoardController {
      *
      * @param project the project's name
      * @param body the batch
-     * @return the save queued, the issues it moves and the runs it stopped, as accepted
+     * @return the save queued, and the issues it moves, as accepted
      */
     @PostMapping("/projects/{project}/moves")
     public ResponseEntity<org.fuin.porelo.planner.app.answers.SaveQueued> saveMoves(
             @PathVariable("project") final String project, @RequestBody final MovesBody body) {
         final String name = name(project);
-        final List<Moves.Move> moves = moves(name, body.moves());
-        final Basis basis = seen("", body.seen());
+        final MoveService.Batch batch = batch(name, body);
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(
                         boardService.saveMoves(
                                 name,
-                                moves,
-                                basis,
-                                body.digest(),
-                                Boolean.TRUE.equals(body.confirm())));
+                                batch.moves(),
+                                batch.seen(),
+                                batch.digest(),
+                                batch.confirm()));
+    }
+
+    /** Checks a batch of moves as the window sends it to save. */
+    static MoveService.Batch batch(final String name, final MovesBody body) {
+        return new MoveService.Batch(
+                moves(name, body.moves()),
+                seen("", body.seen()),
+                body.digest(),
+                Boolean.TRUE.equals(body.confirm()));
     }
 
     /**
@@ -472,7 +480,7 @@ public class BoardController {
         return boardService.setPriority(name, checked, body);
     }
 
-    private static List<Moves.Move> moves(
+    static List<Moves.Move> moves(
             final String project, final @Nullable List<@Nullable MoveBody> given) {
         if (given == null || given.size() > MOST_MOVES) {
             throw notAllowed("", "", "Moves must be a list of at most " + MOST_MOVES + ".");

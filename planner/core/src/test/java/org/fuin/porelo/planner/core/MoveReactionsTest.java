@@ -1,0 +1,465 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.Run;
+import org.junit.jupiter.api.Test;
+
+/**
+ * What a run does about a move someone else made, read from the saves that ended, so it is done
+ * once also when the planner stops right after the save.
+ */
+class MoveReactionsTest extends WorkRunSupport {
+
+    @Test
+    void aMoveOfAHaltedStorysIssueLiftsItsHaltAlsoWhenThePlannerStopsRightAfterTheSave() {
+        // Harm: the planner stops between the save and what the run does about it, and the story
+        // stays halted for good though the person or an agent answered its refused save.
+        final Fixture f = new Fixture();
+        f.halted();
+
+        // The planner stops here: nobody looks at the save that ended.
+        written(f, "AA1", "Review");
+        final WorkRun restarted = restarted(f);
+
+        final Run run = Objects.requireNonNull(restarted.work("ST1"));
+        assertThat(run.halted()).as("the halt after the start").isFalse();
+        assertThat(run.issues().get("AA1").needsYou()).as("the issue asks nobody").isFalse();
+    }
+
+    @Test
+    void aMoveReadBeforeAStopIsNotReadAgainAfterIt() {
+        // Harm: a move answered long ago lifts a halt or an ask raised since, so the person is
+        // never told of it.
+        final Fixture f = new Fixture();
+        f.halted();
+        written(f, "AA1", "Review");
+        f.run.savesEnded();
+        final Run answered = work(f.run);
+        assertThat(answered.halted()).as("answered once").isFalse();
+        f.record.value = withRun(f.record.value, copied(answered, false, true));
+
+        final WorkRun restarted = restarted(f);
+
+        assertThat(work(restarted).halted()).as("the later halt after the start").isTrue();
+    }
+
+    @Test
+    void aWriteOfTheRunsThatAnswersNoMoveStillKeepsWhatWasRead() {
+        // Harm: a run raises an ask after a move that concerned nobody, the planner stops, and the
+        // move, read again, takes the ask away.
+        final Fixture f = new Fixture();
+        written(f, "AA1", "Review");
+        written(f, "AA1", "Backlog");
+        f.run.savesEnded();
+
+        f.halted();
+        final WorkRun restarted = restarted(f);
+
+        assertThat(work(restarted).halted()).as("the halt raised after the move").isTrue();
+    }
+
+    @Test
+    void anAskWrittenUnderTheLockAloneStandsAfterAStartThoughAMoveCameBeforeIt() {
+        // Harm: the count goes forward with a run's saves alone, so a move older than the run is
+        // read again at the next start and takes away that the person stopped it.
+        final Fixture f = new Fixture();
+        written(f, "AA1", "Review");
+        written(f, "AA1", "Backlog");
+        f.order();
+        f.run.stop("ST1");
+
+        final WorkRun restarted = restarted(f);
+
+        assertThat(work(restarted).issues().get("AA1").reason())
+                .as("what the stop asks")
+                .isEqualTo("STOPPED");
+    }
+
+    @Test
+    void aSaveOfTheRunItselfAnswersNothing() {
+        // Harm: a run's own save clears the ask the same save raised.
+        final Fixture f = new Fixture();
+        f.halted();
+
+        // A run's save ends without a place among the saves read.
+        f.store.current = RunSaves.staged(f.store.current, Map.of("AA1", "Review"));
+        f.run.savesEnded();
+
+        assertThat(work(f.run).halted()).as("the halt").isTrue();
+    }
+
+    @Test
+    void aMoveThroughStagesIsAnsweredOnce() {
+        // Harm: each stage of one move writes the record and tells the windows again.
+        final Fixture f = new Fixture();
+        f.halted();
+        final int writes = f.record.writes;
+
+        written(f, "AA1", "Building");
+        written(f, "AA1", "Reading");
+        written(f, "AA1", "Review");
+        f.run.savesEnded();
+
+        assertThat(work(f.run).halted()).as("the halt").isFalse();
+        assertThat(f.record.writes - writes).as("the writes for the one move").isEqualTo(1);
+    }
+
+    @Test
+    void aMoveThatConcernsNoRunNeverAsksForTheLock() {
+        // Harm: every move of the project waits for, or holds up, the runs' work.
+        final Fixture f = new Fixture();
+        f.order();
+        withSecondIssueAndOtherStory(f);
+        final int locks = f.record.locks;
+
+        moved(
+                f,
+                List.of(new Moves.Move(false, "AA2", "Review")),
+                () -> f.store.current = RunSaves.staged(f.store.current, Map.of("AA2", "Review")));
+
+        assertThat(f.record.locks).as("the lock taken").isEqualTo(locks);
+    }
+
+    @Test
+    void aMoveEndedWhileAnotherHoldsTheLockIsAnsweredOnceThatOneLetsGo() {
+        // Harm: a save waits for a run's work, or its answer is lost because the lock was held.
+        final Fixture f = new Fixture();
+        f.halted();
+        f.record.busy = true;
+        written(f, "AA1", "Review");
+
+        f.run.savesEnded();
+
+        assertThat(work(f.run).halted()).as("while another holds the lock").isTrue();
+        f.record.busy = false;
+        // Any next caller of the lock is the one that answers it.
+        f.run.repair();
+        assertThat(work(f.run).halted()).as("once it let go").isFalse();
+    }
+
+    @Test
+    void aMoveMadeWhileARunsSaveIsUnderWayIsAnsweredOnceThatSaveEnded() {
+        // Harm: the answer is written over by the run's own save, or is lost behind it.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        final Run asking =
+                withIssues(
+                        work(f.run),
+                        Map.of("AA1", work(f.run).issues().get("AA1").attention("FAILED")));
+        final PendingSave mark =
+                new PendingSave(java.util.UUID.randomUUID().toString(), List.of("AA1"));
+        f.record.value = withRun(f.record.value, pending(asking, mark));
+        written(f, "AA1", "Review");
+
+        f.run.savesEnded();
+        assertThat(work(f.run).issues().get("AA1").reason())
+                .as("while the save is under way")
+                .isEqualTo("FAILED");
+        f.record.value = withRun(f.record.value, asking);
+        f.run.savesEnded();
+
+        assertThat(work(f.run).issues().get("AA1").reason())
+                .as("the old ask is answered, and the task still at work asks")
+                .isEqualTo("NEXT_STEP_UNAVAILABLE");
+    }
+
+    @Test
+    void anAskRaisedAfterTheMoveWasReadStands() {
+        // Harm: the run's save is refused because of the move, and the move then takes away what
+        // the run asks about it.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        final Run run = work(f.run);
+        final PendingSave mark =
+                new PendingSave(java.util.UUID.randomUUID().toString(), List.of("AA1"));
+        f.record.value = withRun(f.record.value, pending(run, mark));
+        written(f, "AA1", "Review");
+        f.run.savesEnded();
+
+        f.record.value =
+                withRun(
+                        f.record.value,
+                        withIssues(
+                                run,
+                                Map.of("AA1", run.issues().get("AA1").attention("SAVE_REFUSED"))));
+        f.run.savesEnded();
+
+        assertThat(work(f.run).issues().get("AA1").reason())
+                .as("the ask raised since")
+                .isEqualTo("SAVE_REFUSED");
+    }
+
+    @Test
+    void aMoveOverTheFirstRunOfAnOlderRecordIsAnswered() {
+        // Harm: the first move over a run passes as one from before the record kept its count, so
+        // the story stays halted though the move answered it.
+        final Fixture f = new Fixture();
+        f.halted();
+        final org.fuin.porelo.planner.core.work.Snapshot halted = f.record.value;
+        f.record.value =
+                new org.fuin.porelo.planner.core.work.Snapshot(1, Map.of())
+                        .withMoves(org.fuin.porelo.planner.core.work.MovesRead.UNKNOWN);
+        final MoveReactions reactions =
+                new MoveReactions(
+                        f.record, () -> f.queue.saves, () -> f.store.current, f.told::add);
+        reactions.opened();
+
+        final WorkRun.Mark mark = reactions.mark("first", now -> now.withRuns(2, halted.runs()));
+        written(f, "AA1", "Review");
+        reactions.outcome(mark, now -> now.withGeneration(now.generation() + 1));
+
+        assertThat(Objects.requireNonNull(reactions.latest().runs().get("ST1")).halted())
+                .as("the halt after the move")
+                .isFalse();
+    }
+
+    @Test
+    void aMoveAmongSavesKeptNoMoreAsksThePersonAboutTheIssueItsTaskWorksOn() {
+        // Harm: a move nobody told the run of passes as none, so its task works on an issue that
+        // was moved away and no one is told.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        written(f, "AA1", "Backlog");
+        f.queue.saves.dropped();
+
+        f.run.savesEnded();
+
+        assertThat(work(f.run).issues().get("AA1").reason()).isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(f.told).as("the lines told").anyMatch(line -> line.contains("kept no more"));
+    }
+
+    @Test
+    void aMoveMadeBeforeTheQueueLostItsCountAsksThePersonAfterTheStart() {
+        // Harm: a queue that forgets its saves in a restart hides every move nobody had read.
+        final Fixture f = new Fixture();
+        written(f, "AA1", "Review");
+        written(f, "AA1", "Backlog");
+        f.start(f.order().tasks().getFirst());
+        written(f, "AA1", "Backlog");
+
+        final WorkRun restarted =
+                new WorkRun(
+                        f.store,
+                        f.store.rules,
+                        f.record,
+                        f.clock,
+                        f.told::add,
+                        new HeldQueue(f.store));
+        restarted.opened();
+
+        assertThat(work(restarted).issues().get("AA1").reason()).isEqualTo("NEXT_STEP_UNAVAILABLE");
+    }
+
+    @Test
+    void savesKeptNoMoreChangeNothingOfARunWhoseIssuesStandWhereItsTasksLeftThem() {
+        // Harm: the person is asked about issues nobody moved, or a halt nobody answered goes.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        f.queue.saves.moved("AA9", "Backlog", "Review");
+        f.queue.saves.dropped();
+        final Run before = work(f.run);
+
+        f.run.savesEnded();
+
+        assertThat(work(f.run)).isEqualTo(before);
+
+        f.record.value = withRun(f.record.value, copied(before, false, true));
+        f.queue.saves.moved("AA9", "Backlog", "Review");
+        f.queue.saves.dropped();
+        f.run.savesEnded();
+        assertThat(work(f.run).halted()).as("the halt").isTrue();
+    }
+
+    @Test
+    void aMoveOfAStoryATaskWorksForAsksThePersonAboutTheTasksIssue() {
+        // Harm: another window or an agent moves the story away from under its task, and neither
+        // the person nor the run hears of it, though the person's own window asks first.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+
+        f.queue.saves.moved("ST1", "Building", "Rejected");
+        f.run.savesEnded();
+
+        assertThat(work(f.run).issues().get("AA1").reason()).isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+    }
+
+    @Test
+    void aMoveOfAStoryAnswersNothingItsIssuesAsk() {
+        // Harm: the story's move alone lifts a halt or takes back an ask that is about an issue.
+        final Fixture f = new Fixture();
+        f.halted();
+
+        f.queue.saves.moved("ST1", "Building", "Rejected");
+        f.run.savesEnded();
+
+        assertThat(work(f.run).halted()).as("the halt").isTrue();
+    }
+
+    @Test
+    void aMoveOfATasksIssueTheRunKeepsNoProgressOfAsksThePerson() {
+        // Harm: the issue is moved from under its task and the run tells nobody.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        f.record.value = withRun(f.record.value, withIssues(work(f.run), Map.of()));
+
+        written(f, "AA1", "Backlog");
+        f.run.savesEnded();
+
+        assertThat(work(f.run).issues()).containsKey("AA1");
+        assertThat(work(f.run).issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+    }
+
+    @Test
+    void aMoveOfAnIssueATaskWorksOnIsWrittenAndAsksThePerson() {
+        // Harm: the move is refused though nobody holds the issue, or the task's end surprises the
+        // person because nobody told them it was moved.
+        final Fixture f = new Fixture();
+        f.start(f.order().tasks().getFirst());
+        final var saved = new java.util.concurrent.atomic.AtomicBoolean();
+
+        moved(
+                f,
+                List.of(new Moves.Move(false, "AA1", "Backlog")),
+                () -> {
+                    f.store.current = RunSaves.staged(f.store.current, Map.of("AA1", "Backlog"));
+                    return saved.getAndSet(true);
+                });
+
+        assertThat(saved).as("the move is saved").isTrue();
+        final Run run = work(f.run);
+        assertThat(run.stopped()).as("the run goes on").isFalse();
+        assertThat(f.active("ST1")).as("its task is still at work").hasSize(1);
+        assertThat(run.issues().get("AA1").reason()).isEqualTo("NEXT_STEP_UNAVAILABLE");
+        assertThat(run.issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+    }
+
+    @Test
+    void theQuestionBeforeAMoveNamesTheRunItsTasksAndItsOffers() {
+        // Harm: agents left working on a story that moved on, with nobody asked.
+        final Fixture f = new Fixture();
+        final var tasks = f.order().tasks();
+        f.start(role(tasks, "MAIN"));
+        withSecondIssueAndOtherStory(f);
+
+        assertThat(f.run.over(List.of(new Moves.Move(false, "AA2", "Review")), LaidBoard.NONE))
+                .as("a move of an issue of its story")
+                .extracting(
+                        RunOverMoves::story,
+                        RunOverMoves::to,
+                        RunOverMoves::run,
+                        RunOverMoves::tasks)
+                .containsExactly(tuple("ST1", "", work(f.run).id(), List.of("task")));
+    }
+
+    @Test
+    void aStopRefusedForWorkNotShownEndsNothing() {
+        // Harm: the stop ends a task the person was never shown, started while the question stood
+        // open.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        final var tasks = f.order().tasks();
+        f.start(role(tasks, "MAIN"));
+        final RunOverMoves shown = shown(f);
+        startChild(f, role(tasks, "BUILDER"));
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.stop(
+                                        "ST1",
+                                        new ShownRun(shown.run(), shown.tasks(), shown.offers()),
+                                        Set::of))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("RunChanged"));
+        assertThat(work(f.run).stopped()).as("the run goes on").isFalse();
+    }
+
+    @Test
+    void aStopAfterAShownTaskEndedStillStopsTheRun() {
+        // Harm: the person is asked again and again while a run's tasks end one after another.
+        final Fixture f = new Fixture();
+        f.store.current = NextStepTest.board("Backlog", "Backlog");
+        final var tasks = f.order().tasks();
+        f.start(role(tasks, "MAIN"));
+        startChild(f, role(tasks, "BUILDER"));
+        final RunOverMoves shown = shown(f);
+        endMain(f, role(tasks, "MAIN"));
+
+        f.run.stop(
+                "ST1",
+                new ShownRun(
+                        shown.run(),
+                        shown.tasks(),
+                        work(f.run).offers().stream()
+                                .filter(o -> o.status().equals("OFFERED"))
+                                .map(org.fuin.porelo.planner.core.work.Offer::id)
+                                .toList()),
+                Set::of);
+
+        assertThat(work(f.run).stopped()).isTrue();
+    }
+
+    @Test
+    void aStopMadeForAMoveThatWouldBeRefusedEndsNothing() {
+        // Harm: the run is stopped and its tasks ended for a move that is then refused.
+        final Fixture f = new Fixture();
+        f.start(role(f.order().tasks(), "MAIN"));
+        final var moves = List.of(new Moves.Move(false, "AA1", "Backlog"));
+        final MovePreview preview = f.run.preview(moves);
+        final String run = work(f.run).id();
+
+        assertThatThrownBy(
+                        () ->
+                                f.run.stop(
+                                        "ST1",
+                                        new ShownRun(run, null, null),
+                                        () ->
+                                                f.run.judged(
+                                                        moves,
+                                                        preview.basis(),
+                                                        preview.digest(
+                                                                "https://example.org/old.git",
+                                                                null),
+                                                        "https://example.org/new.git",
+                                                        null,
+                                                        LaidBoard.NONE)))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("PreviewChanged"));
+        assertThat(work(f.run).stopped()).as("the run goes on").isFalse();
+    }
+
+    /** What the person is shown before a move of the story's issue. */
+    private static RunOverMoves shown(final Fixture f) {
+        return f.run.over(List.of(new Moves.Move(false, "AA1", "Backlog")), LaidBoard.NONE)
+                .getFirst();
+    }
+
+    private static Run work(final WorkRun run) {
+        return Objects.requireNonNull(run.work("ST1"));
+    }
+
+    /** The planner started again over the same store, record and queue. */
+    private static WorkRun restarted(final Fixture f) {
+        final WorkRun run =
+                new WorkRun(f.store, f.store.rules, f.record, f.clock, f.told::add, f.queue);
+        run.opened();
+        return run;
+    }
+
+    /** Another's save writes an issue's move and ends. */
+    private static void written(final Fixture f, final String issue, final String to) {
+        final String from = f.store.current.issue(issue).orElseThrow().state();
+        f.store.current = RunSaves.staged(f.store.current, Map.of(issue, to));
+        f.queue.saves.moved(issue, from, to);
+    }
+}

@@ -957,7 +957,8 @@ abstract class WorkRunSupport {
     static Snapshot withRun(final Snapshot record, final Run run) {
         final Map<String, Run> runs = new java.util.LinkedHashMap<>(record.runs());
         runs.put(run.story(), run);
-        return new Snapshot(record.generation() + 1, runs, record.ideas(), record.results());
+        return new Snapshot(record.generation() + 1, runs, record.ideas(), record.results())
+                .withMoves(record.moves());
     }
 
     /** The run with a save's mark set. */
@@ -1273,24 +1274,39 @@ abstract class WorkRunSupport {
         f.run.report("child", new Report(child.offer(), Event.STARTED, "box", "workstation", null));
     }
 
-    /** Moves as the window does: the preview first, then the save with its digest. */
+    /**
+     * Moves as the window does: the preview first, then the save with its digest; the save ends and
+     * the runs look at it, as they do after every save.
+     */
     static <T> T moved(
-            final WorkRun run,
+            final Fixture f,
             final List<Moves.Move> moves,
             final java.util.function.Supplier<T> save) {
-        final MovePreview preview = run.preview(moves);
-        return run.moves(
-                        moves,
-                        preview.basis(),
-                        preview.digest("https://example.org/own.git", null),
-                        false,
-                        "https://example.org/own.git",
-                        null,
-                        (board, held) -> {
-                            throw new AssertionError("a move that changes nothing");
-                        },
-                        runs -> save.get())
-                .saved();
+        final MovePreview preview = f.run.preview(moves);
+        final Board before = f.store.current;
+        final T saved = saved(f, moves, preview, runs -> save.get());
+        f.queue.saves.moved(before, f.store.current);
+        f.run.savesEnded();
+        return saved;
+    }
+
+    /** Saves the moves a preview showed, as the window does. */
+    static <T> T saved(
+            final Fixture f,
+            final List<Moves.Move> moves,
+            final MovePreview preview,
+            final java.util.function.Function<Moves.Runs, T> save) {
+        return f.run.moves(
+                moves,
+                preview.basis(),
+                preview.digest("https://example.org/own.git", null),
+                "https://example.org/own.git",
+                null,
+                LaidBoard.NONE,
+                (board, held) -> {
+                    throw new AssertionError("a move that changes nothing");
+                },
+                save);
     }
 
     /** Checks the fixture's saves by items, as GitHub's store does, with these issues added. */

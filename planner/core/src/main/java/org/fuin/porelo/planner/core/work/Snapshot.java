@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.store.PlanStore;
  * @param planEvents the events this generation commits by plan id, each list in revision order; the
  *     replacement of the record is their commit
  * @param markings the marks being written of drafts whose release is tried, by plan id
+ * @param moves how far the runs have read the ended saves
  */
 public record Snapshot(
         long generation,
@@ -31,7 +32,8 @@ public record Snapshot(
         Map<String, ReportTaking.Followed> followed,
         Map<String, ReportTaking.Mark> reports,
         Map<String, List<PlanStore.Line>> planEvents,
-        Map<String, Marking> markings) {
+        Map<String, Marking> markings,
+        MovesRead moves) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -46,6 +48,7 @@ public record Snapshot(
         planEvents.forEach((id, lines) -> kept.put(id, List.copyOf(lines)));
         planEvents = Map.copyOf(kept);
         markings = Map.copyOf(markings);
+        java.util.Objects.requireNonNull(moves);
     }
 
     /** A snapshot that commits no event of the plan. */
@@ -56,7 +59,16 @@ public record Snapshot(
             final Map<String, HandedResults.Handed> results,
             final Map<String, ReportTaking.Followed> followed,
             final Map<String, ReportTaking.Mark> reports) {
-        this(generation, runs, ideas, results, followed, reports, Map.of(), Map.of());
+        this(
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                Map.of(),
+                Map.of(),
+                MovesRead.NONE);
     }
 
     /**
@@ -68,7 +80,7 @@ public record Snapshot(
      */
     public Snapshot withPlanEvents(final Map<String, List<PlanStore.Line>> planEvents) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /** A snapshot that follows no offer's reports and has taken none. */
@@ -89,7 +101,7 @@ public record Snapshot(
      */
     public Snapshot withRuns(final long generation, final Map<String, Run> runs) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /**
@@ -101,7 +113,7 @@ public record Snapshot(
      */
     public Snapshot withIdeas(final long generation, final Map<String, HandedIdeas.Handed> ideas) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /**
@@ -114,7 +126,7 @@ public record Snapshot(
     public Snapshot withResults(
             final long generation, final Map<String, HandedResults.Handed> results) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /**
@@ -130,7 +142,7 @@ public record Snapshot(
             final Map<String, ReportTaking.Followed> followed,
             final Map<String, ReportTaking.Mark> reports) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /**
@@ -141,7 +153,7 @@ public record Snapshot(
      */
     public Snapshot withGeneration(final long generation) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /**
@@ -153,7 +165,7 @@ public record Snapshot(
      */
     public Snapshot withMarkings(final long generation, final Map<String, Marking> markings) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings);
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 
     /** A snapshot of runs and handed-in ideas without a handed-in result. */
@@ -167,5 +179,17 @@ public record Snapshot(
     /** A snapshot of runs without a handed-in idea or result. */
     public Snapshot(final long generation, final Map<String, Run> runs) {
         this(generation, runs, Map.of());
+    }
+
+    /**
+     * This record with another count of the saves read, all else kept; the generation is the
+     * caller's to raise as for every write.
+     *
+     * @param moves how far the ended saves were read
+     * @return the record
+     */
+    public Snapshot withMoves(final MovesRead moves) {
+        return new Snapshot(
+                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
     }
 }

@@ -10,7 +10,6 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
-import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
@@ -57,6 +56,33 @@ final class RunGuards {
             }
             return owned;
         };
+    }
+
+    /**
+     * Each run with tasks at work over what a batch of moves touches, as the person is shown it.
+     *
+     * @param snapshot the work record
+     * @param board the board the moves are judged on
+     * @param moves the moves, in the order sent
+     * @return the runs, each once
+     * @throws Moves.Refused when a save would refuse the batch itself
+     */
+    static List<RunOverMoves> over(
+            final Snapshot snapshot, final Board board, final List<Moves.Move> moves) {
+        Moves.check(board, moves, held(snapshot));
+        return owners(snapshot)
+                .over(Moves.touched(board, moves), Moves.stories(board, moves))
+                .stream()
+                .map(
+                        owned ->
+                                new RunOverMoves(
+                                        owned.story(),
+                                        MovePreview.storyState(board, owned.story()),
+                                        MovePreview.to(moves, owned.story()),
+                                        owned.run(),
+                                        owned.tasks(),
+                                        owned.offers()))
+                .toList();
     }
 
     /**
@@ -130,14 +156,7 @@ final class RunGuards {
             return;
         }
         final Run run = flying.run();
-        final List<String> active =
-                run.offers().stream()
-                        .filter(o -> o.status().equals("STARTED"))
-                        .map(o -> String.valueOf(o.task()))
-                        .toList();
-        throw named == null
-                ? WorkRefusal.workRunning(run.story(), active)
-                : WorkRefusal.workRunning(run.story(), active, named);
+        throw running(run, named);
     }
 
     /**
@@ -154,19 +173,9 @@ final class RunGuards {
      */
     static @Nullable InFlight inFlight(
             final Snapshot snapshot, final Set<String> issues, final Set<String> stories) {
-        return inFlight(snapshot, issues, stories, Set.of());
-    }
-
-    /** As above, passing over the saves whose ids are given. */
-    static @Nullable InFlight inFlight(
-            final Snapshot snapshot,
-            final Set<String> issues,
-            final Set<String> stories,
-            final Set<String> beside) {
         for (final Run run : snapshot.runs().values()) {
             final PendingSave pending = run.pending();
             if (pending != null
-                    && !beside.contains(pending.id())
                     && (owns(run, issues, stories)
                             || pending.items().stream()
                                     .anyMatch(i -> issues.contains(i) || stories.contains(i)))) {
@@ -175,7 +184,6 @@ final class RunGuards {
         }
         for (final Map.Entry<String, HandedResults.Handed> result : snapshot.results().entrySet()) {
             if (HandedResults.PENDING.equals(result.getValue().status())
-                    && !beside.contains(result.getValue().save())
                     && result.getValue().issues().stream().anyMatch(issues::contains)) {
                 for (final Run run : snapshot.runs().values()) {
                     if (run.offers().stream().anyMatch(o -> o.id().equals(result.getKey()))) {
@@ -185,13 +193,6 @@ final class RunGuards {
             }
         }
         return null;
-    }
-
-    /** Whether a save changed an issue's state; a move to where it stood answers nothing. */
-    static boolean stateChanged(final Board before, final Board after, final String id) {
-        final String was = before.issue(id).map(Issue::state).orElse(null);
-        final String is = after.issue(id).map(Issue::state).orElse(null);
-        return !java.util.Objects.equals(was, is);
     }
 
     /** Refuses a change of a story or an issue that a run with a started task owns. */
@@ -208,20 +209,17 @@ final class RunGuards {
             final @Nullable String named) {
         refuseInFlight(snapshot, issues, stories, named);
         for (final Run run : snapshot.runs().values()) {
-            final List<String> active =
-                    run.offers().stream()
-                            .filter(o -> o.status().equals("STARTED"))
-                            .map(o -> String.valueOf(o.task()))
-                            .toList();
-            if (active.isEmpty()) {
-                continue;
-            }
-            if (owns(run, issues, stories)) {
-                throw named == null
-                        ? WorkRefusal.workRunning(run.story(), active)
-                        : WorkRefusal.workRunning(run.story(), active, named);
+            if (run.offers().stream().anyMatch(o -> o.status().equals("STARTED"))
+                    && owns(run, issues, stories)) {
+                throw running(run, named);
             }
         }
+    }
+
+    private static WorkRefusal running(final Run run, final @Nullable String named) {
+        return named == null
+                ? WorkRefusal.workRunning(run.story())
+                : WorkRefusal.workRunning(run.story(), named);
     }
 
     /** Whether a person works the issue; an issue the board lacks is not theirs. */

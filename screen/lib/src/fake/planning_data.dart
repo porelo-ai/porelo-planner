@@ -3403,9 +3403,13 @@ String mockDigest(String text) {
 }
 
 /// The version a stand-in gives an item, over its own fields as the planner's changes with them: a story's issues
-/// count by their ids, a version it carried not at all.
+/// count by their ids, a version it carried and the run beside it not at all, since a run's start or stop writes no
+/// item.
 String mockItemVersion(Map<String, dynamic> item) {
-  final own = Map<String, dynamic>.of(item)..remove('version');
+  final own = Map<String, dynamic>.of(item)
+    ..remove('version')
+    ..remove('work')
+    ..remove('atWork');
   if (own['issues'] case final List<dynamic> issues) {
     own['issues'] = [for (final issue in issues) issue is Map ? issue['id'] : issue];
   }

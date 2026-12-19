@@ -29,6 +29,14 @@ abstract final class BoardJson {
     if (correction.choice case final choice?) 'choice': PlanningJson.checked('choice', choice, _choiceName),
   };
 
+  /// A batch of moves as a save of it and a stop made for it send it.
+  static Map<String, dynamic> batch(MoveBatch batch) => {
+    'seen': PlanningJson.seenOf(batch.seen),
+    'moves': [for (final move in batch.moves) move.toMap()],
+    'digest': batch.digest,
+    'confirm': batch.confirm,
+  };
+
   static final _kindName = RegExp(r'^[A-Z][A-Za-z]{0,63}$');
 
   static final _choiceName = RegExp(r'^[A-Za-z][A-Za-z0-9 _-]{0,63}$');

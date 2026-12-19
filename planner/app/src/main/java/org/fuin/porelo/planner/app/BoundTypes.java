@@ -37,6 +37,8 @@ final class BoundTypes {
     static final List<Class<?>> OWN =
             List.of(
                     WorkRecord.Document.class,
+                    // Named, since the hints do not follow a map within a map.
+                    org.fuin.porelo.planner.core.work.MovesRead.Asked.class,
                     CommandOutbox.Document.class,
                     KeptKeys.Kept.class,
                     KeptKeys.Gone.class,

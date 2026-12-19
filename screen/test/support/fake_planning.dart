@@ -284,7 +284,6 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
       'items': [
         for (final id in {for (final move in moves) move.id, ...moved}) {'id': id, 'state': 'QUEUED'},
       ],
-      'stopped': const <Object>[],
     });
   }
 
@@ -507,8 +506,17 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Future<StoryWorkStatus> getStoryWork(String project, String story) async => _notServed('GetStoryWork');
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run}) async =>
-      _notServed('StopStoryWork');
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async => const [];
+
+  @override
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  }) async => _notServed('StopStoryWork');
 
   @override
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async => _notServed('GetIssue');

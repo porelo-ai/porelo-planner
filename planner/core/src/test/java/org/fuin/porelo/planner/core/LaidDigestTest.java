@@ -68,20 +68,18 @@ class LaidDigestTest extends WorkRunSupport {
 
         final String saved =
                 f.run.moves(
-                                MOVES,
-                                // The versions the window saw with its own save's lifted, as the
-                                // queue's seenBy answers them.
-                                Basis.of(f.store.board()),
-                                digest,
-                                false,
-                                REPOSITORY,
-                                null,
-                                saves,
-                                (board, held) -> {
-                                    throw new AssertionError("a move that changes nothing");
-                                },
-                                runs -> "saved")
-                        .saved();
+                        MOVES,
+                        // The versions the window saw with its own save's lifted, as the
+                        // queue's seenBy answers them.
+                        Basis.of(f.store.board()),
+                        digest,
+                        REPOSITORY,
+                        null,
+                        saves,
+                        (board, held) -> {
+                            throw new AssertionError("a move that changes nothing");
+                        },
+                        runs -> "saved");
 
         assertThat(saved).as("the save goes on").isEqualTo("saved");
     }
@@ -111,7 +109,6 @@ class LaidDigestTest extends WorkRunSupport {
                                         // The versions as they stand, so only the digest judges.
                                         Basis.of(f.store.board()),
                                         digest,
-                                        false,
                                         REPOSITORY,
                                         null,
                                         saves,

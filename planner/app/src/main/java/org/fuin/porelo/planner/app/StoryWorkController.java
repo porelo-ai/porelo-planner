@@ -1,8 +1,10 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Set;
 import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
 import org.fuin.porelo.planner.app.answers.IssueWorkReply;
+import org.fuin.porelo.planner.app.answers.MovesOverWork;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
 import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
@@ -17,6 +19,7 @@ import org.fuin.porelo.planner.store.Ids;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 import tools.jackson.databind.JsonNode;
 
@@ -145,15 +148,33 @@ public class StoryWorkController {
         return work.getIssueWork(BoardController.name(project), checked);
     }
 
-    /** Cancels follow-ups while leaving active tasks for the window to stop and report. */
+    /** Answers which runs work on what a batch of moves touches, for the question before it. */
+    @PostMapping("/projects/{project}/work/moves")
+    public MovesOverWork movesOverWork(
+            @PathVariable("project") final String project,
+            @RequestBody final BoardController.PreviewBody body) {
+        final String name = BoardController.name(project);
+        return work.movesOverWork(name, BoardController.moves(name, body.moves()));
+    }
+
+    /**
+     * Cancels follow-ups and stops the run's tasks; a stop made for moves is refused as their save
+     * would be.
+     */
     @PostMapping("/projects/{project}/stories/{story}/work/stop")
     public StoryWorkReply stopStoryWork(
             @PathVariable("project") final String project,
             @PathVariable("story") final String story,
             final HttpServletRequest request) {
         final String checked = BoardController.storyId(project, story);
-        final String run = PlanRequests.stop(request);
-        return work.stopStoryWork(BoardController.name(project), checked, run);
+        final String name = BoardController.name(project);
+        final PlanRequests.Stop asked = PlanRequests.stop(request);
+        if (asked.move() == null) {
+            return work.stopStoryWork(name, checked, asked.shown(), given -> Set.of());
+        }
+        final MoveService.Batch batch = BoardController.batch(name, asked.move());
+        return work.stopStoryWork(
+                name, checked, asked.shown(), given -> boardService.judged(name, given, batch));
     }
 
     /** Applies a choice to the exact stopped reading the window saw. */

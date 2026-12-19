@@ -1319,6 +1319,10 @@ extension BoardCommands on ProjectBoard {
       );
       return true;
     }
+    if (_pending[id]?.stopping == true || _pending['issue $id']?.stopping == true) {
+      refuseMove(id, 'the tasks at work on it are being stopped for its move; move it again once that is saved.');
+      return true;
+    }
     // A move of a card whose own move is out waits behind it.
     if (queues) return false;
     if (!holdsMoves) return false;
@@ -1406,8 +1410,9 @@ extension BoardCommands on ProjectBoard {
     await _preview(key, move, revision, source, name);
   }
 
-  /// Previews [move] made on the board at [revision]; with no warning it is saved at once, else asked about. A move
-  /// the card's next move replaced meanwhile goes no further.
+  /// Previews [move] made on the board at [revision] and asks what works on its items; with no warning and nothing at
+  /// work it is saved at once, else asked about. Where the planner cannot say what works there, nothing is sent, since
+  /// the move would go over running tasks unasked. A move the card's next move replaced meanwhile goes no further.
   Future<void> _preview(
     String key,
     BoardMove move,
@@ -1419,6 +1424,7 @@ extension BoardCommands on ProjectBoard {
     final mine = _pending[key];
     final corrects = mine?.corrects;
     final MovePreview preview;
+    final List<RunAtWork> runs;
     try {
       // The gesture began on another board than the one shown: what the person chose on may have changed meanwhile.
       if (revision != snapshot?.revision) {
@@ -1426,6 +1432,11 @@ extension BoardCommands on ProjectBoard {
           'changed': [move.id],
         });
       }
+      // Asked beside the preview, which answers first; a failure of it is told only where the preview passed.
+      final asked = Future.sync(() => work.over([move])).then<(List<RunAtWork>, Object?)>(
+        (runs) => (runs, null),
+        onError: (Object error) => (const <RunAtWork>[], error),
+      );
       preview = await source.previewMoves(name, [move]);
       if (!_sameBoard(source, name) || !identical(_pending[key], mine)) return;
       // The planner previews the items as it holds them; one the board shows at another version, or does not show,
@@ -1459,6 +1470,24 @@ extension BoardCommands on ProjectBoard {
             target.key,
       ];
       if (changed.isNotEmpty) throw PlanningRefusal('ItemChanged', {'changed': changed});
+      final (over, untold) = await asked;
+      if (!_sameBoard(source, name) || !identical(_pending[key], mine)) return;
+      if (untold != null) {
+        final why = corrects == null ? '${move.id} was not moved' : '${move.id} was not set right';
+        _addProblem(
+          _refuseCard(
+            key,
+            planningShown(
+              '$why: the planner could not tell which tasks work on it. Try again. ${planningFailureWords(untold)}',
+            ),
+          ),
+        );
+        moveRefusal = untold is PlanningRefusal ? untold : null;
+        _keepRefusal(untold, action: true);
+        _changed();
+        return;
+      }
+      runs = over;
     } catch (error) {
       if (!_sameBoard(source, name) || !identical(_pending[key], mine)) return;
       final stale = error is PlanningRefusal && {'ItemChanged', 'BasisIncomplete'}.contains(error.name);
@@ -1489,37 +1518,46 @@ extension BoardCommands on ProjectBoard {
       _changed();
       return;
     }
-    final shown = preview.withWarnings(_localWarnings(move, preview));
+    final starting = _startingOver(move, runs);
     final asksReason = _asksReason(move);
     // A correction's preview is always shown: the person confirms what it would change.
-    if (shown.warnings.isEmpty && !again && !asksReason && corrects == null) {
-      await _save(key, move, shown, revision, source, name);
+    if (preview.warnings.isEmpty && runs.isEmpty && starting == null && !again && !asksReason && corrects == null) {
+      await _save(key, move, preview, revision, source, name);
       return;
     }
-    _ask(MoveQuestion(key, move, shown, revision, again: again, asksReason: asksReason, corrects: corrects));
+    _ask(
+      MoveQuestion(
+        key,
+        move,
+        preview,
+        revision,
+        runs: runs,
+        starting: starting,
+        again: again,
+        asksReason: asksReason,
+        corrects: corrects,
+      ),
+    );
     _changed();
   }
 
   /// Whether a move closes its item on a store that keeps the person's reason, so it is asked about first.
   bool _asksReason(BoardMove move) => snapshot?.reasons == true && state(move.to)?.kind == 'CLOSED';
 
-  /// A start this window handed to Porelo that the planner does not report yet, a story's own or a follow-up task's,
-  /// which no digest covers.
-  List<MoveWarning> _localWarnings(BoardMove move, MovePreview preview) {
+  /// The story [move] touches whose start this window handed to Porelo and the planner does not report yet, a story's
+  /// own or a follow-up task's, so no run of [runs] tells it; null for none.
+  String? _startingOver(BoardMove move, List<RunAtWork> runs) {
     final story = switch (move) {
       StoryMove(:final story) => story,
       IssueMove(:final issue) => stories.where((each) => each.issues.any((item) => item.id == issue)).firstOrNull?.id,
     };
-    if (story == null || !work.startPending(story)) return const [];
-    if (preview.warnings.any((warning) => warning.kind == MoveWarning.runningWork && warning.item == story)) {
-      return const [];
-    }
-    return [MoveWarning(MoveWarning.runningWork, story, local: true)];
+    if (story == null || !work.startPending(story) || runs.any((run) => run.story == story)) return null;
+    return story;
   }
 
-  /// Saves the move asked about, confirmed: the planner stops the running work it named with the save, after the
-  /// preview's digest matched, and the window ends exactly the tasks the save names; a start this window handed on
-  /// that the planner does not report yet is cancelled here. The next move waiting its turn is asked about.
+  /// Saves the move asked about, confirmed: each run at work over it is stopped first, only as it was shown, and the
+  /// planner ends its tasks; a start this window handed on that the planner does not report yet is cancelled here. The
+  /// next move waiting its turn is asked about.
   ///
   /// The reason typed goes with the move, trimmed, or none when it is empty; a question that asked only for the reason
   /// confirms no warning.
@@ -1529,9 +1567,6 @@ extension BoardCommands on ProjectBoard {
     question = null;
     _nextQuestion();
     _changed();
-    for (final warning in asked.warnings) {
-      if (warning.kind == MoveWarning.runningWork && warning.local) work.stopping(warning.item);
-    }
     final move = asked.asksReason ? asked.move.withReason(asked.reason.value) : asked.move;
     await _save(
       asked.key,
@@ -1540,7 +1575,9 @@ extension BoardCommands on ProjectBoard {
       asked.revision,
       tracker,
       project,
-      confirmed: asked.warnings.isNotEmpty || asked.again,
+      confirmed: asked.warnings.isNotEmpty || asked.stops || asked.again,
+      runs: asked.runs,
+      starting: asked.starting,
     );
   }
 

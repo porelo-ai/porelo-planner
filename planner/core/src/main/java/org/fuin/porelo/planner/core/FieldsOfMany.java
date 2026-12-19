@@ -322,9 +322,7 @@ public final class FieldsOfMany {
                         final List<MovePreview.Owned> owned =
                                 running.over(withSubIssues(issue), Set.of());
                         if (!owned.isEmpty()) {
-                            issueRefusal[i] =
-                                    WorkRefusal.workRunning(
-                                            owned.getFirst().story(), owned.getFirst().tasks());
+                            issueRefusal[i] = WorkRefusal.workRunning(owned.getFirst().story());
                         }
                     }
                 }

@@ -113,6 +113,16 @@ class _Source extends MockPlanningSource {
   }
 }
 
+/// A planner whose runs over any move carry names that read as harmless and are not.
+class _RunsOver extends FakePlanningSource {
+  _RunsOver(super.board);
+
+  @override
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async => [
+    const RunAtWork(story: 'S1$_bad', run: 'run$_bad', tasks: ['task$_bad'], offers: ['offer$_bad']),
+  ];
+}
+
 void main() {
   // Harm: an invisible character splits or joins what the person reads, so an id or a title that looks like another
   // is taken for it.
@@ -272,17 +282,14 @@ void main() {
   // Harm: a story, issue, repository or state name that reads as harmless and is not, where the person confirms a
   // move over its warnings.
   testWidgets('the warnings of a move asked about show no control characters', (tester) async {
-    final source = FakePlanningSource(_hostile(smallBoard()) as Map<String, dynamic>);
+    final source = _RunsOver(_hostile(smallBoard()) as Map<String, dynamic>);
     source.warnings = [
-      for (final kind in ['RUNNING_WORK', 'ISSUES_ALONG', 'SKIPS_STATES'])
+      for (final kind in ['ISSUES_ALONG', 'SKIPS_STATES'])
         {
           'kind': kind,
           'item': 'S1$_bad',
           'from': 'Ready$_bad',
           'to': 'Finished$_bad',
-          'run': 'run$_bad',
-          'tasks': ['task$_bad'],
-          'offers': ['offer$_bad'],
           'issues': [
             {'id': 'I1$_bad', 'repository': 'repo$_bad', 'from': 'Ready$_bad', 'to': 'Finished$_bad'},
           ],
@@ -294,6 +301,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('planning-move-warning')), findsOneWidget, reason: 'the move is asked about');
     expect(_shown(tester).where((text) => text.contains('repo')), isNotEmpty, reason: 'the issue carried is named');
+    expect(_shown(tester).where((text) => text.contains('stopped first')), isNotEmpty, reason: 'the run is named');
     _expectClean(tester, 'the move warnings');
   });
 

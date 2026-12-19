@@ -19,7 +19,7 @@ class MockStoryWork {
   /// Publishes the resulting board after a successful action.
   final void Function(String, Map<String, dynamic>) changed;
 
-  /// Received methods and their exact parameters.
+  /// Received methods and their exact parameters; what works over a move is only asked, so it is not among them.
   final List<(String, Map<String, dynamic>)> calls = [];
 
   /// Scenario proposals indexed by story.
@@ -44,6 +44,9 @@ class MockStoryWork {
   /// A run's id as the planner draws one when a run starts.
   String nextRun() => '00000000-0000-4000-9000-${(++_run).toRadixString(16).padLeft(12, "0")}';
   final _orders = <(String, String), Map<String, dynamic>>{};
+
+  /// The offers each run's order handed out, by the run.
+  final _offersOf = <String, List<String>>{};
 
   /// The offers handed out, by id: where each belongs, which issues it works, how it stands, whether it is a rework
   /// sent back to its own work, and the place it works at.
@@ -178,9 +181,21 @@ class MockStoryWork {
   /// The refusals standing on offers Porelo refused to start, by offer id.
   final _refusals = <String, Map<String, dynamic>>{};
 
+  /// The tasks of [work] at work now.
+  static List<Map<String, dynamic>> _tasksAtWork(Map<String, dynamic> work) => [
+    for (final task in (work['tasks'] as List? ?? const []).cast<Map<String, dynamic>>())
+      if (task['atWork'] == true) task,
+  ];
+
+  /// The offers of [run] no task started for yet.
+  List<String> _unstarted(Object? run) => [
+    for (final offer in _offersOf[run] ?? const <String>[])
+      if (_offers[offer]?.status == 'OFFERED') offer,
+  ];
+
   /// Applies one action to a copy and publishes only after validation.
   Map<String, dynamic> call(String method, Map<String, dynamic> parameters) {
-    calls.add((method, jsonDecode(jsonEncode(parameters)) as Map<String, dynamic>));
+    if (method != 'MovesOverWork') calls.add((method, jsonDecode(jsonEncode(parameters)) as Map<String, dynamic>));
     Never refuse(String name, Map<String, dynamic> fields) => throw mockRefusal('org.fuin.porelo.Tasks1.$name', fields);
     if (refusal case final detail?) {
       refuse('WorkNotAllowed', {'from': '', 'to': parameters['to'] ?? '', 'reason': detail});
@@ -303,6 +318,30 @@ class MockStoryWork {
       work['atWork'] = (work['tasks'] as List).any((task) => (task as Map)['atWork'] == true);
       if (!deferEcho) changed(project, board);
       return {'revision': board['revision'], 'work': work, 'tasks': <dynamic>[]};
+    }
+    if (method == 'MovesOverWork') {
+      final moves = (parameters['moves'] as List).cast<Map<String, dynamic>>();
+      final touched = {for (final move in moves) ?move['issue'], ...(parameters['carried'] as List)};
+      return {
+        'runs': [
+          for (final each in stories)
+            if (each['work'] case final Map<String, dynamic> work
+                when _tasksAtWork(work).isNotEmpty &&
+                    (moves.any((move) => move['story'] == each['id']) ||
+                        (each['issues'] as List? ?? const []).cast<Map<String, dynamic>>().any(
+                          (item) => touched.contains(item['id']),
+                        ) ||
+                        _tasksAtWork(work).any((task) => (task['issues'] as List? ?? const []).any(touched.contains))))
+              {
+                'story': each['id'],
+                'from': each['state'],
+                'to': moves.where((move) => move['story'] == each['id']).firstOrNull?['to'] ?? '',
+                'run': work['run'] ?? '',
+                'tasks': [for (final task in _tasksAtWork(work)) task['task']],
+                'offers': _unstarted(work['run']),
+              },
+        ],
+      };
     }
     if (story == null) refuse('NoSuchStory', {'story': parameters['story']});
     // The versions the decision saw of the items it changes, checked as the planner checks them.
@@ -490,13 +529,35 @@ class MockStoryWork {
       if (parameters['run'] case final String run? when work is! Map || work['run'] != run) {
         refuse('RunChanged', {'story': story['id'], 'reason': 'The run named is not the one standing.'});
       }
+      final running = work is Map<String, dynamic> ? _tasksAtWork(work) : const <Map<String, dynamic>>[];
+      bool same(Object? shown, Iterable<Object?> now) =>
+          shown is! List || shown.length == now.length && shown.toSet().containsAll(now);
+      if (!same(parameters['tasks'], running.map((task) => task['task'])) ||
+          !same(parameters['offers'], work is Map ? _unstarted(work['run']) : const [])) {
+        refuse('RunChanged', {'story': story['id'], 'reason': 'The run has other tasks at work than shown.'});
+      }
+      final ends = [for (final task in running) Map<String, dynamic>.of(task)];
       if (work is Map<String, dynamic>) {
+        if (parameters['moves'] == true) {
+          // The move goes out on this answer, so the run stands as ended in it.
+          for (final task in running) {
+            task['atWork'] = false;
+          }
+          work['atWork'] = false;
+          for (final item in (story['issues'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+            if (item['atWork'] == true) item['atWork'] = false;
+          }
+          for (final item in (work['issues'] as List? ?? const []).cast<Map<String, dynamic>>()) {
+            item['atWork'] = false;
+          }
+          _offersOf.remove(work['run']);
+        }
         for (final item in (work['issues'] as List? ?? <dynamic>[]).cast<Map<String, dynamic>>()) {
           item['reason'] = 'STOPPED';
         }
         if (!deferEcho) changed(project, board);
       }
-      return {'work': work};
+      return {'work': work, 'ends': ends};
     }
     if (method != 'StartStoryWork') refuse('NotYetBuilt', {'method': method});
     checkSeen([story['id'] as String]);
@@ -651,6 +712,9 @@ class MockStoryWork {
       ],
     ];
     if (parameters['mode'] == 'AGENT' && tasks.isNotEmpty) tasks.first['opensTerminal'] = true;
+    _offersOf[_orders[(project, story['id'] as String)]!['run'] as String] = [
+      for (final task in tasks) task['offer'] as String,
+    ];
     for (final task in tasks) {
       _offers[task['offer'] as String] = (
         project: project,

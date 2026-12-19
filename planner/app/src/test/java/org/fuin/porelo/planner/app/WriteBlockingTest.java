@@ -21,7 +21,6 @@ import tools.jackson.databind.JsonNode;
 class WriteBlockingTest {
 
     private static final String GOES_ON = StandingSave.GOES_ON;
-    private static final String SAVE = StandingSave.SAVE;
     private static final String CALL = StandingSave.CALL;
 
     @TempDir Path state;
@@ -316,6 +315,7 @@ class WriteBlockingTest {
                     "saveCorrection, labels (four: 4 calls)",
                     "saveMoves",
                     "saveMoves, as many closed beside them",
+                    "saveMoves, queued behind another of the same window",
                     "setBlockedBy",
                     "setFieldsOfMany",
                     "setIssueFields (four: 4 calls)",
@@ -338,6 +338,7 @@ class WriteBlockingTest {
                     GOES_ON,
                     "discussIdea (four: 4 calls)",
                     "dropSave",
+                    "movesOverWork",
                     "previewCorrection, a priority (four: 4 calls)",
                     "previewMoves",
                     "proposeStoryWork",
@@ -355,8 +356,6 @@ class WriteBlockingTest {
                     "the place watch, a place read",
                     "the settling of an offer whose work never lands",
                     "the take of an offer owed back");
-            // The first of the two is the worker's by then.
-            all(PATHS, CALL, "saveMoves, queued behind another of the same window");
             all(
                     SAME_ITEM,
                     StandingSave.TURN,
@@ -366,7 +365,8 @@ class WriteBlockingTest {
                     "setIssueText (four: 4 calls)",
                     "comment (four: 4 calls)");
             all(SAME_ITEM, CALL, "refreshItem (four: 4 calls)");
-            all(IN_FLIGHT, SAVE, "an item of the run");
+            // A move is queued, so its call ends; its write has its turn after the run's.
+            all(IN_FLIGHT, GOES_ON, "an item of the run");
             all(IN_FLIGHT, CALL, "another item");
             all(IN_FLIGHT, GOES_ON, "the board");
         }

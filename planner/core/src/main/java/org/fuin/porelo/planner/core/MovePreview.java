@@ -37,9 +37,6 @@ public record MovePreview(
         List<Warning> warnings,
         Map<String, String> targets) {
 
-    /** A story's run has tasks at work over what moves; its stop ends or voids them. */
-    public static final String RUNNING_WORK = "RUNNING_WORK";
-
     /**
      * A story's move carries along issues in a working state or of another repository, or finishes
      * issues with it.
@@ -135,9 +132,6 @@ public record MovePreview(
      * @param item the story or issue it is about
      * @param from the item's state now
      * @param to the state the batch moves it to, or empty when the batch does not move it
-     * @param run the run whose tasks it names, or null
-     * @param tasks each task at work the run's stop ends
-     * @param offers each offer not yet started the run's stop voids
      * @param issues the issues it names, with their states now and after the batch
      * @param skipped the waiting states a move forward passes
      */
@@ -146,16 +140,11 @@ public record MovePreview(
             String item,
             String from,
             String to,
-            @Nullable String run,
-            List<String> tasks,
-            List<String> offers,
             List<MovedIssue> issues,
             List<String> skipped) {
 
         /** Copies the lists. */
         public Warning {
-            tasks = List.copyOf(tasks);
-            offers = List.copyOf(offers);
             issues = List.copyOf(issues);
             skipped = List.copyOf(skipped);
         }
@@ -192,11 +181,7 @@ public record MovePreview(
         List<Owned> over(Set<String> issues, Set<String> stories);
     }
 
-    static MovePreview of(
-            final Board board,
-            final List<Moves.Move> moves,
-            final Moves.Plan plan,
-            final Running running) {
+    static MovePreview of(final Board board, final List<Moves.Move> moves, final Moves.Plan plan) {
         final Map<String, String> after = plan.states();
         final List<MovedIssue> issues = new ArrayList<>();
         for (final String id : plan.planned().moved()) {
@@ -212,24 +197,6 @@ public record MovePreview(
             }
         }
         final List<Warning> warnings = new ArrayList<>();
-        for (final Owned owned :
-                running.over(Moves.touched(board, moves), Moves.stories(board, moves))) {
-            warnings.add(
-                    new Warning(
-                            RUNNING_WORK,
-                            owned.story(),
-                            storyState(board, owned.story()),
-                            moves.stream()
-                                    .filter(m -> m.story() && m.id().equals(owned.story()))
-                                    .map(Moves.Move::to)
-                                    .findFirst()
-                                    .orElse(""),
-                            owned.run(),
-                            owned.tasks(),
-                            owned.offers(),
-                            List.of(),
-                            List.of()));
-        }
         final String own =
                 board.repositories().isEmpty() ? "" : board.repositories().getFirst().name();
         final Set<String> working = Set.copyOf(board.workflow().working());
@@ -256,9 +223,6 @@ public record MovePreview(
                                 story,
                                 storyState(board, story),
                                 to(moves, story),
-                                null,
-                                List.of(),
-                                List.of(),
                                 along,
                                 List.of()));
             }
@@ -271,16 +235,7 @@ public record MovePreview(
             final List<String> skipped = skipped(board.workflow(), working, from, move.to());
             if (!skipped.isEmpty()) {
                 warnings.add(
-                        new Warning(
-                                SKIPS_STATES,
-                                move.id(),
-                                from,
-                                move.to(),
-                                null,
-                                List.of(),
-                                List.of(),
-                                List.of(),
-                                skipped));
+                        new Warning(SKIPS_STATES, move.id(), from, move.to(), List.of(), skipped));
             }
         }
         return new MovePreview(
@@ -295,8 +250,8 @@ public record MovePreview(
     /**
      * Answers the digest over what this preview showed and where its save goes: the project's
      * repository and branch, the batch, every target with its version, the issues and stories it
-     * moves with their states and the warnings with the runs, tasks and offers they name; never the
-     * board's revision, so a change elsewhere on the board leaves it as it was.
+     * moves with their states and the warnings; never the board's revision nor what works on the
+     * items, so a change elsewhere on the board or of a run leaves it as it was.
      *
      * @param repository the project's own repository, as the planner was given it
      * @param branch its branch, or null for the remote's default
@@ -354,9 +309,6 @@ public record MovePreview(
             digest.add(warning.item());
             digest.add(warning.from());
             digest.add(warning.to());
-            digest.add(warning.run() == null ? "\u0000" : warning.run());
-            digest.list(warning.tasks());
-            digest.list(warning.offers());
             digest.count(warning.issues().size());
             warning.issues().forEach(digest::issue);
             digest.list(warning.skipped());
@@ -387,11 +339,11 @@ public record MovePreview(
                 id, issue.repository(), issue.state(), after.getOrDefault(id, issue.state()));
     }
 
-    private static String storyState(final Board board, final String id) {
+    static String storyState(final Board board, final String id) {
         return board.story(id).map(Story::state).orElse("");
     }
 
-    private static String to(final List<Moves.Move> moves, final String story) {
+    static String to(final List<Moves.Move> moves, final String story) {
         return moves.stream()
                 .filter(move -> move.story() && move.id().equals(story))
                 .map(Moves.Move::to)

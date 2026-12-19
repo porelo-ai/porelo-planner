@@ -1,17 +1,6 @@
 # The names of a plan, a run or a task a tracker operation's schemas still hold, one line per name, as
 # `<schema> <reason>` or `<schema>.<field> <reason>`, as DescriptionGroupsTest finds them. The list only gets shorter: a
 # new name is red, and so is a line whose name is gone.
-HeldSave.run A run's save waits beside the person's in the one outbox, and a resend is refused for it by this id.
 IssueTextRequest.plan The issue's text has a part headed Plan; it names no plan of the planner.
-MoveWarning.offers A move stops the run under the work record's lock, so its preview names the offers it withdraws.
-MoveWarning.run A move stops the run under the work record's lock, so its preview names the run.
-MoveWarning.tasks A move stops the run under the work record's lock, so its preview names the tasks.
-RunId The id of the run that StoppedRun, MoveWarning and HeldSave name.
-StoppedRun A move stops the run under the work record's lock, so its answer names what it stopped.
-StoppedRun.run A move stops the run under the work record's lock, so its answer names what it stopped.
-StoppedRun.tasks A move stops the run under the work record's lock, so its answer names what it stopped.
-StoppedTask A move stops the run under the work record's lock, so its answer names what it stopped.
-StoppedTask.task A move stops the run under the work record's lock, so its answer names what it stopped.
 StoryTextRequest.plan The story's text has a part headed Plan; it names no plan of the planner.
 TextParts.plan The item's text has a part headed Plan; it names no plan of the planner.
-TrackerProblemParameters.tasks A write is refused as WorkRunning while a run's task works its target, and names the tasks.

@@ -49,7 +49,8 @@ final class RecordCodec {
                 doc.followed(),
                 doc.reports(),
                 doc.planEvents(),
-                doc.markings());
+                doc.markings(),
+                doc.moves());
     }
 
     // A parser's own words can quote the record's content, so they are never passed on.
@@ -100,6 +101,12 @@ final class RecordCodec {
         // A record written before the marks of a release were noted notes none.
         if (tree instanceof ObjectNode root && !root.has("markings")) {
             root.putObject("markings");
+        }
+        // A record written before the runs read the ended saves says nothing of them.
+        if (tree instanceof ObjectNode root && !root.has("moves")) {
+            final ObjectNode moves = root.putObject("moves");
+            moves.put("number", -1);
+            moves.putObject("waiting");
         }
         // A record written before stages handed in their results holds none.
         if (tree instanceof ObjectNode root && !root.has("results")) {
@@ -300,7 +307,8 @@ final class RecordCodec {
                                     snapshot.followed(),
                                     snapshot.reports(),
                                     snapshot.planEvents(),
-                                    snapshot.markings()));
+                                    snapshot.markings(),
+                                    snapshot.moves()));
             if (bytes.length > WorkRecord.MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }

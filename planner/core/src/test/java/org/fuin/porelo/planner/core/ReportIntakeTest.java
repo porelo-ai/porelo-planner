@@ -310,24 +310,10 @@ class ReportIntakeTest extends WorkRunSupport {
                             .findFirst()
                             .orElseThrow();
             f.start(offer);
-            final var saved = new java.util.concurrent.atomic.AtomicBoolean();
-            assertThatThrownBy(
-                            () ->
-                                    moved(
-                                            f.run,
-                                            List.of(new Moves.Move(true, "ST2", "Rejected")),
-                                            () -> {
-                                                saved.set(true);
-                                                return f.store.board();
-                                            }))
-                    .as("a story move respects the %s task's bound issues", role)
-                    .isInstanceOf(WorkRefusal.class)
-                    .satisfies(
-                            e ->
-                                    assertThat(((WorkRefusal) e).name())
-                                            .as("the active owning run refuses the move")
-                                            .isEqualTo("WorkRunning"));
-            assertThat(saved).as("a refused move never reaches the save").isFalse();
+            assertThat(f.run.over(List.of(new Moves.Move(true, "ST2", "Rejected")), LaidBoard.NONE))
+                    .as("the question before a story's move names the %s task's run", role)
+                    .extracting(RunOverMoves::story, RunOverMoves::tasks)
+                    .containsExactly(org.assertj.core.groups.Tuple.tuple("ST1", List.of("task")));
         }
     }
 
@@ -1226,7 +1212,7 @@ class ReportIntakeTest extends WorkRunSupport {
         final Offered offer = f.order().tasks().getFirst();
         f.run.report("task", refused(offer.offer(), "UnknownForge", "first"));
         moved(
-                f.run,
+                f,
                 List.of(new Moves.Move(false, "AA1", "Review")),
                 () -> f.store.save(f.store.board().revision(), writes("AA1", "Review")));
         final Run cleared = f.run.work("ST1");
@@ -1559,7 +1545,7 @@ class ReportIntakeTest extends WorkRunSupport {
                         before.repositories());
 
         moved(
-                f.run,
+                f,
                 List.of(new Moves.Move(false, "AA2", "Review")),
                 () -> f.store.save(f.store.board().revision(), writes("AA2", "Review")));
 
@@ -1589,7 +1575,7 @@ class ReportIntakeTest extends WorkRunSupport {
                 .isEqualTo("FAILED");
 
         moved(
-                f.run,
+                f,
                 List.of(new Moves.Move(false, "AA1", "Backlog")),
                 () -> f.store.save(f.store.board().revision(), writes("AA1", "Backlog")));
 
@@ -1616,7 +1602,7 @@ class ReportIntakeTest extends WorkRunSupport {
         }
 
         moved(
-                f.run,
+                f,
                 List.of(new Moves.Move(false, "AA1.1", "Review")),
                 () -> f.store.save(f.store.board().revision(), writes("AA1.1", "Review")));
 
@@ -3015,7 +3001,7 @@ class ReportIntakeTest extends WorkRunSupport {
         withSecondIssueAndOtherStory(f);
         final var saved = new java.util.concurrent.atomic.AtomicBoolean();
 
-        moved(f.run, List.of(new Moves.Move(false, "AA3", "Review")), () -> saved.getAndSet(true));
+        moved(f, List.of(new Moves.Move(false, "AA3", "Review")), () -> saved.getAndSet(true));
 
         assertThat(saved).as("the move is saved").isTrue();
     }
@@ -3033,17 +3019,14 @@ class ReportIntakeTest extends WorkRunSupport {
                         Moves.Refused.class,
                         () ->
                                 moved(
-                                        f.run,
+                                        f,
                                         List.of(new Moves.Move(false, "AA2", "Building")),
                                         () -> saved.getAndSet(true)));
         assertThat(refused).as("refused beside the run of its story").isNotNull();
         assertThat(refused.name()).as("the refusal").isEqualTo("EnteredOnlyByWork");
         assertThat(saved).as("nothing reaches the store").isFalse();
 
-        moved(
-                f.run,
-                List.of(new Moves.Move(false, "AA3", "Building")),
-                () -> saved.getAndSet(true));
+        moved(f, List.of(new Moves.Move(false, "AA3", "Building")), () -> saved.getAndSet(true));
         assertThat(saved).as("saved in the story no run works").isTrue();
     }
 

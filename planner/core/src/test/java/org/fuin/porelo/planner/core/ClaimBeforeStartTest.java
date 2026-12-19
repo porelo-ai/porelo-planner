@@ -1152,7 +1152,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         assertThat(planner.offer(both).startRefusal()).as("the refusal stands").isNotNull();
 
         moved(
-                f.run,
+                f,
                 List.of(
                         new Moves.Move(false, "AA1", "Review"),
                         new Moves.Move(false, "AA2", "Review")),

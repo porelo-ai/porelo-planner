@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../board_models.dart';
+import '../board_work.dart';
 import '../move_models.dart';
 import '../../shared/reading.dart';
 import '../planning_board.dart';
@@ -54,6 +55,16 @@ class BoardMoveWarningPanel extends StatelessWidget {
               const Text(
                 'Planning changed since you confirmed this move; check it again.',
                 key: Key('planning-move-warning-again'),
+              ),
+            for (final run in asked.runs)
+              Text(planningShown(_stops(run), multiline: false), key: Key('planning-move-stops ${run.story}')),
+            if (asked.starting case final story?)
+              Text(
+                planningShown(
+                  '$story has a start this window handed on that the planner does not report yet; it is stopped first.',
+                  multiline: false,
+                ),
+                key: Key('planning-move-stops $story'),
               ),
             for (final warning in asked.warnings) ..._warning(warning, _closed(board)),
             if (asked.asksReason) ...[
@@ -143,11 +154,12 @@ class BoardMoveWarningPanel extends StatelessWidget {
       ),
   ];
 
+  /// The tasks and offers a run's stop ends before the move, in one sentence.
+  static String _stops(RunAtWork run) =>
+      '${run.story} has agent tasks at work, stopped first: '
+      '${[...run.tasks, ...run.offers.map((offer) => 'offer $offer, not started')].join(', ')}.';
+
   static String _said(MoveWarning warning, Set<String> closed) => switch (warning.kind) {
-    MoveWarning.runningWork when warning.local =>
-      '${warning.item} has a start this window handed on that the planner does not report yet; it is stopped first.',
-    MoveWarning.runningWork =>
-      '${warning.item} has agent tasks at work, stopped first: ${[...warning.tasks, ...warning.offers.map((offer) => 'offer $offer, not started')].join(', ')}.',
     MoveWarning.issuesAlong when closed.contains(warning.to) =>
       '${warning.item} carries these issues along; their files are deleted as each is closed:',
     MoveWarning.issuesAlong => '${warning.item} carries these issues along:',
@@ -229,7 +241,7 @@ class BoardMoveButtons extends StatelessWidget {
         ],
       );
     }
-    final stops = asked.warnings.any((warning) => warning.kind == MoveWarning.runningWork);
+    final stops = asked.stops;
     return Wrap(
       spacing: Space.small,
       children: [

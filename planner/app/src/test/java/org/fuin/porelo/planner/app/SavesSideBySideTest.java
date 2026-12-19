@@ -159,6 +159,28 @@ class SavesSideBySideTest {
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(
+            value = SaveKind.class,
+            names = {"EDIT", "MOVE"})
+    void aSaveOfAnIssueWhoseStageResultIsBeingSavedHasItsTurnAfterIt(final SaveKind kind)
+            throws Exception {
+        // Harm: an edit or a move written beside a stage result's save of the same issue, so the
+        // result lands on an issue it was never judged against.
+        try (WritePathRig rig = rig("result-" + kind.name())) {
+            final WritePathRig.Call result = SaveKind.STAGE_RESULT.prepare(rig, 0);
+            final String issue = rig.issuesOf(41).getFirst();
+            final WritePathRig.Call save =
+                    kind == SaveKind.MOVE ? SaveKind.move(rig, issue) : SaveKind.size(rig, issue);
+            try (StandingSave standing =
+                    new StandingSave(rig, StandingSave.Hold.BEFORE_ITS_CALL, result)) {
+                assertThat(standing.beside(save, true))
+                        .as("what %s of the result's issue does", kind)
+                        .isEqualTo(StandingSave.TURN);
+            }
+        }
+    }
+
     @Test
     void anEditOfAStoryWaitsForASaveThatTakesAnIssueOutOfItsList() throws Exception {
         // Harm: a story is written by two saves at once, since the one that changes another

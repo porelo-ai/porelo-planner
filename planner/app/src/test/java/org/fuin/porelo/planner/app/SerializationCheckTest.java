@@ -38,7 +38,7 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.SaveState.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.HeldSave.class, 14),
                     Map.entry(org.fuin.porelo.planner.app.answers.HeldSaveList.class, 1),
-                    Map.entry(org.fuin.porelo.planner.app.answers.SaveQueued.class, 3),
+                    Map.entry(org.fuin.porelo.planner.app.answers.SaveQueued.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.QueuedItem.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.ItemResult.class, 7),
                     Map.entry(org.fuin.porelo.planner.app.answers.EditSaved.class, 2),
@@ -54,7 +54,7 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.QueryColumn.class, 3),
                     Map.entry(org.fuin.porelo.planner.app.answers.TrackerProblem.class, 5),
                     Map.entry(
-                            org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class, 43),
+                            org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class, 42),
                     Map.entry(org.fuin.porelo.planner.app.answers.Board.class, 16),
                     Map.entry(org.fuin.porelo.planner.app.answers.BoardDelta.class, 23),
                     Map.entry(org.fuin.porelo.planner.app.answers.WorkFrame.class, 10),

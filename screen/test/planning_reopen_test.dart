@@ -26,7 +26,6 @@ class _ReplyOnlySource extends FakePlanningSource {
       'items': [
         for (final move in moves) {'id': move.id, 'state': 'QUEUED'},
       ],
-      'stopped': const <Object>[],
     });
   }
 }

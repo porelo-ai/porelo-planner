@@ -106,15 +106,6 @@ void main() {
         {'id': 'PR1', 'state': 'QUEUED'},
         {'id': 'PR2', 'state': 'QUEUED'},
       ],
-      'stopped': [
-        {
-          'story': 'ST1',
-          'run': 'run-1',
-          'tasks': [
-            {'task': 'build', 'containerId': 'box'},
-          ],
-        },
-      ],
     });
     final saved = await source.tracker.saveMoves(
       'demo',
@@ -136,14 +127,6 @@ void main() {
     expect(planner.calls.last.host, 'localhost');
     expect(saved.save, sentSave);
     expect([for (final item in saved.items) item.id], ['ST1', 'PR1', 'PR2']);
-    expect(
-      [
-        for (final run in saved.stopped)
-          '${run.story} ${run.run} ${[for (final task in run.tasks) '${task.task}@${task.container}']}',
-      ],
-      ['ST1 run-1 [build@box]'],
-      reason: 'the runs the save stopped, with the tasks the window ends',
-    );
   });
 
   // Harm: a move confirmed over warnings other than those the planner previewed, or saved under another digest.
@@ -163,24 +146,10 @@ void main() {
       ],
       'warnings': [
         {
-          'kind': 'RUNNING_WORK',
-          'item': 'ST1',
-          'from': 'Implementing',
-          'to': 'Review',
-          'run': 'run-1',
-          'tasks': ['build'],
-          'offers': ['o-2'],
-          'issues': <Object>[],
-          'skipped': <String>[],
-        },
-        {
           'kind': 'ISSUES_ALONG',
           'item': 'ST1',
           'from': 'Implementing',
           'to': 'Review',
-          'run': null,
-          'tasks': <String>[],
-          'offers': <String>[],
           'issues': [
             {'id': 'F1', 'repository': 'porelo-frontend', 'from': 'Implementing', 'to': 'Review'},
           ],
@@ -205,10 +174,9 @@ void main() {
     expect(
       [
         for (final warning in preview.warnings)
-          '${warning.kind} ${warning.item} ${warning.run} ${warning.tasks} ${warning.offers} '
-              '${warning.issues.map((issue) => issue.id).toList()}',
+          '${warning.kind} ${warning.item} ${warning.issues.map((issue) => issue.id).toList()}',
       ],
-      ['RUNNING_WORK ST1 run-1 [build] [o-2] []', 'ISSUES_ALONG ST1 null [] [] [F1]'],
+      ['ISSUES_ALONG ST1 [F1]'],
     );
   });
 
@@ -246,7 +214,7 @@ void main() {
       {...good}..remove('warnings'),
       {
         ...good,
-        'warnings': ['RUNNING_WORK'],
+        'warnings': ['ISSUES_ALONG'],
       },
     ]) {
       planner.routes['POST /projects/demo/moves/preview'] = () => HttpReply(200, answer);
@@ -737,7 +705,6 @@ void main() {
       'items': [
         {'id': 'PR1', 'state': 'UNCHANGED'},
       ],
-      'stopped': <Object>[],
     });
     final unchanged = await source.tracker.saveMoves(
       'demo',
@@ -753,7 +720,6 @@ void main() {
         {'id': 'PR1', 'state': 'UNCHANGED'},
         {'id': 'PR2', 'state': 'QUEUED'},
       ],
-      'stopped': <Object>[],
     });
     final mixed = await source.tracker.saveMoves(
       'demo',
@@ -769,50 +735,31 @@ void main() {
     final (planner, source) = await startedSources();
     for (final answer in [
       {'save': sentSave},
-      {'save': 'not-a-save', 'items': <Object>[], 'stopped': <Object>[]},
+      {'save': 'not-a-save', 'items': <Object>[]},
       {
         'save': sentSave,
         'items': [
           {'id': 'PR1', 'state': 'QUEUED'},
           3,
         ],
-        'stopped': <Object>[],
       },
       {
         'save': sentSave,
         'items': [
           {'id': 'wrong', 'state': 'QUEUED'},
         ],
-        'stopped': <Object>[],
       },
       {
         'save': sentSave,
         'items': [
           {'id': 'PR1', 'state': 'SAVED'},
         ],
-        'stopped': <Object>[],
       },
-      {...problemAnswer('Busy', {}, 'No.', 409), 'save': sentSave, 'items': <Object>[], 'stopped': <Object>[]},
+      {...problemAnswer('Busy', {}, 'No.', 409), 'save': sentSave, 'items': <Object>[]},
       // An item queued must name its save; one with no save is an answer the queue never gives.
       {
         'items': [
           {'id': 'PR1', 'state': 'QUEUED'},
-        ],
-        'stopped': <Object>[],
-      },
-      // A save that may have stopped work must say which, or the window cannot end its tasks.
-      {'save': sentSave, 'items': <Object>[]},
-      {
-        'save': sentSave,
-        'items': <Object>[],
-        'stopped': [
-          {
-            'story': 'ST1',
-            'run': 'run-1',
-            'tasks': [
-              {'task': 'build'},
-            ],
-          },
         ],
       },
     ]) {
@@ -2248,7 +2195,6 @@ void main() {
       'items': [
         {'id': 'PR1', 'state': 'QUEUED'},
       ],
-      'stopped': <Object>[],
     });
     final revisions = <String>[];
     final watching = source.tracker.watchStories('demo').listen((reply) => revisions.add(reply.revision));
@@ -2879,6 +2825,7 @@ void main() {
           HttpReply(200, {'revision': held['revision'], 'stories': held['stories'], 'next': null});
       planner.routes['GET /projects/demo/issues'] = () =>
           HttpReply(200, {'revision': held['revision'], 'issues': held['noStory'], 'next': null});
+      planner.routes['POST /projects/demo/work/moves'] = () => HttpReply(200, {'runs': <Object>[]});
       planner.routes['POST /projects/demo/moves/preview'] = () => HttpReply(200, {
         'revision': held['revision'],
         'digest': sentDigest,
@@ -2894,7 +2841,6 @@ void main() {
         'items': [
           {'id': 'PR1', 'state': 'QUEUED'},
         ],
-        'stopped': <Object?>[],
       }, status: 202);
       planner.routes['PUT /projects/demo/stories/ST1/issues'] = () =>
           saved(boardAt('r3', first: 'Finished', hung: true), const {});

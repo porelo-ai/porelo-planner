@@ -481,15 +481,15 @@ public class BoardService {
 
     /**
      * Takes a batch of moves into the project's queue, and only the batch whose preview the person
-     * saw, judged under the project's lock, and tells the project's windows of it.
+     * saw, and tells the project's windows of it.
      *
      * @param name the project's checked name
      * @param moves the checked moves, in order
      * @param basis the versions the person saw
      * @param digest the digest of the batch's preview, or null for a batch that confirms every
      *     warning, which the planner's own preview then stands for
-     * @param confirm whether a story may stand where its issues do not fit
-     * @return the save queued, the issues it moves and the runs it stopped
+     * @param confirm whether the person confirmed the preview's warnings
+     * @return the save queued and the issues it moves
      */
     public org.fuin.porelo.planner.app.answers.SaveQueued saveMoves(
             final String name,
@@ -498,6 +498,20 @@ public class BoardService {
             final @Nullable String digest,
             final boolean confirm) {
         return this.moves.saveMoves(name, moves, basis, digest, confirm);
+    }
+
+    /**
+     * Judges a batch of moves as {@link #saveMoves} judges it, writing nothing, for a run stopped
+     * for it.
+     *
+     * @param name the project's checked name
+     * @param given the project's entry
+     * @param batch the checked batch
+     * @return the issues it moves
+     */
+    Set<String> judged(
+            final String name, final Projects.Given given, final MoveService.Batch batch) {
+        return moves.judged(name, given, batch);
     }
 
     /**

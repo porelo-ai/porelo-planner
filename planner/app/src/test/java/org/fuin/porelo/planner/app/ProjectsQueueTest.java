@@ -74,8 +74,16 @@ class ProjectsQueueTest {
     /** Null makes the outbox fail to open. */
     private @Nullable List<CommandOutbox.Group> pending = List.of();
 
+    /** The registries over real queues, whose workers write the outbox. */
+    private final List<Projects> written = Collections.synchronizedList(new ArrayList<>());
+
     @AfterEach
     void close() {
+        // Their workers end first, as at the planner's stop, so none writes a file after the close.
+        if (release != null) {
+            release.countDown();
+        }
+        written.forEach(Projects::forgetAll);
         opened.forEach(WorkRecord::close);
     }
 
@@ -97,17 +105,23 @@ class ProjectsQueueTest {
 
     /** A registry over real command runners and outboxes, its stores those of this test. */
     private Projects real(final WorkRecord records) {
-        return new Projects(
-                (project, repository, branch) -> {
-                    final Store store = new Store(tracker);
-                    store.board = opening;
-                    store.release = release;
-                    store.atStore = atStore;
-                    stores.add(store);
-                    return store;
-                },
-                records,
-                new RunnerQueues());
+        return drainedAtTheEnd(
+                new Projects(
+                        (project, repository, branch) -> {
+                            final Store store = new Store(tracker);
+                            store.board = opening;
+                            store.release = release;
+                            store.atStore = atStore;
+                            stores.add(store);
+                            return store;
+                        },
+                        records,
+                        new RunnerQueues()));
+    }
+
+    private Projects drainedAtTheEnd(final Projects projects) {
+        written.add(projects);
+        return projects;
     }
 
     private WorkRecord durable(final Duration drain) {
@@ -415,68 +429,6 @@ class ProjectsQueueTest {
     }
 
     @Test
-    void aGroupResumedAtOpenIsNeverWrittenBetweenTheStagesOfAMoveOnItsIssue() throws Exception {
-        // Harm: a save queued before a restart written between two stages of a move of the same
-        // issue, so the move is saved other than it was judged.
-        final String resumed = "00000000-0000-0000-0000-0000000000c1";
-        final String first = "00000000-0000-0000-0000-0000000000c2";
-        final String second = "00000000-0000-0000-0000-0000000000c3";
-        opening = staging();
-        queuedBefore(new CommandGroup(resumed, List.of(stage(resumed, "AA1", "Finished"))));
-        final CountDownLatch begin = new CountDownLatch(1);
-        final Projects projects = resumedAfter(durable(), begin);
-        projects.put("alpha", A, null);
-        final List<String> order = Collections.synchronizedList(new ArrayList<>());
-        stores.getLast().onWrite =
-                command ->
-                        order.add(
-                                command.id().startsWith(resumed)
-                                        ? "resumed"
-                                        : command.id().startsWith(first) ? "stage 1" : "stage 2");
-        final org.fuin.porelo.planner.store.CommandQueue queue =
-                projects.queue("alpha", projects.store("alpha"));
-        final CompletableFuture<Boolean> move =
-                CompletableFuture.supplyAsync(
-                        () ->
-                                projects.work("alpha")
-                                        .gate()
-                                        .inTurn(
-                                                board -> SaveNames.items(board, List.of("AA1")),
-                                                gate ->
-                                                        gate.movingIssues(
-                                                                board -> java.util.Set.of("AA1"),
-                                                                (running, runs) -> {
-                                                                    queue.submit(
-                                                                            new CommandGroup(
-                                                                                    first,
-                                                                                    List.of(
-                                                                                            stage(
-                                                                                                    first,
-                                                                                                    "AA1",
-                                                                                                    "Ready"))));
-                                                                    queue.submit(
-                                                                            new CommandGroup(
-                                                                                    second,
-                                                                                    List.of(
-                                                                                            stage(
-                                                                                                    second,
-                                                                                                    "AA1",
-                                                                                                    "Building"))));
-                                                                    return true;
-                                                                })));
-        assertThatThrownBy(() -> move.get(500, TimeUnit.MILLISECONDS))
-                .as("the move before the group left by the stop")
-                .isInstanceOf(java.util.concurrent.TimeoutException.class);
-
-        begin.countDown();
-
-        assertThat(move.get(10, TimeUnit.SECONDS)).isTrue();
-        assertThat(order)
-                .as("the group left by the stop, then the move's stages one after another")
-                .containsExactly("resumed", "stage 1", "stage 2");
-    }
-
-    @Test
     void aNewSaveOfAnIssueWaitsForTheGroupResumedAtOpenOnIt() throws Exception {
         // Harm: a save made after a restart written before one left by the stop on the same issue,
         // which then writes the older change over it.
@@ -597,16 +549,18 @@ class ProjectsQueueTest {
 
     /** A registry over real queues whose resume begins only once {@code begin} is counted down. */
     private Projects resumedAfter(final WorkRecord records, final CountDownLatch begin) {
-        return new Projects(
-                (project, repository, branch) -> {
-                    final Store store = new Store(tracker);
-                    store.board = opening;
-                    stores.add(store);
-                    return store;
-                },
-                records,
-                (at, store, saved) ->
-                        new ResumedAfter(new RunnerQueues().queue(at, store, saved), begin));
+        return drainedAtTheEnd(
+                new Projects(
+                        (project, repository, branch) -> {
+                            final Store store = new Store(tracker);
+                            store.board = opening;
+                            stores.add(store);
+                            return store;
+                        },
+                        records,
+                        (at, store, saved) ->
+                                new ResumedAfter(
+                                        new RunnerQueues().queue(at, store, saved), begin)));
     }
 
     /** A board of two issues, AA1 and AB2, in the first state of a workflow of stages. */
@@ -1314,6 +1268,7 @@ class ProjectsQueueTest {
                                     tasks.add(task);
                                     return () -> {};
                                 }));
+        drainedAtTheEnd(projects);
         projects.put("alpha", A, null);
 
         final CommandOutcome outcome = windowSave(projects).get(5, TimeUnit.SECONDS);

@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, immutable;
 
+import '../board/board_work.dart';
+import '../board/move_models.dart';
 import '../shared/client.dart';
 import 'plan_draft.dart';
 import 'plan_durations.dart';
@@ -51,8 +53,21 @@ abstract interface class PlannerSource {
   /// Reads current work and any ended outcome for a story.
   Future<StoryWorkStatus> getStoryWork(String project, String story);
 
-  /// Stops the story's work without changing its planning state; with [run], only while that run stands.
-  Future<StoryWorkStatus> stopStoryWork(String project, String story, {String? run});
+  /// The runs with a task at work over [moves]: over a story the batch moves, or an issue it moves or carries along;
+  /// empty where none works there. Writes nothing.
+  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves);
+
+  /// Stops the story's work without changing its planning state; with [run], only while that run stands, and with the
+  /// [tasks] and [offers] the person was shown, only while it has no others. With [move], the batch saved right after,
+  /// nothing is stopped when the planner would refuse that batch. The planner ends the tasks itself.
+  Future<StoryWorkStatus> stopStoryWork(
+    String project,
+    String story, {
+    String? run,
+    List<String>? tasks,
+    List<String>? offers,
+    MoveBatch? move,
+  });
 
   /// Reads one issue's work with its last findings.
   Future<PlanningIssueDetail> getPlanningIssue(String project, String issue);

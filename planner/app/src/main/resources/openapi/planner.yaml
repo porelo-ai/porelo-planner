@@ -1559,15 +1559,15 @@ paths:
         MANUAL), which a person moves into and through the working states by hand, and by an issue an agent works
         while no run in this planner's record works it or a story holding it, whose work then reads noRunHere as work
         started elsewhere; a story enters one only by its work. The body carries the digest of
-        the batch's preview: under the writer lock, before the batch is queued, the preview is computed again, and a
+        the batch's preview: before the batch is queued, the preview is computed again, and a
         batch whose preview answers another digest is refused (PreviewChanged), so a confirmation counts only for the
-        batch, the repository and the work the person was shown. The digest is judged against the board as previewed
+        batch and the repository the person was shown. The digest is judged against the board as previewed
         when no save of this window is pending, and otherwise against the board the window's pending saves leave,
-        their moves laid on it. A batch over running work - a story it moves or moves an
-        issue of whose run has a task at work, or an issue such a task works - is refused (WorkRunning) unless it is
-        confirmed; a confirmed one stops, after its digest matched and before it is queued,
-        each run with tasks at work over what moves, as the story's Stop does, and answers those runs with the tasks
-        the window must end, so nothing is stopped that the preview did not show. A move's `reason` is not part of the
+        their moves laid on it. No move is refused for
+        a task at work on its item and none stops one: a window asks movesOverWork first, shows the person what
+        works there, and stops it by stopStoryWork before it sends the batch. A task still at
+        work on an issue the batch moves, or for a story it moves, makes its run ask the person about the issue the
+        task works on once the move is written. A move's `reason` is not part of the
         digest; on a store that keeps reasons (the workflow's `reasons`) it is written as a comment, after the item
         is closed, on the story whose shown state the move makes its closed state and on each issue the move closes,
         and once only, so the same move sent again after a save that failed in its comments writes what is missing.
@@ -1628,8 +1628,9 @@ paths:
         old and new state, every story it moves, its warnings, and its targets - every issue and story the batch
         changes, those a story's move carries along among them - each with its version. Nothing is stopped, written
         or pushed. The request carries no revision and no versions. The digest answered covers the project's
-        repository and branch, the batch, every target with its version, each from and to state, the warnings and the
-        runs and offers they name, never the board's revision; the save sends it back, and the targets in its `seen`.
+        repository and branch, the batch, every target with its version, each from and to state and the warnings,
+        never the board's revision; the save sends it back, and the targets in its `seen`. What works on the items is
+        no part of the preview: movesOverWork answers it.
         A refusal the save would answer for the batch itself, such as a working state, an unknown item or an open
         story moved to another open state, is answered here too. A planner that does not know this operation answers
         404, and the window then moves nothing.
@@ -2253,6 +2254,50 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/work/moves:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    post:
+      operationId: movesOverWork
+      x-mcp: false the question the window asks the person before a move that would stop tasks
+      summary: Answer which runs work on what a batch of moves touches, writing nothing
+      description: >-
+        Answers each run with a task at work over the batch: one of a story the batch moves or moves an issue of, and
+        one whose task works an issue the batch moves or carries along. The window shows them to the person, and after
+        one confirmation stops each by stopStoryWork, naming what was shown, and then saves the batch by saveMoves. An
+        empty list asks nothing. It is read from the runs as last written and from the board the window sees, its
+        pending saves laid on it; a batch previewMoves would refuse is refused the same way.
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MovesPreviewRequest'
+      responses:
+        '200':
+          description: The runs at work over the batch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MovesOverWork'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/NotForAgents'
+        '404':
+          $ref: '#/components/responses/NoSuchItem'
+        '409':
+          $ref: '#/components/responses/MoveConflict'
+        '422':
+          $ref: '#/components/responses/MoveRefused'
+        '501':
+          $ref: '#/components/responses/NotOffered'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
   /projects/{project}/stories/{story}/work/stop:
     parameters:
       - $ref: '#/components/parameters/Project'
@@ -2263,7 +2308,12 @@ paths:
       summary: Cancel the run
       description: >-
         Takes an empty body, or one naming the run the person saw in `run`; a run named that is not the one standing,
-        or a run named where none stands, is refused with the conflict RunChanged. Records cancellation of a run at
+        or a run named where none stands, is refused with the conflict RunChanged. A body that names `tasks` and
+        `offers` too, as movesOverWork answered them, is refused the same way when the run has other tasks at work or
+        other offers not yet started by now, so nothing is stopped that the person was not shown. A body with `move`,
+        the batch the run is stopped for, has that batch judged once more right before the stop, as saveMoves judges
+        it: a batch saveMoves would refuse is refused here with the same refusal and nothing is stopped. The stop
+        then leaves the issues of the batch where they stand, for the move, instead of giving them back. Records cancellation of a run at
         work, ended with reasons or halted, and voids unstarted offers, retaining states, counts and findings; every
         reason then reads STOPPED. The planner stops the run's tasks itself, by the keys of their offers, before it answers, a
         voided offer's task included; the follow of the tasks' records then reports STOPPED or a late ENDED. A task
@@ -2295,6 +2345,10 @@ paths:
           $ref: '#/components/responses/NoSuchWork'
         '409':
           $ref: '#/components/responses/RunConflict'
+        '422':
+          $ref: '#/components/responses/MoveRefused'
+        '501':
+          $ref: '#/components/responses/NotOffered'
         '502':
           $ref: '#/components/responses/SaveRefused'
         '503':
@@ -2688,9 +2742,9 @@ paths:
         refused as that item's PersonOnly (403) before it is judged; the batch's other moves go on. The planner previews the batch on the board
         as it stands and judges it by the rules at once, nothing waiting for the tracker: it answers each move the
         rules refuse with its refusal, and queues the rest as one save, which is written later in the order the
-        project's saves were taken, as saveMoves' saves are; a move that would stop running work is refused
-        (WorkRunning), since
-        no person confirms it here. The moves are queued, not saved: the answer names every issue sent once, in the
+        project's saves were taken, as saveMoves' saves are; a move of an issue a task works on is
+        queued like any other and stops no task: once it is written, the run asks the person about that issue. The
+        moves are queued, not saved: the answer names every issue sent once, in the
         order sent: QUEUED when its move is queued, UNCHANGED when it stood there already, or REFUSED with the refusal
         as the call alone would have answered it; `save` names the queued save, and is absent when nothing was queued.
         getSave with that save id tells whether the moves were saved, with the revision, or held, and why. A queued
@@ -3621,8 +3675,8 @@ components:
   responses:
     RunConflict:
       description: >-
-        ItemChanged(changed[],items[]), BasisIncomplete(missing[]), WorkRunning(story,tasks[]),
-        ReadingNotStopped(issue), ReadingRoundChanged(issue,rounds), ReworkNeedsFindings(issue),
+        ItemChanged(changed[],items[]), BasisIncomplete(missing[]), PreviewChanged for the `move` of a stop,
+        WorkRunning(story,tasks[]), ReadingNotStopped(issue), ReadingRoundChanged(issue,rounds), ReworkNeedsFindings(issue),
         TaskEventConflict(task,event,reason) or RunChanged(story,reason). Subjects are checked before echoing. On a
         local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues, or its
         default directory, can no longer be used, as that response says.
@@ -4064,8 +4118,7 @@ components:
                   issue: PL9
     MoveConflict:
       description: >-
-        WorkRunning(story,tasks[]) when a move touches an item currently owned by active work or moves an issue of a
-        story whose run has a task at work. A target changed since the version `seen` holds for it (ItemChanged), a
+        A target changed since the version `seen` holds for it (ItemChanged), a
         target has no version in `seen` (BasisIncomplete), or the batch's preview, computed again, answers another
         digest than the one sent (PreviewChanged, naming nothing the window could send back). A preview, which carries
         no versions, answers none of these. On a local project, also ItemsDirectoryRefused(directory) while the
@@ -4275,7 +4328,7 @@ components:
         its default directory, can no longer be used, as that response says. A new issue also refuses a line of its
         title or mustBeTrue that names who asked for it while the body does not carry `confirm: true`
         (TextNeedsConfirm, item `new` and warnings, as the TextConflict response says). A call that sets who works an
-        issue also answers WorkRunning, naming the story and its tasks, while a started task owns the issue.
+        issue also answers WorkRunning, naming the story, while a started task owns the issue.
         A `requestKey` given before with other content or by another caller is refused as RequestKeyReused, and nothing
         is written.
       content:
@@ -4320,14 +4373,13 @@ components:
                 detail: The story already has active work.
                 parameters:
                   story: ST7
-                  tasks: [porelo-task-1]
     EditConflict:
       description: >-
         A target of the write changed since the version `seen` holds for it, on the tracker too where the store keeps
         one (ItemChanged, naming each such target and answering it as it stands, or gone), `seen` holds no version for a
         target (BasisIncomplete, naming each), or a started task of a run works an issue the change takes out of its
         story or an issue a new story would take, or a run whose story is gone still has a task at work (WorkRunning,
-        naming the story and its tasks, and for a new story over issues that stand the issue named that the run works,
+        naming the story, and for a new story over issues that stand the issue named that the run works,
         itself or through a sub-issue), or an issue a new story would take belongs to another story (IssueInStory,
         naming the issue, the story holding it - by its id on the board, by its tracker reference when the board does
         not hold it, or empty when neither is known - and the field of the request that named the issue). On a local
@@ -4379,7 +4431,6 @@ components:
                 detail: The story already has active work.
                 parameters:
                   story: ST7
-                  tasks: [porelo-task-1]
             IssueInStory:
               value:
                 type: urn:porelo-planner:IssueInStory
@@ -5764,12 +5815,12 @@ components:
         One save the outbox keeps for the person, a group of commands not written whole: refused by the store before
         it wrote, or held after a command that may stand in part. Every group can be dropped; one that is
         `resendable` can also be resent. Groups each of whose one command not yet written makes exactly one change, to
-        the same field of the same item and the same value, with the same run, earlier flag, repository and branch,
+        the same field of the same item and the same value, with the same byPlanner and earlier flags, repository and branch,
         fold into one line, told by its newest group: its id, reason, changes, commands and flags, with the tries of
         every group folded. A group with more than one command not yet written, or whose one command makes no
         change or more than one, stays a line of its own.
       type: object
-      required: [id, saves, run, earlier, resendable, reason, changes, tries, commands]
+      required: [id, saves, byPlanner, earlier, resendable, reason, changes, tries, commands]
       properties:
         id:
           $ref: '#/components/schemas/SaveId'
@@ -5833,10 +5884,10 @@ components:
             left out. Empty for a save kept before its tries were.
           items:
             $ref: '#/components/schemas/HeldTry'
-        run:
+        byPlanner:
           type: boolean
           description: >-
-            Whether the group is a run's: either a halted run's, which the run's own Stop or Start decides, or one
+            Whether the planner made the group for work it follows, not the person: either a halted run's, which the run's own Stop or Start decides, or one
             whose task end was refused before it wrote while its run goes on, which its run saves again on a
             resend.
         earlier:
@@ -6199,9 +6250,7 @@ components:
         confirm:
           type: boolean
           default: false
-          description: >-
-            Whether the person confirmed the preview's warnings: each run its RUNNING_WORK warning named is stopped
-            with the save.
+          description: Whether the person confirmed the preview's warnings.
     MovesPreviewRequest:
       description: A batch of moves to preview against the board as the planner reads it; it carries no versions.
       type: object
@@ -6246,9 +6295,7 @@ components:
             $ref: '#/components/schemas/MovedStory'
         warnings:
           type: array
-          description: >-
-            What the batch can do harm by; empty when it is saved without asking. A window lists under RUNNING_WORK
-            too the tasks it started that the planner does not know yet; the digest does not cover those.
+          description: What the batch can do harm by; empty when it is saved without asking.
           items:
             $ref: '#/components/schemas/MoveWarning'
     MovedIssue:
@@ -6277,19 +6324,17 @@ components:
           type: string
     MoveWarning:
       description: >-
-        One harm a batch can do. RUNNING_WORK - a story's run has tasks at work over what moves, the story itself or an issue of it: item is the story,
-        run its run, tasks each task at work and offers each offer not yet started, all of which its stop ends or
-        voids; an unconfirmed save is refused (WorkRunning), a confirmed one stops them. ISSUES_ALONG - a story's
+        One harm a batch can do. ISSUES_ALONG - a story's
         move carries issues along: item is the story, issues each issue a move to the completed state takes, or, for
         any other move, each issue it carries that stands in a working state or in another repository than the
         project's own. SKIPS_STATES - a move forward past waiting states: item is the story or issue, from
         and to its states, skipped the states passed.
       type: object
-      required: [kind, item, from, to, run, tasks, offers, issues, skipped]
+      required: [kind, item, from, to, issues, skipped]
       properties:
         kind:
           type: string
-          enum: [RUNNING_WORK, ISSUES_ALONG, SKIPS_STATES]
+          enum: [ISSUES_ALONG, SKIPS_STATES]
         item:
           type: string
           description: The story or issue the warning is about.
@@ -6299,20 +6344,6 @@ components:
         to:
           type: string
           description: The state the batch moves the item to.
-        run:
-          description: The run whose tasks RUNNING_WORK names, or null.
-          oneOf:
-            - $ref: '#/components/schemas/RunId'
-            - type: 'null'
-        tasks:
-          type: array
-          items:
-            type: string
-        offers:
-          type: array
-          items:
-            type: string
-            format: uuid
         issues:
           type: array
           items:
@@ -6361,11 +6392,10 @@ components:
             and on a store that keeps no reasons, before anything is written.
     SaveQueued:
       description: >-
-        A batch of moves taken into the project's queue: the save's id, every item the batch moves, each once, and
-        every run a confirmed batch stopped before it was queued. A batch that changes nothing queues no save: `save`
-        is absent and every item UNCHANGED.
+        A batch of moves taken into the project's queue: the save's id and every item the batch moves, each once. A
+        batch that changes nothing queues no save: `save` is absent and every item UNCHANGED.
       type: object
-      required: [items, stopped]
+      required: [items]
       properties:
         save:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
@@ -6376,11 +6406,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QueuedItem'
-        stopped:
-          type: array
-          description: Each run the batch stopped; empty when it stopped none.
-          items:
-            $ref: '#/components/schemas/StoppedRun'
     QueuedItem:
       description: An item a batch of moves names, QUEUED in its save, or UNCHANGED when the batch queued none.
       type: object
@@ -6510,28 +6535,6 @@ components:
           maxItems: 2000
           items:
             $ref: '#/components/schemas/HeldChange'
-    StoppedRun:
-      description: A run a confirmed save of moves stopped, with each task at work the window must end.
-      type: object
-      required: [story, run, tasks]
-      properties:
-        story:
-          $ref: '#/components/schemas/StoryId'
-        run:
-          $ref: '#/components/schemas/RunId'
-        tasks:
-          type: array
-          items:
-            $ref: '#/components/schemas/StoppedTask'
-    StoppedTask:
-      description: A task at work whose run a confirmed save of moves stopped, which the window ends.
-      type: object
-      required: [task, containerId]
-      properties:
-        task:
-          type: string
-        containerId:
-          type: string
 
     Tracker:
       description: Where the planner keeps a project's stories and issues.
@@ -8006,12 +8009,69 @@ components:
         run:
           $ref: '#/components/schemas/RunId'
     StopRequest:
-      description: The run the person saw, which the stop ends only while it stands.
+      description: >-
+        The run the person saw, which the stop ends only while it stands, and what they saw of it before a move.
+        `tasks`, `offers` and `move` are taken only beside `run`.
       type: object
       additionalProperties: false
       properties:
         run:
           $ref: '#/components/schemas/RunId'
+        tasks:
+          type: array
+          maxItems: 1000
+          description: Each task at work the person was shown, as movesOverWork names it, in any order.
+          items:
+            type: string
+        offers:
+          type: array
+          maxItems: 1000
+          description: Each offer not yet started the person was shown, in any order.
+          items:
+            type: string
+            format: uuid
+        move:
+          description: >-
+            The batch of moves the run is stopped for, as saveMoves is sent it right after, but without a `requestKey`:
+            the stop saves nothing of it, so one sent here is checked and then passed over.
+          allOf:
+            - $ref: '#/components/schemas/Moves'
+    MovesOverWork:
+      description: What works on the items of a batch of moves.
+      type: object
+      required: [runs]
+      properties:
+        runs:
+          type: array
+          description: Each run with a task at work over the batch, once; empty when none works there.
+          items:
+            $ref: '#/components/schemas/RunAtWork'
+    RunAtWork:
+      description: A run with tasks at work over a batch of moves, with what its stop ends.
+      type: object
+      required: [story, from, to, run, tasks, offers]
+      properties:
+        story:
+          $ref: '#/components/schemas/StoryId'
+        from:
+          type: string
+          description: The story's state now.
+        to:
+          type: string
+          description: The state the batch moves the story to; empty when it moves only issues of it.
+        run:
+          $ref: '#/components/schemas/RunId'
+        tasks:
+          type: array
+          description: Each task at work, which the stop ends.
+          items:
+            type: string
+        offers:
+          type: array
+          description: Each offer not yet started, which the stop withdraws.
+          items:
+            type: string
+            format: uuid
     StoryWorkOrder:
       type: object
       additionalProperties: false
@@ -9522,10 +9582,6 @@ components:
           type: string
         detail:
           type: string
-        tasks:
-          type: array
-          items:
-            type: string
         faults:
           type: array
           description: An idea's or a stage result's faults, each starting with the field it names, in fixed words.
@@ -9603,6 +9659,10 @@ components:
               format: int64
               minimum: 1
               description: The oldest revision of the plan's events kept, for RevisionGone.
+            tasks:
+              type: array
+              items:
+                type: string
             task:
               type: string
             offer:

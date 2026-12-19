@@ -21,8 +21,6 @@ class MoveIssuesTest {
 
     private static final Moves.Runs NO_RUNS = (issue, stories) -> false;
 
-    private static final MovePreview.Running NOTHING_RUNS = (issues, stories) -> List.of();
-
     private final Board board =
             board(
                     issue("PL1", "Backlog", null),
@@ -51,7 +49,7 @@ class MoveIssuesTest {
     }
 
     private MoveIssues.Judged judge(final boolean keepsReasons, final MoveIssues.Ask... asks) {
-        return MoveIssues.judge(board, List.of(asks), keepsReasons, NOTHING_RUNS, NO_RUNS);
+        return MoveIssues.judge(board, List.of(asks), keepsReasons, NO_RUNS);
     }
 
     /** The name of the item's refusal, or empty for an item not refused. */
@@ -133,41 +131,6 @@ class MoveIssuesTest {
                         });
         assertThat(judged.saves()).as("nothing to save").isFalse();
         assertThat(judged.preview()).as("nothing to check the targets of").isNull();
-    }
-
-    @Test
-    void aMoveOverRunningWorkIsRefusedAsWorkRunningAndTheOthersAreSaved() {
-        // Harm: work stopped under a move that no person confirmed.
-        final MovePreview.Running running =
-                (issues, stories) ->
-                        issues.contains("PL1")
-                                ? List.of(
-                                        new MovePreview.Owned(
-                                                "ST1", "run-1", List.of("task-1"), List.of()))
-                                : List.of();
-
-        final MoveIssues.Judged judged =
-                MoveIssues.judge(
-                        board,
-                        List.of(ask("PL1", "Review"), ask("PL2", "Rejected")),
-                        false,
-                        running,
-                        NO_RUNS);
-
-        assertThat(judged.items().get(0).refusal())
-                .as("the move over running work")
-                .isInstanceOfSatisfying(
-                        WorkRefusal.class,
-                        refusal -> {
-                            assertThat(refusal.name()).as("name").isEqualTo("WorkRunning");
-                            assertThat(refusal.parameters())
-                                    .as("the story and its tasks")
-                                    .containsEntry("story", "ST1")
-                                    .containsEntry("tasks", List.of("task-1"));
-                        });
-        assertThat(judged.planned().issues())
-                .as("the other move is saved")
-                .containsOnly(Map.entry("PL2", "Rejected"));
     }
 
     @Test
@@ -363,7 +326,7 @@ class MoveIssuesTest {
     }
 
     private static MoveIssues.Judged judgeOn(final Board on, final MoveIssues.Ask... asks) {
-        return MoveIssues.judge(on, List.of(asks), false, NOTHING_RUNS, NO_RUNS);
+        return MoveIssues.judge(on, List.of(asks), false, NO_RUNS);
     }
 
     @Test

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../board/board_models.dart';
 import '../board/board_work.dart';
+import '../board/move_models.dart';
 import '../board/planning_board.dart';
 import '../shared/client.dart';
 import '../shared/reading.dart';
@@ -80,6 +81,30 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   @override
   void leave() => planner = NoPlanner();
+
+  @override
+  Future<List<RunAtWork>> over(List<BoardMove> moves) async =>
+      planner is NoPlanner ? const [] : await planner.movesOverWork(project, moves);
+
+  @override
+  Future<void> stopFor(List<RunAtWork> runs, MoveBatch batch, void Function(String story) stopped) async {
+    // The board may go to another project meanwhile; what the person confirmed is stopped where it was asked about.
+    final (source, name) = (planner, project);
+    for (final run in runs) {
+      final local = PlanningRun.on(source, name, run.story);
+      final answer = await source.stopStoryWork(
+        name,
+        run.story,
+        run: run.run,
+        tasks: run.tasks,
+        offers: run.offers,
+        move: batch,
+      );
+      local.observe(answer.work);
+      stopped(run.story);
+      if (_sameRuns(source, name)) applyWork(run.story, answer);
+    }
+  }
 
   @override
   void stopping(String story) => runOf(story).cancel();

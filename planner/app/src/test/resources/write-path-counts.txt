@@ -42,16 +42,16 @@ applyBoardChange, sizes of issues that join a story
   four: saves 5 | before - | writes batches 5, execute 5 | after - | helpers files 1, token 1 | in lock 0 | 3250 ms | looks -
 
 applyBoardChange, size and state
-  one:  saves 2 | before Issues 1 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 2 | 2050 ms | looks -
-  four: saves 8 | before Issues 4 | writes batches 8, execute 8 | after - | helpers files 1, token 1 | in lock 8 | 5950 ms | looks -
+  one:  saves 2 | before Issues 1 | writes batches 2, execute 2 | after - | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
+  four: saves 8 | before Issues 4 | writes batches 8, execute 8 | after - | helpers files 1, token 1 | in lock 0 | 5950 ms | looks -
 
 applyBoardChange, at its target
   one:  saves 1 | before - | writes - | after - | helpers files 1 | in lock 0 | 350 ms | looks -
   four: saves 4 | before - | writes - | after - | helpers files 1 | in lock 0 | 350 ms | looks -
 
 applyBoardChange, title, worker, blockers, story and state
-  one:  saves 4 | before Issues 3 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 4 | 3650 ms | looks -
-  four: saves 13 | before Issues 12 | writes batches 13, execute 13 | after - | helpers files 1, token 1 | in lock 16 | 10850 ms | looks -
+  one:  saves 4 | before Issues 3 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3650 ms | looks -
+  four: saves 13 | before Issues 12 | writes batches 13, execute 13 | after - | helpers files 1, token 1 | in lock 0 | 10850 ms | looks -
 
 setFieldsOfMany
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
@@ -218,6 +218,10 @@ previewCorrection, labels (four: 4 calls)
   four: saves 0 | before Labels 4 | writes - | after - | helpers token 4 | in lock 0 | 2800 ms | looks -
 
 previewMoves
+  one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+  four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
+
+movesOverWork
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
