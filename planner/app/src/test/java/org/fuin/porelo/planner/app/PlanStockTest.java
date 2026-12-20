@@ -688,8 +688,8 @@ class PlanStockTest {
         lookup.script().then(found, found);
 
         assertThat(starter.pass(PROJECT))
-                .as("found by its key, nothing waits")
-                .isEqualTo(OfferStarts.Next.DONE);
+                .as("found by its key, and looked at again until the record names it")
+                .isEqualTo(OfferStarts.Next.AGAIN);
 
         assertThat(lookup.script().calls()).as("Porelo is asked").hasSizeGreaterThan(asked);
         assertThat(projects.work(PROJECT).work("ST1").offers().getFirst().startRefusal())
@@ -763,6 +763,7 @@ class PlanStockTest {
         porelo.keys.put("planner/" + plan, 5);
         starter.pass(PROJECT);
         ends("Built.", true);
+        begins("BB2");
         starter.pass(PROJECT);
         ends("Findings: none", false);
         store.save(store.board().revision(), new Writes(Map.of("AA1", "Building"), Map.of()));
@@ -818,6 +819,21 @@ class PlanStockTest {
     }
 
     /** Reports the start and the end of ST1's task, its work landed where it built something. */
+    /** Reports the start of the offer that builds an issue, whose task runs on. */
+    private void begins(final String issue) {
+        final Offer at =
+                projects.work(PROJECT).snapshot().runs().values().stream()
+                        .flatMap(run -> run.offers().stream())
+                        .filter(offer -> offer.status().equals("OFFERED"))
+                        .filter(offer -> offer.binding().issues().contains(issue))
+                        .findFirst()
+                        .orElseThrow();
+        service.taskEvent(
+                PROJECT,
+                "task-" + at.id(),
+                new Report(at.id(), Event.STARTED, "box-2", "workstation", null));
+    }
+
     private void ends(final String answer, final boolean landed) {
         final Offer at =
                 java.util.Objects.requireNonNull(projects.work(PROJECT).work("ST1"))

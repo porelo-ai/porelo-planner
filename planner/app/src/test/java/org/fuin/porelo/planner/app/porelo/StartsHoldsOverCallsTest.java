@@ -205,7 +205,10 @@ class StartsHoldsOverCallsTest {
         final Broken calls = new Broken();
         final OfferStarts rule =
                 new OfferStarts(
-                        new StartsOverCalls(calls),
+                        new StartsOverCalls(
+                                calls,
+                                (project, key) -> new TaskLookup.Found.NotFound(),
+                                Duration.ofMillis(5)),
                         (project, key) -> new TaskLookup.Found.NotReadable(),
                         report -> {},
                         "box",

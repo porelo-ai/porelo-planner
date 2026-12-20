@@ -551,6 +551,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   while Porelo's answer cannot be read. On a Git store the push makes a take atomic, so two planners never both
   start one issue; GitHub checks a write against the version read just before it, so two planners whose takes fall
   within about a second of each other can both take one.
+- **A start never waits for another task's run to end.** The planner reads the replies to a new task's Start until
+  Porelo says that its agent started, and the run goes on without it. Porelo may still refuse a run after that, so of
+  a task that runs again the start is answered once Porelo's records say that it runs, asked once a second times
+  `polling`, or by the last reply. How a run ends is read from Porelo's records alone. Until the planner's own record
+  names a task just started, for at most three minutes times `polling`, no other group of its plan starts, since the
+  plan's placements do not count that task yet, and the planner does not start itself anew.
 - **The plan says why it starts nothing** in the board's `planHeld`, with `placedAt`, when its placements were read:
   STARTS_HELD with each hold of the account's starts Porelo lists (an answer Porelo did not give is never read as
   none, and a refusal for holds none of which can be read names one hold of the kind `unreadable`), VAULT_LOCKED

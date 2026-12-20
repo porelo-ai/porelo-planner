@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app.porelo;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
@@ -7,6 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.Role;
@@ -15,6 +21,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -22,7 +29,8 @@ import org.slf4j.LoggerFactory;
 
 /**
  * Porelo's Start, called once as a stream with its steps and answered as the planner's rules know
- * it. The task's name is the final reply's container; no step's.
+ * it. The task's name is the container of the step that says its agent started, else the final
+ * reply's.
  */
 public final class StartsOverCalls implements PoreloStarts {
 
@@ -47,7 +55,14 @@ public final class StartsOverCalls implements PoreloStarts {
     /** The reason of a start kept back while starts are held. */
     private static final String HELD = "starts_held";
 
+    /** How often the records are asked whether a task that stands runs again, before the factor. */
+    public static final Duration PAUSE = Duration.ofSeconds(1);
+
     private final PoreloCalls calls;
+
+    private final TaskLookup runs;
+
+    private final Duration pause;
 
     /** Which agents take no model, asked before each start. */
     private final PoreloAgents agents;
@@ -56,9 +71,13 @@ public final class StartsOverCalls implements PoreloStarts {
      * Starts over porelod's socket.
      *
      * @param calls the calls to porelod
+     * @param runs finds the run of an offer in Porelo's records
+     * @param pause how long to wait between two looks for the run of a task that stands
      */
-    public StartsOverCalls(final PoreloCalls calls) {
+    public StartsOverCalls(final PoreloCalls calls, final TaskLookup runs, final Duration pause) {
         this.calls = calls;
+        this.runs = runs;
+        this.pause = pause;
         this.agents = new PoreloAgents(calls);
     }
 
@@ -84,6 +103,66 @@ public final class StartsOverCalls implements PoreloStarts {
                     "Agent {} takes no model, so its start names none",
                     LogText.of(offer.order().agent()));
         }
+        return offer.rerun() == null
+                ? read(offer, parameters, new Run())
+                : again(offer, parameters, new Run());
+    }
+
+    /** What is known of a run while its Start is read. */
+    private static final class Run {
+        /** Porelo said that the agent started; it may refuse the run after it. */
+        final AtomicBoolean agentStarted = new AtomicBoolean();
+
+        /** Nobody needs the rest of the replies. */
+        final AtomicBoolean enough = new AtomicBoolean();
+    }
+
+    /**
+     * Starts a task that stands. Porelo may refuse its run after it said that the agent started, so
+     * the replies are read on beside the wait, until the records say that the offer's task runs.
+     */
+    private Outcome again(final Offer offer, final Map<String, Object> parameters, final Run run) {
+        final CompletableFuture<Outcome> answer = new CompletableFuture<>();
+        Thread.ofVirtual()
+                .name("start-read")
+                .start(
+                        () -> {
+                            try {
+                                answer.complete(read(offer, parameters, run));
+                            } catch (final Throwable failed) {
+                                answer.completeExceptionally(failed);
+                            }
+                        });
+        try {
+            while (true) {
+                try {
+                    return answer.get(pause.toMillis(), TimeUnit.MILLISECONDS);
+                } catch (final TimeoutException goesOn) {
+                    if (run.agentStarted.get()
+                            && runs.byCallerKey(offer.project(), offer.callerKey())
+                                    instanceof TaskLookup.Found.Task found
+                            && found.state() == TaskLookup.State.RUNNING) {
+                        run.enough.set(true);
+                        return new Outcome.Started(found.container());
+                    }
+                }
+            }
+        } catch (final ExecutionException failed) {
+            throw failed.getCause() instanceof RuntimeException cause
+                    ? cause
+                    : new IllegalStateException(failed.getCause());
+        } catch (final InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            run.enough.set(true);
+            return new Outcome.NoAnswer();
+        }
+    }
+
+    /**
+     * Sends a Start and reads its replies: for a new task until its agent started, since the run
+     * goes on without its reader, else to the last one.
+     */
+    private Outcome read(final Offer offer, final Map<String, Object> parameters, final Run run) {
         final AtomicReference<String> container = new AtomicReference<>();
         final AtomicReference<Object> exitCode = new AtomicReference<>();
         final AtomicReference<String> reason = new AtomicReference<>();
@@ -112,7 +191,15 @@ public final class StartsOverCalls implements PoreloStarts {
                                 failed.set(said);
                             }
                         }
-                        return true;
+                        final String began = agentStarted(reply);
+                        if (began != null) {
+                            run.agentStarted.set(true);
+                            if (offer.rerun() == null) {
+                                container.set(began);
+                                return false;
+                            }
+                        }
+                        return !run.enough.get();
                     });
         } catch (final PoreloCalls.Refusal refused) {
             return new Outcome.Refused(refusal(refused));
@@ -161,6 +248,17 @@ public final class StartsOverCalls implements PoreloStarts {
                                             + (words(failed.get(), last.get())))));
         }
         return new Outcome.NoAnswer();
+    }
+
+    /** The container of the step that says the agent started, or null for any other reply. */
+    private static @Nullable String agentStarted(final Map<String, Object> reply) {
+        return reply.get("step") instanceof Map<?, ?> step
+                        && "AGENT".equals(step.get("step"))
+                        && "STARTED".equals(step.get("state"))
+                        && step.get("container") instanceof String name
+                        && !name.isBlank()
+                ? name
+                : null;
     }
 
     /** The end of the refusal's sentence: the failed step's words, else the last said. */

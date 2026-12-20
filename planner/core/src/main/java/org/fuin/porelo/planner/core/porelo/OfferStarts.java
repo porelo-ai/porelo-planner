@@ -345,6 +345,8 @@ public final class OfferStarts {
     private final Set<List<String>> sentHere = new HashSet<>();
     // Since when a taken offer's Start waits on Porelo, and those owed back after that wait.
     private final Map<List<String>, Instant> takenWaits = new HashMap<>();
+    // Since when Porelo is known to run the task of an offer, for the time the record may lag.
+    private final Map<List<String>, Begun> begun = new HashMap<>();
     // The offers whose last Start found no certified key.
     private final Set<List<String>> noKey = new HashSet<>();
     // Not a monitor: a pass lets it go while its take writes to the store.
@@ -522,6 +524,7 @@ public final class OfferStarts {
                         sentHere.remove(key);
                         unwritten.remove(key);
                         takenWaits.remove(key);
+                        begun.remove(key);
                         noKey.remove(key);
                     });
         } finally {
@@ -558,6 +561,45 @@ public final class OfferStarts {
             monitor.unlock();
         }
     }
+
+    /**
+     * Until when the planner waits for its record to name the tasks a project just started.
+     *
+     * @param project the project's name
+     * @param wanted whether the record still offers an offer, read afresh by the caller
+     * @return at most one polling period after the last of those starts, or null where the record
+     *     names each of them
+     */
+    public @Nullable Instant unrecordedUntil(
+            final String project, final Predicate<Candidate> wanted) {
+        monitor.lock();
+        try {
+            return unrecorded(project, wanted).stream()
+                    .map(each -> each.at().plus(keyAsk.after()))
+                    .max(java.util.Comparator.naturalOrder())
+                    .orElse(null);
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /** The project's offers just started that the record still offers; the others are forgotten. */
+    private List<Begun> unrecorded(final String project, final Predicate<Candidate> wanted) {
+        final Instant now = keyAsk.clock().instant();
+        begun.entrySet()
+                .removeIf(
+                        each ->
+                                each.getKey().get(0).equals(project)
+                                        && (!now.isBefore(each.getValue().at().plus(keyAsk.after()))
+                                                || !wanted.test(each.getValue().candidate())));
+        return begun.entrySet().stream()
+                .filter(each -> each.getKey().get(0).equals(project))
+                .map(Map.Entry::getValue)
+                .toList();
+    }
+
+    /** An offer whose task Porelo runs, and since when that is known. */
+    private record Begun(Candidate candidate, Instant at) {}
 
     /**
      * Forgets what a pass found of an offer that was not settled, as the person presses for it now:
@@ -653,6 +695,9 @@ public final class OfferStarts {
             }
             final StartsHolds.Held read = holds.read();
             final Set<String> back = new HashSet<>();
+            // A plan's placements count a task only once the record names it, so until then they
+            // may give its place to another group of that plan. Asked before they are read.
+            final List<Begun> unrecorded = unrecorded(project, wanted);
             final PlacedOffers.@Nullable Decision decision =
                     place(project, candidates, read, ended);
             boolean planWide = false;
@@ -689,6 +734,18 @@ public final class OfferStarts {
             for (final Candidate candidate : candidates) {
                 final List<String> key = List.of(project, key(candidate));
                 if (settled.contains(key)) {
+                    continue;
+                }
+                if (decision != null
+                        && decision.grouped().contains(key(candidate))
+                        && !inFlight.containsKey(key)
+                        && unrecorded.stream()
+                                .anyMatch(
+                                        each ->
+                                                Objects.equals(
+                                                        each.candidate().plan(),
+                                                        candidate.plan()))) {
+                    next = Next.AGAIN;
                     continue;
                 }
                 if (back.contains(key(candidate))) {
@@ -1048,6 +1105,7 @@ public final class OfferStarts {
             case TaskLookup.Found.Task found -> {
                 results.put(key, new StartResult.Started(found.container(), machine));
                 settled.add(key);
+                begun.put(key, new Begun(candidate, keyAsk.clock().instant()));
                 inFlight.remove(key);
                 if (pressing.remove(key)) {
                     stockEnds.ended(project, StockPurposes.press(key(candidate)));
@@ -1255,6 +1313,7 @@ public final class OfferStarts {
         waitForKey(project, candidate, result);
         if (settledNow) {
             settled.add(key);
+            begun.put(key, new Begun(candidate, keyAsk.clock().instant()));
             pressing.remove(key);
             if (candidate.pressed()) {
                 stockEnds.ended(project, purpose);

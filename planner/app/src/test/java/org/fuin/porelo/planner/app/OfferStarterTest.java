@@ -291,6 +291,15 @@ class OfferStarterTest {
                 .isEqualTo(StartedTask.WaitsOnEnum.VAULT_LOCKED);
         starts.afterFirst.countDown();
         eventually(() -> starts.asked().size() == 3);
+        service.taskEvent(
+                "project",
+                "box-1",
+                new org.fuin.porelo.planner.core.work.Report(
+                        answer.offer(),
+                        org.fuin.porelo.planner.core.work.Event.STARTED,
+                        "box-1",
+                        "box",
+                        null));
         eventually(starter::idle);
         assertThat(starts.asked()).as("asked until it started").hasSize(3);
     }
@@ -778,6 +787,45 @@ class OfferStarterTest {
         ordering.get(10, TimeUnit.SECONDS);
         eventually(busy::idle);
         assertThat(busy.closeIfIdle()).as("between its passes: closed").isTrue();
+    }
+
+    @Test
+    void aStarterIsNotClosedUntilTheRecordNamesTheTaskItJustStarted() throws Exception {
+        // Harm: the planner starts itself anew while its record still offers a started task, and
+        // starts that task a second time.
+        final OfferStarter closing =
+                new OfferStarter(
+                        projects,
+                        service,
+                        starts,
+                        lookup,
+                        service.stockEnds(),
+                        StartsHolds.Held.None::new,
+                        Duration.ofMinutes(1),
+                        SHORT,
+                        PAUSE);
+        service.handingOver(closing);
+        starts.then(new PoreloStarts.Outcome.Started("box-1"));
+        final StartedTask answer = only(order(service, "UNATTENDED"));
+        assertThat(answer.state()).as("started").isEqualTo(StartedTask.StateEnum.STARTED);
+        // Longer than several passes, between which the starter is idle but for the record.
+        for (int at = 0; at < 20; at++) {
+            assertThat(closing.closeIfIdle()).as("the record still offers the task").isFalse();
+            Thread.sleep(PAUSE.toMillis() / 4 + 1);
+        }
+
+        service.taskEvent(
+                "project",
+                "box-1",
+                new org.fuin.porelo.planner.core.work.Report(
+                        answer.offer(),
+                        org.fuin.porelo.planner.core.work.Event.STARTED,
+                        "box-1",
+                        "box",
+                        null));
+
+        eventually(closing::closeIfIdle);
+        assertThat(starts.asked()).as("started once").hasSize(1);
     }
 
     @Test

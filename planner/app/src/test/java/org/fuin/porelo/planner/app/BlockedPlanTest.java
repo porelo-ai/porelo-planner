@@ -462,6 +462,7 @@ class BlockedPlanTest {
         final String plan = released("AA1", "BB2");
         porelo.keys.put("planner/" + plan, 9);
         look();
+        begins("ST1", "AA1");
 
         store.blocked("BB2");
         look();

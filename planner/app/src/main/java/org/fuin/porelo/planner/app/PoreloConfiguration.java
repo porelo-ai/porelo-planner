@@ -228,7 +228,10 @@ public class PoreloConfiguration {
                 new OfferStarter(
                         projects,
                         work,
-                        new StartsOverCalls(calls),
+                        new StartsOverCalls(
+                                calls,
+                                lookup(calls, projects, factors),
+                                factors.polling(StartsOverCalls.PAUSE)),
                         lookup(calls, projects, factors),
                         work.stockEnds(),
                         new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),

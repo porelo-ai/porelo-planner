@@ -60,7 +60,27 @@ class PlanStartsTest {
     private boolean writeFails;
 
     private boolean writtenInsidePass;
-    private final Clock clock = Clock.fixed(T0, ZoneOffset.UTC);
+
+    /** What the clock tells, set by the test. */
+    private java.time.Instant now = T0;
+
+    private final Clock clock =
+            new Clock() {
+                @Override
+                public java.time.ZoneId getZone() {
+                    return ZoneOffset.UTC;
+                }
+
+                @Override
+                public Clock withZone(final java.time.ZoneId zone) {
+                    return this;
+                }
+
+                @Override
+                public java.time.Instant instant() {
+                    return now;
+                }
+            };
 
     /** Each issue of the plan as the scheduler sees it, by its id, set by the test. */
     private final Map<String, PlanSchedule.Item> items = new LinkedHashMap<>();
@@ -91,13 +111,22 @@ class PlanStartsTest {
 
     private PlanStarts.Conditions conditions = PlanStarts.Conditions.FREE;
 
+    /** Run in each pass right before the placements are read. */
+    private Runnable beforePlacements = () -> {};
+
+    /** The offers whose task the record names though their issue stands as before. */
+    private final Set<String> recorded = new LinkedHashSet<>();
+
     private final PlanStarts planStarts =
             new PlanStarts(
                     new PlanGroups(
                             () -> new PlanGroups.Standing(readable(), unread),
                             run -> run.substring(1),
                             run -> planOf(run.substring(1))),
-                    () -> conditions,
+                    () -> {
+                        beforePlacements.run();
+                        return conditions;
+                    },
                     running -> running.stream().map(this::usage).filter(Objects::nonNull).toList(),
                     standing -> {
                         writtenInsidePass |= Thread.holdsLock(this.rule());
@@ -137,9 +166,17 @@ class PlanStartsTest {
     /** One pass as the starter makes it: the offers, then the reasons written after it. */
     private OfferStarts.Next pass(final OfferStarts.Candidate... candidates) {
         planStarts.measure();
-        final OfferStarts.Next next = rule.pass("p", List.of(candidates));
+        final OfferStarts.Next next = rule.pass("p", List.of(candidates), this::offered);
         planStarts.write(told::add);
         return next;
+    }
+
+    /** Whether the record still offers the candidate, whose task it names once its issue runs. */
+    private boolean offered(final OfferStarts.Candidate candidate) {
+        final PlanSchedule.Item item =
+                items.get(candidate.offered().offer().toUpperCase(java.util.Locale.ROOT));
+        return !recorded.contains(candidate.offered().offer())
+                && (item == null || item.state() != PlanSchedule.State.RUNNING);
     }
 
     /** The plan's issues in the person's order: each story's issues where the order names it. */
@@ -427,6 +464,78 @@ class PlanStartsTest {
         assertThat(rule.result("p", "o2"))
                 .as("the started task stays started")
                 .isInstanceOf(StartResult.Started.class);
+    }
+
+    @Test
+    void a_lane_given_to_another_group_waits_until_the_record_names_the_task_just_started() {
+        // Harm: two tasks work one lane, since the placements do not count the first one yet.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+        order = new ArrayList<>(List.of("S2", "S1"));
+
+        assertThat(pass(offer("o1", "S1"), offer("o2", "S2")))
+                .as("the record still offers the first one, so the next pass looks again")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(started()).as("the lane is the started task's").containsExactly("o1");
+
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        pass(offer("o2", "S2"));
+        assertThat(started()).as("its task works the lane now").containsExactly("o1");
+
+        issue("O1", "S1", PlanSchedule.State.DONE);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(offer("o2", "S2"));
+        assertThat(started()).as("the lane is free").containsExactly("o1", "o2");
+    }
+
+    @Test
+    void a_task_just_started_holds_its_lane_though_no_candidate_names_it() {
+        // Harm: an offer that waits for no start any more, its issue taken, is not counted.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"));
+        order = new ArrayList<>(List.of("S2", "S1"));
+
+        pass(offer("o2", "S2"));
+
+        assertThat(started()).as("the lane is the started task's").containsExactly("o1");
+    }
+
+    @Test
+    void a_task_recorded_while_the_placements_are_read_still_holds_its_lane_in_that_pass() {
+        // Harm: placements read before the record named the task give its lane away.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+        order = new ArrayList<>(List.of("S2", "S1"));
+        beforePlacements = () -> recorded.add("o1");
+
+        pass(offer("o1", "S1"), offer("o2", "S2"));
+
+        assertThat(started()).as("the lane is the started task's").containsExactly("o1");
+    }
+
+    @Test
+    void a_start_the_record_never_names_holds_its_plan_for_one_polling_period_alone() {
+        // Harm: a plan stops for good behind a task its record never names.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(offer("o1", "S1"));
+        order = new ArrayList<>(List.of("S2", "S1"));
+        assertThat(rule.unrecordedUntil("p", each -> true))
+                .as("waited for so long")
+                .isEqualTo(T0.plus(Duration.ofMinutes(3)));
+
+        now = T0.plus(Duration.ofMinutes(3));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(offer("o2", "S2"));
+
+        assertThat(started()).as("the plan goes on").containsExactly("o1", "o2");
     }
 
     @Test
@@ -981,6 +1090,7 @@ class PlanStartsTest {
                 .containsExactly(List.of(PlanHeld.Code.USAGE_REACHED));
 
         conditions = PlanStarts.Conditions.FREE;
+        recorded.add("p3");
         starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
         pass(offerOf("o1", "S1", "claude"));
 

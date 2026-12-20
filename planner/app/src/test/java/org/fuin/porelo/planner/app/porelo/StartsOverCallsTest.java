@@ -4,24 +4,39 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** How the planner's offer is handed to Porelo's Start and its answer read. */
 class StartsOverCallsTest {
+
+    /** Porelo's records that name no run for any offer. */
+    private static final TaskLookup NO_RUN = (project, key) -> new TaskLookup.Found.NotFound();
+
+    /** What Porelo says before it runs the agent. */
+    private static final Map<String, Object> AGENT_STARTED =
+            Map.of("step", Map.of("step", "AGENT", "state", "STARTED", "container", "repo-1"));
 
     /** Streams the scripted replies of Start, or fails as scripted. */
     private static final class Stream implements PoreloCalls {
@@ -30,6 +45,9 @@ class StartsOverCallsTest {
 
         /** The tasks that answer Start, or null where the replies are scripted. */
         @Nullable StandingTasks tasks;
+
+        /** Opened where the run ends, for a Start read on after its scripted replies. */
+        @Nullable CountDownLatch runs;
 
         RuntimeException failure;
         Map<String, Object> agents =
@@ -63,6 +81,13 @@ class StartsOverCallsTest {
             for (final Map<String, Object> each : replies) {
                 if (!reply.test(each)) {
                     return;
+                }
+            }
+            if (runs != null) {
+                try {
+                    runs.await();
+                } catch (final InterruptedException stopped) {
+                    throw new TaskRecords.Unanswered("echo marker");
                 }
             }
         }
@@ -117,7 +142,9 @@ class StartsOverCallsTest {
     void aModeOutsideTheContractIsNotSent(final String mode) {
         final Stream calls = new Stream();
 
-        assertThat(new StartsOverCalls(calls).start(offer(null, mode)))
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(offer(null, mode)))
                 .as("an unknown enum value settles as refused rather than being retried")
                 .isInstanceOfSatisfying(
                         PoreloStarts.Outcome.Refused.class,
@@ -145,7 +172,7 @@ class StartsOverCallsTest {
         final PoreloStarts.Offer plain = offer(null);
 
         final PoreloStarts.Outcome outcome =
-                new StartsOverCalls(calls)
+                new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                         .start(
                                 new PoreloStarts.Offer(
                                         plain.project(),
@@ -182,7 +209,7 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         calls.replies = List.of(Map.of("container", "repo-1"));
 
-        new StartsOverCalls(calls).start(offer(null, mode));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null, mode));
 
         assertThat(calls.asked)
                 .as("the mode remains a valid enum string")
@@ -196,7 +223,7 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         calls.replies = List.of(Map.of("container", "repo-1"));
 
-        new StartsOverCalls(calls).start(offer("planner/r1"));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer("planner/r1"));
 
         assertThat(calls.asked)
                 .singleElement()
@@ -222,18 +249,135 @@ class StartsOverCallsTest {
                         });
     }
 
-    // Harm: a task whose container is read from a step instead of the final reply.
+    // Harm: the start of a project's next task waits until this one's run has ended.
     @Test
-    void theFinalRepliesContainerIsTheStartedTask() {
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aNewTaskIsStartedOnceItsAgentStartedThoughItsRunGoesOn() {
+        final Stream calls = new Stream();
+        calls.runs = new CountDownLatch(1);
+        calls.replies =
+                List.of(Map.of("step", Map.of("step", "IMAGE", "state", "STARTED")), AGENT_STARTED);
+
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
+                .isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+    }
+
+    // Harm: the start of a project's next task waits until the rework's run has ended, or the
+    // rework is taken for running before Porelo ran it.
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aTaskThatStandsIsStartedOnceTheRecordsNameItsRunThoughThatGoesOn() {
+        final Stream calls = new Stream();
+        calls.runs = new CountDownLatch(1);
+        calls.replies = List.of(AGENT_STARTED);
+        final Iterator<TaskLookup.Found> found =
+                List.<TaskLookup.Found>of(
+                                new TaskLookup.Found.NotFound(),
+                                new TaskLookup.Found.NotReadable(),
+                                new TaskLookup.Found.Task("repo-1", TaskLookup.State.ENDED),
+                                new TaskLookup.Found.Task("repo-1", TaskLookup.State.RUNNING))
+                        .iterator();
+
+        assertThat(
+                        new StartsOverCalls(
+                                        calls, (project, key) -> found.next(), Duration.ofMillis(5))
+                                .start(rerun()))
+                .isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+        assertThat(found.hasNext())
+                .as("neither no run, no answer nor an ended run is the new one")
+                .isFalse();
+    }
+
+    // Harm: a run Porelo refused after it said that the agent started is taken for a running one.
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aRunRefusedAfterItsAgentStartedIsToldForATaskThatStands() {
         final Stream calls = new Stream();
         calls.replies =
                 List.of(
-                        Map.of(
-                                "step",
-                                Map.of("step", "AGENT", "state", "STARTED", "container", "x")),
-                        Map.of("container", "repo-1", "exitCode", 0));
+                        AGENT_STARTED,
+                        Map.of("container", "repo-1", "exitCode", 75, "reason", "starts_held"));
 
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(rerun()))
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Outcome.Refused.class,
+                        refused ->
+                                assertThat(refused.refusal())
+                                        .isInstanceOf(PoreloStarts.Refusal.StartsHeld.class));
+    }
+
+    // Harm: the planner stops while it waits and takes the run for started or refused.
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void aWaitCutOffForATaskThatStandsIsNoAnswer() {
+        final Stream calls = new Stream();
+        calls.runs = new CountDownLatch(1);
+        calls.replies = List.of(AGENT_STARTED);
+        Thread.currentThread().interrupt();
+
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(rerun()))
+                .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+        assertThat(Thread.interrupted()).as("the stop is told on").isTrue();
+    }
+
+    // Harm: two plans of a project are said to run, but the second waits for the first one's run.
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void theNextOfferOfAProjectStartsWhileTheRunOfTheFirstGoesOn(final boolean stands) {
+        final Stream calls = new Stream();
+        calls.runs = new CountDownLatch(1);
+        calls.replies = List.of(AGENT_STARTED);
+        final TaskLookup lookup =
+                (project, key) -> new TaskLookup.Found.Task("repo-1", TaskLookup.State.RUNNING);
+        final OfferStarts rule =
+                new OfferStarts(
+                        new StartsOverCalls(calls, lookup, Duration.ofMillis(5)),
+                        lookup,
+                        report -> {},
+                        "box",
+                        new StockEnds(KeyStocks.unavailable()),
+                        StartsHolds.Held.None::new,
+                        new OfferStarts.KeyAsk(
+                                Duration.ofMinutes(3),
+                                java.time.Clock.systemUTC(),
+                                (project, offer) -> {}));
+        final WorkOrder.Task order = offer(null).order();
+
+        rule.pass(
+                "example",
+                List.of(
+                        new OfferStarts.Candidate(
+                                new Offered("k1", order), stands ? "repo-1" : null, "r1", false),
+                        new OfferStarts.Candidate(new Offered("k2", order), null, "r2", false)));
+
+        assertThat(calls.asked)
+                .as("each offer's Start went out once")
+                .extracting(asked -> asked.get("callerKey"))
+                .containsExactly("k1", "k2");
+    }
+
+    /** The offer of a rework that goes on in its standing task. */
+    private static PoreloStarts.Offer rerun() {
+        final PoreloStarts.Offer plain = offer(null);
+        return new PoreloStarts.Offer(
+                plain.project(),
+                plain.offered(),
+                "repo-1",
+                plain.runMinutes(),
+                plain.more(),
+                null,
+                null);
+    }
+
+    @Test
+    void anAttendedStartNamesItsTaskInItsFinalReply() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1", "exitCode", 0));
+
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(offer(null, "AGENT")))
                 .isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
     }
 
@@ -247,7 +391,9 @@ class StartsOverCallsTest {
                         "NoCertifiedKey",
                         Map.of("project", "example", "purpose", "planner/r1"),
                         new RuntimeException());
-        assertThat(new StartsOverCalls(calls).start(offer("planner/r1")))
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(offer("planner/r1")))
                 .isEqualTo(
                         new PoreloStarts.Outcome.Refused(
                                 new PoreloStarts.Refusal.NoCertifiedKey("example", "planner/r1")));
@@ -264,7 +410,7 @@ class StartsOverCallsTest {
                                 "ended",
                                 false),
                         new RuntimeException());
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isInstanceOf(PoreloStarts.Outcome.Refused.class)
                 .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
                 .isInstanceOf(PoreloStarts.Refusal.CallerKeyUsed.class);
@@ -284,7 +430,7 @@ class StartsOverCallsTest {
                                                 "since",
                                                 "2026-12-07T10:00:00Z"))),
                         new RuntimeException());
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
                 .isInstanceOf(PoreloStarts.Refusal.StartsHeld.class);
     }
@@ -301,7 +447,7 @@ class StartsOverCallsTest {
                         Map.of("holds", List.of(Map.of("kind", 7), "echo marker")),
                         new RuntimeException());
 
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .extracting(
                         o ->
                                 ((PoreloStarts.Refusal.StartsHeld)
@@ -341,7 +487,7 @@ class StartsOverCallsTest {
                                                 List.of("down")))),
                         new RuntimeException());
 
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .extracting(
                         o ->
                                 ((PoreloStarts.Refusal.StartsHeld)
@@ -370,7 +516,8 @@ class StartsOverCallsTest {
                         new RuntimeException());
 
         final PoreloStarts.Outcome.Refused refused =
-                (PoreloStarts.Outcome.Refused) new StartsOverCalls(calls).start(offer(null));
+                (PoreloStarts.Outcome.Refused)
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null));
 
         assertThat(refused.refusal().name()).isEqualTo("MadeWithAnother");
         assertThat(((PoreloStarts.Refusal.Other) refused.refusal()).parameters())
@@ -400,7 +547,8 @@ class StartsOverCallsTest {
         final PoreloStarts.Refusal.Other refused =
                 (PoreloStarts.Refusal.Other)
                         ((PoreloStarts.Outcome.Refused)
-                                        new StartsOverCalls(calls).start(offer(null)))
+                                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                                .start(offer(null)))
                                 .refusal();
 
         assertThat(refused.parameters())
@@ -455,7 +603,8 @@ class StartsOverCallsTest {
         final PoreloStarts.Refusal.Other refused =
                 (PoreloStarts.Refusal.Other)
                         ((PoreloStarts.Outcome.Refused)
-                                        new StartsOverCalls(calls).start(offer(null)))
+                                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                                .start(offer(null)))
                                 .refusal();
 
         assertThat(refused.detail())
@@ -470,7 +619,7 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         calls.failure = new TaskRecords.Unanswered("porelod does not answer");
 
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
     }
 
@@ -480,7 +629,7 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         calls.replies = List.of(Map.of("line", "Working"));
 
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
     }
 
@@ -491,7 +640,7 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         calls.failure =
                 new PoreloCalls.Refusal("Start", "VaultLocked", Map.of(), new RuntimeException());
-        assertThat(new StartsOverCalls(calls).start(offer(null)))
+        assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isEqualTo(
                         new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
 
@@ -500,7 +649,8 @@ class StartsOverCallsTest {
                         "Start", "SignInNeeded", Map.of("agent", "claude"), new RuntimeException());
         assertThat(
                         ((PoreloStarts.Outcome.Refused)
-                                        new StartsOverCalls(calls).start(offer(null)))
+                                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                                .start(offer(null)))
                                 .refusal())
                 .as("a sign-in is Porelo's to ask, named and kept as given")
                 .isInstanceOf(PoreloStarts.Refusal.Other.class)
@@ -523,7 +673,7 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         calls.replies = List.of(Map.of("container", "talk-1"));
 
-        new StartsOverCalls(calls)
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                 .start(
                         new PoreloStarts.Offer(
                                 "example",
@@ -569,7 +719,7 @@ class StartsOverCallsTest {
     void anAgentPoreloSaysTakesNoModelStartsWithoutTheOrderedModel() {
         final Stream calls = new Stream();
         calls.agents = Map.of("agents", List.of(Map.of("name", "claude", "label", "Claude")));
-        new StartsOverCalls(calls).start(offer(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null));
         assertThat(calls.asked.get(0))
                 .as("an agent whose definition declares no model flag starts with none")
                 .doesNotContainKey("model")
@@ -580,7 +730,7 @@ class StartsOverCallsTest {
     @Test
     void anAgentWithAModelFlagStartsWithTheOrderedModel() {
         final Stream calls = new Stream();
-        new StartsOverCalls(calls).start(offer(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null));
         assertThat(calls.asked.get(0))
                 .as("an agent that takes a model gets the one ordered")
                 .containsEntry("model", "opus");
@@ -592,7 +742,7 @@ class StartsOverCallsTest {
     void agentsPoreloCannotListKeepTheOrderedModel() {
         final Stream calls = new Stream();
         calls.agentsFailure = new IllegalStateException("porelod gone");
-        new StartsOverCalls(calls).start(offer(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null));
         assertThat(calls.asked.get(0))
                 .as("without Porelo's list the ordered model goes to Start")
                 .containsEntry("model", "opus");
@@ -600,7 +750,9 @@ class StartsOverCallsTest {
 
     private static PoreloStarts.Refusal.Other refusedBy(final Stream calls) {
         return (PoreloStarts.Refusal.Other)
-                ((PoreloStarts.Outcome.Refused) new StartsOverCalls(calls).start(offer(null)))
+                ((PoreloStarts.Outcome.Refused)
+                                new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                        .start(offer(null)))
                         .refusal();
     }
 
@@ -658,7 +810,7 @@ class StartsOverCallsTest {
     void aModelFlagOfAnotherFormThanTextKeepsTheModel() {
         final Stream calls = new Stream();
         calls.agents = Map.of("agents", List.of(Map.of("name", "claude", "modelFlag", 7)));
-        new StartsOverCalls(calls).start(offer(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null));
         assertThat(calls.asked.get(0))
                 .as("only an absent or blank flag says the agent takes no model")
                 .containsEntry("model", "opus");
@@ -681,8 +833,8 @@ class StartsOverCallsTest {
     @Test
     void aStartNamesTheChatExactlyWhenTheOfferDoes() {
         final Stream calls = new Stream();
-        new StartsOverCalls(calls).start(inChat("plan-a1"));
-        new StartsOverCalls(calls).start(offer("planner/r1"));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(inChat("plan-a1"));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer("planner/r1"));
 
         assertThat(calls.asked.get(0)).containsEntry("conversation", "plan-a1");
         assertThat(calls.asked.get(1)).doesNotContainKey("conversation");
@@ -729,8 +881,8 @@ class StartsOverCallsTest {
     @Test
     void aStartOfATaskThatStandsNamesNothingItKeeps() {
         final Stream calls = new Stream();
-        new StartsOverCalls(calls).start(withFileAndValue("repo-1"));
-        new StartsOverCalls(calls).start(withFileAndValue(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(withFileAndValue("repo-1"));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(withFileAndValue(null));
 
         assertThat(calls.asked.get(0))
                 .containsEntry("task", "repo-1")
@@ -752,7 +904,8 @@ class StartsOverCallsTest {
             last.put("reason", reason);
         }
         calls.replies = List.of(last);
-        return new StartsOverCalls(calls).start(withFileAndValue("repo-1"));
+        return new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(withFileAndValue("repo-1"));
     }
 
     // Harm: a refused rework is shown as started, so its issue waits for a run that never began.
@@ -785,10 +938,10 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         final StandingTasks tasks = new StandingTasks("repo-1", () -> null);
         calls.tasks = tasks;
-        new StartsOverCalls(calls).start(withFileAndValue(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(withFileAndValue(null));
         tasks.ends("repo-1", "Built");
 
-        new StartsOverCalls(calls).start(withFileAndValue("repo-1"));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(withFileAndValue("repo-1"));
 
         assertThat(calls.asked.get(0))
                 .as("a new task gets both")
@@ -805,15 +958,19 @@ class StartsOverCallsTest {
         final Stream calls = new Stream();
         final StandingTasks tasks = new StandingTasks("repo-1", () -> null);
         calls.tasks = tasks;
-        new StartsOverCalls(calls).start(withFileAndValue(null));
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(withFileAndValue(null));
 
-        assertThat(new StartsOverCalls(calls).start(withFileAndValue("repo-1")))
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(withFileAndValue("repo-1")))
                 .as("while its run goes on")
                 .isNotInstanceOf(PoreloStarts.Outcome.Started.class);
 
         tasks.ends("repo-1", "Built");
         tasks.stopsAndItsCertificateEnds("repo-1");
-        assertThat(new StartsOverCalls(calls).start(withFileAndValue("repo-1")))
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(withFileAndValue("repo-1")))
                 .as("once its certificate ended")
                 .isInstanceOfSatisfying(
                         PoreloStarts.Outcome.Refused.class,
@@ -845,7 +1002,9 @@ class StartsOverCallsTest {
                                         "cause",
                                         "the homeserver does not answer")),
                         Map.of("exitCode", exitCode, "reason", reason));
-        return ((PoreloStarts.Outcome.Refused) new StartsOverCalls(calls).start(inChat("plan-a1")))
+        return ((PoreloStarts.Outcome.Refused)
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(inChat("plan-a1")))
                 .refusal();
     }
 

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -92,6 +93,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     /** The projects with a pass that starts offers under way right now, not one that waits. */
     private final Set<String> inPass = new HashSet<>();
+
+    /** Until when a project's record is waited for that does not name a task just started. */
+    private final Map<String, Instant> unrecorded = new HashMap<>();
 
     /** Orders' answers waiting for the pass that runs now, by project. */
     private final Map<String, List<CompletableFuture<Void>>> flying = new HashMap<>();
@@ -532,6 +536,16 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         candidates,
                         candidate -> wanted(project, candidate),
                         named -> startsNothing(work, named));
+        // Before anything that may fail, so the planner does not start itself anew meanwhile.
+        final @Nullable Instant until =
+                rule.unrecordedUntil(project, each -> wanted(project, each));
+        synchronized (this) {
+            if (until == null) {
+                unrecorded.remove(project);
+            } else {
+                unrecorded.put(project, until);
+            }
+        }
         // Written once the pass let go of its locks, so a slow or failed write holds no start.
         if (plan != null) {
             plan.write(
@@ -564,7 +578,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 kept.keySet().removeIf(offer -> !talks.containsKey(offer));
             }
         }
-        return next;
+        return until == null ? next : OfferStarts.Next.AGAIN;
     }
 
     /**
@@ -801,10 +815,12 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     /**
      * @return whether no pass that starts offers is under way, a project whose offer waits for
-     *     Porelo between two passes included
+     *     Porelo between two passes included, and the record names each task just started, which a
+     *     planner started anew could start twice otherwise
      */
     synchronized boolean idle() {
-        return inPass.isEmpty();
+        final Instant now = Instant.now();
+        return inPass.isEmpty() && unrecorded.values().stream().noneMatch(now::isBefore);
     }
 
     /**
