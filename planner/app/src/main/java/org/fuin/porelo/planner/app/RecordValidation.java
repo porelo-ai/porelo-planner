@@ -391,12 +391,30 @@ final class RecordValidation {
         }
     }
 
-    /** Refuses an issue held back that is no issue's id, or is named twice. */
+    /**
+     * Refuses an issue held back that is no issue's id, or is named twice, and what one waited for
+     * that names no issue or one twice.
+     */
     private static void checkedHeldBack(final Run run) {
         run.heldBack().forEach(Ids::issue);
         if (Set.copyOf(run.heldBack()).size() != run.heldBack().size()) {
             throw new IllegalArgumentException("an issue held back fails its check");
         }
+        run.seenDone().forEach(Ids::issue);
+        if (Set.copyOf(run.seenDone()).size() != run.seenDone().size()) {
+            throw new IllegalArgumentException("an issue seen done fails its check");
+        }
+        run.waitedFor()
+                .forEach(
+                        (issue, blockers) -> {
+                            Ids.issue(issue);
+                            blockers.forEach(Ids::issue);
+                            if (blockers.isEmpty()
+                                    || Set.copyOf(blockers).size() != blockers.size()) {
+                                throw new IllegalArgumentException(
+                                        "an issue held back fails its check");
+                            }
+                        });
     }
 
     /**

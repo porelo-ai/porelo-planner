@@ -74,9 +74,32 @@ class PlanWritesTest {
         assertThat(plan.scope().storyOf("AA1")).as("its story").isEqualTo("ST1");
     }
 
+    @Test
+    void anOrderIntoAReleasedPlanNamesTheIssuesThatWaitInItsRunToo() {
+        // Harm: the plan's events leave out the issues that wait, so nobody reads that they were
+        // ordered.
+        final Plan plan =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                null,
+                                start(run("ST1", "AA2")).get("plan-1").getFirst().withRevision(1)));
+
+        final PlanEvent ordered =
+                events(Map.of("plan-1", plan), run("ST2", "BB2", "BB3", "BB1"))
+                        .get("plan-1")
+                        .getFirst();
+
+        assertThat(ordered.kind()).isEqualTo(EventKind.RUN_ORDERED);
+        assertThat(ordered.change()).containsEntry("issues", "BB1,BB2,BB3");
+    }
+
     private Map<String, List<PlanEvent>> start(final Run run) {
+        return events(Map.of(), run);
+    }
+
+    private Map<String, List<PlanEvent>> events(final Map<String, Plan> plans, final Run run) {
         return writes.events(
-                Map.of(),
+                plans,
                 new Snapshot(1, Map.of(), Map.of(), Map.of()),
                 new Snapshot(2, Map.of(run.story(), run)),
                 Maker.PERSON,
@@ -85,7 +108,7 @@ class PlanWritesTest {
     }
 
     /** A run of a story or of an issue of no story, of the plan {@code plan-1}. */
-    private static Run run(final String story, final String issue) {
+    private static Run run(final String story, final String issue, final String... heldBack) {
         return new Run(
                 "run-" + story,
                 "plan-1",
@@ -105,6 +128,6 @@ class PlanWritesTest {
                 null,
                 Map.of(),
                 List.of(),
-                List.of());
+                List.of(heldBack));
     }
 }

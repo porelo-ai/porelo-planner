@@ -216,7 +216,7 @@ public final class WorkRun implements RefusedEventResave {
                                         clock,
                                         waiting,
                                         id -> endedPlans(Set.of(id)).contains(id)),
-                        p -> new ReadingPlaces(p, store, rules, record, told),
+                        p -> new ReadingPlaces(p, store, rules, record, told, this::endedPlans),
                         p -> new RunSaves(p, store, rules, record, told, queue));
         this.results = new StageResults(store, record, told, parts.saves, metrics);
         this.choices = new ReadingChoices(store, rules, parts.saves);
@@ -926,6 +926,19 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * The issues a run holds back that its building rule would take once nothing blocks them, each
+     * of which will want a key: of its story, where the rule takes from and an agent's.
+     *
+     * @param run the run
+     * @param board the board as it stands
+     * @param work the project's work rules
+     * @return them, none for a stopped or halted run
+     */
+    public static List<String> waitingToStart(final Run run, final Board board, final Work work) {
+        return ReadingPlaces.waitingToStart(run, board, work);
+    }
+
+    /**
      * Whether an offer of a run has the shape of a freed issue's building work: an author's builder
      * of one issue at no place, into the run's own working state under a rule that hands back no
      * result and reads nothing, and that is given nothing and reads nothing itself.
@@ -950,9 +963,13 @@ public final class WorkRun implements RefusedEventResave {
      * its issue held back again, to be offered anew once it is free. An issue whose work cannot be
      * built is told and stays held back; a run that fails is told and left as it stood. The tracker
      * is asked outside the record's lock; a run whose tracker read fails is told, offers nothing
-     * new and still takes back what is no longer free.
+     * new and still takes back what is no longer free. A run of an ended plan offers nothing new,
+     * as nothing of such a plan starts.
      *
-     * @return the stories whose runs offered work, none when nothing was offered
+     * <p>A plan's run keeps the blockers each issue waited for, since a blocker's link goes once it
+     * is done: one sent back before the issue's work started holds the issue again.
+     *
+     * @return the stories whose runs changed, none when nothing was offered or taken back
      */
     public Set<String> freed() {
         return parts.places.freed();

@@ -210,6 +210,11 @@ public record WorkProposal(
         default java.util.Optional<String> elsewhere(final String story, final String issue) {
             return java.util.Optional.empty();
         }
+
+        /** Answers the task that built the issue last, where its rework goes; empty for none. */
+        default java.util.Optional<String> builtIn(final String issue) {
+            return java.util.Optional.empty();
+        }
     }
 
     /** Proposes work without inventing running records. */
@@ -625,7 +630,7 @@ public record WorkProposal(
     }
 
     /** Names joined as words: {@code A}, {@code A and B}, {@code A, B and C}. */
-    private static String spoken(final List<String> names) {
+    static String spoken(final List<String> names) {
         if (names.size() < 2) {
             return String.join("", names);
         }
@@ -649,14 +654,10 @@ public record WorkProposal(
             final List<Issue> open,
             final @Nullable List<Held> held) {
         final boolean blockers = blockersHold(board, work, to);
-        final String own =
-                board.repositories().size() > 1 ? board.repositories().getFirst().name() : null;
         final List<Issue> free = new ArrayList<>();
         for (final Issue issue : open) {
             final java.util.Optional<String> reason =
-                    java.util.Optional.ofNullable(
-                                    issue.repository().equals(own) ? OWN_REPOSITORY : null)
-                            .or(() -> board.holdsWork(issue.id()))
+                    heldForItself(board, issue)
                             .or(
                                     () ->
                                             !blockers
@@ -672,6 +673,17 @@ public record WorkProposal(
             }
         }
         return free;
+    }
+
+    /**
+     * Why an issue is held back whatever it waits on: it lies in the project's own repository
+     * beside others, or a warning holds it. Empty when only a blocker or a wait could hold it.
+     */
+    static java.util.Optional<String> heldForItself(final Board board, final Issue issue) {
+        return board.repositories().size() > 1
+                        && issue.repository().equals(board.repositories().getFirst().name())
+                ? java.util.Optional.of(OWN_REPOSITORY)
+                : board.holdsWork(issue.id());
     }
 
     /**

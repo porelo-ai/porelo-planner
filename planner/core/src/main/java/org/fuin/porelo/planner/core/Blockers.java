@@ -1,7 +1,9 @@
 package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -66,5 +68,46 @@ public final class Blockers {
         final Set<String> done = new java.util.HashSet<>(board.workflow().closed());
         StoryState.of(board.workflow(), List.of()).ifPresent(rule -> done.add(rule.review()));
         return done;
+    }
+
+    /**
+     * Which of the blockers a run's issues waited for it saw done: those it knows as such, and
+     * those that are done on the board now.
+     *
+     * @param board the board
+     * @param waited the blockers known, by the waiting issue's id
+     * @param before the blockers seen done before
+     * @return them, in the order of their ids
+     */
+    static List<String> seenDone(
+            final Board board, final Map<String, List<String>> waited, final List<String> before) {
+        final Set<String> done = doneStates(board);
+        return waited.values().stream()
+                .flatMap(List::stream)
+                .distinct()
+                .filter(
+                        id ->
+                                before.contains(id)
+                                        || board.issue(id)
+                                                .filter(by -> done.contains(by.state()))
+                                                .isPresent())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Adds the blockers an issue names on the board to those it is known to wait for.
+     *
+     * @param board the board
+     * @param waited the blockers known, by the issue's id
+     * @param id the issue
+     */
+    static void remember(
+            final Board board, final Map<String, List<String>> waited, final String id) {
+        final Set<String> known = new LinkedHashSet<>(waited.getOrDefault(id, List.of()));
+        board.issue(id).ifPresent(issue -> known.addAll(issue.blockedBy()));
+        if (!known.isEmpty()) {
+            waited.put(id, List.copyOf(known));
+        }
     }
 }

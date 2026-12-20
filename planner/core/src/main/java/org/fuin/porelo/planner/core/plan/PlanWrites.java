@@ -161,9 +161,11 @@ public final class PlanWrites {
         if (out.plan != null) {
             if (out.running() && (was == null || !out.id().equals(was.plan()))) {
                 final Map<String, String> change = new LinkedHashMap<>();
+                final java.util.Set<String> ordered = new java.util.TreeSet<>(issues(run));
+                ordered.addAll(run.heldBack());
                 change.put("run", run.id());
                 change.put("story", run.story());
-                change.put("issues", String.join(",", issues(run)));
+                change.put("issues", String.join(",", ordered));
                 out.add(
                         EventKind.RUN_ORDERED,
                         maker,

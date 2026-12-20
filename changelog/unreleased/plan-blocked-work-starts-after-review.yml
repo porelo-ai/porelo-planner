@@ -1,0 +1,2 @@
+title: An issue of a released plan that another issue blocks is built in the same task as its blocker where both belong to one story and repository, and otherwise waits in the plan and starts by itself once its blocker stands in review, instead of its whole story being refused at the release.
+type: fixed

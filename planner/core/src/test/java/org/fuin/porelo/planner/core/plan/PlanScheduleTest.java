@@ -167,6 +167,63 @@ class PlanScheduleTest {
     }
 
     @Test
+    void aListedSubIssueThatWaitsForItsIssueIsAGroupAfterItAndNoStep() {
+        // Harm: the issue waits for its sub-issue and the sub-issue for its issue, also through
+        // another one, so the plan starts neither.
+        final PlanSchedule.Item issue = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item direct =
+                waiting(subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1"), "DD1");
+        final PlanSchedule.Item between = open("DD2", "ST1", "alpha", 20.0, "DD1");
+        final PlanSchedule.Item through =
+                waiting(subIssue("DD1.2", "ST1", "alpha", 40.0, "DD1"), "DD2");
+        final PlanSchedule.Item free = subIssue("DD1.3", "ST1", "alpha", 10.0, "DD1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(issue, direct, between, through, free)),
+                        facts(Map.of(), issue, direct, between, through, free),
+                        T0);
+
+        assertThat(schedule.placements().stream().map(Placement::group))
+                .containsExactlyInAnyOrder(
+                        "ST1:DD1", "ST1:DD1:DD1.3", "ST1:DD1.1", "ST1:DD1.2", "ST1:DD2");
+        assertThat(step(schedule, "DD1.3").startsNow()).as("the one that waits not").isTrue();
+        assertThat(placed(schedule, "ST1:DD1").start()).isEqualTo(at(10));
+        assertThat(placed(schedule, "ST1:DD1.1").needs()).containsExactly("ST1:DD1");
+        assertThat(placed(schedule, "ST1:DD1.2").needs()).containsExactly("ST1:DD2");
+    }
+
+    @Test
+    void aSubIssueThePlanDoesNotListStaysAStepThoughItNamesItsIssueAsBlocker() {
+        // Harm: a link from an issue's own part to the issue keeps the issue from starting.
+        final PlanSchedule.Item issue = open("DD1", "ST1", "alpha", 100.0);
+        final PlanSchedule.Item part =
+                waiting(subIssue("DD1.1", "ST1", "alpha", 40.0, "DD1"), "DD1");
+
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(issue)), facts(Map.of(), issue, part), T0);
+
+        assertThat(step(schedule, "DD1.1").startsNow()).isTrue();
+        assertThat(placed(schedule, "ST1:DD1").start()).isEqualTo(at(40));
+    }
+
+    private static PlanSchedule.Item waiting(final PlanSchedule.Item item, final String blocker) {
+        return new PlanSchedule.Item(
+                item.issue(),
+                item.story(),
+                item.repository(),
+                item.minutes(),
+                item.remaining(),
+                item.p80(),
+                List.of(blocker),
+                item.state(),
+                item.since(),
+                item.held(),
+                item.parent());
+    }
+
+    @Test
     void aReceiverOfTheWholeIssueStartsAtItsEndAndNeedsItsGroup() {
         // Harm: a receiver of the whole issue is started at its step's end, before the issue is
         // built.

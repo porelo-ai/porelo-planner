@@ -254,4 +254,110 @@ class PlanFactsTest {
                 .as("another computer's plan of the same id")
                 .isEqualTo(PlanSchedule.State.ELSEWHERE);
     }
+
+    @Test
+    void anIssueARunHoldsBackIsTimedByTheBlockerItWaitedForUntilThatStandsInReview() {
+        // Harm: the plan shows work as ready that its run will not start, or as blocked by work
+        // that is done.
+        final Plan plan = plan(Map.of("ST1", List.of("DD1"), "ST2", List.of("RR1")));
+        final org.fuin.porelo.planner.core.work.Run waiting =
+                waiting(Map.of("RR1", List.of("DD1")));
+        final Snapshot work = new Snapshot(1, Map.of("ST2", waiting), Map.of(), Map.of());
+
+        assertThat(
+                        item(
+                                        PlanFacts.facts(
+                                                plan,
+                                                work,
+                                                board(
+                                                        issue("DD1", "Building", null),
+                                                        issue("RR1", "Backlog", null)),
+                                                "host-1",
+                                                Map.of()),
+                                        "RR1")
+                                .blockers())
+                .as("sent back, its link gone")
+                .containsExactly("DD1");
+        assertThat(
+                        item(
+                                        PlanFacts.facts(
+                                                plan,
+                                                work,
+                                                board(
+                                                        issue("DD1", "Finished", null),
+                                                        issue("RR1", "Backlog", null, "DD1")),
+                                                "host-1",
+                                                Map.of()),
+                                        "RR1")
+                                .blockers())
+                .as("done, its link still there")
+                .isEmpty();
+    }
+
+    @Test
+    void anIssueThatWaitsForWhatTheBoardDoesNotNameIsHeld() {
+        // Harm: the plan keeps a lane free for an issue its run does not start, as only the
+        // tracker knows of the wait, and the next issue of that lane waits behind it.
+        final PlanSchedule.Facts facts =
+                PlanFacts.facts(
+                        plan(Map.of("ST1", List.of("DD1"), "ST2", List.of("RR1"))),
+                        new Snapshot(1, Map.of("ST2", waiting(Map.of())), Map.of(), Map.of()),
+                        board(issue("DD1", "Backlog", null), issue("RR1", "Backlog", null)),
+                        "host-1",
+                        Map.of());
+
+        assertThat(item(facts, "RR1").held()).isTrue();
+        assertThat(item(facts, "DD1").held()).as("one that waits for nothing").isFalse();
+    }
+
+    @Test
+    void aBlockerTheBoardLacksHoldsTheIssueThatStillNamesIt() {
+        // Harm: the plan shows an issue as ready that never starts, as its blocker was deleted and
+        // the link still stands.
+        final Board board = board(issue("RR1", "Backlog", null, "DD1"));
+
+        assertThat(
+                        item(
+                                        facts(
+                                                plan(
+                                                        Map.of(
+                                                                "ST1",
+                                                                List.of("DD1"),
+                                                                "ST2",
+                                                                List.of("RR1"))),
+                                                board),
+                                        "RR1")
+                                .held())
+                .as("a blocker of the plan")
+                .isTrue();
+        assertThat(item(facts(plan(Map.of("ST2", List.of("RR1"))), board), "RR1").held())
+                .as("one of no plan")
+                .isTrue();
+    }
+
+    /** A run of the plan that holds RR1 back, with what it waited for. */
+    private static org.fuin.porelo.planner.core.work.Run waiting(
+            final Map<String, List<String>> waitedFor) {
+        return new org.fuin.porelo.planner.core.work.Run(
+                "run-ST2",
+                "plan-1",
+                "ST2",
+                "Building",
+                "AGENT",
+                "",
+                "coordinator",
+                3,
+                List.of(),
+                List.of(),
+                T0.toString(),
+                List.of(),
+                Map.of(),
+                false,
+                false,
+                null,
+                Map.of(),
+                List.of(),
+                List.of("RR1"),
+                waitedFor);
+    }
 }

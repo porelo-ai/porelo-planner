@@ -139,6 +139,31 @@ class FreedBlockersTest {
                                 "g/2", "AA2", List.of(), basis("AA2"), Recheck.none()));
     }
 
+    @Test
+    void anIssueARunningPlanHoldsKeepsItsLinkUntilTheBlockerStandsInReviewOrIsClosed() {
+        // Harm: a plan's blocked issue starts while its blocker's reading may still send it back,
+        // whoever moves the blocker.
+        final Board building = marked(board(), "AA2");
+        final Board reading =
+                marked(WorkRunSupport.changed(board(), "AA1", i -> i.withState("Reading")), "AA2");
+
+        assertThat(freed(building, "Reading")).as("the building's end").containsExactly("AA3");
+        assertThat(freed(building, "Review")).containsExactly("AA2", "AA3");
+        assertThat(freed(reading, "Review")).as("the reading's end").containsExactly("AA2");
+        assertThat(freed(reading, "Finished")).as("closed").containsExactly("AA2");
+    }
+
+    /** The issues that lose their link to AA1 when it moves into the state. */
+    private static List<String> freed(final Board board, final String to) {
+        return FreedBlockers.of(board, new Writes(Map.of("AA1", to), Map.of()), "g", 0).stream()
+                .map(command -> ((Command.SetBlockers) command).issue())
+                .toList();
+    }
+
+    private static Board marked(final Board board, final String id) {
+        return WorkRunSupport.changed(board, id, i -> i.withPlan("host-1/plan-1"));
+    }
+
     private static org.fuin.porelo.planner.store.Basis basis(final String id) {
         return new org.fuin.porelo.planner.store.Basis(
                 Map.of(id, board().issue(id).orElseThrow().version()));

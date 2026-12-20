@@ -1137,4 +1137,29 @@ class PlanStartsTest {
         assertThat(started()).as("the task's offer started").containsExactly("o1");
         assertThat(placed().grouped()).as("as a group of the plan").containsExactly("o1");
     }
+
+    @Test
+    void the_reading_of_a_built_issue_goes_on_while_another_of_its_story_waits_for_it() {
+        // Harm: the reading is held as the waiting issue's work, so the blocker never reaches its
+        // review and the plan stands still for good.
+        issue("O1", "S1", PlanSchedule.State.DONE);
+        items.put(
+                "O2",
+                new PlanSchedule.Item(
+                        "O2",
+                        "S1",
+                        "alpha",
+                        60.0,
+                        false,
+                        null,
+                        List.of("O1"),
+                        PlanSchedule.State.OPEN,
+                        null,
+                        true));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(offer("o1", "S1"));
+
+        assertThat(started()).as("the built issue's next task").containsExactly("o1");
+    }
 }

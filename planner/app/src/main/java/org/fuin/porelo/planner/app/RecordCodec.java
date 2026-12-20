@@ -158,6 +158,14 @@ final class RecordCodec {
             if (run instanceof ObjectNode placed && !placed.has("heldBack")) {
                 placed.putArray("heldBack");
             }
+            // A run written before a plan's run kept what its held issues waited for names none.
+            if (run instanceof ObjectNode placed && !placed.has("waitedFor")) {
+                placed.putObject("waitedFor");
+            }
+            // A run written before it kept which of those it saw done saw none.
+            if (run instanceof ObjectNode placed && !placed.has("seenDone")) {
+                placed.putArray("seenDone");
+            }
             // A place kept before reviewers ran there names no head a reviewer was offered at.
             for (final JsonNode place : run.path("places")) {
                 if (place instanceof ObjectNode kept && !kept.has("reviewed")) {

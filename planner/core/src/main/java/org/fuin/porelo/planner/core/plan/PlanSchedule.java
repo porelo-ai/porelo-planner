@@ -352,12 +352,27 @@ public final class PlanSchedule implements PlanPlacements {
         }
     }
 
+    /** Whether a blocker is the issue given or waits for it, through whatever it waits for. */
+    private static boolean leadsTo(
+            final Map<String, Item> all,
+            final String blocker,
+            final String issue,
+            final Set<String> passed) {
+        final @Nullable Item by = all.get(blocker);
+        return blocker.equals(issue)
+                || by != null
+                        && passed.add(blocker)
+                        && by.blockers().stream()
+                                .anyMatch(next -> leadsTo(all, next, issue, passed));
+    }
+
     /**
      * The groups: each open issue of the plan's scope, {@code <story>:<issue>}, or {@code <issue>}
      * for an issue of no story, on the lane of the agent responsible for its repository, and each
      * open sub-issue of one as a step of it, {@code <story>:<issue>:<sub-issue>} or {@code
      * <issue>:<sub-issue>}, in its issue's task on its issue's lane. A sub-issue whose issue the
-     * story does not list, or which the scope holds under another owner, is a group of its own.
+     * story does not list, or which the scope holds under another owner, is a group of its own, as
+     * is one the story lists that waits for its issue.
      */
     private static List<Group> groups(final Plan plan, final Facts facts) {
         final Map<String, Item> all = new TreeMap<>();
@@ -380,7 +395,8 @@ public final class PlanSchedule implements PlanPlacements {
         // An open sub-issue of an open issue its story lists is a step of that issue, placed
         // before it; the issue keeps what is left of its minutes after its steps, so its whole
         // time holds. A sub-issue of another owner, held on its own in another story or as an
-        // issue of no story, is a group of its own, as its own run works it.
+        // issue of no story, is a group of its own, as its own run works it; so is one the story
+        // lists that waits for its issue, as it gets a task of its own after the issue's.
         final Map<String, List<Item>> stepsOf = new TreeMap<>();
         for (final Item item : all.values()) {
             final @Nullable String parent = item.parent();
@@ -391,7 +407,10 @@ public final class PlanSchedule implements PlanPlacements {
                     && item.story().equals(of.story())
                     && item.state() != State.DONE
                     && of.state() != State.DONE
-                    && of.parent() == null) {
+                    && of.parent() == null
+                    && !(listed.contains(item.issue())
+                            && item.blockers().stream()
+                                    .anyMatch(by -> leadsTo(all, by, parent, new TreeSet<>())))) {
                 stepsOf.computeIfAbsent(parent, k -> new ArrayList<>()).add(item);
             }
         }
@@ -457,7 +476,11 @@ public final class PlanSchedule implements PlanPlacements {
             for (final Item item : group.items) {
                 for (final String blocker : item.blockers()) {
                     final Group by = byIssue.get(blocker);
-                    if (by != null && by != group) {
+                    // A step is worked in its issue's task, so it never waits for that issue.
+                    final @Nullable String of = group.parent == null ? null : item.parent();
+                    if (by != null
+                            && by != group
+                            && (of == null || !leadsTo(all, blocker, of, new TreeSet<>()))) {
                         group.blockers.add(by.id);
                         by.waiting.add(group.id);
                     }

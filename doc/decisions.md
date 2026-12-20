@@ -594,6 +594,27 @@ unmerged, or nobody can tell what became of it, a new start could repeat work or
 starting it; while it is open and the task cannot go on there, nothing starts, since no second pull request may stand
 beside it.
 
+An issue of the plan that only a blocker or a wait holds back does not refuse its story's order: it waits in the run and
+starts in it, since a person releases a plan once and nobody is there to order the rest of it later. A person's Start
+that names a blocked issue is still refused, as the person is there to choose again. In a plan the blocker frees the
+issue in review, not at the end of its building as on a board without a plan: its reading may still send it back, and
+nobody would be there to stop the work built on it. The issue's `Plan` field decides which of the two holds, so every
+save is judged by the board alone, a person's and an agent's too, and by a planner on another computer alike. The
+run keeps what each issue waited for, since the board no longer says it once the link is gone and the plan's log names
+the plan's own issues alone, never a blocker outside it.
+
+## A plan's release gives an issue and its blocker to one task
+
+Where an issue of a released plan is blocked only by issues of the same story and repository that start with it, one
+task works them all. One agent then goes on from each to the next in the workspace it has, where a second task would
+wait for a review and start from what was merged. It means that an issue is built on a blocker nobody has read yet,
+which belongs to the work of one agent: a finding on the blocker is met by its rework, and a task that fails leaves all
+of its issues to the person. The task's order says which issue comes after which, since the agent may hand issues to
+sub-agents that work side by side. A blocker outside the task holds the issue as before, and a cycle never enters a
+task, as it has no issue to begin with. A Start from the board gives no blocked issue to a task, since the person is
+there to choose. An offer whose issue got a new blocker after the release is void rather than started, because its task
+would not know of that order.
+
 ## A plan has one stock of keys, and it ends with the plan
 
 A person releases a plan once, so its keys are certified once: every run of a plan draws its tasks' keys from one stock,

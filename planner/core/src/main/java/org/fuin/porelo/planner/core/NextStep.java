@@ -2,10 +2,12 @@ package org.fuin.porelo.planner.core;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.store.Board;
@@ -908,7 +910,11 @@ public final class NextStep {
                         .toList());
     }
 
-    /** Holds a parent until its open children have participated in the same transition. */
+    /**
+     * Holds a parent until its open children have participated in the same transition; one not
+     * begun that waits for the parent, directly or through others, comes after it, so it holds only
+     * the parent's closing.
+     */
     public static boolean waitsForChildren(
             final Board board, final Work work, final Issue issue, final String target) {
         final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), work).rules();
@@ -925,12 +931,26 @@ public final class NextStep {
                     || source != null && source.done().equals(child.state())) {
                 continue;
             }
+            if (!child.state().equals(issue.state())
+                    && comesAfter(board, child, issue.id(), new HashSet<>())) {
+                continue;
+            }
             if (child.state().equals(issue.state())
                     || !reaches(rules, target, child.state(), issue.state())) {
                 return true;
             }
         }
         return false;
+    }
+
+    /** Whether an issue waits for another one, as its blocker or through its blockers. */
+    private static boolean comesAfter(
+            final Board board, final Issue issue, final String other, final Set<String> passed) {
+        return issue.blockedBy().contains(other)
+                || issue.blockedBy().stream()
+                        .filter(passed::add)
+                        .flatMap(id -> board.issue(id).stream())
+                        .anyMatch(by -> comesAfter(board, by, other, passed));
     }
 
     private static boolean reaches(

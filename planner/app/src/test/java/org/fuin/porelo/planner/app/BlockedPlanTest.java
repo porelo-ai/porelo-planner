@@ -1,0 +1,959 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.PlanReleases;
+import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
+import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Wait;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The work of a released plan's issue that another issue blocks: it waits inside the plan's run and
+ * starts by itself, from the plan's one stock, once its blocker stands in review.
+ */
+@org.junit.jupiter.api.Timeout(60)
+class BlockedPlanTest {
+
+    private static final String PROJECT = "project";
+
+    /** An issue of no story, named as a tracker names it. */
+    private static final String ALONE = "delta#4";
+
+    private static final String HOST = "host-1";
+
+    private static final List<String> WORKING = List.of("Building", "Reading", "Reworking");
+
+    @TempDir private Path state;
+
+    private final Porelo porelo = new Porelo();
+    private final Store store = new Store();
+    private WorkRecord records;
+    private Projects projects;
+    private ChangesRegistry changes;
+    private WorkService service;
+    private OfferStarter starter;
+
+    @BeforeEach
+    void serve() {
+        records = new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
+        projects =
+                TestProjects.of(
+                        Openers.ruled(() -> store, () -> RULES),
+                        records,
+                        new RunnerQueues(),
+                        PlanVelocities.NONE,
+                        Installation.READY,
+                        HOST);
+        projects.put(PROJECT, "https://example.org/store.git", null);
+        changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor());
+        service =
+                new WorkService(
+                        projects,
+                        changes,
+                        ReportReading.idle(),
+                        new TaskHelds(),
+                        RunStops.unavailable(),
+                        porelo);
+        starter =
+                new OfferStarter(
+                        projects,
+                        service,
+                        porelo,
+                        new FakeTaskLookup(),
+                        service.stockEnds(),
+                        StartsHolds.Held.None::new,
+                        Duration.ofHours(1),
+                        Duration.ofMillis(300),
+                        // Each pass of these tests is the test's own.
+                        Duration.ofHours(1),
+                        () -> true,
+                        (project, since) -> List.copyOf(porelo.records));
+    }
+
+    @AfterEach
+    void close() {
+        starter.close();
+        changes.close();
+        projects.forgetAll();
+        records.close();
+    }
+
+    // Harm: a blocked issue takes its whole story out of the plan, so nothing of it ever starts.
+    @Test
+    void
+            anIssueOfAnotherRepositoryBlockedInItsOwnStoryStartsInTheSameRunOnceItsBlockerStandsInReview() {
+        store.blocked("AA3", "AA1");
+        final String plan = released("AA1", "AA3");
+        final String run = run("ST1").id();
+        assertThat(wanted(plan)).as("the keys of both, certified once").isEqualTo(2);
+        porelo.keys.put("planner/" + plan, 9);
+
+        look();
+        assertThat(porelo.started).as("the blocker alone").containsExactly("AA1");
+        assertThat(run("ST1").heldBack()).as("the other waits").containsExactly("AA3");
+
+        builds("ST1");
+        look();
+        reads("ST1");
+        assertThat(store.state("AA1")).isEqualTo("Review");
+        look();
+
+        assertThat(porelo.started).containsExactly("AA1", "AA1", "AA3");
+        assertThat(run("ST1").id()).as("the same run").isEqualTo(run);
+        assertThat(run("ST1").plan()).as("the same plan").isEqualTo(plan);
+        assertThat(porelo.keys).as("one key each").containsEntry("planner/" + plan, 6);
+        assertThat(store.blockers("AA3")).as("the link is gone").isEmpty();
+        assertThat(run("ST1").waitedFor())
+                .as("the run still knows what it waited for")
+                .containsEntry("AA3", List.of("AA1"));
+    }
+
+    // Harm: an issue waits for its blocker's review and is built in a second task, though one agent
+    // could go on from one to the other; or its own blocker in the task holds its start, its
+    // reading or its restart back.
+    @Test
+    void anIssueBlockedByAnotherOfItsStoryAndRepositoryIsBuiltInTheSameTask() {
+        store.blocked("AA2", "AA1");
+        final String plan = released("AA2", "AA1");
+        assertThat(wanted(plan)).as("one key for the one task").isEqualTo(1);
+        assertThat(run("ST1").heldBack()).as("none waits").isEmpty();
+        close();
+        serve();
+        porelo.keys.put("planner/" + plan, 9);
+
+        look();
+        assertThat(porelo.started).as("the blocker first").containsExactly("AA1", "AA2");
+        assertThat(porelo.keys).as("one task").containsEntry("planner/" + plan, 8);
+        assertThat(store.blockers("AA2")).as("the link stands").containsExactly("AA1");
+
+        builds("ST1");
+        look();
+        assertThat(store.state("AA1")).isEqualTo("Reading");
+        assertThat(store.state("AA2")).isEqualTo("Reading");
+        assertThat(porelo.started)
+                .as("each is read by itself, neither held by the other")
+                .containsExactly("AA1", "AA2", "AA1", "AA2");
+
+        ends("ST1", "AA2", "Findings: none", false);
+        assertThat(store.state("AA2")).isEqualTo("Review");
+        assertThat(store.blockers("AA2")).as("the link stands").containsExactly("AA1");
+        reads("ST1");
+        assertThat(store.state("AA1")).isEqualTo("Review");
+        assertThat(store.blockers("AA2")).as("the link is gone").isEmpty();
+        assertThat(state(plan)).as("the plan is done").isEqualTo(PlanState.ENDED);
+    }
+
+    // Harm: a story whose every issue is blocked is refused for good, or asks the person at night.
+    @Test
+    void aStoryWhoseEveryIssueIsBlockedWaitsAndAsksNobody() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        assertThat(wanted(plan)).isEqualTo(2);
+
+        look();
+        assertThat(porelo.started).containsExactly("AA1");
+        assertThat(run("ST2").offers()).as("nothing offered yet").isEmpty();
+        final ProjectWorkReply waiting = service.getProjectWork(PROJECT);
+        assertThat(waiting.needsYou()).as("nobody is asked").isEmpty();
+        assertThat(state(plan)).as("waiting is not built").isEqualTo(PlanState.RUNNING);
+        assertThat(plans(plan).plan().placements())
+                .filteredOn(placed -> placed.group().endsWith("BB2"))
+                .as("the plan shows it waiting for its blocker")
+                .singleElement()
+                .satisfies(
+                        placed -> {
+                            assertThat(placed.startsNow()).isFalse();
+                            assertThat(placed.reason().code()).isEqualTo("BLOCKED_BY");
+                        });
+
+        builds("ST1");
+        reads("ST1");
+        look();
+
+        assertThat(porelo.started).containsExactly("AA1", "AA1", "BB2");
+        assertThat(run("ST2").plan()).isEqualTo(plan);
+    }
+
+    // Harm: work builds on a blocker whose reading may still send it back.
+    @Test
+    void theEndOfABlockersBuildingFreesNothingInARunningPlan() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+
+        builds("ST1");
+        look();
+
+        assertThat(store.state("AA1")).isEqualTo("Reading");
+        assertThat(store.blockers("BB2")).as("its link stands").containsExactly("AA1");
+        assertThat(porelo.started).as("the build and its reading").containsExactly("AA1", "AA1");
+        assertThat(run("ST2").heldBack()).containsExactly("BB2");
+        begins("ST1", "AA1");
+        assertThat(run("ST1").offers())
+                .as("the reading runs")
+                .anySatisfy(offer -> assertThat(offer.status()).isEqualTo("STARTED"));
+        assertThat(placed(plan, "BB2"))
+                .as("the plan keeps no lane for it while its blocker is read")
+                .isEqualTo("BLOCKED_BY");
+    }
+
+    // Harm: a restart forgets the issue that waits, or starts it twice.
+    @Test
+    void aRestartBeforeTheBlockersReviewStillStartsTheWaitingIssueOnce() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        builds("ST1");
+        close();
+        serve();
+
+        reads("ST1");
+        look();
+        close();
+        serve();
+        look();
+
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+        assertThat(run("ST2").plan()).isEqualTo(plan);
+    }
+
+    // Harm: an issue that waits for another plan's issue is refused, or starts while that is built.
+    @Test
+    void aBlockerOfAnotherPlanHoldsTheIssueUntilItsReviewToo() {
+        store.blocked("BB2", "AA1");
+        final String first = released("AA1");
+        final String second = released("BB2");
+        porelo.keys.put("planner/" + first, 9);
+        porelo.keys.put("planner/" + second, 9);
+        look();
+        builds("ST1");
+        look();
+        assertThat(porelo.started).doesNotContain("BB2");
+
+        reads("ST1");
+        look();
+
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+        assertThat(porelo.keys).containsEntry("planner/" + second, 8);
+    }
+
+    // Harm: work starts on a blocker sent back from its review, since its link is gone by then.
+    @Test
+    void aBlockerSentBackFromReviewBeforeTheIssueStartedHoldsItAgain() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 2);
+        look();
+        builds("ST1");
+        look();
+        reads("ST1");
+        // The stock is empty, so the freed issue is offered and not started.
+        look();
+        assertThat(run("ST2").heldBack()).as("offered").isEmpty();
+        assertThat(store.blockers("BB2")).isEmpty();
+
+        store.moves("AA1", "Reworking");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        look();
+        assertThat(porelo.started).as("held again").doesNotContain("BB2");
+        assertThat(run("ST2").heldBack()).containsExactly("BB2");
+
+        store.moves("AA1", "Review");
+        look();
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+    }
+
+    // Harm: work starts on a blocker sent back from its review, since nobody looked at the waiting
+    // issue while the blocker stood there and the link went with its review.
+    @Test
+    void aBlockerSentBackBeforeAnyRoundSawTheIssueFreeHoldsItAgain() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+
+        reviewed("AA1", "BB2");
+        close();
+        serve();
+        store.moves("AA1", "Reworking");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        look();
+        assertThat(porelo.started).as("held").doesNotContain("BB2");
+        assertThat(run("ST2").heldBack()).containsExactly("BB2");
+
+        store.moves("AA1", "Review");
+        look();
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+    }
+
+    // Harm: one of two blockers is sent back while the other is worked, and once that one is done
+    // the issue starts on work that is being changed.
+    @Test
+    void oneOfTwoBlockersSentBackWhileTheOtherIsWorkedHoldsTheIssueAgain() {
+        store.blocked("BB2", "AA1", ALONE);
+        final String plan = released("AA1", ALONE, "BB2");
+
+        reviewed("AA1", "BB2");
+        look();
+        store.moves("AA1", "Reworking");
+        look();
+        reviewed(ALONE, "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        look();
+        assertThat(porelo.started).as("held").doesNotContain("BB2");
+
+        store.moves("AA1", "Review");
+        look();
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+    }
+
+    // Harm: an issue that was free once never starts, as a blocker named later and taken off again
+    // counts as sent back for good.
+    @Test
+    void aBlockerNamedLaterAndTakenOffAgainHoldsNothing() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        reviewed("AA1", "BB2");
+        look();
+        assertThat(run("ST2").heldBack()).as("offered").isEmpty();
+        store.moves("AA1", "Reworking");
+        look();
+        assertThat(run("ST2").heldBack()).containsExactly("BB2");
+
+        store.blocked("BB2", ALONE);
+        look();
+        store.moves("AA1", "Review");
+        look();
+        store.blocked("BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        look();
+
+        assertThat(store.state(ALONE)).as("never done").isEqualTo("Backlog");
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+    }
+
+    // Harm: a blocker sent back while the waiting issue's task is being started takes the offer of
+    // that task away: the task is nobody's, and the issue starts a second time.
+    @Test
+    void aBlockerSentBackWhileTheIssueIsBeingStartedLeavesItsTaskItsOffer() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        reviewed("AA1", "BB2");
+        porelo.during.put(
+                "BB2",
+                () -> {
+                    store.moves("AA1", "Reworking");
+                    projects.work(PROJECT).freed();
+                });
+        porelo.keys.put("planner/" + plan, 9);
+
+        look();
+        assertThat(run("ST2").heldBack()).as("it starts, so it waits for nothing").isEmpty();
+        assertThat(run("ST2").offers())
+                .as("its one offer stands")
+                .singleElement()
+                .satisfies(offer -> assertThat(offer.status()).isIn("OFFERED", "STARTED"));
+        store.moves("AA1", "Review");
+        look();
+
+        assertThat(porelo.started).containsOnlyOnce("BB2");
+    }
+
+    // Harm: an issue and its own sub-issue that waits for it hold each other in the plan, so
+    // neither ever starts and nobody is told.
+    @Test
+    void aSubIssueThatWaitsForItsOwnIssueStartsAfterIt() {
+        store.under("AA1", "AA1.1", "alpha");
+        store.blocked("AA1.1", "AA1");
+        final String plan = released("AA1", "AA1.1");
+        porelo.keys.put("planner/" + plan, 9);
+
+        look();
+        assertThat(porelo.started).as("the issue first").containsExactly("AA1");
+        assertThat(run("ST1").heldBack()).containsExactly("AA1.1");
+
+        builds("ST1");
+        look();
+        reads("ST1");
+        look();
+        assertThat(porelo.started).containsExactly("AA1", "AA1", "AA1.1");
+    }
+
+    // Harm: an issue stays in its building state for a sub-issue that waits for an issue that waits
+    // for it, so none of the three goes on and nobody is told.
+    @Test
+    void aSubIssueThatWaitsForItsOwnIssueThroughAnotherStartsAfterBoth() {
+        store.under("AA1", "AA1.1", "alpha");
+        store.blocked("BB2", "AA1");
+        store.blocked("AA1.1", "BB2");
+        final String plan = released("AA1", "BB2", "AA1.1");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        assertThat(porelo.started).as("the issue first").containsExactly("AA1");
+
+        builds("ST1");
+        look();
+        reads("ST1");
+        look();
+        look();
+
+        assertThat(porelo.started).containsExactly("AA1", "AA1", "BB2");
+    }
+
+    // Harm: an issue stays held for a blocker the person took off it.
+    @Test
+    void anIssueWhoseBlockerThePersonTookAwayStartsAtOnce() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+
+        store.blocked("BB2");
+        look();
+        look();
+
+        assertThat(porelo.started).containsExactlyInAnyOrder("AA1", "BB2");
+    }
+
+    // Harm: an issue of no story never starts, since no story names it once it waits.
+    @Test
+    void aBlockedIssueOfNoStoryStartsOnceItsBlockerStandsInReview() {
+        store.blocked(ALONE, "AA1");
+        final String plan = released("AA1", ALONE);
+        porelo.keys.put("planner/" + plan, 9);
+        look();
+        assertThat(porelo.started).containsExactly("AA1");
+        builds("ST1");
+        reads("ST1");
+
+        look();
+
+        assertThat(porelo.started).containsExactly("AA1", "AA1", ALONE);
+        assertThat(run(ALONE).plan()).isEqualTo(plan);
+    }
+
+    // Harm: the person is asked for keys of work that a plan they ended never starts.
+    @Test
+    void aFreedIssueOfAnEndedPlanIsNotOffered() {
+        store.blocked("BB2", "AA1");
+        final String plan = released("AA1", "BB2");
+        final Plan now = Objects.requireNonNull(plans(plan).plan());
+        plans(plan).end(now.revision(), PROJECT);
+
+        store.moves("AA1", "Review");
+        look();
+
+        assertThat(run("ST2").offers()).isEmpty();
+        assertThat(service.getProjectWork(PROJECT).needsYou()).isEmpty();
+        assertThat(porelo.started).isEmpty();
+    }
+
+    // Harm: a wait opened again since the board was read takes the whole story out of the plan.
+    @Test
+    void aWaitOnlyTheTrackerKnowsOfAtTheReleaseHoldsItsIssueInTheRun() {
+        store.waits.put("AA2", new Wait("example/other#7", false, null));
+        final String plan = released("AA1", "AA2");
+        porelo.keys.put("planner/" + plan, 9);
+
+        look();
+        assertThat(porelo.started).containsExactly("AA1");
+        assertThat(run("ST1").heldBack()).containsExactly("AA2");
+        assertThat(placed(plan, "AA2"))
+                .as("the plan says it waits, though its board knows no wait")
+                .isEqualTo("BLOCKED_BY");
+
+        store.waits.clear();
+        look();
+        assertThat(run("ST1").heldBack()).as("free, so offered").isEmpty();
+        assertThat(plans(plan).plan().placements())
+                .filteredOn(placed -> placed.group().endsWith("AA2"))
+                .as("the repository's one lane still works the other")
+                .singleElement()
+                .satisfies(placed -> assertThat(placed.reason().code()).isEqualTo("LANE_BUSY"));
+
+        builds("ST1");
+        look();
+        assertThat(porelo.started).containsOnlyOnce("AA2");
+    }
+
+    // Harm: a person's own issue is taken for one that only waits, and an agent works it later.
+    @Test
+    void aBlockedIssueAPersonWorksIsRefusedAndNotHeldBack() {
+        store.blocked("AA2", "AA1");
+        store.worker("AA2", Worker.MANUAL);
+
+        final List<PlanReleases.Ordered> orders = ordered("AA1", "AA2").orders();
+
+        assertThat(orders).singleElement().satisfies(o -> assertThat(o.refused()).isNotNull());
+        assertThat(projects.work(PROJECT).snapshot().runs()).isEmpty();
+    }
+
+    /**
+     * One round of the place watch, what unstarted offers took given back and what is free offered,
+     * then one pass of the starter.
+     */
+    private void look() {
+        projects.work(PROJECT).giveBack();
+        projects.work(PROJECT).freed();
+        starter.pass(PROJECT);
+    }
+
+    /** Moves a blocker into review, which takes its link off the issue, as each save is told. */
+    private void reviewed(final String blocker, final String waiting) {
+        store.moves(blocker, "Review");
+        store.blocked(
+                waiting,
+                store.blockers(waiting).stream()
+                        .filter(id -> !id.equals(blocker))
+                        .toArray(String[]::new));
+        projects.work(PROJECT).looked(null);
+    }
+
+    /** The code of the reason the plan places an issue with. */
+    private String placed(final String plan, final String issue) {
+        return Objects.requireNonNull(plans(plan).plan()).placements().stream()
+                .filter(placed -> placed.group().endsWith(issue))
+                .findFirst()
+                .orElseThrow()
+                .reason()
+                .code();
+    }
+
+    /** Ends the building of the story's started task, its work landed. */
+    private void builds(final String story) {
+        ends(story, "AA1", "Built.", true);
+    }
+
+    /** Starts the reading of the story's built issue, and ends it with no finding. */
+    private void reads(final String story) {
+        starter.pass(PROJECT);
+        ends(story, "AA1", "Findings: none", false);
+    }
+
+    private Run run(final String story) {
+        return Objects.requireNonNull(projects.work(PROJECT).work(story));
+    }
+
+    private int wanted(final String plan) {
+        return Objects.requireNonNull(service.getProjectWork(PROJECT).planStocks()).stream()
+                .filter(stock -> stock.plan().equals(plan))
+                .findFirst()
+                .orElseThrow()
+                .keysWanted();
+    }
+
+    private PlanState state(final String plan) {
+        return Objects.requireNonNull(plans(plan).plan()).state();
+    }
+
+    private Plans plans(final String id) {
+        return Objects.requireNonNull(projects.work(PROJECT).plans(id));
+    }
+
+    /** Drafts the issues and releases the draft, every order taken; answers the plan's id. */
+    private String released(final String... issues) {
+        final PlanReleases.Released released = ordered(issues);
+        assertThat(released.orders())
+                .as("every order was taken")
+                .allSatisfy(order -> assertThat(order.refused()).isNull());
+        return released.plan().id();
+    }
+
+    private PlanReleases.Released ordered(final String... issues) {
+        final PlanReleases releases = projects.work(PROJECT).releases();
+        final List<Scope.Entry> entries = new ArrayList<>();
+        for (final String issue : issues) {
+            entries.add(
+                    new Scope.Entry(
+                            issue,
+                            store.board().stories().stream()
+                                    .filter(
+                                            story ->
+                                                    story.issues().contains(issue)
+                                                            || story.issues()
+                                                                    .contains(parent(issue)))
+                                    .map(Story::id)
+                                    .findFirst()
+                                    .orElse(null)));
+        }
+        final PlanReleases.Draft draft = releases.create(new Scope(entries), PROJECT);
+        assertThat(draft.checks()).as("the draft may be released").isEmpty();
+        return releases.release(plans(draft.plan().id()), draft.plan().revision(), PROJECT);
+    }
+
+    /** The issue a sub-issue belongs to, or the issue itself. */
+    private String parent(final String issue) {
+        return Objects.requireNonNullElse(store.board().issue(issue).orElseThrow().parent(), issue);
+    }
+
+    /** Reports the start of the task of an issue's offer. */
+    private void begins(final String story, final String issue) {
+        final Offer at =
+                run(story).offers().stream()
+                        .filter(offer -> offer.status().equals("OFFERED"))
+                        .filter(offer -> offer.binding().issues().contains(issue))
+                        .findFirst()
+                        .orElseThrow();
+        service.taskEvent(
+                PROJECT,
+                "task-" + at.id(),
+                new Report(at.id(), Event.STARTED, "box-1", "workstation", null));
+    }
+
+    /**
+     * Reports the end of the task at work on an issue, its work landed where it built something.
+     */
+    private void ends(
+            final String story, final String issue, final String answer, final boolean landed) {
+        final Offer at =
+                run(story).offers().stream()
+                        .filter(
+                                offer ->
+                                        offer.status().equals("OFFERED")
+                                                || offer.status().equals("STARTED"))
+                        .filter(offer -> offer.binding().issues().contains(issue))
+                        .findFirst()
+                        .orElseThrow();
+        final String task = at.task() == null ? "task-" + at.id() : at.task();
+        if (at.task() == null) {
+            service.taskEvent(
+                    PROJECT,
+                    task,
+                    new Report(at.id(), Event.STARTED, "box-1", "workstation", null));
+        }
+        final NextStep.Landing built =
+                new NextStep.Landing(
+                        "work/built",
+                        "refs/landed/task/work/built",
+                        "origin/landed/task/work/built",
+                        "0123456789abcdef0123456789abcdef01234567");
+        service.taskEvent(
+                PROJECT,
+                task,
+                new Report(
+                        at.id(),
+                        Event.ENDED,
+                        Objects.requireNonNullElse(at.containerId(), "box-1"),
+                        Objects.requireNonNullElse(at.machine(), "workstation"),
+                        new Ended(
+                                java.time.Instant.EPOCH.toString(),
+                                true,
+                                "",
+                                answer,
+                                0,
+                                landed ? List.of(built) : List.of(),
+                                null)));
+    }
+
+    /** Starts a task only for a key left in the stock the start names, and remembers its issues. */
+    private static final class Porelo implements PoreloStarts, KeyStocks {
+        final Map<String, Integer> keys = new HashMap<>();
+        final List<String> started = new ArrayList<>();
+
+        /** What happens while the task of an issue is being started, by the issue. */
+        final Map<String, Runnable> during = new HashMap<>();
+
+        final List<TaskRecord> records = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        @Override
+        public synchronized Outcome start(final PoreloStarts.Offer offer) {
+            final String purpose = java.util.Objects.requireNonNull(offer.certifiedAhead());
+            final int left = keys.getOrDefault(purpose, 0);
+            if (left == 0) {
+                return new Outcome.Refused(new Refusal.NoCertifiedKey(PROJECT, purpose));
+            }
+            keys.put(purpose, left - 1);
+            started.addAll(offer.offered().task().issues());
+            offer.offered().task().issues().stream()
+                    .map(during::get)
+                    .filter(Objects::nonNull)
+                    .forEach(Runnable::run);
+            final String task = "task-" + started.size();
+            records.add(
+                    new TaskRecord(
+                                    task,
+                                    task,
+                                    PROJECT,
+                                    offer.offered().task().repository(),
+                                    List.of(),
+                                    java.time.Instant.now(),
+                                    null,
+                                    null,
+                                    List.of(),
+                                    null,
+                                    null,
+                                    null,
+                                    offer.offered().offer(),
+                                    null)
+                            .withTokens(1L));
+            return new Outcome.Started(task);
+        }
+
+        @Override
+        public synchronized StockLeft left(final String project, final String purpose) {
+            return new StockLeft.Count(keys.getOrDefault(purpose, 0));
+        }
+
+        @Override
+        public synchronized EndStock end(final String project, final String purpose) {
+            keys.remove(purpose);
+            return new EndStock.Done();
+        }
+    }
+
+    private static WorkRule rule(
+            final List<String> from, final @Nullable String then, final @Nullable String blocked) {
+        return new WorkRule(
+                from,
+                "Review",
+                then,
+                blocked,
+                WorkRule.Per.REPOSITORY,
+                List.of("UNATTENDED"),
+                "Work on {story}: {issues}; {tasks}",
+                Map.of("codex", "model-a"),
+                Roles.forRule(blocked, null));
+    }
+
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            rule(List.of("Backlog"), "Reading", null),
+                            "Reading",
+                            rule(List.of("Building", "Reworking"), null, "Reworking"),
+                            "Reworking",
+                            rule(List.of("Reading"), "Reading", null)),
+                    List.of());
+
+    /**
+     * A story of three issues in two repositories, one of one issue, and an issue of no story, with
+     * the links between them as a test sets them.
+     */
+    private static final class Store implements PlanningStore {
+        /** What an issue waits on as the tracker answers it now, which the board does not hold. */
+        final Map<String, Wait> waits = new ConcurrentHashMap<>();
+
+        private Board board =
+                new Board(
+                        new Revision("board@1"),
+                        new Workflow(
+                                        List.of(
+                                                "Backlog",
+                                                "Building",
+                                                "Reading",
+                                                "Reworking",
+                                                "Review",
+                                                "Done"),
+                                        List.of(),
+                                        List.of("Done"),
+                                        WORKING)
+                                .marked(WORKING, "Review"),
+                        List.of(story("ST1", "AA1", "AA2", "AA3"), story("ST2", "BB2")),
+                        List.of(
+                                issue("AA1", "alpha"),
+                                issue("AA2", "alpha"),
+                                issue("AA3", "beta"),
+                                issue("BB2", "beta"),
+                                issue(ALONE, "delta")),
+                        ProjectRepository.named(List.of("project", "alpha", "beta", "delta")));
+
+        private static Story story(final String id, final String... issues) {
+            return new Story(id, "Story " + id, "Backlog", "High", null, List.of(issues), "", null);
+        }
+
+        private static Issue issue(final String id, final String repository) {
+            return new Issue(
+                    id,
+                    repository,
+                    "Issue " + id,
+                    "Backlog",
+                    null,
+                    List.of(),
+                    null,
+                    null,
+                    "",
+                    Worker.AGENT,
+                    Risk.ORDINARY,
+                    30.0,
+                    null);
+        }
+
+        String state(final String id) {
+            return board().issue(id).orElseThrow().state();
+        }
+
+        List<String> blockers(final String id) {
+            return board().issue(id).orElseThrow().blockedBy();
+        }
+
+        synchronized void blocked(final String id, final String... by) {
+            final Issue was = board.issue(id).orElseThrow();
+            replace(with(was, List.of(by), was.worker(), was.parent()));
+        }
+
+        /** Adds a sub-issue of an issue, in the repository given. */
+        synchronized void under(final String parent, final String id, final String repository) {
+            final List<Issue> issues = new ArrayList<>(board.issues());
+            issues.add(with(issue(id, repository), List.of(), Worker.AGENT, parent));
+            board =
+                    new Board(
+                            new Revision(board.revision().value() + "+"),
+                            board.workflow(),
+                            board.stories(),
+                            issues,
+                            board.repositories());
+        }
+
+        synchronized void worker(final String id, final Worker worker) {
+            final Issue was = board.issue(id).orElseThrow();
+            replace(with(was, was.blockedBy(), worker, was.parent()));
+        }
+
+        void moves(final String id, final String state) {
+            save(null, new Writes(Map.of(id, state), Map.of()));
+        }
+
+        private void replace(final Issue issue) {
+            board =
+                    new Board(
+                            new Revision(board.revision().value() + "+"),
+                            board.workflow(),
+                            board.stories(),
+                            board.issues().stream()
+                                    .map(i -> i.id().equals(issue.id()) ? issue : i)
+                                    .toList(),
+                            board.repositories());
+        }
+
+        private static Issue with(
+                final Issue i,
+                final List<String> by,
+                final Worker worker,
+                final @Nullable String parent) {
+            return new Issue(
+                    i.id(),
+                    i.repository(),
+                    i.title(),
+                    i.state(),
+                    i.size(),
+                    by,
+                    parent,
+                    i.link(),
+                    i.text(),
+                    worker,
+                    i.risk(),
+                    i.estimate(),
+                    i.minutes(),
+                    i.priority(),
+                    i.warnings(),
+                    i.waitsOn(),
+                    i.version(),
+                    i.labels(),
+                    i.stateSince(),
+                    i.created(),
+                    i.plan());
+        }
+
+        @Override
+        public Map<String, List<Wait>> waitsNow(final Collection<String> issues) {
+            final Map<String, List<Wait>> now = new HashMap<>();
+            for (final String id : issues) {
+                final Wait wait = waits.get(id);
+                now.put(id, wait == null ? List.of() : List.of(wait));
+            }
+            return now;
+        }
+
+        @Override
+        public boolean keepsPlanMarks() {
+            return true;
+        }
+
+        @Override
+        public synchronized Board board() {
+            return board;
+        }
+
+        @Override
+        public Optional<Revision> held() {
+            return Optional.of(board().revision());
+        }
+
+        @Override
+        public Board refresh() {
+            return board();
+        }
+
+        @Override
+        public synchronized Board save(final @Nullable Revision revision, final Writes writes) {
+            board = PlanDraftHttpTest.written(board, writes);
+            return board;
+        }
+
+        @Override
+        public synchronized Board setBlockedBy(
+                final Basis basis,
+                final String issue,
+                final List<String> blockedBy,
+                final Recheck recheck) {
+            blocked(issue, blockedBy.toArray(new String[0]));
+            return board;
+        }
+    }
+}

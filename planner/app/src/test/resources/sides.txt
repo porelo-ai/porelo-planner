@@ -261,6 +261,7 @@ core.RunSaves planner
 core.RunStops planner
 core.SaveOutcomes tracker
 core.SearchIndex tracker
+core.SharedTask planner
 core.ShownRun planner
 core.StageMetrics planner
 core.StageOrder planner

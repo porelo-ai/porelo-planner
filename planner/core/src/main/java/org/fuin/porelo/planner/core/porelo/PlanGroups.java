@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.plan.Placement;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
@@ -170,10 +171,10 @@ public final class PlanGroups implements Supplier<List<Placement>> {
         if (story == null || !now.scope().runs().contains(story)) {
             return null;
         }
-        final String repository = candidate.offered().task().repository();
+        final WorkOrder.Task task = candidate.offered().task();
         @Nullable Placement first = null;
         for (final Placement placement : now.placements()) {
-            if (!ofTask(placement, story, repository)
+            if (!ofTask(placement, story, task)
                     // The work at its gate is the gate's person's; what it asks for goes on.
                     || placement.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())) {
                 continue;
@@ -190,24 +191,38 @@ public final class PlanGroups implements Supplier<List<Placement>> {
     }
 
     /**
-     * Whether a placement is of a task's issues: one of its story in its repository, the group of
-     * an issue of no story, which its run is named by, or one of its steps, or, in a plan written
-     * before it named a repository, the group {@code <story>:<repository>} or a later one.
+     * Whether a placement is of a task's issues: the group of one of them in its repository, or of
+     * a step of one, never of another issue of the story, whose wait would hold back the reading of
+     * the very issue it waits for; a task that names no issue is of each in its repository. In a
+     * plan written before it named a repository, the group {@code <story>:<repository>} or a later
+     * one.
      */
     private static boolean ofTask(
-            final Placement placement, final String story, final String repository) {
+            final Placement placement, final String story, final WorkOrder.Task task) {
         final String group = placement.group();
         if (!group.equals(story) && !group.startsWith(story + ":")) {
             return false;
         }
         final @Nullable String named = placement.repository();
         if (named != null) {
-            return named.equals(repository);
+            return named.equals(task.repository())
+                    && (task.issues().isEmpty()
+                            || task.issues().stream()
+                                    .anyMatch(issue -> ofIssue(placement, story, issue)));
         }
         if (group.equals(story)) {
             return false;
         }
-        final String base = story + ":" + repository;
+        final String base = story + ":" + task.repository();
         return group.equals(base) || group.startsWith(base + ":");
+    }
+
+    /** Whether a placement is an issue's group, a step of it, or the step the issue itself is. */
+    private static boolean ofIssue(
+            final Placement placement, final String story, final String issue) {
+        final String own = story.equals(issue) ? issue : story + ":" + issue;
+        return placement.group().equals(own)
+                || placement.group().startsWith(own + ":")
+                || issue.equals(placement.step());
     }
 }

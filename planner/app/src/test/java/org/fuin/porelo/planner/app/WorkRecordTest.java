@@ -1210,22 +1210,31 @@ class WorkRecordTest {
         ((tools.jackson.databind.node.ArrayNode) run.get("offers")).add(offer);
         run.putArray("placeOffers").add(freed);
         run.putArray("heldBack").add("AA2");
+        run.putObject("waitedFor").putArray("AA2").add("AA1");
+        run.putArray("seenDone").add("AA1");
         final String sound = json.writeValueAsString(document);
         Files.writeString(file, sound);
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
             final Run read = run(records);
             assertThat(read.heldBack()).as("the held issue read back").containsExactly("AA2");
+            assertThat(read.waitedFor())
+                    .as("with what it waits for")
+                    .containsExactly(Map.entry("AA2", List.of("AA1")));
+            assertThat(read.seenDone()).as("and which of it was done").containsExactly("AA1");
             assertThat(WorkRun.placeStarts(read))
                     .as("the freed offer read back as a start")
                     .extracting(Offered::offer)
                     .containsExactly(freed);
 
             final var older = json.readTree(sound);
-            ((ObjectNode) older.path("runs").iterator().next()).remove("heldBack");
+            ((ObjectNode) older.path("runs").iterator().next())
+                    .remove(List.of("heldBack", "waitedFor", "seenDone"));
             Files.writeString(file, json.writeValueAsString(older));
             records.forget("project");
             assertThat(run(records).heldBack()).as("an older record holds none back").isEmpty();
+            assertThat(run(records).waitedFor()).as("nor what one waited for").isEmpty();
+            assertThat(run(records).seenDone()).as("nor what of it was done").isEmpty();
 
             final Map<String, java.util.function.Consumer<ObjectNode>> forged =
                     new java.util.LinkedHashMap<>();
@@ -1270,6 +1279,12 @@ class WorkRecordTest {
                     at -> part(at, "arguments").putArray("readLanded").add("task"));
             forged.put("a held id that is none", at -> at.putArray("heldBack").add("not an id"));
             forged.put("a held id twice", at -> at.putArray("heldBack").add("AA2").add("AA2"));
+            forged.put(
+                    "a blocker that is no issue",
+                    at -> at.putObject("waitedFor").putArray("AA2").add("not an id"));
+            forged.put(
+                    "a blocker seen done that is no issue",
+                    at -> at.putArray("seenDone").add("not an id"));
             for (final var each : forged.entrySet()) {
                 final var tampered = json.readTree(sound);
                 each.getValue().accept((ObjectNode) tampered.path("runs").iterator().next());

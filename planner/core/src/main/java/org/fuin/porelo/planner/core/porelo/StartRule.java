@@ -1,9 +1,12 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.WorkRules;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -28,8 +31,11 @@ public final class StartRule {
      * @return the reason in words, or null
      */
     public static @Nullable String notOurs(final Offered offered, final boolean pressed) {
-        final var task = offered.task();
-        final Role role = task.role();
+        return notOurs(offered.task().role(), offered.task().mode(), pressed);
+    }
+
+    private static @Nullable String notOurs(
+            final @Nullable Role role, final String mode, final boolean pressed) {
         if (role == null) {
             return "The task has no role, so the person starts it.";
         }
@@ -39,7 +45,7 @@ public final class StartRule {
                     + (starts ? "start" : "stop")
                     + " other tasks, so the person starts it.";
         }
-        return pressed || task.mode().equals("UNATTENDED")
+        return pressed || mode.equals("UNATTENDED")
                 ? null
                 : "The task runs with the person and was not pressed, so the planner starts none.";
     }
@@ -58,6 +64,28 @@ public final class StartRule {
             final Run run, final Offer offer, final Board board, final Work work) {
         return waits(run, offer, board, work)
                 && notOurs(new Offered(offer.id(), offer.arguments()), false) == null;
+    }
+
+    /**
+     * How many issues a plan's run holds back whose first task the planner will start from the
+     * plan's stock with no press, once nothing blocks them: each is in the keys the person
+     * certifies once, at the release.
+     *
+     * @param run the run
+     * @param board the board as it stands
+     * @param work the project's work rules
+     * @return how many, 0 for a run of no plan, whose stock is asked for as its offers come
+     */
+    public static int heldFromPlan(final Run run, final Board board, final Work work) {
+        if (run.plan() == null) {
+            return 0;
+        }
+        final List<String> waiting = WorkRun.waitingToStart(run, board, work);
+        final @Nullable WorkRule rule =
+                waiting.isEmpty()
+                        ? null
+                        : WorkRules.check(board.workflow(), work).rules().get(run.to());
+        return rule == null || notOurs(rule.role(), run.mode(), false) != null ? 0 : waiting.size();
     }
 
     /**

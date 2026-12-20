@@ -81,7 +81,7 @@ public final class PlanReleases {
      *
      * @param run the story, or the issue of no story
      * @param story the story, or null for an issue of no story
-     * @param issues the plan's issues the order named
+     * @param issues the plan's issues the order named, those its run holds back among them
      * @param order the order made, or null where it was refused
      * @param refused the refusal, or null where the order was made
      */
@@ -307,7 +307,9 @@ public final class PlanReleases {
 
     /**
      * Orders one story's chosen issues into the released plan, toward the state its backlog leads
-     * to, in the first mode its work rule offers; an issue of no story is ordered as a story of
+     * to, in the first mode its work rule offers; an issue whose blockers all go into one task goes
+     * there with them, and any other only a blocker or a wait holds back waits in the run made,
+     * which makes no offer where all of them wait. An issue of no story is ordered as a story of
      * that one issue, under the issue's id, unless its id cannot stand as a story's.
      */
     private Order orderOne(
@@ -324,7 +326,11 @@ public final class PlanReleases {
                 StoryState.of(board.workflow(), List.of())
                         .map(StoryState::building)
                         .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
-        final List<String> modes = WorkProposal.propose(board, rules.current(), key, to).modes();
+        // The rule's modes alone: the order itself judges which issues start and which wait.
+        final List<String> modes =
+                WorkProposal.rule(
+                                board, rules.current(), WorkProposal.story(board, key), to, issues)
+                        .modes();
         if (modes.isEmpty()) {
             throw WorkRefusal.invalidSettings("The story's work rule offers no mode.");
         }

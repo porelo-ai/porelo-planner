@@ -133,8 +133,9 @@ final class MoveReactions implements WorkRun.Record {
     /**
      * Looks at the board, after a save ended and after a read of the tracker: an issue a person
      * works while a task of a run does asks the person, and the run of a story that two complete
-     * reads in a row lacked goes. So does the last build of an issue that two such reads lacked.
-     * The lock is not asked for while there is nothing to do, and never waited for.
+     * reads in a row lacked goes; a plan's run notes which blockers of its waiting issues are done.
+     * So does the last build of an issue that two such reads lacked. The lock is not asked for
+     * while there is nothing to do, and never waited for.
      *
      * @param read the board a read of the tracker found, or null after a save
      */
@@ -200,8 +201,15 @@ final class MoveReactions implements WorkRun.Record {
             if (run.pending() != null || run.stopped() || still.containsKey(run.story())) {
                 continue;
             }
-            final Run asking = asking(run, issue -> RunGuards.manual(shown, issue));
-            if (asking != run) {
+            final Draft waiting = new Draft(run);
+            if (waiting.looked(shown)) {
+                // Seen at each save, as a blocker's link goes with its move into review, which may
+                // be taken back before anything else looks at the run.
+                next = RunSaves.replace(next, waiting.freeze());
+            }
+            final Run looked = Objects.requireNonNull(next.runs().get(run.story()));
+            final Run asking = asking(looked, issue -> RunGuards.manual(shown, issue));
+            if (asking != looked) {
                 next = RunSaves.replace(next, asking);
                 asked(run, asking)
                         .forEach(

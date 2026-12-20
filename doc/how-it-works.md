@@ -15,6 +15,9 @@ for, and how to install it, are on the [overview](index.md).
   every issue of the board it blocks, in the same save, so their work can start at once. It goes by the workflow alone,
   the same for a person, an agent and a run. A move back or into a closed state removes none, nor does a workflow
   without a measured state or a review state. A blocker sent back to building gets no link back.
+- **In a running plan a blocker frees an issue only in review**: an issue whose `Plan` field names a plan keeps its
+  blocked-by link when the blocker's building ends, and loses it in the save that moves the blocker into the review
+  state or a closed one.
 - **The board never waits for the work**: a project's board, its saves and their queue open first, and its runs and
   plans beside them. No save, move or read asks whether a task works; the runs read what was saved and answer it
   afterwards. A work record that cannot be read or is held by another process keeps the runs and plans away, with the
@@ -340,6 +343,37 @@ baselines and forecasts are kept per story, and per issue of no story.
   order, its next opening of the project orders, once, each story of a released, running plan that neither a run of
   the plan nor a RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not
   written, so that opening orders it again.
+- **The release gives an issue and its blockers to one task where all of them go there**: an issue whose every open
+  blocker is among the issues the release orders for the same story and repository, directly or through each other, goes
+  into the task of those blockers. The task names its issues in the order of their blockers, and its order says which
+  comes after which, so its agent builds each on the work before it and no sub-agent works one beside its blocker. They
+  share one start, one key and one end; each is read by itself, and the later one waits for no review of the earlier.
+  The blocked-by link stands until the blocker stands in review, and holds neither the task's start nor a reading or a
+  rework. An issue keeps waiting as below where it also waits for anything outside that task, where the release does not
+  order its blocker, as one a person works, where the blockers form a cycle, where only one of the two was built before
+  or each in another task, since a rework goes to the task that built it, and where it or its blocker is a sub-issue
+  with a task of its own. An offer judged anew before its start is void where an issue of it waits for anything else by
+  then, a blocker named since the release included; its issues then wait in the run, each for a task of its own. After a
+  task that failed, the person starts each of its issues again, the blocked one once its blocker stands in review. Only
+  a release does this: a Start from the board that names a blocked issue is refused.
+- **Any other issue of the plan that only a blocker or a wait holds back waits in its run.** The order offers the
+  story's other issues and keeps the waiting ones as held back in the same run; where all of them wait, the run is made
+  with no offer. Waiting is not built, and asks nobody. Once every blocker stands in review or is closed, and the
+  tracker answers that everything outside the board the issue waits on is done, the planner offers the issue in that run
+  by itself, and it draws its key from the plan's stock; after a restart too. An issue held
+  for any other reason, such as a warning on it, one a person works or one in another state, has its order refused.
+  - The run keeps which issues each waiting issue waited for and which of them it saw done, since the link is gone once
+    the blocker is done. It looks after each save and each read of the tracker. A blocker sent back from review before
+    the Start of the issue's task is sent holds the issue again; a blocker the person takes off the issue before it was
+    done holds it no more. A blocker deleted from the board holds the issue until its link is taken off.
+  - Where one issue of a task not started yet is no longer the plan's, as its `Plan` field was cleared or someone else
+    took it up, the offer is void and the task's other issues wait in the run, each for a task of its own.
+  - A sub-issue the plan lists that waits for its own issue, directly or through others, is placed after that issue, as
+    it has a task of its own; any other open sub-issue is placed as a step of its issue. An issue does not wait in its
+    building or reading for a sub-issue not begun that waits for it.
+  - An issue that waits counts in the keys the plan wants from the release on, unless its `Plan` field no longer names
+    the plan or a warning holds it or its story.
+  - Nothing that waits in a plan that ended is offered.
 - **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
   600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
   rules, and the plan takes the built-in bounds.

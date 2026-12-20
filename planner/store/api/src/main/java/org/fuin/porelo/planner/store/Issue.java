@@ -836,6 +836,37 @@ public record Issue(
     }
 
     /**
+     * This issue with other blockers on the board.
+     *
+     * @param blockers the ids of the issues that block it
+     * @return the issue
+     */
+    public Issue withBlockedBy(final List<String> blockers) {
+        return new Issue(
+                id,
+                repository,
+                title,
+                state,
+                size,
+                blockers,
+                parent,
+                link,
+                text,
+                worker,
+                risk,
+                estimate,
+                minutes,
+                priority,
+                warnings,
+                waitsOn,
+                version,
+                labels,
+                stateSince,
+                created,
+                plan);
+    }
+
+    /**
      * This issue waiting on other issues outside the board.
      *
      * @param waits what it waits on outside the board

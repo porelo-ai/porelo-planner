@@ -144,6 +144,7 @@ final class StartOrders {
                                                     storyId,
                                                     to,
                                                     decision,
+                                                    start,
                                                     again(snapshot, storyId, start),
                                                     waits);
                                     if (accepted == null) {
@@ -199,7 +200,8 @@ final class StartOrders {
                     whole
                             ? startable(snapshot, read, story, to, decision, start)
                             : beforeOwed(read, snapshot.runs().get(story));
-            return acceptance.ask(board, work, story, to, decision, again(snapshot, story, start));
+            return acceptance.ask(
+                    board, work, story, to, decision, start, again(snapshot, story, start));
         } catch (final WorkRefusal | StoreException.Changed | StoreException.BasisIncomplete no) {
             // Refused under the lock, on the record as it then stands; only that refusal counts.
             return StartAcceptance.Waits.NONE;
@@ -376,6 +378,7 @@ final class StartOrders {
                                     storyId,
                                     to,
                                     decision,
+                                    start,
                                     again(snapshot, storyId, start),
                                     waits);
                     if (accepted == null) {
@@ -542,10 +545,13 @@ final class StartOrders {
                                                     rule,
                                                     board.story(storyId).orElseThrow(),
                                                     WorkOrder.issueText(
-                                                            board,
-                                                            board.story(storyId).orElseThrow(),
-                                                            to,
-                                                            owned),
+                                                                    board,
+                                                                    board.story(storyId)
+                                                                            .orElseThrow(),
+                                                                    to,
+                                                                    owned)
+                                                            + SharedTask.told(
+                                                                    owned, accepted.after()),
                                                     task.lead() && owned == parts.getFirst()
                                                             ? helpers
                                                             : "",
@@ -626,13 +632,16 @@ final class StartOrders {
                     offers.addAll(0, owing(old, offers));
                     final Map<String, IssuePlace> places = carriedPlaces(old, offers, fresh);
                     final List<String> heldBack =
-                            decision.issues() == null
+                            decision.issues() == null || start.into() != null
                                     ? accepted.heldBack()
                                     : stillHeld(earlier, to, decision.issues());
+                    final @Nullable String plan = record.planFor(old, start.into());
+                    final Map<String, List<String>> waitedFor =
+                            waitedFor(board, old, plan, heldBack, accepted.after().keySet());
                     final Run run =
                             new Run(
                                     UUID.randomUUID().toString(),
-                                    record.planFor(old, start.into()),
+                                    plan,
                                     storyId,
                                     to,
                                     decision.mode(),
@@ -650,7 +659,16 @@ final class StartOrders {
                                     null,
                                     places,
                                     List.of(),
-                                    heldBack);
+                                    heldBack,
+                                    waitedFor,
+                                    Blockers.seenDone(
+                                            board,
+                                            waitedFor,
+                                            old == null
+                                                            || !java.util.Objects.equals(
+                                                                    plan, old.plan())
+                                                    ? List.of()
+                                                    : old.seenDone()));
                     final Snapshot next =
                             RunSaves.replace(snapshot, run)
                                     .withBuilds(
@@ -976,6 +994,29 @@ final class StartOrders {
                         "An ended task left commits unpushed, which only it can push.");
             }
         }
+    }
+
+    /**
+     * What each issue of a plan's run waited for: what the run it replaces in the same plan knew,
+     * and the blockers of the issues it holds back now and of those that come after a blocker in
+     * their task. A run of no plan keeps none, as a blocker's link goes with the blocker's building
+     * there.
+     */
+    private static Map<String, List<String>> waitedFor(
+            final Board board,
+            final @Nullable Run old,
+            final @Nullable String plan,
+            final List<String> heldBack,
+            final Set<String> following) {
+        if (plan == null) {
+            return Map.of();
+        }
+        final Map<String, List<String>> waited =
+                new LinkedHashMap<>(
+                        old == null || !plan.equals(old.plan()) ? Map.of() : old.waitedFor());
+        heldBack.forEach(id -> Blockers.remember(board, waited, id));
+        following.forEach(id -> Blockers.remember(board, waited, id));
+        return waited;
     }
 
     /**

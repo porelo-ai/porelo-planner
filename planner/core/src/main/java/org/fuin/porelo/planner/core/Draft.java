@@ -9,6 +9,8 @@ import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
 import org.jspecify.annotations.Nullable;
 
 /** The run as one save edits it, frozen into the run when the edit is done. */
@@ -23,6 +25,8 @@ final class Draft {
     final List<String> placeOffers;
     final List<WorkProposal.Repository> repositories;
     final List<String> heldBack;
+    final Map<String, List<String>> waitedFor;
+    final List<String> seenDone;
     boolean stopped;
     boolean halted;
     @Nullable PendingSave pending;
@@ -37,9 +41,41 @@ final class Draft {
         placeOffers = new ArrayList<>(run.placeOffers());
         repositories = new ArrayList<>(run.repositories());
         heldBack = new ArrayList<>(run.heldBack());
+        waitedFor = new LinkedHashMap<>(run.waitedFor());
+        seenDone = new ArrayList<>(run.seenDone());
         stopped = run.stopped();
         halted = run.halted();
         pending = run.pending();
+    }
+
+    /**
+     * Brings what a plan's run knows of its waiting issues' blockers to the board: one named since
+     * is known, one that is done is seen done, and one that is no longer named and was never seen
+     * done was taken off the issue by the person and is forgotten.
+     *
+     * @return whether anything changed
+     */
+    boolean looked(final Board board) {
+        if (original.plan() == null || original.heldBack().isEmpty()) {
+            return false;
+        }
+        original.heldBack().forEach(id -> Blockers.remember(board, waitedFor, id));
+        final List<String> seen = Blockers.seenDone(board, waitedFor, seenDone);
+        for (final String id : original.heldBack()) {
+            final List<String> named = board.issue(id).map(Issue::blockedBy).orElse(List.of());
+            waitedFor.computeIfPresent(
+                    id,
+                    (each, by) -> {
+                        final List<String> left =
+                                by.stream()
+                                        .filter(b -> named.contains(b) || seen.contains(b))
+                                        .toList();
+                        return left.isEmpty() ? null : left;
+                    });
+        }
+        seenDone.clear();
+        seenDone.addAll(seen);
+        return !waitedFor.equals(original.waitedFor()) || !seen.equals(original.seenDone());
     }
 
     void set(final Offer offer) {
@@ -218,6 +254,8 @@ final class Draft {
                 pending,
                 places,
                 placeOffers,
-                heldBack);
+                heldBack,
+                waitedFor,
+                seenDone);
     }
 }

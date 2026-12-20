@@ -9,9 +9,11 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.WorkRun.PlaceOutcome;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
+import org.fuin.porelo.planner.core.plan.PlanMark;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -46,14 +48,17 @@ final class ReadingPlaces {
     private final Record record;
     private final java.util.function.Consumer<String> told;
     private final RunParts parts;
+    private final UnaryOperator<Set<String>> ended;
 
     ReadingPlaces(
             final RunParts parts,
             final PlanningStore store,
             final ProjectRules rules,
             final Record record,
-            final java.util.function.Consumer<String> told) {
+            final java.util.function.Consumer<String> told,
+            final UnaryOperator<Set<String>> ended) {
         this.parts = parts;
+        this.ended = ended;
         this.store = store;
         this.rules = rules;
         this.record = record;
@@ -317,8 +322,14 @@ final class ReadingPlaces {
      * @param work the project's work rules
      * @return those offers, none for a stopped or halted run
      */
-    static List<Offered> placeStarts(final Run run, final Board board, final Work work) {
-        return placeStarts(run).stream()
+    static List<Offered> placeStarts(final Run run, final Board shown, final Work work) {
+        final List<Offered> starts = placeStarts(run);
+        if (starts.isEmpty()) {
+            return starts;
+        }
+        // An issue of no story is free as its run's own story is, which the board lacks.
+        final Board board = NoStoryRuns.with(shown, run);
+        return starts.stream()
                 .filter(
                         o ->
                                 o.task().place() != null
@@ -350,12 +361,13 @@ final class ReadingPlaces {
                 && task.readLanded().isEmpty();
     }
 
-    /** The run's freed offers not started yet. */
+    /** The run's freed offers not started yet, none whose Start was sent, as its task may stand. */
     private static List<Offer> freedWaiting(final Run run) {
         return run.offers().stream()
                 .filter(
                         o ->
                                 o.status().equals("OFFERED")
+                                        && (o.claim() == null || !o.claim().startSent())
                                         && run.placeOffers().contains(o.id())
                                         && freedOffer(run, o))
                 .toList();
@@ -373,9 +385,13 @@ final class ReadingPlaces {
      * its issue held back again, to be offered anew once it is free. An issue whose work cannot be
      * built is told and stays held back; a run that fails is told and left as it stood. The tracker
      * is asked outside the record's lock; a run whose tracker read fails is told, offers nothing
-     * new and still takes back what is no longer free.
+     * new and still takes back what is no longer free. A run of an ended plan offers nothing new,
+     * as nothing of such a plan starts.
      *
-     * @return the stories whose runs offered work, none when nothing was offered
+     * <p>A plan's run keeps the blockers each issue waited for, since a blocker's link goes once it
+     * is done: one sent back before the issue's work started holds the issue again.
+     *
+     * @return the stories whose runs changed, none when nothing was offered or taken back
      */
     Set<String> freed() {
         final Snapshot latest = record.latest();
@@ -436,9 +452,12 @@ final class ReadingPlaces {
     }
 
     /** The issues a run holds back that are free to be offered on the board, none offered yet. */
-    private static List<String> free(
+    private List<String> free(
             final Snapshot snapshot, final Board board, final Work work, final Run run) {
         final WorkRule rule = StartAcceptance.building(board, work, run.to());
+        if (over(run)) {
+            return List.of();
+        }
         return run.heldBack().stream()
                 .filter(
                         id ->
@@ -465,7 +484,7 @@ final class ReadingPlaces {
         final Board board = NoStoryRuns.with(store.board(), run);
         final Work work = rules.current();
         final Draft draft = new Draft(run);
-        boolean changed = false;
+        boolean changed = draft.looked(board);
         for (final Offer waiting : freedWaiting(run)) {
             final String id = waiting.binding().issues().getFirst();
             // The offer's own take moved its issue out of where the rule takes from; it is judged
@@ -575,7 +594,8 @@ final class ReadingPlaces {
     /**
      * Whether an issue the run's Start held back is free to be built on the board as it stands:
      * still of the run's story and open, where the run's building rule takes from, an agent's, with
-     * no warning on it or its story and no blocker or wait not done.
+     * no warning on it or its story and no blocker or wait not done, nor a blocker that was done,
+     * so its link is gone, and was sent back since.
      */
     private static boolean freeable(
             final Board board, final Work work, final Run run, final String id) {
@@ -589,14 +609,78 @@ final class ReadingPlaces {
                 || board.holdsWork(run.story()).isPresent()) {
             return false;
         }
-        final boolean own =
-                story.issues().contains(id)
-                        || issue.parent() != null && story.issues().contains(issue.parent());
-        return own
+        return StartAcceptance.waitsToBeBuilt(story, rule, issue)
                 && !board.workflow().closed().contains(issue.state())
-                && rule.from().contains(issue.state())
-                && issue.worker() != Worker.MANUAL
+                && !sentBack(board, run, id)
                 && !WorkProposal.free(board, work, run.to(), List.of(issue), null).isEmpty();
+    }
+
+    /**
+     * Whether a blocker an issue of a plan's run waited for was seen done and is not any more. One
+     * never seen done that the issue no longer names was taken off it by the person.
+     */
+    private static boolean sentBack(final Board board, final Run run, final String id) {
+        return run.waitedFor().getOrDefault(id, List.of()).stream()
+                .anyMatch(blocker -> run.seenDone().contains(blocker) && open(board, blocker));
+    }
+
+    /** Whether the board holds an issue that is neither in review nor closed. */
+    private static boolean open(final Board board, final String id) {
+        return board.issue(id).filter(i -> !WorkProposal.blockerDone(board, i)).isPresent();
+    }
+
+    /** Whether a run's plan is known to have ended. */
+    private boolean over(final Run run) {
+        final @Nullable String plan = run.plan();
+        return plan != null && ended.apply(Set.of(plan)).contains(plan);
+    }
+
+    /**
+     * The issues a run holds back that its building rule would take once nothing blocks them, each
+     * of which will want a key: of its story, where the rule takes from and an agent's, with no
+     * warning, outside the project's own repository where it has others, and of a plan's run only
+     * one its mark names the plan of.
+     *
+     * @param run the run
+     * @param shown the board as it stands
+     * @param work the project's work rules
+     * @return them, none for a stopped or halted run
+     */
+    static List<String> waitingToStart(final Run run, final Board shown, final Work work) {
+        if (run.heldBack().isEmpty() || run.stopped() || run.halted()) {
+            return List.of();
+        }
+        final Board board = NoStoryRuns.with(shown, run);
+        final WorkRule rule = StartAcceptance.building(board, work, run.to());
+        final Story story = board.story(run.story()).orElse(null);
+        if (rule == null || story == null || board.holdsWork(run.story()).isPresent()) {
+            return List.of();
+        }
+        return run.heldBack().stream()
+                .filter(
+                        id ->
+                                board.issue(id)
+                                        .filter(
+                                                issue ->
+                                                        StartAcceptance.waitsToBeBuilt(
+                                                                        story, rule, issue)
+                                                                && WorkProposal.heldForItself(
+                                                                                board, issue)
+                                                                        .isEmpty()
+                                                                && named(board, run, issue))
+                                        .isPresent())
+                .toList();
+    }
+
+    /** Whether an issue's mark, or its parent's where it has none, names the run's plan, if any. */
+    private static boolean named(final Board board, final Run run, final Issue issue) {
+        final @Nullable String parent = issue.parent();
+        final @Nullable String field =
+                issue.plan() != null || parent == null
+                        ? issue.plan()
+                        : board.issue(parent).map(Issue::plan).orElse(null);
+        final @Nullable PlanMark mark = PlanMark.of(field);
+        return run.plan() == null || mark != null && mark.plan().equals(run.plan());
     }
 
     /**

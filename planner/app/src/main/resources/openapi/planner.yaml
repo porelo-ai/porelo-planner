@@ -984,17 +984,17 @@ paths:
         named. `needsYou` holds each open item that asks the person, with the reason the issue's work gives, and
         each run its `run` id, its `keysWanted` (the offers the planner starts from the run's stock without a press
         and has not started yet, so no offer worked with the person, none whose role starts or stops other tasks and
-        none Porelo refused; each started task lowers the number and each rework raises it) and its `keysLeft` (the
-        certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). A run of
-        a released plan has no stock of its own while the plan runs: it names its `plan`, and `planStocks` holds each
-        such plan's one stock, which the runs of all its stories and issues draw from. `stories`
-        holds each story's recorded run as getStoryWork answers it and `issues` the work of each issue that has any as
-        getIssueWork answers it; a story or issue left out has none. Both are read against the board and are absent
-        while the planner holds none to read them against: absent is not known yet, an empty list none. `plan` and
-        `installation` are the running plan and what this computer has of what plans need. Two reads with no change
-        between them are equal.
-        While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
-        the read's progress and a Retry-After header: ask again after those seconds.
+        none Porelo refused, and in a plan one for each issue that waits for a blocker; each started task lowers the
+        number and each rework raises it) and its `keysLeft` (the certified keys left in the run's stock, absent where
+        Porelo did not say and for a run that is over). A run of a released plan has no stock of its own while the plan
+        runs: it names its `plan`, and `planStocks` holds each such plan's one stock, which the runs of all its stories
+        and issues draw from. `stories` holds each story's recorded run as getStoryWork answers it and `issues` the work
+        of each issue that has any as getIssueWork answers it; a story or issue left out has none. Both are read against
+        the board and are absent while the planner holds none to read them against: absent is not known yet, an empty
+        list none. `plan` and `installation` are the running plan and what this computer has of what plans need. Two
+        reads with no change between them are equal. While the planner reads the board whole and holds none to answer
+        from, it answers BoardLoading (503) with the read's progress and a Retry-After header: ask again after those
+        seconds.
       tags: [plan]
       responses:
         '200':
@@ -3523,30 +3523,33 @@ paths:
         plan, nor does a later run of its stories join one. Then each story of it is ordered into it by itself, toward the
         state its backlog leads to, in the first mode its work rule offers, with the story's chosen issues alone; each
         order is one event RUN_ORDERED of the plan written with its run, and its offers start as every offer does, an
-        attended one when the person presses it. A story refused at its order is named in the answer with its refusal,
-        written as one event RUN_ORDERED with the reason ORDER_REFUSED, and the others run. An issue of no story is
-        ordered the same way, as a story of that one issue under the issue's own id, so its order's `run` is the
-        issue; one whose id cannot stand as a story's, as a local directory's issue id cannot, is held by the plan and
-        named as IssueOfNoStory. After a stop of the planner between the
-        release and an order, the planner's next opening of the project orders each story the release left, once. A
-        revision other than `seen` is refused as PlanChanged (409), and a draft with an open check as DraftNotReady
-        (409) naming each check in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes
-        anything. Before the PLAN_STARTED event, the draft's mark `<host id>/<plan id>` is written in the text field
-        Plan of each of its issues that lacks it, checked against the board the draft was judged on; the plan starts
-        only once every one of its issues holds it, so no other planner drafts or starts them, and the plan starts only
-        an issue whose field still names it. A mark that cannot be written leaves the draft a draft, and any mark it
-        wrote is cleared again: ItemChanged (409) when an issue changed on the tracker since that read; MoveNotAllowed
-        (422) naming the issue when its field names another plan or holds another text, or naming the field Plan when
-        the project's board has none, or the project is kept in a local directory, which keeps no such field;
-        PartlySaved (502) when a part of the marks stands and the rest may stand or is held for the owner account;
-        Busy (503) when the project stayed busy; Unreachable (504) when the tracker did not answer. Read the draft
-        again and release anew. A release refused after its marks were written still tells the project's windows of
-        the board it changed. Answers NoPlan (404) for a plan the project does not hold, one that is no draft, and a
-        deleted draft. While the Matrix homeserver is being removed from this computer, as Porelo answers it when asked
-        for this release, it answers HomeserverBeingRemoved (409): the draft stays a draft, no issue is marked and no
-        order is made. Without the homeserver it answers PlansNeedHomeserver (403) to the person, and while the
-        installation cannot be read InstallationUnreadable (503), changing nothing. The mock mode keeps no draft and
-        answers NoPlan (404).
+        attended one when the person presses it. An issue whose open blockers all go into one task of its own story and
+        repository goes into that task too, whose `issues` are in the order of their blockers and whose `prompt` says
+        which comes after which. Any other issue of the plan that only a blocker or a wait not done holds back refuses
+        nothing: it waits in its story's run, which is made with no offer where all its issues wait, and the
+        planner offers it there by itself once each blocker stands in review or closed. A story refused at its order is
+        named in the answer with its refusal, written as one event RUN_ORDERED with the reason ORDER_REFUSED, and the
+        others run. An issue of no story is ordered the same way, as a story of that one issue under the issue's own id,
+        so its order's `run` is the issue; one whose id cannot stand as a story's, as a local directory's issue id
+        cannot, is held by the plan and named as IssueOfNoStory. After a stop of the planner between the release and an
+        order, the planner's next opening of the project orders each story the release left, once. A revision other than
+        `seen` is refused as PlanChanged (409), and a draft with an open check as DraftNotReady (409) naming each check
+        in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes anything. Before the
+        PLAN_STARTED event, the draft's mark `<host id>/<plan id>` is written in the text field Plan of each of its
+        issues that lacks it, checked against the board the draft was judged on; the plan starts only once every one of
+        its issues holds it, so no other planner drafts or starts them, and the plan starts only an issue whose field
+        still names it. A mark that cannot be written leaves the draft a draft, and any mark it wrote is cleared again:
+        ItemChanged (409) when an issue changed on the tracker since that read; MoveNotAllowed (422) naming the issue
+        when its field names another plan or holds another text, or naming the field Plan when the project's board has
+        none, or the project is kept in a local directory, which keeps no such field; PartlySaved (502) when a part of
+        the marks stands and the rest may stand or is held for the owner account; Busy (503) when the project stayed
+        busy; Unreachable (504) when the tracker did not answer. Read the draft again and release anew. A release
+        refused after its marks were written still tells the project's windows of the board it changed. Answers NoPlan
+        (404) for a plan the project does not hold, one that is no draft, and a deleted draft. While the Matrix
+        homeserver is being removed from this computer, as Porelo answers it when asked for this release, it answers
+        HomeserverBeingRemoved (409): the draft stays a draft, no issue is marked and no order is made. Without the
+        homeserver it answers PlansNeedHomeserver (403) to the person, and while the installation cannot be read
+        InstallationUnreadable (503), changing nothing. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
       requestBody:
         required: true
@@ -7849,7 +7852,8 @@ components:
           description: >-
             The story's open issues held back, in story order, each with why: by a warning about their state, parent,
             blockers or id, as the run of another story began it and goes on with it, or, for the building work alone, by
-            an open blocker or wait. No task of this proposal names them. A Start naming one is refused.
+            an open blocker or wait. No task of this proposal names them. A Start naming one is refused; a plan's release
+            gives one that only a blocker or a wait holds to the task of its blockers or keeps it waiting in its run.
           items:
             $ref: '#/components/schemas/HeldIssue'
         noModel:
@@ -9158,7 +9162,9 @@ components:
           type: integer
           minimum: 0
           maximum: 2147483647
-          description: How many certified keys the stock is to hold, the sum of `keysWanted` of the plan's runs.
+          description: >-
+            How many certified keys the stock is to hold, the sum of `keysWanted` of the plan's runs; the first task of
+            an issue that waits for a blocker counts from the release on.
         keysLeft:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: integer
@@ -9197,7 +9203,8 @@ components:
           description: >-
             How many of the run's offers the planner starts from its stock, without a press, are not started yet, so
             how many certified keys the stock is to hold: unattended offers by a role that starts no one, not refused
-            by Porelo; 0 for a stopped or halted run.
+            by Porelo; in a run that names a `plan`, also one for each issue it holds back until a blocker or a wait is
+            done; 0 for a stopped or halted run.
         keysLeft:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: integer
@@ -11091,12 +11098,14 @@ components:
             - $ref: '#/components/schemas/StoryId'
         issues:
           type: array
-          description: The plan's issues the order named.
+          description: The plan's issues the order named, those that wait in its run for a blocker or a wait among them.
           items:
             type: string
         offers:
           type: array
-          description: The offers the order made, by id; empty where it was refused.
+          description: >-
+            The offers the order made, by id; empty where it was refused, and where every issue it named waits for a
+            blocker or a wait.
           items:
             type: string
             format: uuid

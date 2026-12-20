@@ -311,16 +311,18 @@ final class ProjectWorks {
 
     /**
      * The tasks the planner starts from the run's stock without a press, and has not started yet:
-     * the keys the stock is to hold, by the rule the starter itself follows.
+     * the keys the stock is to hold, by the rule the starter itself follows. The issues a plan's
+     * run holds back count from the release on, since the person certifies the plan's keys once.
      */
     private static int wanting(final Run run, final @Nullable Board board, final Work work) {
         if (board == null) {
             return 0;
         }
         return (int)
-                run.offers().stream()
-                        .filter(offer -> StartRule.drawsFromRun(run, offer, board, work))
-                        .count();
+                        run.offers().stream()
+                                .filter(offer -> StartRule.drawsFromRun(run, offer, board, work))
+                                .count()
+                + StartRule.heldFromPlan(run, board, work);
     }
 
     private static boolean manual(final @Nullable Board board, final String issue) {

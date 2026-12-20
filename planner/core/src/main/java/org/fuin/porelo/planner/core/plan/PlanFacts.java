@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.fuin.porelo.planner.core.Blockers;
 import org.fuin.porelo.planner.core.Takes;
 import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -84,6 +85,7 @@ final class PlanFacts {
                                     story.getKey(),
                                     found.get(),
                                     run,
+                                    work,
                                     board,
                                     host,
                                     inPlan,
@@ -97,6 +99,7 @@ final class PlanFacts {
                                             story.getKey(),
                                             sub,
                                             run,
+                                            work,
                                             board,
                                             host,
                                             inPlan,
@@ -114,6 +117,7 @@ final class PlanFacts {
             final String story,
             final Issue issue,
             final @Nullable Run run,
+            final Snapshot work,
             final Board board,
             final String host,
             final Set<String> inPlan,
@@ -125,9 +129,24 @@ final class PlanFacts {
         boolean held = plan.inputs().waits().containsKey(id);
         final Set<String> named = new LinkedHashSet<>(issue.blockedBy());
         named.addAll(plan.inputs().blockers().getOrDefault(id, List.of()));
+        final boolean waits = run != null && run.heldBack().contains(id);
+        if (run != null && waits) {
+            // A blocker sent back from review holds the issue again, though its link is gone.
+            named.addAll(run.waitedFor().getOrDefault(id, List.of()));
+        }
+        final Set<String> done = draft ? Set.of() : Blockers.doneStates(board);
         for (final String blocker : named) {
+            final @Nullable Issue by = board.issue(blocker).orElse(null);
+            if (by != null && done.contains(by.state())) {
+                // In review or closed it holds nothing, whether or not its link still stands.
+                continue;
+            }
+            // Unknown to the board and still named, it keeps the issue from being offered.
+            held |= by == null && issue.blockedBy().contains(blocker);
             if (inPlan.contains(blocker)) {
                 blockers.add(blocker);
+                // Built, it has no end left to time the wait for its review by.
+                held |= waits && by != null && built(work, blocker);
             } else if (board.issue(blocker)
                     .map(b -> !closed(board, b))
                     // Unknown to the board, it holds a draft's issue, as the draft's check says.
@@ -138,6 +157,9 @@ final class PlanFacts {
         for (final Wait wait : issue.waitsOn()) {
             held |= !Boolean.TRUE.equals(wait.done());
         }
+        // Held back by its run for what the board does not name, it is not offered and takes no
+        // lane.
+        held |= waits && blockers.isEmpty();
         final Instant[] since = new Instant[1];
         // A draft's issue carries no mark and has no run yet: it counts as its release leaves it,
         // ordered and not started.
@@ -157,6 +179,25 @@ final class PlanFacts {
                 since[0],
                 held,
                 issue.parent() != null && inPlan.contains(issue.parent()) ? issue.parent() : null);
+    }
+
+    /** Whether the building of an issue ended, as {@link #state} reads it, whatever came after. */
+    private static boolean built(final Snapshot work, final String issue) {
+        for (final Run run : work.runs().values()) {
+            for (final Offer offer : run.offers()) {
+                if (!offer.binding().issues().contains(issue)) {
+                    continue;
+                }
+                if (STARTED.equals(offer.status())) {
+                    return false;
+                }
+                final @Nullable Ended end = offer.ended();
+                if (ENDED.equals(offer.status()) && end != null && end.finished()) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Whether the minutes are what the person set as left, not a whole estimate. */

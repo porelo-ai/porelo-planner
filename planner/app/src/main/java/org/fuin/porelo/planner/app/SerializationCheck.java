@@ -298,7 +298,9 @@ final class SerializationCheck {
                         null,
                         Map.of("AA1", place, "AA2", forwarded),
                         List.of(REWORK, REVIEW),
-                        List.of()));
+                        List.of("AA3"),
+                        Map.of("AA3", List.of("AA1")),
+                        List.of("AA1")));
         return new WorkRecord.Document(
                 filled.version(),
                 filled.project(),
