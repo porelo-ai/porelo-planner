@@ -15,13 +15,16 @@ import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
+import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -64,6 +67,13 @@ class PlanStockTest {
     private final WorkRecord records = new WorkRecord(Map.of(), true);
     private final Store store = new Store();
     private final FakeTaskLookup lookup = new FakeTaskLookup();
+
+    /** What is known of the installation, set by the test. */
+    private volatile Installation.Fact installation = Installation.Fact.ready();
+
+    /** Porelo's task records as the planner reads them, set by the test. */
+    private PlanListService.Records tasks = (project, since) -> List.copyOf(porelo.records);
+
     private Projects projects;
     private ChangesRegistry changes;
     private WorkService service;
@@ -71,7 +81,13 @@ class PlanStockTest {
 
     @BeforeEach
     void serve() {
-        projects = TestProjects.of(Openers.ruled(() -> store, () -> RULES), records);
+        projects =
+                TestProjects.of(
+                        Openers.ruled(() -> store, () -> RULES),
+                        records,
+                        new RunnerQueues(),
+                        PlanVelocities.NONE,
+                        () -> installation);
         projects.put(PROJECT, "https://example.org/store.git", null);
         changes =
                 new ChangesRegistry(
@@ -100,7 +116,9 @@ class PlanStockTest {
                 Duration.ofHours(1),
                 Duration.ofMillis(300),
                 // Each pass of these tests is the test's own.
-                Duration.ofHours(1));
+                Duration.ofHours(1),
+                () -> true,
+                (project, since) -> tasks.since(project, since));
     }
 
     @AfterEach
@@ -369,6 +387,132 @@ class PlanStockTest {
         assertThat(porelo.started).as("no task of the ended plan").isEmpty();
     }
 
+    // Harm: a plan nobody can tell to run starts all its work at once, past its bound and its end.
+    @Test
+    void aPlanWhoseInstallationCannotBeReadStartsNothingUntilItIsAndAStartFromTheBoardGoesOn() {
+        final String plan = released("AA1");
+        order("ST2");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.keys.put("planner/" + projects.work(PROJECT).work("ST2").id(), 1);
+        installation = Installation.Fact.unreadable("no answer");
+
+        assertThat(starter.pass(PROJECT)).as("asked again").isEqualTo(OfferStarts.Next.AGAIN);
+
+        assertThat(porelo.started).as("the start from the board alone").containsExactly("beta");
+        service.handingOver(starter);
+        assertThat(service.getProjectWork(PROJECT).runs())
+                .filteredOn(run -> run.story().equals("ST1"))
+                .singleElement()
+                .satisfies(
+                        run ->
+                                assertThat(run.held())
+                                        .as("the reason is shown")
+                                        .singleElement()
+                                        .satisfies(
+                                                held ->
+                                                        assertThat(held.reason())
+                                                                .isEqualTo("NOT_PLACED")));
+
+        installation = Installation.Fact.ready();
+        starter.pass(PROJECT);
+        assertThat(porelo.started).as("read again, it starts").containsExactly("beta", "alpha");
+    }
+
+    // Harm: a plan that can no longer be read while its pass runs goes on starting.
+    @Test
+    void aPlanThatCannotBeReadAnyMoreDuringAPassStartsNothingMore() {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 2);
+        porelo.atStart = () -> installation = Installation.Fact.unreadable("no answer");
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the start under way alone").hasSize(1);
+    }
+
+    // Harm: a start without an answer makes a new task of a plan that is past its bound.
+    @Test
+    void aStartWithoutAnAnswerIsNotSentAgainOnceItsPlanReachedItsBound() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.silent = true;
+        starter.pass(PROJECT);
+        porelo.silent = false;
+        tasks =
+                (project, since) -> {
+                    throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered("no answer");
+                };
+
+        starter.pass(PROJECT);
+        assertThat(porelo.started).as("not sent again").isEmpty();
+
+        tasks = (project, since) -> List.of();
+        starter.pass(PROJECT);
+        assertThat(porelo.started).as("under its bound it is asked again").containsExactly("alpha");
+    }
+
+    /** Reads Porelo's records, one story's task starting right after the read. */
+    private void startsWhileAsked(final String story) {
+        final java.util.concurrent.atomic.AtomicBoolean told =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        tasks =
+                (project, since) -> {
+                    final List<TaskRecord> read = List.copyOf(porelo.records);
+                    if (told.compareAndSet(false, true)) {
+                        final String offer =
+                                projects.work(PROJECT).work(story).offers().getFirst().id();
+                        service.taskEvent(
+                                PROJECT,
+                                "late",
+                                new Report(offer, Event.STARTED, "box-1", "workstation", null));
+                    }
+                    return read;
+                };
+    }
+
+    // Harm: a task that starts while Porelo is asked counts as one without a record, so the plan
+    // stops for nothing.
+    @Test
+    void aTaskThatStartsWhilePoreloIsAskedStopsNoOtherStart() {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 2);
+        startsWhileAsked("ST1");
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the plan goes on").containsExactly("beta");
+    }
+
+    // Harm: the tokens of a plan are missing from its answer for a task that just started.
+    @Test
+    void aTaskThatStartsWhilePoreloIsAskedLeavesThePlansOwnFigure() {
+        final String plan = released("AA1");
+        final PlanService single = new PlanService(projects, changes);
+        single.records((project, since) -> tasks.since(project, since));
+        startsWhileAsked("ST1");
+
+        assertThat(single.plan(PROJECT, plan, false).tokensUsed()).isZero();
+    }
+
+    // Harm: the list of every plan asks the person about a plan for a task that just started.
+    @Test
+    void aTaskThatStartsWhilePoreloIsAskedLeavesThePlanListsFigure() {
+        released("AA1");
+        startsWhileAsked("ST1");
+
+        assertThat(
+                        new PlanListService(
+                                        projects, (project, since) -> tasks.since(project, since))
+                                .list()
+                                .plans())
+                .singleElement()
+                .satisfies(
+                        each -> {
+                            assertThat(each.tokensUsed()).isZero();
+                            assertThat(each.needsYou()).as("nobody is asked").isZero();
+                        });
+    }
+
     // Harm: a planner that stops right after a plan's end leaves the plan's keys valid for good.
     @Test
     void theStockOfAReplacedPlanIsEndedAfterARestartToo() {
@@ -527,6 +671,7 @@ class PlanStockTest {
         final List<String> ended = new ArrayList<>();
         Runnable atStart = () -> {};
         boolean silent;
+        final List<TaskRecord> records = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         @Override
         public synchronized Outcome start(final PoreloStarts.Offer offer) {
@@ -541,7 +686,25 @@ class PlanStockTest {
             }
             keys.put(purpose, left - 1);
             started.add(offer.offered().task().repository());
-            return new Outcome.Started("task-" + started.size());
+            final String task = "task-" + started.size();
+            records.add(
+                    new TaskRecord(
+                                    task,
+                                    task,
+                                    PROJECT,
+                                    offer.offered().task().repository(),
+                                    List.of(),
+                                    java.time.Instant.now(),
+                                    null,
+                                    null,
+                                    List.of(),
+                                    null,
+                                    null,
+                                    null,
+                                    offer.offered().offer(),
+                                    null)
+                            .withTokens(1L));
+            return new Outcome.Started(task);
         }
 
         @Override

@@ -1,18 +1,28 @@
 package org.fuin.porelo.planner.core.porelo;
 
 import java.time.Clock;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Decides at each pass of a project's offers what its running plan starts now: why the plan starts
  * nothing, and which offers its placements hand to Start. With no running plan it decides nothing,
- * so every offer starts as it waits. The reasons a pass found are written by {@link #write} once
- * the pass is over, outside every lock a pass holds.
+ * so every offer starts as it waits. A plan whose own usage bound is reached starts nothing more,
+ * or nothing more of a model, and a plan that cannot be read starts nothing while that lasts; the
+ * project's other plans go on. The reasons a pass found are written by {@link #write} once the pass
+ * is over, outside every lock a pass holds.
  */
 public final class PlanStarts implements OfferStarts.Placing {
 
@@ -35,25 +45,56 @@ public final class PlanStarts implements OfferStarts.Placing {
     private final PlanGroups groups;
     private final PlacedOffers placed;
     private final Supplier<Conditions> conditions;
-    private final Consumer<List<PlanHeld>> held;
+    private final Function<List<Plan>, List<PlanUsage>> usage;
+    private final Consumer<Function<String, List<PlanHeld>>> held;
     private @Nullable List<PlanHeld> found;
+
+    /** The running plans that reached a bound of their own at the last measure, by their id. */
+    private Map<String, PlanUsage> overBound = Map.of();
+
+    /** The running plans the last measure judged. */
+    private Set<String> measured = Set.of();
 
     /**
      * @param groups the running plan's placements and the group of each offer
      * @param conditions what the plan's starts depend on beside Porelo's starts holds
-     * @param held writes the reasons that stand now to the running plan, which keeps only what
-     *     differs from those it holds
+     * @param usage sums what each of the given running plans used against its own bounds, all from
+     *     one read of the task records; a plan it does not name has used nothing
+     * @param held writes the reasons that stand now, given by a plan's id, to each running plan,
+     *     which keeps only what differs from those it holds
      * @param clock tells when the placements were read
      */
     public PlanStarts(
             final PlanGroups groups,
             final Supplier<Conditions> conditions,
-            final Consumer<List<PlanHeld>> held,
+            final Function<List<Plan>, List<PlanUsage>> usage,
+            final Consumer<Function<String, List<PlanHeld>>> held,
             final Clock clock) {
         this.groups = groups;
         this.conditions = conditions;
+        this.usage = usage;
         this.held = held;
         this.placed = new PlacedOffers(groups, groups::group, clock);
+    }
+
+    /**
+     * Reads what each running plan used, for the pass that follows; outside the pass, since the
+     * read of the task records may take its time and a pass holds its project's starts.
+     */
+    public void measure() {
+        final List<Plan> running = groups.runningNow();
+        final Map<String, PlanUsage> over = new LinkedHashMap<>();
+        if (!running.isEmpty()) {
+            for (final PlanUsage each : usage.apply(running)) {
+                if (!each.reached().isEmpty()) {
+                    over.put(each.plan(), each);
+                }
+            }
+        }
+        synchronized (this) {
+            overBound = Map.copyOf(over);
+            measured = running.stream().map(Plan::id).collect(Collectors.toUnmodifiableSet());
+        }
     }
 
     @Override
@@ -61,7 +102,15 @@ public final class PlanStarts implements OfferStarts.Placing {
             final List<OfferStarts.Candidate> candidates,
             final Set<String> inFlight,
             final StartsHolds.Held starts) {
-        if (!groups.running()) {
+        final boolean runs = groups.running();
+        // A plan read only after the measure may be past its bound: it waits for the next pass.
+        final Set<String> unread = new HashSet<>(groups.runningIds());
+        unread.removeAll(measured);
+        unread.addAll(groups.unread());
+        if (!runs
+                && candidates.stream()
+                        .map(OfferStarts.Candidate::plan)
+                        .noneMatch(plan -> plan != null && unread.contains(plan))) {
             found = null;
             return null;
         }
@@ -74,8 +123,8 @@ public final class PlanStarts implements OfferStarts.Placing {
                                 now.usage(),
                                 now.deputyLive(),
                                 now.recordsRead()));
-        found = reasons.shown();
-        return placed.decide(candidates, inFlight, reasons);
+        found = runs ? reasons.shown() : null;
+        return placed.decide(candidates, inFlight, reasons, overBound, unread);
     }
 
     /**
@@ -87,17 +136,30 @@ public final class PlanStarts implements OfferStarts.Placing {
      */
     public void write(final Consumer<String> told) {
         final @Nullable List<PlanHeld> reasons;
+        final Map<String, PlanUsage> over;
         synchronized (this) {
             reasons = found;
+            over = overBound;
             found = null;
         }
         if (reasons == null) {
             return;
         }
         try {
-            held.accept(reasons);
+            held.accept(plan -> standing(reasons, over.get(plan)));
         } catch (final RuntimeException failed) {
             told.accept("why the plan starts nothing was not written: " + failed);
         }
+    }
+
+    /** The reasons of one plan: those every plan of the project has, then its own bound's. */
+    private static List<PlanHeld> standing(
+            final List<PlanHeld> every, final @Nullable PlanUsage usage) {
+        final List<PlanHeld> standing = new ArrayList<>(every);
+        final @Nullable PlanHeld own = usage == null ? null : usage.held();
+        if (own != null) {
+            standing.add(own);
+        }
+        return standing;
     }
 }

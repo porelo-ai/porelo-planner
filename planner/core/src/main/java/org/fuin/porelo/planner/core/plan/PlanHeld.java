@@ -36,6 +36,8 @@ public record PlanHeld(Code code, String text, List<Hold> holds) {
         VAULT_LOCKED("The Porelo-Vault is locked."),
         /** The agents' usage limit is reached. */
         USAGE_REACHED("The agents' usage limit is reached."),
+        /** A usage bound of this plan is reached. */
+        PLAN_USAGE_REACHED("The plan's usage bound is reached."),
         /** The deputy that answers for the person is not live. */
         NO_DEPUTY("The deputy is not live."),
         /** Porelo's task records are not read yet. */

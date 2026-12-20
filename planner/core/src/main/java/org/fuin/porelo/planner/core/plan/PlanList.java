@@ -17,22 +17,32 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PlanList {
 
+    private static final String VOID = "VOID";
+
     private PlanList() {}
 
     /**
      * The tokens a plan's tasks used, from Porelo's task records: each record whose caller's key
-     * names an offer of a run that belongs to the plan, a work offer or a read of a kept place.
+     * names an offer of the plan.
      *
      * @param plan the plan
      * @param runs the runs the work record holds, by their key: a story, or an issue of no story
+     * @param started the offers of the plan its log names as started, those of a run a later order
+     *     replaced among them, or null where its log does not tell them all
      * @param records the task records, of the plan's time at least
      * @return the sum; null where it would be short: while the work record holds no run of the
      *     plan, while a run of the plan's scope is held by a run of another plan that replaced it,
-     *     where an offer of the plan started a task no record names, or where a record of its tasks
-     *     holds no whole totals
+     *     where the offers it started are not all known, where an offer of the plan started a task
+     *     no record names, or where a record of its tasks holds no whole totals
      */
     public static @Nullable Long tokensUsed(
-            final Plan plan, final Map<String, Run> runs, final List<TaskRecord> records) {
+            final Plan plan,
+            final Map<String, Run> runs,
+            final @Nullable Set<String> started,
+            final List<TaskRecord> records) {
+        if (started == null) {
+            return null;
+        }
         for (final String key : plan.scope().runs()) {
             final @Nullable Run run = runs.get(key);
             // The plan's own run was replaced: its tasks' offers are no longer named.
@@ -40,46 +50,70 @@ public final class PlanList {
                 return null;
             }
         }
-        final Set<String> offers = new HashSet<>();
-        final Set<String> started = new HashSet<>();
-        boolean held = false;
+        if (runs.values().stream().noneMatch(run -> plan.id().equals(run.plan()))) {
+            return null;
+        }
+        final @Nullable List<TaskRecord> own = ownRecords(plan, runs, started, records);
+        return own == null ? null : sum(own);
+    }
+
+    /**
+     * The records of a plan's tasks: those whose caller's key names a work offer or a read of a
+     * kept place of a run of the plan, or an offer its log names as started. A task a run carries
+     * void is of the run it replaced, maybe another plan's, so the log alone tells whether it
+     * counts.
+     *
+     * @param plan the plan
+     * @param runs the runs the work record holds
+     * @param started the offers of the plan its log names as started
+     * @param records the task records
+     * @return the records; null where an offer of the plan started a task no record names, pruned
+     *     or never keyed
+     */
+    static @Nullable List<TaskRecord> ownRecords(
+            final Plan plan,
+            final Map<String, Run> runs,
+            final Set<String> started,
+            final List<TaskRecord> records) {
+        final Set<String> offers = new HashSet<>(started);
+        final Set<String> missing = new HashSet<>(started);
         for (final Run run : runs.values()) {
             if (plan.id().equals(run.plan())) {
-                held = true;
                 for (final Offer offer : run.offers()) {
+                    if (VOID.equals(offer.status()) && offer.task() != null) {
+                        continue;
+                    }
                     offers.add(offer.id());
                     if (offer.task() != null) {
-                        started.add(offer.id());
+                        missing.add(offer.id());
                     }
                 }
                 offers.addAll(run.placeOffers());
             }
         }
-        if (!held) {
-            return null;
-        }
-        for (final TaskRecord record : records) {
-            started.remove(record.callerKey());
-        }
-        // A task that ran with no record of it, pruned or never keyed, leaves the sum short.
-        return started.isEmpty() ? tokens(offers, records) : null;
+        final List<TaskRecord> own = named(offers, records);
+        own.forEach(record -> missing.remove(record.callerKey()));
+        return missing.isEmpty() ? own : null;
+    }
+
+    /** The records whose caller's key names one of the offers. */
+    static List<TaskRecord> named(final Set<String> offers, final List<TaskRecord> records) {
+        return records.stream()
+                .filter(record -> record.callerKey() != null)
+                .filter(record -> offers.contains(record.callerKey()))
+                .toList();
     }
 
     /**
-     * The tokens the tasks of some offers used.
+     * The tokens some tasks used.
      *
-     * @param offers the offers' ids, which their tasks carry as the caller's key
-     * @param records the task records
-     * @return the sum over every record of the offers, 0 for none; null where one of them holds no
-     *     whole totals, or the sum passes a whole number's bound
+     * @param records the tasks' records
+     * @return the sum, 0 for none; null where one of them holds no whole totals, or the sum passes
+     *     a whole number's bound
      */
-    public static @Nullable Long tokens(final Set<String> offers, final List<TaskRecord> records) {
+    static @Nullable Long sum(final List<TaskRecord> records) {
         long sum = 0;
         for (final TaskRecord record : records) {
-            final @Nullable String key = record.callerKey();
-            if (key == null || !offers.contains(key)) {
-                continue;
-            }
             final @Nullable Long used = record.tokens();
             if (used == null) {
                 return null;

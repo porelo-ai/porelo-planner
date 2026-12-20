@@ -7,7 +7,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.fuin.porelo.planner.app.answers.HeldGroup;
+import org.fuin.porelo.planner.app.answers.PlanBoundReached;
 import org.fuin.porelo.planner.app.answers.PlanHeldReason;
+import org.fuin.porelo.planner.app.answers.PlanOverBound;
 import org.fuin.porelo.planner.app.answers.PlanStock;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
@@ -16,6 +18,7 @@ import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.StartRule;
@@ -107,6 +110,7 @@ final class ProjectWorks {
                         });
         final List<PlanHeldReason> reasons =
                 placed == null ? List.of() : WorkAnswers.planHeld(placed.plan());
+        final List<PlanOverBound> over = overBound(placed, endedPlans);
         final java.time.@Nullable Instant at = placed == null ? null : placed.placedAt();
         return new ProjectWorkReply(
                 runs,
@@ -118,7 +122,39 @@ final class ProjectWorks {
                 facts == null ? null : List.copyOf(facts.issues().values()),
                 plan,
                 planned.isEmpty() ? null : planStocks(planned, stocks, project),
+                over.isEmpty() ? null : over,
                 installation);
+    }
+
+    /**
+     * Each running plan that reached a usage bound of its own at the last pass, as the one item by
+     * which the plan asks the person.
+     *
+     * @param placed what the running plans decided at the last pass, or null for none
+     * @param endedPlans the ids of the plans known to have ended, which ask nothing any more
+     * @return the items, by the plan's id
+     */
+    static List<PlanOverBound> overBound(
+            final PlacedOffers.@Nullable Decision placed, final Set<String> endedPlans) {
+        if (placed == null) {
+            return List.of();
+        }
+        return placed.overBound().values().stream()
+                .filter(usage -> !endedPlans.contains(usage.plan()))
+                .sorted(java.util.Comparator.comparing(PlanUsage::plan))
+                .map(
+                        usage ->
+                                new PlanOverBound(
+                                        usage.plan(),
+                                        usage.reached().stream()
+                                                .map(
+                                                        used ->
+                                                                new PlanBoundReached(
+                                                                        used.model(),
+                                                                        used.bound(),
+                                                                        used.tokens()))
+                                                .toList()))
+                .toList();
     }
 
     /** The groups of a run the plan holds back, each with its offer as Start would take it. */

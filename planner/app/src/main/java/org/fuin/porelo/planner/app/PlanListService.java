@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.app;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,6 +25,7 @@ import org.fuin.porelo.planner.core.plan.DraftCheck;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanList;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -35,7 +35,6 @@ import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -128,7 +127,7 @@ public class PlanListService {
     }
 
     /** One plan of a project as its files give it. */
-    private record Read(Plan plan) {}
+    private record Read(Plan plan, Plans plans) {}
 
     /** The plans of one project, summed up; none for a project retired meanwhile. */
     private List<PlanSummary> of(final String project) {
@@ -147,7 +146,7 @@ public class PlanListService {
                 final Plans.@Nullable Listed listed = each.listed();
                 // A deleted draft is answered by no plan path, so its row would open nothing.
                 if (listed != null && !Plans.deleted(listed.plan())) {
-                    read.add(new Read(listed.plan()));
+                    read.add(new Read(listed.plan(), each));
                     ended.put(listed.plan().id(), listed.ended());
                 }
             }
@@ -182,7 +181,15 @@ public class PlanListService {
                         .stream()
                         .map(ProjectWorkNeed::issue)
                         .toList();
-        final @Nullable List<TaskRecord> tasks = tasks(project, read);
+        // Each log before the records, as the runs: a task started meanwhile has no record yet.
+        final Map<String, java.util.@Nullable Set<String>> startedOf = new LinkedHashMap<>();
+        for (final Read each : read) {
+            if (each.plan().state() != PlanState.DRAFT) {
+                startedOf.put(each.plan().id(), started(project, each));
+            }
+        }
+        final @Nullable List<TaskRecord> tasks =
+                PlanUsages.since(project, read.stream().map(Read::plan).toList(), records);
         final Instant now = clock.instant();
         final List<PlanSummary> summaries = new ArrayList<>();
         for (final Read each : read) {
@@ -190,6 +197,10 @@ public class PlanListService {
             final boolean draft = plan.state() == PlanState.DRAFT;
             final @Nullable Instant end = ended.get(plan.id());
             final @Nullable Reason why = plan.ended();
+            final java.util.@Nullable Set<String> started = startedOf.get(plan.id());
+            final @Nullable PlanUsage usage =
+                    plan.running() ? PlanUsage.of(plan, snapshot.runs(), started, tasks) : null;
+            final boolean overBound = usage != null && !usage.reached().isEmpty();
             summaries.add(
                     new PlanSummary(
                             plan.id(),
@@ -208,14 +219,24 @@ public class PlanListService {
                             share(PlanList.timeUsed(plan, end, now)),
                             draft || tasks == null
                                     ? null
-                                    : PlanList.tokensUsed(plan, snapshot.runs(), tasks),
-                            (int) asking.stream().filter(plan.scope()::holds).count(),
+                                    : PlanList.tokensUsed(plan, snapshot.runs(), started, tasks),
+                            (int) asking.stream().filter(plan.scope()::holds).count()
+                                    + (overBound ? 1 : 0),
                             List.<PlanLane>of(),
                             draft && board != null
                                     ? checks(plan, board, projects.host(), marks(project))
                                     : null));
         }
         return summaries;
+    }
+
+    /** The offers a plan's log names as started, or null where it does not tell them all. */
+    private static java.util.@Nullable Set<String> started(final String project, final Read read) {
+        try {
+            return read.plans().startedOffers();
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        }
     }
 
     /** A share as the answer writes it, to four places; none for none. */
@@ -249,32 +270,6 @@ public class PlanListService {
             }
             return store.board();
         } catch (final StoreException | Refusal unread) {
-            return null;
-        }
-    }
-
-    /**
-     * The task records of the project since the first of its plans that is not a draft started;
-     * null when Porelo does not answer, so that no plan's tokens read as fewer than they were.
-     */
-    private @Nullable List<TaskRecord> tasks(final String project, final List<Read> read) {
-        final Optional<Instant> first =
-                read.stream()
-                        .map(Read::plan)
-                        .filter(plan -> plan.state() != PlanState.DRAFT)
-                        .map(Plan::started)
-                        .min(Comparator.naturalOrder());
-        if (first.isEmpty()) {
-            return List.of();
-        }
-        try {
-            // A task of a plan starts after its plan; the minute covers a clock read twice.
-            return records.since(project, first.get().minus(Duration.ofMinutes(1)));
-        } catch (final TaskRecords.Unanswered unanswered) {
-            LOG.info(
-                    "The tokens of the plans of {} are not known: {}",
-                    LogText.of(project),
-                    LogText.of(String.valueOf(unanswered.getMessage())));
             return null;
         }
     }

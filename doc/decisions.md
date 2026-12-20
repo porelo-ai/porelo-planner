@@ -584,8 +584,9 @@ Nothing of an ended plan starts, no new work, no rework and no reading, though i
 need a key of a stock that is gone, and the person would be asked for keys of a plan they ended. Work wanted after the
 end is a Start from the board or a new plan, which takes over a story of the ended plan: what that plan left waiting, a
 reading or a wait for a key, keeps no such start back. A Start sent before the end and not answered is looked for by its
-key and never sent again. A plan whose files cannot be read is not known to have ended, so its stock
-stays and its runs keep waiting for it; ending keys on a guess would stop a plan that runs.
+key and never sent again. A plan whose files, or whose installation, cannot be read is not known to have ended, so its
+stock stays and its runs keep waiting for it; ending keys on a guess would stop a plan that runs. Nothing of it starts
+meanwhile either, since nobody can tell its lanes, its bound or its end.
 
 The release starts the plan first and the keys are certified after it, since only then the runs and their count stand. A
 window closed in between leaves a running plan without keys, which waits for one press for the plan.
@@ -593,3 +594,15 @@ window closed in between leaves a running plan without keys, which waits for one
 The release proposes a reserve beside the keys of the first tasks: one key for a reading of each open issue and two for
 each further round, a rework and its reading, as many as the reading rounds allow. A plan released without it would run
 its first tasks and then wait for a press at the first reading. The person may change the number.
+
+## A plan's usage bound counts what is not known as reached
+
+A plan runs while nobody watches, so its usage bound holds without the person: the planner sums the tokens Porelo
+records for the plan's own tasks before each pass and starts nothing more of the plan once the bound is reached. A sum
+it cannot read whole counts as reached, since a plan that goes on over a gap spends without end, and stopping costs the
+person one look. The sum is each plan's own and never the project's, so a plan at its bound stops no other. Only the
+person raises a bound. A task at work is never stopped for it, since its work so far would be lost; the plan may
+therefore end above its bound by what its running tasks still use. An offer the person presses for inside the plan waits
+at the bound too, since otherwise the total the person set would not hold; the person raises the bound or ends the plan,
+and a press on an offer of no plan starts as before. A Start sent before the bound and not answered is looked for by its
+key and never sent again while the bound is reached.

@@ -254,8 +254,8 @@ paths:
         answers its state, `open`, `opening` while it is read or tried again, `unreadable` when its repository cannot
         be read as a project's, or `vaultLocked` while its open waits for the person's vault, and, once open, its
         `needsYou` count of the items that ask the person and of its held saves, the length of getProjectWork's
-        needsYou plus the number of lines listHeldSaves answers, read from the work record and the outbox with no
-        board read. A project another
+        needsYou and plansOverBound plus the number of lines listHeldSaves answers, read from the work record, the last
+        look at what to start and the outbox with no board read. A project another
         host carries answers `elsewhere` and `host`, the name Porelo's list gives that host, and no count. A project
         whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. Until Porelo
         first answers the planner answers ProjectsNotAnswered (503), so that a person with no project is told from
@@ -5421,7 +5421,8 @@ components:
           maximum: 2147483647
           description: >-
             How many items ask the person: the issues a run of the planner raised for the person, from its work
-            record, plus the lines of the project's held saves as listHeldSaves answers them, from its outbox, with
+            record, each running plan that reached its usage bound, plus the lines of the project's held saves as
+            listHeldSaves answers them, from its outbox, with
             no board read; only for an open project, and absent while either cannot be read. An issue a person took
             over by hand since counts until the project's board is read.
         atWork:
@@ -8209,10 +8210,12 @@ components:
       properties:
         group:
           type: string
-          description: The plan's name of the group.
+          description: >-
+            The plan's name of the group; the repository for an offer of no group, a reading, a rework or one the person
+            pressed for, that its plan's usage bound holds back, and for every offer of a plan that cannot be read now.
         lane:
           type: string
-          description: The lane the group runs in; empty where the plan does not place the group yet.
+          description: The lane the group runs in; empty where the plan places no group of it.
         task:
           $ref: '#/components/schemas/PlanningStartTask'
         reason:
@@ -8220,7 +8223,9 @@ components:
           type: string
           description: >-
             Why the group waits, by its placement's code, such as LANE_BUSY (another group, or a task Porelo's restart
-            took and that may come back, works in its lane) or NOT_PLACED (the plan does not place it yet); a code
+            took and that may come back, works in its lane), PLAN_USAGE_REACHED (a usage bound of its plan is reached,
+            which keeps a reading, a rework and an offer the person pressed for too) or NOT_PLACED (the plan does not
+            place it yet, or cannot be read now, which keeps every offer of it); a code
             not known is shown by its text. Absent where the plan places the group to start and only the plan's own
             reasons (`planHeld`), or Porelo's restart hold, keep it.
         reasonText:
@@ -9079,6 +9084,17 @@ components:
             where no such plan runs.
           items:
             $ref: '#/components/schemas/PlanStock'
+        plansOverBound:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            Each running plan that starts nothing more, or nothing more of a model, as a usage bound of its own is
+            reached: one item a plan that asks the person, beside `needsYou`, by the plan's id. Its tasks at work go
+            on, and so do the project's other plans. It leaves once the person raises the bound with setPlanInputs or
+            ends the plan, or once a sum that was not known is known and below the bound. Absent where no plan reached
+            one.
+          items:
+            $ref: '#/components/schemas/PlanOverBound'
         installation:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
@@ -9086,6 +9102,43 @@ components:
             takes plans as available.
           allOf:
             - $ref: '#/components/schemas/Installation'
+    PlanOverBound:
+      description: A running plan that reached a usage bound of its own, with what its tasks used.
+      type: object
+      required: [plan, reached]
+      properties:
+        plan:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: The plan's id, as getPlans names it.
+        reached:
+          type: array
+          minItems: 1
+          description: The plan's total alone once it is reached, as it keeps every start, else each model's bound reached.
+          items:
+            $ref: '#/components/schemas/PlanBoundReached'
+    PlanBoundReached:
+      description: One usage bound of a plan that is reached, and the tokens used against it.
+      type: object
+      required: [bound]
+      properties:
+        model:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          description: The model the bound is for; absent for the plan's total.
+        bound:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The bound in tokens, cache reads included.
+        used:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            The tokens the plan's tasks used, as Porelo's task records gave them at the planner's last look at what to
+            start; absent where they do not give every token, which counts as reached.
     PlanStock:
       description: >-
         The stock of certified keys of a running plan, whose purpose is `planner/<plan>`: the tasks of every story and
@@ -10717,7 +10770,9 @@ components:
           type: integer
           format: int32
           minimum: 0
-          description: How many items of getProjectWork's needsYou name an issue the plan's scope holds.
+          description: >-
+            How many items of getProjectWork's needsYou name an issue the plan's scope holds, and one more while the
+            running plan reached a usage bound of its own.
         lanes:
           type: array
           maxItems: 100
@@ -10826,6 +10881,15 @@ components:
           maxItems: 100
           items:
             $ref: '#/components/schemas/PlanLane'
+        tokensUsed:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            The tokens the plan's tasks used, cache reads included, from Porelo's task records, beside the bound in
+            `bounds.tokens`; absent for a draft and wherever the figure is not known whole, never 0 in its place, and
+            in the answers of the plan's writes.
     PlanLane:
       description: One lane's answer from the plan's analysis.
       type: object

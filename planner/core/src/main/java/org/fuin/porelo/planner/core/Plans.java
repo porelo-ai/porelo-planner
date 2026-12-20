@@ -47,6 +47,14 @@ public final class Plans {
     private final PlanSetup setup;
     private final Clock clock;
 
+    /** The offers the log names as started, up to the revision read next. */
+    private final java.util.Set<String> startedOffers = new java.util.HashSet<>();
+
+    private long startedFrom = 1;
+
+    /** Whether the log was read from the plan's start on, so that no started offer is missing. */
+    private boolean startedWhole = true;
+
     /**
      * The end this plan was last found past: what follows that end, its keys and its marks gone, is
      * not undone by a clock that steps back.
@@ -207,6 +215,22 @@ public final class Plans {
             events.add(setup.codec().event(line.line()));
         }
         return new Listed(plan, org.fuin.porelo.planner.core.plan.PlanList.ended(plan, events));
+    }
+
+    /**
+     * The plan that bounds a start, as {@link #plan()} answers it, but never taken as none while
+     * nobody can tell.
+     *
+     * @return the plan, or null when the project never had one or no homeserver is installed
+     * @throws PlanStore.Unavailable when the plan's files or the installation cannot be read
+     */
+    public @Nullable Plan forStarts() {
+        final Installation.Fact installation = setup.installation().read();
+        if (installation.kind() == Installation.Kind.UNREADABLE) {
+            throw new PlanStore.Unavailable(
+                    "The installation cannot be read: " + installation.reason());
+        }
+        return installation.plansGoOn() ? standing() : null;
     }
 
     /** The plan as it stands now. */
@@ -803,10 +827,10 @@ public final class Plans {
 
     /**
      * Writes why the running plan starts nothing as the planner's events: {@code PLAN_HELD} for
-     * each reason that begins or changes its words, {@code PLAN_RESUMED} for each that no longer
-     * stands, each through its own line against the plan as it stands then, so two writers never
-     * write one twice. Nothing is written while no plan runs, and the record's lock is taken only
-     * where the plan holds other reasons.
+     * each reason that begins or changes its words, {@code USAGE_REACHED} for the plan's own usage
+     * bound, {@code PLAN_RESUMED} for each that no longer stands, each through its own line against
+     * the plan as it stands then, so two writers never write one twice. Nothing is written while no
+     * plan runs, and the record's lock is taken only where the plan holds other reasons.
      *
      * @param standing the reasons that stand now
      */
@@ -864,7 +888,9 @@ public final class Plans {
                 return new PlanEvent(
                         revision,
                         clock.instant(),
-                        EventKind.PLAN_HELD,
+                        reason.code().equals(PlanHeld.Code.PLAN_USAGE_REACHED.name())
+                                ? EventKind.USAGE_REACHED
+                                : EventKind.PLAN_HELD,
                         Maker.PLANNER,
                         reason,
                         null,
@@ -1562,6 +1588,59 @@ public final class Plans {
                     throw new PlanStore.Unavailable("The plan's log keeps no revision it names");
                 }
                 since = gone.oldest();
+            }
+        }
+    }
+
+    /**
+     * The offers of the plan its log names as started, those of a run a later order replaced among
+     * them, and those whose start the work record still carries for the log. Each event is read
+     * once while the planner runs.
+     *
+     * @return the offers' ids, or null where the log dropped events since the plan's start before
+     *     they were read, so that an offer may be missing
+     * @throws PlanStore.Unavailable when the plan's log cannot be read
+     */
+    public java.util.@Nullable Set<String> startedOffers() {
+        // The record first: what it no longer carries then, the log read after it holds.
+        final List<PlanStore.Line> carried =
+                record.latest().planEvents().getOrDefault(id, List.of());
+        synchronized (startedOffers) {
+            while (true) {
+                try {
+                    final EventPage page = page(startedFrom, Integer.MAX_VALUE, event -> 0);
+                    for (final PlanEvent event : page.events()) {
+                        if (event.kind() == EventKind.PLAN_STARTED) {
+                            // What was dropped before it was the draft's, which starts nothing.
+                            startedWhole = true;
+                        } else if (event.kind() == EventKind.TASK_STARTED) {
+                            startedOffers.add(event.subject());
+                        }
+                        startedFrom = event.revision() + 1;
+                    }
+                    if (page.next() == null) {
+                        if (!startedWhole) {
+                            return null;
+                        }
+                        final java.util.Set<String> started =
+                                new java.util.HashSet<>(startedOffers);
+                        for (final PlanStore.Line line : carried) {
+                            final PlanEvent event = setup.codec().event(line.line());
+                            if (event.kind() == EventKind.TASK_STARTED) {
+                                started.add(event.subject());
+                            }
+                        }
+                        return started;
+                    }
+                } catch (final PlanStore.Gone gone) {
+                    // Dropped while it was read: read on from what is kept now.
+                    if (gone.oldest() <= startedFrom) {
+                        throw new PlanStore.Unavailable(
+                                "The plan's log keeps no revision it names");
+                    }
+                    startedFrom = gone.oldest();
+                    startedWhole = false;
+                }
             }
         }
     }

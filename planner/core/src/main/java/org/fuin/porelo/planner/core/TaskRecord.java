@@ -33,8 +33,9 @@ import org.jspecify.annotations.Nullable;
  * @param afterRestart what became of it after a restart of the host took it down, or null for a
  *     task no restart took
  * @param afterRestartWhy why it is waiting or cannot come back, in Porelo's words, or null
- * @param tokens the tokens it used, every kind Porelo counts summed, cache reads included; null
- *     where Porelo recorded a kind without its count or a request without its figures
+ * @param tokens the tokens it used: input, cache reads, cache writes and output, 0 before its first
+ *     request; null where a request went without a count its agent's format reports
+ * @param model the model it was started with, or null where its agent chose its own
  */
 public record TaskRecord(
         String task,
@@ -53,7 +54,8 @@ public record TaskRecord(
         @Nullable Closing closing,
         @Nullable AfterRestart afterRestart,
         @Nullable String afterRestartWhy,
-        @Nullable Long tokens) {
+        @Nullable Long tokens,
+        @Nullable String model) {
 
     /** What became of a task after a restart of the host took it down, as Porelo names it. */
     public enum AfterRestart {
@@ -140,6 +142,7 @@ public record TaskRecord(
                 closing,
                 afterRestart,
                 afterRestartWhy,
+                null,
                 null);
     }
 
@@ -191,6 +194,7 @@ public record TaskRecord(
                 held,
                 callerKey,
                 closing,
+                null,
                 null,
                 null,
                 null);
@@ -324,7 +328,8 @@ public record TaskRecord(
                 closing,
                 afterRestart,
                 afterRestartWhy,
-                tokens);
+                tokens,
+                model);
     }
 
     /**
@@ -352,7 +357,8 @@ public record TaskRecord(
                 closing,
                 state,
                 why,
-                tokens);
+                tokens,
+                model);
     }
 
     /**
@@ -379,7 +385,36 @@ public record TaskRecord(
                 closing,
                 afterRestart,
                 afterRestartWhy,
-                used);
+                used,
+                model);
+    }
+
+    /**
+     * The same record with the model its task was started with.
+     *
+     * @param startedWith the model, or null where its agent chose its own
+     * @return the record carrying it
+     */
+    public TaskRecord withModel(final @Nullable String startedWith) {
+        return new TaskRecord(
+                task,
+                name,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                callerKey,
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                tokens,
+                startedWith);
     }
 
     /** How a task ended, as Porelo records it. */

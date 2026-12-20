@@ -1045,6 +1045,29 @@ class PlanEventsTest {
     }
 
     @Test
+    void aPlansOwnUsageBoundReachedIsOneEventThatHoldsThePlanUntilItIsRaised() {
+        // Harm: the log does not tell that a plan stopped at its bound, or tells it at each pass.
+        final Planned p = new Planned();
+        p.order();
+        final List<org.fuin.porelo.planner.core.plan.PlanHeld> reached =
+                List.of(
+                        new org.fuin.porelo.planner.core.plan.PlanHeld(
+                                org.fuin.porelo.planner.core.plan.PlanHeld.Code
+                                        .PLAN_USAGE_REACHED));
+
+        p.plans().held(reached);
+        p.plans().held(reached);
+        final List<Reason> heldThen = Objects.requireNonNull(p.plans().plan(), "plan").held();
+        p.plans().held(List.of());
+
+        assertThat(heldThen).extracting(Reason::code).containsExactly("PLAN_USAGE_REACHED");
+        assertThat(Objects.requireNonNull(p.plans().plan(), "plan").held()).isEmpty();
+        assertThat(p.plans().kept().stream().map(PlanEvent::kind).toList())
+                .containsOnlyOnce(EventKind.USAGE_REACHED)
+                .endsWith(EventKind.USAGE_REACHED, EventKind.PLAN_RESUMED);
+    }
+
+    @Test
     void whyThePlanStartsNothingIsThePlannersHeldAndResumedEventEachOnce() {
         // Harm: a hold is never in the plan's log, written at every pass, or kept after it ended.
         final Planned p = new Planned();
@@ -1171,6 +1194,63 @@ class PlanEventsTest {
         assertThat(Objects.requireNonNull(p.restarted().plans().plan(), "plan").running())
                 .as("its end passed by its own log")
                 .isFalse();
+    }
+
+    @Test
+    void theStartedOffersAreNotKnownOnceTheLogDroppedThePlansBeginning() {
+        // Harm: the tasks of a run ordered anew are no longer summed after a restart, and the plan
+        // spends its bound a second time.
+        final Planned p =
+                new Planned(new PlanStore.Retention(Duration.ofDays(7), 10, 16L * 1024 * 1024));
+        p.order();
+        final String offer = start(p);
+        assertThat(p.plans().startedOffers()).containsExactly(offer);
+        for (int at = 0; at < 6; at++) {
+            p.commit(5);
+            assertThat(p.plans().startedOffers())
+                    .as("read before the log dropped them")
+                    .containsExactly(offer);
+        }
+
+        assertThat(p.restarted().plans().startedOffers()).as("not known, never fewer").isNull();
+    }
+
+    @Test
+    void aPlanWhoseLogDroppedOnlyItsTimeAsADraftKnowsItsStartedOffers() {
+        // Harm: a draft kept for long is released and then starts nothing, as the log dropped
+        // changes of the draft that hold no start.
+        final Planned p =
+                new Planned(new PlanStore.Retention(Duration.ofDays(7), 10, 16L * 1024 * 1024));
+        final org.fuin.porelo.planner.core.plan.Scope scope =
+                new org.fuin.porelo.planner.core.plan.Scope(
+                        List.of(new org.fuin.porelo.planner.core.plan.Scope.Entry("AA1", "ST1")));
+        org.fuin.porelo.planner.core.plan.Plan draft = p.plans().setDraft(null, scope, "project");
+        for (int at = 0; at < 20; at++) {
+            draft = p.plans().setDraft(draft.revision(), scope, "project");
+        }
+        final org.fuin.porelo.planner.core.plan.Plan drafted = draft;
+        p.record.commitPlan(
+                "plan-1",
+                revision ->
+                        p.codec.line(
+                                org.fuin.porelo.planner.core.plan.PlanDrafts.start(
+                                                drafted, PlanRules.DEFAULT, Maker.PERSON, null, T0)
+                                        .withRevision(revision)));
+
+        assertThat(p.restarted().plans().startedOffers()).as("known, and none").isEmpty();
+    }
+
+    @Test
+    void aStartStillWaitingToBeWrittenIntoTheLogCounts() {
+        // Harm: a task whose start the log has not taken yet is missing from the plan's sum once
+        // its run is replaced.
+        final Planned p = new Planned();
+        p.order();
+        p.record.logsFail = true;
+
+        final String offer = start(p);
+
+        assertThat(p.plans().startedOffers()).as("carried by the work record").contains(offer);
     }
 
     /** The ends the plan's log keeps. */

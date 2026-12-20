@@ -198,7 +198,8 @@ public class PoreloConfiguration {
             @Value("${planner.poll-interval:3m}") final Duration pollInterval,
             final ObjectProvider<LimitFactors> limits,
             final ObjectProvider<TaskWatch> watch,
-            final ObjectProvider<MockMode> mode) {
+            final ObjectProvider<MockMode> mode,
+            final PlanListService.Records records) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         final OfferStarter starter =
                 new OfferStarter(
@@ -210,7 +211,8 @@ public class PoreloConfiguration {
                         new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),
                         factors.polling(
                                 StoreConfiguration.positive("planner.poll-interval", pollInterval)),
-                        () -> recordsRead(watch, mode));
+                        () -> recordsRead(watch, mode),
+                        records);
         // Every save that can add offers is taken by the runs first, a task's event too.
         projects.onReacted(starter::changed);
         work.handingOver(starter);

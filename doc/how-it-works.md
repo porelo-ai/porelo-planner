@@ -468,13 +468,34 @@ baselines and forecasts are kept per story, and per issue of no story.
   In mock mode neither stands. Porelo's restart hold keeps every start back too but is the host's: it is neither
   shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
   RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's groups, never one the person pressed
-  for or one of no group. After each pass with a running plan the reasons that
-  stand are written to the plan, outside the pass's locks, and only what differs from those the plan holds becomes a
+  for or one of no group. A plan that cannot be read, as its files or the computer's installation cannot be, starts
+  nothing while that lasts, a pressed offer included: each offer of it waits as NOT_PLACED, whose words say so, and is
+  asked again at a later pass, while the project's other plans and the offers of no plan go on. After each pass with a
+  running plan the reasons that stand are written to the plan, outside the pass's locks, and only what differs from
+  those the plan holds becomes a
   PLAN_HELD or PLAN_RESUMED event of the planner, written once against the plan as it stands: a reason a stopped
   planner left behind ends at the first pass after its restart, and a new plan takes the reasons that stand. A write
   that fails is logged with its cause and keeps no offer back. The plan goes on by itself at the next pass after the
   reason is gone, a lifted hold being one that Porelo's Watch tells. An offer held back for a reason is kept and asks
   nobody.
+- **A plan starts nothing past its own usage bound**: before each pass the planner reads Porelo's task records once for
+  every running plan of the project, from the first of them on, and sums for each plan the tokens of its own tasks,
+  running ones included, against the plan's total and against each model's bound, by the model's name as Porelo records
+  it. Once the total is reached the plan starts nothing more, a reading or a rework included; once a model's bound is
+  reached, no task of that model and none whose model is its agent's own. An offer of the plan the person pressed for
+  waits too, with the same reason, and one of no plan starts. A Start sent before and not answered is not sent again;
+  its task is looked for by its key, and the person is asked where Porelo knows none after one polling period. Tasks at
+  work go on, and the project's other plans are untouched. A sum that is not known whole (Porelo does not answer, a
+  record without every token, a task without a record, a plan's log that dropped events since the plan's start before
+  this run of the planner read them; for a model's bound, also a task of no named model) counts as reached, and is asked
+  for again every few seconds until it is known, with no offer waiting too. A kind of token the agent's format does not
+  report is no missing one, and reasoning is counted within the output. A task of a run that a later order replaced
+  still counts, as the plan's log, or the work record while it still carries the event, names its start. A task that a
+  run carries over from a run of another plan, or of none, counts neither as this plan's nor as one without a record.
+  Each offer held back names PLAN_USAGE_REACHED, the plan takes the reason with one USAGE_REACHED event that names the
+  bound, and `getProjectWork` answers one item of the plan in `plansOverBound` with each bound reached and the tokens
+  used, which counts among what asks the person. Raising the bound with `setPlanInputs` lets the plan go on at the next
+  pass; ending the plan takes the item away.
 - **Each recompute names what moved, and time passing alone moves nothing**: a group not started shifts with the time
   and keeps its place, order, reason and length by the minute, so it is not placed again; a group whose order,
   reason, start now, or length changed is, as is a group at work past its estimate. A story has two ends, by its
@@ -518,11 +539,14 @@ baselines and forecasts are kept per story, and per issue of no story.
   each summed up: its project, stories with their titles, issues and how many of them are built, bounds, start, end
   and why it ended, the share of its time used, and `needsYou`, the project's items asking the person whose issue
   its scope holds; a draft names its open checks as codes and words. Two running plans of one project stand side by
-  side. The tokens a plan used are the sum of Porelo's task records of every offer of its runs, matched by the plan
+  side. A running plan that reached a usage bound of its own counts as one more in `needsYou`. The tokens a plan used,
+  which `getPlan` answers too, are the sum of Porelo's task records of every offer of its runs, and of those its log
+  names as started, matched by the plan
   each run belongs to, cache reads included; the figure is absent, never 0, where a record holds no whole totals,
-  where a task of the plan ran and no record names it, where Porelo does not answer, where a story of the plan was
-  run again in another plan, or where the work record no longer holds a run of the plan. Titles, the built count
-  and checks come from the board the store holds, absent while it holds none, so the list never waits for a board.
+  where a task of the plan ran and no record names it, where the plan's log no longer tells every task it started, where
+  Porelo does not answer, where a story of the plan was run again in another plan, or where the work record no longer
+  holds a run of the plan. Titles, the built count and checks come from the board the store holds, absent while it holds
+  none, so the list never waits for a board.
   Without the Matrix homeserver it answers `PlansNeedHomeserver` naming no project. It is offered to the
   person's MCP and never to a task: as its path names no project, a task's certificate could not be held to one, so
   a task's signed call answers `NotForAgents` before its signature is judged.

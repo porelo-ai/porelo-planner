@@ -47,7 +47,7 @@ public enum EventKind {
     PLAN_HELD,
     /** The plan was resumed. */
     PLAN_RESUMED,
-    /** The usage bound was reached. */
+    /** A usage bound of the plan was reached, which holds the plan as {@link #PLAN_HELD} does. */
     USAGE_REACHED,
     /** The planner was away. */
     PLANNER_AWAY

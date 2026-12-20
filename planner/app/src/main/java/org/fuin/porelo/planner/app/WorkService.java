@@ -717,10 +717,16 @@ public class WorkService {
 
     /**
      * Counts the items of the project that ask the person, from the work record alone, reading
-     * neither the board nor a key stock, so a list of projects loads no project.
+     * neither the board nor a key stock, so a list of projects loads no project, and each running
+     * plan that reached its usage bound at the last pass over the project's starts.
      */
     public int itemsAskingPerson(final String project) {
-        return recordAlone(project).needsYou().size();
+        return recordAlone(project).needsYou().size()
+                + ProjectWorks.overBound(
+                                handover.placed(project),
+                                projects.work(project)
+                                        .endedPlans(projects.work(project).snapshot()))
+                        .size();
     }
 
     /**

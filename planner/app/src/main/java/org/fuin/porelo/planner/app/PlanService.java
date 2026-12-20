@@ -62,6 +62,8 @@ public class PlanService {
 
     private @Nullable FixedPlans fixed;
 
+    private PlanListService.@Nullable Records records;
+
     /**
      * Makes the service.
      *
@@ -106,6 +108,17 @@ public class PlanService {
     @Autowired
     void fixed(final FixedPlans plans) {
         this.fixed = plans;
+    }
+
+    /**
+     * Takes Porelo's task records, which the tokens a plan used are summed from; without them the
+     * figure is left out.
+     *
+     * @param read the records
+     */
+    @Autowired
+    void records(final PlanListService.Records read) {
+        this.records = read;
     }
 
     /**
@@ -222,7 +235,31 @@ public class PlanService {
         if (plan == null) {
             throw noSuchPlan(project);
         }
-        return answer(plan, placements, facts(project));
+        return answer(plan, placements, facts(project), tokensUsed(project, plan));
+    }
+
+    /** The tokens a plan's tasks used, or null for a draft and where the sum is not known whole. */
+    private @Nullable Long tokensUsed(
+            final String project, final org.fuin.porelo.planner.core.plan.Plan plan) {
+        final PlanListService.@Nullable Records read = records;
+        if (read == null || plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT) {
+            return null;
+        }
+        // The runs and the log first: a task they name has its record when the records are read
+        // after.
+        final org.fuin.porelo.planner.core.work.Snapshot work = projects.work(project).snapshot();
+        final java.util.@Nullable Set<String> started;
+        try {
+            started = plans(project, plan.id()).startedOffers();
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        }
+        final @Nullable List<org.fuin.porelo.planner.core.TaskRecord> tasks =
+                PlanUsages.since(project, List.of(plan), read);
+        return tasks == null
+                ? null
+                : org.fuin.porelo.planner.core.plan.PlanList.tokensUsed(
+                        plan, work.runs(), started, tasks);
     }
 
     /**
@@ -734,12 +771,20 @@ public class PlanService {
      * @param plan the plan
      * @param placements whether to name the placements
      * @param facts the board's facts the answer names
-     * @return the answer
+     * @return the answer, without the tokens used
      */
     static Plan answer(
             final org.fuin.porelo.planner.core.plan.Plan plan,
             final boolean placements,
             final Facts facts) {
+        return answer(plan, placements, facts, null);
+    }
+
+    private static Plan answer(
+            final org.fuin.porelo.planner.core.plan.Plan plan,
+            final boolean placements,
+            final Facts facts,
+            final @Nullable Long tokensUsed) {
         final Map<String, PlanStoryBound> storyBounds = new LinkedHashMap<>();
         plan.bounds()
                 .storyBounds()
@@ -773,7 +818,8 @@ public class PlanService {
                                 .map(placed -> placement(placed, facts.issueOf(placed.group())))
                                 .toList()
                         : null,
-                null);
+                null,
+                tokensUsed);
     }
 
     private static PlanPlacement placement(

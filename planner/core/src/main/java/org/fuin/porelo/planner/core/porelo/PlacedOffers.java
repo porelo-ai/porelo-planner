@@ -10,6 +10,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.plan.Placement;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -20,6 +22,9 @@ import org.jspecify.annotations.Nullable;
  * placement stops one. The placements are read and the offers decided in one step under one lock.
  */
 public final class PlacedOffers {
+
+    /** The reason of an offer its plan's own usage bound keeps. */
+    public static final String PLAN_USAGE_REACHED = PlanHeld.Code.PLAN_USAGE_REACHED.name();
 
     /** The reason of a group the plan does not place yet. */
     public static final String NOT_PLACED = "NOT_PLACED";
@@ -50,7 +55,7 @@ public final class PlacedOffers {
      * One group held back.
      *
      * @param offer the id of its offer, kept as the person ordered it
-     * @param group the group
+     * @param group the group, or the repository for a reading or a rework, which is of no group
      * @param lane its lane, blank where the plan does not place it
      * @param reasonCode why it waits, or null where it is placed to start and only the plan's
      *     reasons, or Porelo's restart, keep it
@@ -75,6 +80,9 @@ public final class PlacedOffers {
      *     locked and the board is not read
      * @param grouped the ids of the offers that belong to a group of the plan, handed or held; the
      *     others, of no such group, go on as without a plan
+     * @param overBound the usage of each running plan that reached a bound of its own, by its id
+     * @param lookedUp the ids of the offers whose Start was sent and not answered, of a plan that
+     *     starts nothing of theirs now: Start is not called again, only their task is looked for
      */
     public record Decision(
             List<OfferStarts.Candidate> offered,
@@ -83,13 +91,17 @@ public final class PlacedOffers {
             PlanHolds.Reasons plan,
             @Nullable Instant placedAt,
             boolean stale,
-            Set<String> grouped) {
+            Set<String> grouped,
+            Map<String, PlanUsage> overBound,
+            Set<String> lookedUp) {
         /** Keeps the lists. */
         public Decision {
             offered = List.copyOf(offered);
             held = List.copyOf(held);
             takenBack = List.copyOf(takenBack);
             grouped = Set.copyOf(grouped);
+            overBound = Map.copyOf(overBound);
+            lookedUp = Set.copyOf(lookedUp);
         }
     }
 
@@ -101,12 +113,18 @@ public final class PlacedOffers {
      * @param candidates the offers that wait to be started, in the order the runs hold them
      * @param inFlight the ids of the offers whose Start was called and not answered
      * @param plan why the plan starts nothing now
+     * @param overBound the usage of each running plan that reached a bound of its own, by its id,
+     *     which keeps every offer of that plan the bound is for, a reading, a rework or one the
+     *     person pressed for too
+     * @param unread the ids of the plans that cannot be read now, which keep every offer of theirs
      * @return the decision
      */
     public synchronized Decision decide(
             final List<OfferStarts.Candidate> candidates,
             final Set<String> inFlight,
-            final PlanHolds.Reasons plan) {
+            final PlanHolds.Reasons plan,
+            final Map<String, PlanUsage> overBound,
+            final Set<String> unread) {
         final boolean stale = plan.vaultLocked() && readAt != null;
         if (!stale) {
             last = List.copyOf(placements.get());
@@ -119,25 +137,48 @@ public final class PlacedOffers {
         final List<String> takenBack = new ArrayList<>();
         final Set<String> nowOffered = new HashSet<>();
         final Set<String> grouped = new HashSet<>();
+        final Set<String> lookedUp = new HashSet<>();
         for (final OfferStarts.Candidate candidate : candidates) {
             final String offer = candidate.offered().offer();
-            final @Nullable String group = groupOf.apply(candidate);
+            // A pressed offer is the person's own start, which no placement holds back.
+            final @Nullable String group = candidate.pressed() ? null : groupOf.apply(candidate);
             if (group != null) {
                 grouped.add(offer);
             }
+            final @Nullable PlanHeld bound = bound(candidate, overBound);
+            final boolean blind = candidate.plan() != null && unread.contains(candidate.plan());
+            final String repository = candidate.offered().task().repository();
             // A Start in flight may create its task any moment, so it is never taken back.
-            if (inFlight.contains(offer) || group == null) {
-                handed.add(candidate);
-                nowOffered.add(offer);
-                continue;
+            final @Nullable HeldGroup waits;
+            if (inFlight.contains(offer)) {
+                waits = null;
+                if (blind || bound != null) {
+                    lookedUp.add(offer);
+                }
+            } else if (blind) {
+                waits =
+                        new HeldGroup(
+                                offer,
+                                repository,
+                                "",
+                                NOT_PLACED,
+                                "The plan cannot be read now, so nothing of it starts.");
+            } else if (group != null) {
+                waits =
+                        waits(
+                                offer,
+                                group,
+                                byGroup.get(group),
+                                plan,
+                                bound,
+                                candidate.offered().task().agent());
+            } else {
+                waits =
+                        bound == null
+                                ? null
+                                : new HeldGroup(
+                                        offer, repository, "", PLAN_USAGE_REACHED, bound.text());
             }
-            final HeldGroup waits =
-                    waits(
-                            offer,
-                            group,
-                            byGroup.get(group),
-                            plan,
-                            candidate.offered().task().agent());
             if (waits == null) {
                 handed.add(candidate);
                 nowOffered.add(offer);
@@ -150,7 +191,18 @@ public final class PlacedOffers {
         }
         offered.clear();
         offered.addAll(nowOffered);
-        return new Decision(handed, held, takenBack, plan, readAt, stale, grouped);
+        return new Decision(
+                handed, held, takenBack, plan, readAt, stale, grouped, overBound, lookedUp);
+    }
+
+    /** Why a bound of its own plan keeps an offer, or null where none does. */
+    private static @Nullable PlanHeld bound(
+            final OfferStarts.Candidate candidate, final Map<String, PlanUsage> overBound) {
+        final @Nullable PlanUsage usage =
+                candidate.plan() == null ? null : overBound.get(candidate.plan());
+        return usage != null && usage.keeps(candidate.offered().task().model())
+                ? usage.held()
+                : null;
     }
 
     /** Why a group is held back now, or null where it is handed to Start. */
@@ -159,6 +211,7 @@ public final class PlacedOffers {
             final String group,
             final @Nullable Placement placement,
             final PlanHolds.Reasons plan,
+            final @Nullable PlanHeld bound,
             final String agent) {
         if (placement == null) {
             return new HeldGroup(
@@ -171,6 +224,9 @@ public final class PlacedOffers {
                     placement.lane(),
                     placement.reason().code(),
                     placement.reason().text());
+        }
+        if (bound != null) {
+            return new HeldGroup(offer, group, placement.lane(), PLAN_USAGE_REACHED, bound.text());
         }
         // The plan's own reasons are shown once for the plan, and the restart's not at all; a
         // usage limit keeps only the offers that start its agents.

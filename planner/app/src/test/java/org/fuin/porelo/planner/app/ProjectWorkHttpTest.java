@@ -11,6 +11,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
@@ -688,6 +690,117 @@ class ProjectWorkHttpTest {
         }
     }
 
+    // Harm: a plan spends past what the person allowed it, unseen; or it stops the project's other
+    // plan; or it stays still after the person raised its bound.
+    @Test
+    void aPlanPastItsUsageBoundAsksThePersonWithBoundAndSumWhileAnotherPlanStarts()
+            throws Exception {
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        // One task of the first plan used more than the plan's bound of 600,000,000 tokens.
+        final java.util.concurrent.atomic.AtomicReference<List<TaskRecord>> used =
+                new java.util.concurrent.atomic.AtomicReference<>(List.of());
+        try (OfferStarter starter =
+                starter(
+                        offer -> {
+                            asked.add(offer.callerKey());
+                            return new PoreloStarts.Outcome.Started("box-1");
+                        },
+                        StartsHolds.Held.None::new,
+                        () -> !used.get().isEmpty(),
+                        (project, since) -> used.get())) {
+            release(starter, "ST1");
+            final String first = offerOf("ST1");
+            used.set(List.of(record(first).withTokens(700_000_000L)));
+            release(starter, "ST2");
+            final String second = offerOf("ST2");
+            eventually("the other plan's start", () -> asked.contains(second));
+
+            final JsonNode answer = read();
+            assertThat(asked).as("nothing of the plan past its bound").doesNotContain(first);
+            assertThat(answer.path("plansOverBound")).as("one item").hasSize(1);
+            final JsonNode item = answer.path("plansOverBound").get(0);
+            assertThat(item.path("plan").asString()).isEqualTo("plan-st1");
+            assertThat(item.path("reached")).hasSize(1);
+            assertThat(item.path("reached").get(0).path("bound").asLong()).isEqualTo(600_000_000L);
+            assertThat(item.path("reached").get(0).path("used").asLong()).isEqualTo(700_000_000L);
+            assertThat(answer.has("planHeld")).as("no reason of every plan").isFalse();
+            assertThat(service.itemsAskingPerson("project"))
+                    .as("counted among what asks the person")
+                    .isEqualTo(answer.path("needsYou").size() + 1);
+
+            final Plans plans = Objects.requireNonNull(projects.work("project").plans("plan-st1"));
+            eventually("the reason in the plan", () -> held(plans.plan()));
+            plans.setInputs(
+                    Objects.requireNonNull(plans.plan()).revision(),
+                    new org.fuin.porelo.planner.core.plan.InputsChange(
+                            null, null, null, null, 800_000_000L, null, null),
+                    "project");
+            starter.changed("project");
+
+            eventually("the start under the raised bound", () -> asked.contains(first));
+            eventually("the reason gone from the plan", () -> !held(plans.plan()));
+            assertThat(read().has("plansOverBound")).as("and nobody is asked").isFalse();
+        }
+    }
+
+    // Harm: a plan spends on while Porelo does not say how much its tasks used.
+    @Test
+    void aPlanWhoseUsagePoreloDoesNotAnswerStartsNothingAndItsItemNamesNoSum() throws Exception {
+        final List<String> asked = java.util.Collections.synchronizedList(new ArrayList<>());
+        try (OfferStarter starter =
+                starter(
+                        offer -> {
+                            asked.add(offer.callerKey());
+                            return new PoreloStarts.Outcome.Started("box-1");
+                        },
+                        StartsHolds.Held.None::new,
+                        () -> true,
+                        (project, since) -> {
+                            throw new TaskRecords.Unanswered("no answer");
+                        })) {
+            release(starter, "ST1");
+            eventually("the item", () -> overBound().size() == 1);
+
+            assertThat(asked).isEmpty();
+            assertThat(overBound().get(0).path("reached").get(0).has("used"))
+                    .as("no sum is named, never 0")
+                    .isFalse();
+        }
+    }
+
+    private JsonNode overBound() {
+        try {
+            return read().path("plansOverBound");
+        } catch (final Exception unread) {
+            throw new IllegalStateException(unread);
+        }
+    }
+
+    /** The first offer of a story's run. */
+    private String offerOf(final String story) {
+        return Objects.requireNonNull(projects.work("project").work(story), "the run")
+                .offers()
+                .getFirst()
+                .id();
+    }
+
+    private static TaskRecord record(final String offer) {
+        return new TaskRecord(
+                "box-" + offer,
+                "box-" + offer,
+                "project",
+                null,
+                List.of(),
+                Instant.now(),
+                null,
+                null,
+                List.of(),
+                null,
+                null,
+                null,
+                offer);
+    }
+
     /** A starter over the project's runs with the Start and holds given, handed the orders. */
     private OfferStarter starter(final PoreloStarts starts, final StartsHolds holds) {
         return starter(starts, holds, () -> true);
@@ -698,6 +811,15 @@ class ProjectWorkHttpTest {
             final PoreloStarts starts,
             final StartsHolds holds,
             final java.util.function.BooleanSupplier recordsRead) {
+        return starter(starts, holds, recordsRead, (project, since) -> List.of());
+    }
+
+    /** As above, with Porelo's task records as the test gives them. */
+    private OfferStarter starter(
+            final PoreloStarts starts,
+            final StartsHolds holds,
+            final java.util.function.BooleanSupplier recordsRead,
+            final PlanListService.Records records) {
         final OfferStarter starter =
                 new OfferStarter(
                         projects,
@@ -709,7 +831,8 @@ class ProjectWorkHttpTest {
                         Duration.ofMinutes(3),
                         Duration.ofSeconds(10),
                         Duration.ofMillis(50),
-                        recordsRead);
+                        recordsRead,
+                        records);
         service.handingOver(starter);
         return starter;
     }

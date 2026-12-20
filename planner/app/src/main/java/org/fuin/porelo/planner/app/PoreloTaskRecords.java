@@ -305,7 +305,7 @@ public final class PoreloTaskRecords implements TaskRecords {
             final String repository = textOrNull(record, "repository", "repository");
             final List<String> issues = issues();
             textOrNull(record, "agent", "agent");
-            textOrNull(record, "model", "model");
+            final @Nullable String model = textOrNull(record, "model", "model");
             text(record, "modelFrom", "modelFrom");
             textOrNull(record, "effort", "effort");
             final Instant startedAt = instant(record, "startedAt", "startedAt");
@@ -346,7 +346,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 place,
                                 held,
                                 callerKey);
-                final TaskRecord counted = read.withTokens(tokens);
+                final TaskRecord counted = read.withTokens(tokens).withModel(model);
                 final TaskRecord closed = closing == null ? counted : counted.withClosing(closing);
                 final TaskRecord.AfterRestart restart = afterRestart();
                 return restart == null
@@ -597,9 +597,10 @@ public final class PoreloTaskRecords implements TaskRecords {
         }
 
         /**
-         * Checks the totals and answers the tokens the task used, every kind summed; null where a
-         * kind names no count or a request went without its figures, as the sum would then be
-         * short.
+         * Checks the totals and answers the tokens the task used: input, cache reads, cache writes
+         * and output, which holds the reasoning. A kind without a count and with none missing adds
+         * nothing, as no request was made yet or the agent's format reports no such kind; null
+         * where a request went without a count its format reports, as the sum would then be short.
          */
         private @Nullable Long totals() {
             final JsonNode totals = present(record, "totals", "totals");
@@ -612,21 +613,20 @@ public final class PoreloTaskRecords implements TaskRecords {
             for (final String kind : TOKEN_KINDS) {
                 final String path = "totals." + kind;
                 final JsonNode tokens = present(totals, kind, path);
+                final boolean summed = !kind.equals("reasoning");
                 if (!tokens.isObject()) {
                     throw refused(path, "is no object");
                 }
                 if (tokens.hasNonNull("tokens")) {
                     count(tokens, "tokens", path + ".tokens");
                     try {
-                        sum = Math.addExact(sum, tokens.get("tokens").longValue());
+                        sum = Math.addExact(sum, summed ? tokens.get("tokens").longValue() : 0);
                     } catch (final ArithmeticException tooMany) {
                         throw refused(path + ".tokens", "sums past a whole number's bound");
                     }
-                } else {
-                    whole = false;
                 }
                 count(tokens, "missing", path + ".missing");
-                whole &= tokens.get("missing").longValue() == 0;
+                whole &= !summed || tokens.get("missing").longValue() == 0;
             }
             return whole ? sum : null;
         }

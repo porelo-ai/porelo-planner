@@ -73,6 +73,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private final Set<String> running = new HashSet<>();
 
+    /** The plans, by project and id, whose failed read is told and still lasts. */
+    private final Set<List<String>> unreadPlans =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** The ids of the runs each project's last pass saw, to find those that left the record. */
     private final Map<String, Set<String>> seen = new HashMap<>();
 
@@ -106,6 +110,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private final BooleanSupplier recordsRead;
 
+    /** Porelo's task records, which what each running plan used is summed from. */
+    private final PlanListService.Records records;
+
     /**
      * A starter of the planner's offers.
      *
@@ -119,6 +126,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      *     one polling period
      * @param recordsRead whether the planner has had porelod's first answer to its read of the
      *     account's task records; a running plan starts nothing before
+     * @param records Porelo's task records, read once at each pass over a project whose plans run
      */
     OfferStarter(
             final WorkProjects projects,
@@ -128,7 +136,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final StockEnds stockEnds,
             final StartsHolds holds,
             final Duration keyWait,
-            final BooleanSupplier recordsRead) {
+            final BooleanSupplier recordsRead,
+            final PlanListService.Records records) {
         this(
                 projects,
                 service,
@@ -139,7 +148,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 keyWait,
                 FIRST_PASS,
                 RETRY,
-                recordsRead);
+                recordsRead,
+                records);
     }
 
     /**
@@ -165,7 +175,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final Duration keyWait,
             final Duration firstPass,
             final Duration retry) {
-        // A starter given no read of the records takes them as read, as one beside no porelod.
+        // A starter given no read of the records takes them as read and as none, as one beside no
+        // porelod.
         this(
                 projects,
                 service,
@@ -176,7 +187,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 keyWait,
                 firstPass,
                 retry,
-                () -> true);
+                () -> true,
+                (project, since) -> List.of());
     }
 
     /**
@@ -193,6 +205,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      * @param retry how long an offer Porelo holds back waits before it is asked again
      * @param recordsRead whether the planner has had porelod's first answer to its read of the
      *     account's task records; a running plan starts nothing before
+     * @param records Porelo's task records, read once at each pass over a project whose plans run
      */
     OfferStarter(
             final WorkProjects projects,
@@ -204,8 +217,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final Duration keyWait,
             final Duration firstPass,
             final Duration retry,
-            final BooleanSupplier recordsRead) {
+            final BooleanSupplier recordsRead,
+            final PlanListService.Records records) {
         this.recordsRead = recordsRead;
+        this.records = records;
         this.holds = holds;
         this.keyWait = keyWait;
         this.firstPass = firstPass;
@@ -448,17 +463,21 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         talk ->
                                 candidates.add(
                                         new OfferStarts.Candidate(talk, null, talk.offer(), true)));
+        final @Nullable PlanStarts plan;
+        synchronized (this) {
+            plan = placings.get(project);
+        }
+        // Read before the pass takes its locks: one read of the task records for every plan.
+        if (plan != null) {
+            plan.measure();
+        }
         final OfferStarts.Next next =
                 rule.pass(
                         project,
                         candidates,
                         candidate -> wanted(project, candidate),
-                        plan -> !work.endedPlans(Set.of(plan)).isEmpty());
+                        named -> startsNothing(work, named));
         // Written once the pass let go of its locks, so a slow or failed write holds no start.
-        final @Nullable PlanStarts plan;
-        synchronized (this) {
-            plan = placings.get(project);
-        }
         if (plan != null) {
             plan.write(
                     line ->
@@ -523,6 +542,22 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
         }
         return false;
+    }
+
+    /** Whether a plan ended or cannot be read by now, so that nothing of it is sent to Start. */
+    private static boolean startsNothing(final WorkRun work, final String plan) {
+        if (!work.endedPlans(Set.of(plan)).isEmpty()) {
+            return true;
+        }
+        try {
+            final @Nullable Plans plans = work.plans(plan);
+            if (plans != null) {
+                plans.forStarts();
+            }
+            return false;
+        } catch (final RuntimeException unreadable) {
+            return true;
+        }
     }
 
     private static String key(final OfferStarts.Candidate candidate) {
@@ -594,20 +629,26 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         () -> {
                             final List<org.fuin.porelo.planner.core.plan.Plan> read =
                                     new ArrayList<>();
+                            final Set<String> unread = new HashSet<>();
                             for (final Plans plans : projects.work(project).allPlans()) {
-                                // A damaged plan is passed over; the other plans start on.
+                                // Nothing of a plan not read starts; the other plans start on.
                                 final org.fuin.porelo.planner.core.plan.@Nullable Plan plan;
                                 try {
-                                    plan = plans.plan();
+                                    plan = plans.forStarts();
                                 } catch (final RuntimeException failed) {
-                                    unread(project, plans, "read for its starts", failed);
+                                    unread.add(plans.id());
+                                    // Its offers are asked again every few seconds: told once.
+                                    if (unreadPlans.add(List.of(project, plans.id()))) {
+                                        unread(project, plans, "read for its starts", failed);
+                                    }
                                     continue;
                                 }
+                                unreadPlans.remove(List.of(project, plans.id()));
                                 if (plan != null) {
                                     read.add(plan);
                                 }
                             }
-                            return read;
+                            return new PlanGroups.Standing(read, unread);
                         },
                         run -> PlanGroups.storyOf(projects.work(project).snapshot(), run),
                         run -> PlanGroups.planOf(projects.work(project).snapshot(), run)),
@@ -621,10 +662,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                 holds.usage(),
                                 holds.deputyLive(),
                                 recordsRead.getAsBoolean()),
-                reasons -> {
+                plans -> PlanUsages.of(project, projects.work(project), plans, records),
+                standing -> {
                     for (final Plans plans : projects.work(project).allPlans()) {
                         try {
-                            plans.held(reasons);
+                            plans.held(standing.apply(plans.id()));
                         } catch (final RuntimeException failed) {
                             unread(project, plans, "told why it starts nothing", failed);
                         }

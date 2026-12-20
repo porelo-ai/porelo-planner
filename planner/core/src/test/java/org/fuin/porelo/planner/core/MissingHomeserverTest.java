@@ -325,12 +325,15 @@ class MissingHomeserverTest {
                                             read.add(plan);
                                         }
                                     }
-                                    return read;
+                                    return new PlanGroups.Standing(read, Set.of());
                                 },
                                 id -> PlanGroups.storyOf(run.snapshot(), id),
                                 id -> PlanGroups.planOf(run.snapshot(), id)),
                         () -> {
                             throw new AssertionError("no plan reads its start conditions");
+                        },
+                        running -> {
+                            throw new AssertionError("no plan measures its usage");
                         },
                         held -> {
                             throw new AssertionError("no plan writes holds");

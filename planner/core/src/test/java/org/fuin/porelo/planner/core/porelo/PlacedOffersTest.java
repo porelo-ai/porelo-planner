@@ -200,7 +200,12 @@ class PlacedOffersTest {
         placements.running.add("s1/repo");
 
         final PlacedOffers.Decision busy =
-                placed.decide(List.of(candidate("o2", "s2")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o2", "s2")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(busy))
                 .as("the second story's group is not offered while the first works its lane")
@@ -217,7 +222,12 @@ class PlacedOffersTest {
 
         placements.ended("s1/repo");
         final PlacedOffers.Decision freed =
-                placed.decide(List.of(candidate("o2", "s2")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o2", "s2")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(freed))
                 .as("once the first ended, the second is offered by itself")
@@ -230,7 +240,12 @@ class PlacedOffersTest {
         placements.add("s1/repo", "repo");
 
         final PlacedOffers.Decision decision =
-                placed.decide(List.of(candidate("o1", "s1")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o1", "s1")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(decision)).as("its group is offered at once").containsExactly("o1");
         assertThat(decision.plan().shown()).as("and the plan is never held").isEmpty();
@@ -257,12 +272,17 @@ class PlacedOffersTest {
                         null,
                         "s2",
                         false);
-        placed.decide(List.of(first, second), Set.of(), PlanHolds.of(free()));
+        placed.decide(List.of(first, second), Set.of(), PlanHolds.of(free()), Map.of(), Set.of());
         placements.waits.put("s1/repo", "INPUT_CHANGED");
         placements.waits.put("s2/other", "INPUT_CHANGED");
 
         final PlacedOffers.Decision decision =
-                placed.decide(List.of(first, second), Set.of("o2"), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(first, second),
+                        Set.of("o2"),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(decision))
                 .as("an offer whose Start is in flight stays offered")
@@ -277,7 +297,8 @@ class PlacedOffersTest {
 
         placements.waits.clear();
         final PlacedOffers.Decision again =
-                placed.decide(List.of(first, second), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(first, second), Set.of(), PlanHolds.of(free()), Map.of(), Set.of());
 
         assertThat(again.offered())
                 .as("placed again, the very offer comes back with the settings the person chose")
@@ -287,7 +308,12 @@ class PlacedOffersTest {
     @Test
     void a_group_the_plan_does_not_place_is_held_back() {
         final PlacedOffers.Decision decision =
-                placed.decide(List.of(candidate("o1", "s1")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o1", "s1")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(decision)).as("a group without placement is not offered").isEmpty();
         assertThat(decision.held())
@@ -304,7 +330,9 @@ class PlacedOffersTest {
                 placed.decide(
                         List.of(candidate("o1", "s1")),
                         Set.of(),
-                        PlanHolds.of(free(held(emergency()))));
+                        PlanHolds.of(free(held(emergency()))),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(held)).as("nothing starts under the hold").isEmpty();
         assertThat(codes(held)).as("the hold is shown").containsExactly(PlanHeld.Code.STARTS_HELD);
@@ -317,7 +345,12 @@ class PlacedOffersTest {
                 .containsExactly(new PlacedOffers.HeldGroup("o1", "s1/repo", "repo", null, null));
 
         final PlacedOffers.Decision lifted =
-                placed.decide(List.of(candidate("o1", "s1")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o1", "s1")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(lifted))
                 .as("after the lift the kept offer goes on")
@@ -332,7 +365,9 @@ class PlacedOffersTest {
                 placed.decide(
                         List.of(candidate("o1", "s1")),
                         Set.of(),
-                        PlanHolds.of(free(held(restart()))));
+                        PlanHolds.of(free(held(restart()))),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(held)).as("nothing starts under the restart hold").isEmpty();
         assertThat(held.plan().shown()).as("the restart hold is no reason of the plan").isEmpty();
@@ -341,7 +376,12 @@ class PlacedOffersTest {
                 .containsExactly(new PlacedOffers.HeldGroup("o1", "s1/repo", "repo", null, null));
 
         final PlacedOffers.Decision lifted =
-                placed.decide(List.of(candidate("o1", "s1")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o1", "s1")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(lifted)).as("after its lift the group starts").containsExactly("o1");
     }
@@ -425,7 +465,7 @@ class PlacedOffersTest {
     @Test
     void with_a_locked_vault_the_placements_rest_on_the_last_read_and_go_on_after_the_unlock() {
         placements.add("s1/repo", "repo");
-        placed.decide(List.of(), Set.of(), PlanHolds.of(free()));
+        placed.decide(List.of(), Set.of(), PlanHolds.of(free()), Map.of(), Set.of());
         final Instant firstRead = clock.instant();
         final int reads = placements.reads;
         clock.advance(Duration.ofMinutes(5));
@@ -440,7 +480,9 @@ class PlacedOffersTest {
                                         true,
                                         PlanHolds.Usage.NONE,
                                         true,
-                                        true)));
+                                        true)),
+                        Map.of(),
+                        Set.of());
 
         assertThat(placements.reads).as("the board is not read while locked").isEqualTo(reads);
         assertThat(locked.stale()).as("the placements are the last read's").isTrue();
@@ -451,7 +493,12 @@ class PlacedOffersTest {
                 .containsExactly(PlanHeld.Code.VAULT_LOCKED);
 
         final PlacedOffers.Decision unlocked =
-                placed.decide(List.of(candidate("o1", "s1")), Set.of(), PlanHolds.of(free()));
+                placed.decide(
+                        List.of(candidate("o1", "s1")),
+                        Set.of(),
+                        PlanHolds.of(free()),
+                        Map.of(),
+                        Set.of());
 
         assertThat(unlocked.stale()).as("read anew after the unlock").isFalse();
         assertThat(offers(unlocked)).as("and the group goes on").containsExactly("o1");
@@ -478,7 +525,9 @@ class PlacedOffersTest {
                                         new PlanHolds.Usage.Read(
                                                 List.of(
                                                         new PlanHolds.Limit(
-                                                                "claude", "anthropic", until))))));
+                                                                "claude", "anthropic", until))))),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(decision)).as("the other agent's offer starts").containsExactly("o2");
         assertThat(decision.held()).extracting(PlacedOffers.HeldGroup::offer).containsExactly("o1");
@@ -507,7 +556,9 @@ class PlacedOffersTest {
                 placed.decide(
                         List.of(candidate("o1", "s1", "claude"), candidate("o2", "s2", "codex")),
                         Set.of(),
-                        PlanHolds.of(usage(new PlanHolds.Usage.Unreadable())));
+                        PlanHolds.of(usage(new PlanHolds.Usage.Unreadable())),
+                        Map.of(),
+                        Set.of());
         assertThat(offers(unread)).as("nothing of a group starts").isEmpty();
         assertThat(codes(unread)).containsExactly(PlanHeld.Code.USAGE_REACHED);
 
@@ -520,7 +571,9 @@ class PlacedOffersTest {
                                         new PlanHolds.Usage.Read(
                                                 List.of(
                                                         new PlanHolds.Limit(
-                                                                "codex", "openai", null))))));
+                                                                "codex", "openai", null))))),
+                        Map.of(),
+                        Set.of());
         assertThat(offers(blank)).as("an offer naming no agent is kept").isEmpty();
     }
 
@@ -539,7 +592,9 @@ class PlacedOffersTest {
                                         false,
                                         PlanHolds.Usage.NONE,
                                         false,
-                                        true)));
+                                        true)),
+                        Map.of(),
+                        Set.of());
 
         assertThat(offers(down)).isEmpty();
         assertThat(codes(down)).containsExactly(PlanHeld.Code.NO_DEPUTY);

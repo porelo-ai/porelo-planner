@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core.porelo;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.plan.Placement;
@@ -22,21 +23,39 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PlanGroups implements Supplier<List<Placement>> {
 
-    private final Supplier<List<Plan>> plans;
+    private final Supplier<Standing> plans;
     private final Function<String, @Nullable String> storyOf;
     private final Function<String, @Nullable String> planOf;
+
+    /**
+     * One read of a project's plans.
+     *
+     * @param plans the plans as last computed, none where the project never had one
+     * @param unread the ids of the plans that cannot be read now
+     */
+    public record Standing(List<Plan> plans, Set<String> unread) {
+
+        /** Keeps the plans and the ids. */
+        public Standing {
+            plans = List.copyOf(plans);
+            unread = Set.copyOf(unread);
+        }
+    }
 
     /** The running plans of the last read, by id. */
     private final Map<String, Plan> read = new LinkedHashMap<>();
 
+    /** The plans the last read could not read. */
+    private Set<String> unread = Set.of();
+
     /**
-     * @param plans the project's plans as last computed, none where it never had one
+     * @param plans reads the project's plans as last computed, and which of them cannot be read
      * @param storyOf the story of a run by the run's id, or null for a run the record does not hold
      * @param planOf the plan of a run by the run's id, or null for a run of no plan or one the
      *     record does not hold
      */
     public PlanGroups(
-            final Supplier<List<Plan>> plans,
+            final Supplier<Standing> plans,
             final Function<String, @Nullable String> storyOf,
             final Function<String, @Nullable String> planOf) {
         this.plans = plans;
@@ -77,6 +96,15 @@ public final class PlanGroups implements Supplier<List<Placement>> {
     }
 
     /**
+     * Reads the project's running plans anew, leaving those the placements rest on as they are.
+     *
+     * @return the running plans
+     */
+    public List<Plan> runningNow() {
+        return plans.get().plans().stream().filter(Plan::running).toList();
+    }
+
+    /**
      * Reads the project's plans and whether one runs; the placements and groups named until the
      * next read rest on them.
      *
@@ -84,12 +112,32 @@ public final class PlanGroups implements Supplier<List<Placement>> {
      */
     public synchronized boolean running() {
         read.clear();
-        for (final Plan plan : plans.get()) {
+        final Standing standing = plans.get();
+        unread = standing.unread();
+        for (final Plan plan : standing.plans()) {
             if (plan.running()) {
                 read.put(plan.id(), plan);
             }
         }
         return !read.isEmpty();
+    }
+
+    /**
+     * The running plans of the last read.
+     *
+     * @return their ids
+     */
+    public synchronized Set<String> runningIds() {
+        return Set.copyOf(read.keySet());
+    }
+
+    /**
+     * The plans the last read could not read, of which nobody can tell whether they run.
+     *
+     * @return their ids
+     */
+    public synchronized Set<String> unread() {
+        return unread;
     }
 
     /**

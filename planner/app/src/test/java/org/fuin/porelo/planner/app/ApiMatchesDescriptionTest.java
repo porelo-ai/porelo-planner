@@ -256,6 +256,12 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "ReadingReply", org.fuin.porelo.planner.app.answers.ReadingReply.class),
                     Map.entry(
+                            "PlanOverBound",
+                            org.fuin.porelo.planner.app.answers.PlanOverBound.class),
+                    Map.entry(
+                            "PlanBoundReached",
+                            org.fuin.porelo.planner.app.answers.PlanBoundReached.class),
+                    Map.entry(
                             "ProjectWorkReply",
                             org.fuin.porelo.planner.app.answers.ProjectWorkReply.class),
                     Map.entry("PlanStock", org.fuin.porelo.planner.app.answers.PlanStock.class),

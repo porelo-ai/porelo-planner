@@ -8,8 +8,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import org.assertj.core.groups.Tuple;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.plan.Bounds;
@@ -18,9 +22,11 @@ import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -70,32 +76,59 @@ class PlanStartsTest {
     private Map<String, String> owners = Map.of();
 
     private boolean running = true;
+
+    /** What each plan's tasks used, by the plan's id, set by the test; a plan not named nothing. */
+    private final Map<String, PlanUsage> usages = new LinkedHashMap<>();
+
+    /** The codes of the reasons last written to each plan, by its id. */
+    private final Map<String, List<PlanHeld.Code>> standingOf = new LinkedHashMap<>();
+
+    /** The plans that cannot be read now, set by the test. */
+    private final Set<String> unread = new LinkedHashSet<>();
+
+    private final FakeTaskLookup lookup = new FakeTaskLookup();
+    private final FakeKeyStocks stocks = new FakeKeyStocks();
+
     private PlanStarts.Conditions conditions = PlanStarts.Conditions.FREE;
 
     private final PlanStarts planStarts =
             new PlanStarts(
                     new PlanGroups(
-                            this::plans, run -> run.substring(1), run -> planOf(run.substring(1))),
+                            () -> new PlanGroups.Standing(readable(), unread),
+                            run -> run.substring(1),
+                            run -> planOf(run.substring(1))),
                     () -> conditions,
-                    reasons -> {
+                    running -> running.stream().map(this::usage).filter(Objects::nonNull).toList(),
+                    standing -> {
                         writtenInsidePass |= Thread.holdsLock(this.rule());
                         if (writeFails) {
                             throw new IllegalStateException("echo marker");
                         }
-                        written.add(reasons.stream().map(PlanHeld::code).toList());
+                        written.add(codes(standing.apply("plan-1")));
+                        for (final Plan plan : plans()) {
+                            standingOf.put(plan.id(), codes(standing.apply(plan.id())));
+                        }
                     },
                     clock);
 
     private final OfferStarts rule =
             new OfferStarts(
                     starts,
-                    new FakeTaskLookup(),
+                    lookup,
                     refused::add,
                     "box",
-                    new StockEnds(new FakeKeyStocks()),
+                    new StockEnds(stocks),
                     holds,
                     new OfferStarts.KeyAsk(Duration.ofMinutes(3), clock, (project, offer) -> {}),
                     planStarts);
+
+    private @Nullable PlanUsage usage(final Plan plan) {
+        return usages.get(plan.id());
+    }
+
+    private static List<PlanHeld.Code> codes(final List<PlanHeld> reasons) {
+        return reasons.stream().map(PlanHeld::code).toList();
+    }
 
     private OfferStarts rule() {
         return rule;
@@ -103,6 +136,7 @@ class PlanStartsTest {
 
     /** One pass as the starter makes it: the offers, then the reasons written after it. */
     private OfferStarts.Next pass(final OfferStarts.Candidate... candidates) {
+        planStarts.measure();
         final OfferStarts.Next next = rule.pass("p", List.of(candidates));
         planStarts.write(told::add);
         return next;
@@ -126,6 +160,11 @@ class PlanStartsTest {
         ids.add("plan-1");
         planOfStory.values().stream().filter(id -> !ids.contains(id)).forEach(ids::add);
         return ids.stream().map(this::plan).toList();
+    }
+
+    /** The project's plans that can be read. */
+    private List<Plan> readable() {
+        return plans().stream().filter(plan -> !unread.contains(plan.id())).toList();
     }
 
     /**
@@ -278,7 +317,7 @@ class PlanStartsTest {
         assertThat(placed().held())
                 .as("the second story's group waits with its placement's reason")
                 .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("o2", "LANE_BUSY"));
+                .containsExactly(Tuple.tuple("o2", "LANE_BUSY"));
 
         issue("O1", "S1", PlanSchedule.State.DONE);
         starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
@@ -301,7 +340,7 @@ class PlanStartsTest {
         assertThat(placed().held())
                 .as("the issue's group waits with its placement's reason")
                 .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("n1", "LANE_BUSY"));
+                .containsExactly(Tuple.tuple("n1", "LANE_BUSY"));
     }
 
     @Test
@@ -326,7 +365,7 @@ class PlanStartsTest {
         assertThat(placed().held())
                 .as("the first plan's second task waits behind its own plan's first story")
                 .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("o3", "STORY_ORDER"));
+                .containsExactly(Tuple.tuple("o3", "STORY_ORDER"));
     }
 
     @Test
@@ -545,6 +584,284 @@ class PlanStartsTest {
         pass(offer("o2", "S2"));
 
         assertThat(started()).as("the lane is free again").containsExactly("o2");
+    }
+
+    /** What a plan of a bound of 1000 tokens used in total. */
+    private static PlanUsage used(final String plan, final @Nullable Long tokens) {
+        return new PlanUsage(plan, new PlanUsage.Used(null, 1_000, tokens), List.of());
+    }
+
+    /** The offer as its run's plan names it. */
+    private static OfferStarts.Candidate in(
+            final String plan, final OfferStarts.Candidate candidate) {
+        return new OfferStarts.Candidate(
+                candidate.offered(),
+                candidate.rerun(),
+                candidate.run(),
+                candidate.pressed(),
+                candidate.barred(),
+                plan);
+    }
+
+    @Test
+    void a_plan_past_its_usage_bound_starts_nothing_more_until_the_bound_is_raised() {
+        // Harm: a plan released for the night goes on spending past what the person allowed it.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        usages.put("plan-1", used("plan-1", 1_200L));
+
+        final OfferStarts.Next next =
+                pass(in("plan-1", offer("o1", "S1")), in("plan-1", ungrouped("r1", "S1")));
+
+        assertThat(started()).as("neither the next task nor a reading of it").isEmpty();
+        assertThat(next).as("the pass comes back by itself").isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(written).containsExactly(List.of(PlanHeld.Code.PLAN_USAGE_REACHED));
+        assertThat(placed().held())
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(
+                        Tuple.tuple("o1", "PLAN_USAGE_REACHED"),
+                        Tuple.tuple("r1", "PLAN_USAGE_REACHED"));
+
+        usages.put(
+                "plan-1",
+                new PlanUsage("plan-1", new PlanUsage.Used(null, 5_000, 1_200L), List.of()));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(in("plan-1", offer("o1", "S1")), in("plan-1", ungrouped("r1", "S1")));
+
+        assertThat(started()).as("raised, both start").containsExactly("o1", "r1");
+        assertThat(written.getLast()).as("and the reason is gone").isEmpty();
+    }
+
+    @Test
+    void a_plan_past_its_usage_bound_never_stops_another() {
+        // Harm: one plan over its bound stops every other plan of the project for the night.
+        planOfStory.put("S2", "plan-2");
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        usages.put("plan-1", used("plan-1", 1_200L));
+        usages.put("plan-2", used("plan-2", 999L));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+
+        pass(in("plan-1", offer("o1", "S1")), in("plan-2", offer("o2", "S2")));
+
+        assertThat(started()).as("the plan under its bound alone").containsExactly("o2");
+        assertThat(standingOf)
+                .containsEntry("plan-1", List.of(PlanHeld.Code.PLAN_USAGE_REACHED))
+                .containsEntry("plan-2", List.of());
+    }
+
+    @Test
+    void a_start_without_an_answer_is_only_looked_for_once_its_plan_reached_its_bound() {
+        // Harm: a Start asked again makes a new task of a plan that is past what it may spend.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        pass(in("plan-1", offer("o1", "S1")));
+        assertThat(started()).as("sent once, not answered").containsExactly("o1");
+
+        usages.put("plan-1", used("plan-1", 1_200L));
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(started()).as("not sent again").containsExactly("o1");
+        assertThat(rule.result("p", "o1"))
+                .as("it may still be making its task")
+                .isInstanceOf(StartResult.Starting.class);
+
+        // Its answer read at the pass, then once more as it is settled.
+        lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
+        lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(rule.result("p", "o1"))
+                .as("its task found by its key")
+                .isInstanceOf(StartResult.Started.class);
+        assertThat(started()).as("and never sent again").containsExactly("o1");
+    }
+
+    @Test
+    void a_pressed_offer_of_a_plan_waits_at_the_plans_bound_and_one_of_no_plan_starts() {
+        // Harm: a plan spends past its total by each task the person presses for inside it.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        usages.put("plan-1", used("plan-1", 1_200L));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+
+        pass(in("plan-1", pressed("p1", "S1")), pressed("p2", "S9"));
+
+        assertThat(started()).as("the press of no plan alone").containsExactly("p2");
+        assertThat(placed().held())
+                .as("the plan's press waits with the plan's reason")
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(Tuple.tuple("p1", "PLAN_USAGE_REACHED"));
+
+        usages.clear();
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(in("plan-1", pressed("p1", "S1")));
+
+        assertThat(started()).as("it starts once the bound is raised").containsExactly("p2", "p1");
+    }
+
+    @Test
+    void a_pressed_offer_kept_at_its_plans_bound_gives_its_keys_back_as_the_planner_ends() {
+        // Harm: the keys certified for a press that never started stay valid after the planner
+        // forgot the press.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        usages.put("plan-1", used("plan-1", 1_200L));
+        pass(in("plan-1", pressed("p1", "S1")));
+        assertThat(started()).as("it waits").isEmpty();
+
+        rule.endPresses("p");
+
+        assertThat(stocks.ends().calls())
+                .as("the stock of the press")
+                .containsExactly(List.of("p", StockPurposes.press("p1")));
+    }
+
+    @Test
+    void a_sum_that_is_not_known_is_asked_again_with_no_offer_waiting() {
+        // Harm: the person is asked about a plan for good, though Porelo answered again at once.
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        usages.put("plan-1", used("plan-1", null));
+
+        assertThat(pass()).as("asked again").isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(placed().overBound()).as("the person is asked").containsKey("plan-1");
+
+        usages.put("plan-1", used("plan-1", 700L));
+        assertThat(pass()).as("known, nothing is left to ask").isEqualTo(OfferStarts.Next.DONE);
+        assertThat(placed().overBound()).as("the item is gone").isEmpty();
+
+        usages.put("plan-1", used("plan-1", 1_200L));
+        assertThat(pass())
+                .as("known and reached, only a change wakes it")
+                .isEqualTo(OfferStarts.Next.DONE);
+    }
+
+    @Test
+    void a_plan_that_cannot_be_read_starts_nothing_while_another_and_the_offers_of_none_go_on() {
+        // Harm: a plan whose files fail for a moment starts all its work at once, past its lanes,
+        // its bound and its end.
+        planOfStory.put("S2", "plan-2");
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.OPEN);
+        unread.add("plan-1");
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-3"));
+
+        final OfferStarts.Next next =
+                pass(
+                        in("plan-1", offer("o1", "S1")),
+                        in("plan-1", pressed("p1", "S1")),
+                        in("plan-2", offer("o2", "S2")),
+                        offer("o3", "S9"));
+
+        assertThat(started())
+                .as("the other plan's and the one of none")
+                .containsExactly("o2", "o3");
+        assertThat(next).as("asked again").isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(placed().held())
+                .as("the plan's offers wait with a reason")
+                .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(Tuple.tuple("o1", "NOT_PLACED"), Tuple.tuple("p1", "NOT_PLACED"));
+    }
+
+    @Test
+    void a_plan_that_cannot_be_read_waits_also_as_the_only_one_and_starts_once_read() {
+        // Harm: with no other plan running, the plan that cannot be read starts as if there were
+        // no plan at all.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        unread.add("plan-1");
+
+        assertThat(pass(in("plan-1", offer("o1", "S1")))).isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(started()).isEmpty();
+        assertThat(placed().held())
+                .extracting(PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly("NOT_PLACED");
+
+        unread.clear();
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(started()).as("read again, it starts").containsExactly("o1");
+    }
+
+    @Test
+    void a_plan_read_only_after_the_usage_was_measured_waits_for_the_next_pass() {
+        // Harm: the plan is read too late for its usage to be known, so it starts past its bound.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        usages.put("plan-1", used("plan-1", 1_200L));
+        unread.add("plan-1");
+        planStarts.measure();
+        unread.clear();
+
+        final OfferStarts.Next next = rule.pass("p", List.of(in("plan-1", offer("o1", "S1"))));
+
+        assertThat(started()).as("nothing starts unmeasured").isEmpty();
+        assertThat(next).isEqualTo(OfferStarts.Next.AGAIN);
+    }
+
+    @Test
+    void a_start_without_an_answer_is_not_sent_again_while_its_plan_cannot_be_read() {
+        // Harm: a Start asked again makes a task of a plan nobody can tell to run.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        pass(in("plan-1", offer("o1", "S1")));
+        unread.add("plan-1");
+
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(started()).as("sent once").containsExactly("o1");
+        assertThat(rule.result("p", "o1")).isInstanceOf(StartResult.Starting.class);
+    }
+
+    @Test
+    void a_usage_that_is_not_known_counts_as_reached() {
+        // Harm: a plan spends without end while Porelo's records do not say how much.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        usages.put("plan-1", used("plan-1", null));
+
+        pass(in("plan-1", offer("o1", "S1")));
+
+        assertThat(started()).isEmpty();
+        assertThat(written).containsExactly(List.of(PlanHeld.Code.PLAN_USAGE_REACHED));
+    }
+
+    @Test
+    void a_models_bound_keeps_that_models_tasks_alone() {
+        // Harm: a costly model goes past its bound, or its bound stops the cheaper ones too.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", "beta", PlanSchedule.State.OPEN);
+        usages.put(
+                "plan-1",
+                new PlanUsage(
+                        "plan-1",
+                        new PlanUsage.Used(null, 9_000, 700L),
+                        List.of(
+                                new PlanUsage.Used("opus", 500, 600L),
+                                new PlanUsage.Used("haiku", 500, 100L))));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+
+        pass(
+                in("plan-1", offer("o1", "S1")),
+                in("plan-1", withModel(offer("o2", "S2", "beta"), "haiku")));
+
+        assertThat(started()).as("the model under its bound").containsExactly("o2");
+        assertThat(written).containsExactly(List.of(PlanHeld.Code.PLAN_USAGE_REACHED));
+    }
+
+    private static OfferStarts.Candidate withModel(
+            final OfferStarts.Candidate candidate, final String model) {
+        final WorkOrder.Task task = candidate.offered().task();
+        return new OfferStarts.Candidate(
+                new Offered(
+                        candidate.offered().offer(),
+                        new WorkOrder.Task(
+                                task.repository(),
+                                task.issues(),
+                                task.role(),
+                                task.agent(),
+                                model,
+                                null,
+                                task.mode(),
+                                "go")),
+                candidate.rerun(),
+                candidate.run(),
+                false);
     }
 
     /** An offer the person pressed for, as an order with the person makes it. */
@@ -778,7 +1095,7 @@ class PlanStartsTest {
         assertThat(placed().held())
                 .as("the offer waits as its later group")
                 .extracting(PlacedOffers.HeldGroup::offer, PlacedOffers.HeldGroup::reasonCode)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("o2", "LANE_BUSY"));
+                .containsExactly(Tuple.tuple("o2", "LANE_BUSY"));
     }
 
     @Test
@@ -799,8 +1116,7 @@ class PlanStartsTest {
                         PlacedOffers.HeldGroup::group,
                         PlacedOffers.HeldGroup::lane,
                         PlacedOffers.HeldGroup::reasonCode)
-                .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("o2", "S2:O2", "Planner", "LANE_BUSY"));
+                .containsExactly(Tuple.tuple("o2", "S2:O2", "Planner", "LANE_BUSY"));
 
         issue("O1", "S1", "alpha", PlanSchedule.State.DONE);
         starts.script().then(new PoreloStarts.Outcome.Started("task-2"));

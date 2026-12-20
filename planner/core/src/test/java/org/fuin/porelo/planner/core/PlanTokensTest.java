@@ -7,11 +7,14 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import org.assertj.core.groups.Tuple;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.Inputs;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanList;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -31,13 +34,16 @@ class PlanTokensTest {
         final Run run = started();
         final String offer = run.offers().getFirst().id();
 
-        assertThat(PlanList.tokensUsed(plan("ST1"), Map.of("ST1", in(run, "plan-1")), List.of()))
+        assertThat(
+                        PlanList.tokensUsed(
+                                plan("ST1"), Map.of("ST1", in(run, "plan-1")), Set.of(), List.of()))
                 .as("the task ran and no record names it")
                 .isNull();
         assertThat(
                         PlanList.tokensUsed(
                                 plan("ST1"),
                                 Map.of("ST1", in(run, "plan-1")),
+                                Set.of(),
                                 List.of(record("build-1", offer, 1_200L))))
                 .as("its record counted")
                 .isEqualTo(1_200L);
@@ -54,9 +60,122 @@ class PlanTokensTest {
                         PlanList.tokensUsed(
                                 plan("ST1", "ST2"),
                                 Map.of("ST1", in(run, "plan-2"), "ST2", in(run, "plan-1")),
+                                Set.of(),
                                 List.of(record("build-1", offer, 1_200L))))
                 .as("ST1's run now another plan's")
                 .isNull();
+    }
+
+    @Test
+    void aTaskOfARunALaterOrderReplacedStillCountsAgainstThePlansBound() {
+        // Harm: a story ordered anew in its plan spends the plan's bound a second time, as the
+        // tasks of the run before are no longer named by any run.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+
+        final PlanUsage usage =
+                Objects.requireNonNull(
+                        PlanUsage.of(
+                                plan("ST1"),
+                                Map.of("ST1", in(run, "plan-1")),
+                                Set.of("replaced"),
+                                List.of(
+                                        record("build-1", offer, 1_200L),
+                                        record("build-0", "replaced", 800L),
+                                        record("other", "another-plans", 9_000L))));
+
+        assertThat(usage.total().tokens()).as("both tasks and no other plan's").isEqualTo(2_000L);
+    }
+
+    @Test
+    void aTaskCarriedVoidFromAnotherPlansRunIsNoneOfThisPlans() {
+        // Harm: a new plan is charged with what the plan before it spent, or starts nothing at all,
+        // as a task that ended before it has no record of its time.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+        final Map<String, Run> runs = Map.of("ST1", in(carried(run), "plan-1"));
+
+        assertThat(
+                        Objects.requireNonNull(PlanUsage.of(plan("ST1"), runs, Set.of(), List.of()))
+                                .total()
+                                .tokens())
+                .as("no record is missing")
+                .isZero();
+        assertThat(
+                        PlanList.tokensUsed(
+                                plan("ST1"),
+                                runs,
+                                Set.of(),
+                                List.of(record("build-1", offer, 1_200L))))
+                .as("its tokens are the other plan's")
+                .isZero();
+        assertThat(
+                        PlanList.tokensUsed(
+                                plan("ST1"),
+                                runs,
+                                Set.of(offer),
+                                List.of(record("build-1", offer, 1_200L))))
+                .as("one this plan started itself, as its log names it, counts")
+                .isEqualTo(1_200L);
+    }
+
+    @Test
+    void theTokensOfAModelAreItsTasksAloneAndUnknownWhereATaskNamesNone() {
+        // Harm: a model's bound counts the other models' tasks, or misses one whose model its
+        // agent chose itself.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+        final Plan plan = plan(Map.of("opus", 1_000L), "ST1");
+        final Map<String, Run> runs = Map.of("ST1", in(run, "plan-1"));
+
+        final PlanUsage told =
+                Objects.requireNonNull(
+                        PlanUsage.of(
+                                plan,
+                                runs,
+                                Set.of("second"),
+                                List.of(
+                                        record("build-1", offer, 900L).withModel("opus"),
+                                        record("build-2", "second", 5_000L).withModel("haiku"))));
+        final PlanUsage untold =
+                Objects.requireNonNull(
+                        PlanUsage.of(
+                                plan, runs, Set.of(), List.of(record("build-1", offer, 900L))));
+
+        final PlanUsage blank =
+                Objects.requireNonNull(
+                        PlanUsage.of(
+                                plan,
+                                runs,
+                                Set.of(),
+                                List.of(record("build-1", offer, 900L).withModel(""))));
+        assertThat(blank.reached())
+                .as("a blank name is no model's")
+                .extracting(PlanUsage.Used::model, PlanUsage.Used::tokens)
+                .containsExactly(Tuple.tuple("opus", null));
+        assertThat(told.models()).extracting(PlanUsage.Used::tokens).containsExactly(900L);
+        assertThat(told.reached()).as("under its bound").isEmpty();
+        assertThat(untold.reached())
+                .as("a task of no named model may be the bound's")
+                .extracting(PlanUsage.Used::model, PlanUsage.Used::tokens)
+                .containsExactly(Tuple.tuple("opus", null));
+    }
+
+    @Test
+    void noAnswerOfPoreloCountsAsReachedAndAPlanOfNoRunIsNotJudged() {
+        // Harm: a plan spends on while Porelo does not answer, or one just released never starts.
+        final Run run = started();
+
+        assertThat(
+                        Objects.requireNonNull(
+                                        PlanUsage.of(
+                                                plan("ST1"),
+                                                Map.of("ST1", in(run, "plan-1")),
+                                                Set.of(),
+                                                null))
+                                .reached())
+                .hasSize(1);
+        assertThat(PlanUsage.of(plan("ST1"), Map.of(), Set.of(), null)).isNull();
     }
 
     /** ST1's run of the fixture with one offer whose task started. */
@@ -70,8 +189,23 @@ class PlanTokensTest {
         return run;
     }
 
+    /** The run with its offers carried void, as a run that replaces it keeps them. */
+    private static Run carried(final Run run) {
+        return with(
+                run,
+                Objects.requireNonNull(run.plan() == null ? "plan-0" : run.plan()),
+                run.offers().stream().map(offer -> RunSaves.withStatus(offer, "VOID")).toList());
+    }
+
     /** The run as a run of the plan given. */
     private static Run in(final Run r, final String plan) {
+        return with(r, plan, r.offers());
+    }
+
+    private static Run with(
+            final Run r,
+            final String plan,
+            final List<org.fuin.porelo.planner.core.work.Offer> offers) {
         return new Run(
                 r.id(),
                 plan,
@@ -84,7 +218,7 @@ class PlanTokensTest {
                 r.issueReadingRounds(),
                 r.repositories(),
                 r.since(),
-                r.offers(),
+                offers,
                 r.issues(),
                 r.stopped(),
                 r.halted(),
@@ -96,6 +230,11 @@ class PlanTokensTest {
 
     /** A running plan {@code plan-1} of one issue of each story given. */
     private static Plan plan(final String... stories) {
+        return plan(Map.of(), stories);
+    }
+
+    /** The same with a usage bound for each model given. */
+    private static Plan plan(final Map<String, Long> perModel, final String... stories) {
         final List<Scope.Entry> entries = new java.util.ArrayList<>();
         for (final String story : stories) {
             entries.add(new Scope.Entry("I-" + story, story));
@@ -106,7 +245,7 @@ class PlanTokensTest {
                 1,
                 T0,
                 new Scope(entries),
-                Bounds.of(T0.plus(Duration.ofHours(12)), 600_000_000L),
+                new Bounds(T0.plus(Duration.ofHours(12)), 600_000_000L, perModel, Map.of()),
                 Inputs.EMPTY,
                 List.of(),
                 Map.of(),

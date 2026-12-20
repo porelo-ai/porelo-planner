@@ -103,6 +103,7 @@ app.PlanQueries planner
 app.PlanQueryController planner
 app.PlanRequests planner
 app.PlanService planner
+app.PlanUsages planner
 app.PlanVelocities planner
 app.PlannedProjects wiring
 app.PlannedProjectsConfiguration wiring

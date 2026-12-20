@@ -26,7 +26,7 @@ class PlanListTest {
                         record("t-3", "offer-of-another-plan", 900_000L),
                         record("t-4", null, 700_000L));
 
-        assertThat(PlanList.tokens(Set.of("offer-a", "offer-b"), records))
+        assertThat(PlanList.sum(PlanList.named(Set.of("offer-a", "offer-b"), records)))
                 .as("the two tasks of the plan's offers, summed")
                 .isEqualTo(3_500L);
     }
@@ -37,10 +37,10 @@ class PlanListTest {
         final List<TaskRecord> records =
                 List.of(record("t-1", "offer-a", 1_000L), record("t-2", "offer-b", null));
 
-        assertThat(PlanList.tokens(Set.of("offer-a", "offer-b"), records))
+        assertThat(PlanList.sum(PlanList.named(Set.of("offer-a", "offer-b"), records)))
                 .as("unknown, not the sum of the one counted")
                 .isNull();
-        assertThat(PlanList.tokens(Set.of("offer-a"), records))
+        assertThat(PlanList.sum(PlanList.named(Set.of("offer-a"), records)))
                 .as("the uncounted task of another offer leaves the sum known")
                 .isEqualTo(1_000L);
     }
@@ -50,7 +50,10 @@ class PlanListTest {
         // Harm: a plan whose runs are gone from the work record is shown as having used none.
         assertThat(
                         PlanList.tokensUsed(
-                                plan(PlanState.RUNNING), Map.of(), List.of(record("t-1", "o", 5L))))
+                                plan(PlanState.RUNNING),
+                                Map.of(),
+                                Set.of(),
+                                List.of(record("t-1", "o", 5L))))
                 .as("no run of the plan held")
                 .isNull();
     }

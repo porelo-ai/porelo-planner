@@ -105,6 +105,7 @@ class PlanListHttpTest {
     private int revision;
     private Board board;
     private Projects projects;
+    private ChangesRegistry changes;
     private MockMvc mvc;
 
     @BeforeEach
@@ -162,7 +163,7 @@ class PlanListHttpTest {
                         });
         projects.put("one", repository("one"), null);
         projects.put("two", repository("two"), null);
-        final ChangesRegistry changes =
+        changes =
                 new ChangesRegistry(
                         projects.tracker(),
                         Duration.ofHours(1),
@@ -320,6 +321,17 @@ class PlanListHttpTest {
                 .as("its two tasks' tokens, and no other task's")
                 .isEqualTo(3_500L);
         assertThat(run1.path("needsYou").asInt()).as("the failed task's issue").isEqualTo(1);
+        final PlanService single = new PlanService(projects, changes);
+        single.records((project, since) -> tasks.getOrDefault(project, List.of()));
+        assertThat(single.plan("one", running, false).tokensUsed())
+                .as("the same figure on the plan itself")
+                .isEqualTo(3_500L);
+        final List<TaskRecord> under = tasks.get("one");
+        tasks.put("one", List.of(task("build-1", offer, 600_000_000L)));
+        assertThat(json(read(), 200).path("plans").get(0).path("needsYou").asInt())
+                .as("at its usage bound the plan itself asks too")
+                .isEqualTo(2);
+        tasks.put("one", under);
         assertThat(run1.path("timeUsed").asDouble(-1))
                 .as("just started of twelve hours")
                 .isBetween(0.0, 0.01);

@@ -136,13 +136,42 @@ class PoreloTaskRecordsTest {
 
         final List<TaskRecord> records = records().since("porelo-planner", SINCE);
 
+        assertThat(records.getFirst().model())
+                .as("the model a plan's bound per model is counted by")
+                .isEqualTo("claude-opus");
         assertThat(records)
                 .extracting(TaskRecord::task, TaskRecord::tokens)
-                .as("every kind summed, cache reads included; none where one is not whole")
+                .as("every kind summed, the reasoning within the output; none where one is short")
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("t-1", 5320L),
+                        org.assertj.core.groups.Tuple.tuple("t-1", 5300L),
                         org.assertj.core.groups.Tuple.tuple("t-2", null),
                         org.assertj.core.groups.Tuple.tuple("t-3", null));
+    }
+
+    // Harm: a plan stops at its usage bound after its first task, as an agent whose format reports
+    // no reasoning, or a task that made no request yet, reads as a usage that is not known.
+    @Test
+    void aKindNoRequestLeftOutAddsNothingAndLeavesTheSumKnown() throws Exception {
+        final ObjectNode answered = record();
+        final ObjectNode totals = (ObjectNode) answered.get("totals");
+        totals.putObject("cacheRead").put("tokens", 4000).put("missing", 0);
+        totals.putObject("output").put("tokens", 300).put("missing", 0);
+        totals.putObject("reasoning").putNull("tokens").put("missing", 0);
+        final ObjectNode fresh = record();
+        fresh.put("task", "t-2");
+        fresh.put("name", "t-2");
+        final ObjectNode none = (ObjectNode) fresh.get("totals");
+        none.put("requests", 0);
+        for (final String kind :
+                List.of("input", "cacheRead", "cacheWrite", "output", "reasoning")) {
+            none.putObject(kind).putNull("tokens").put("missing", 0);
+        }
+        answer(JSON.createArrayNode().add(answered).add(fresh));
+
+        assertThat(records().since("porelo-planner", SINCE))
+                .extracting(TaskRecord::tokens)
+                .as("the task that answered, and the one that asked nothing yet")
+                .containsExactly(5300L, 0L);
     }
 
     // Prevents the velocity from reading a task's times, end or issues other than Porelo recorded.
@@ -156,24 +185,27 @@ class PoreloTaskRecordsTest {
                 .as("the one record, mapped")
                 .containsExactly(
                         new TaskRecord(
-                                "t-1",
-                                "t-1",
-                                "porelo-planner",
-                                "porelo-planner",
-                                List.of("EX12"),
-                                Instant.parse("2026-11-02T10:00:00Z"),
-                                Instant.parse("2026-11-02T12:00:00.123456789Z"),
-                                TaskRecord.End.FAILED,
-                                List.of(
-                                        new TaskRecord.Call(
-                                                null,
-                                                Instant.parse("2026-11-02T10:05:00Z"),
-                                                Instant.parse("2026-11-02T10:06:00.5Z")),
-                                        new TaskRecord.Call(
-                                                null, Instant.parse("2026-11-02T11:00:00Z"), null)),
-                                Role.Workspace.OWN,
-                                null,
-                                null));
+                                        "t-1",
+                                        "t-1",
+                                        "porelo-planner",
+                                        "porelo-planner",
+                                        List.of("EX12"),
+                                        Instant.parse("2026-11-02T10:00:00Z"),
+                                        Instant.parse("2026-11-02T12:00:00.123456789Z"),
+                                        TaskRecord.End.FAILED,
+                                        List.of(
+                                                new TaskRecord.Call(
+                                                        null,
+                                                        Instant.parse("2026-11-02T10:05:00Z"),
+                                                        Instant.parse("2026-11-02T10:06:00.5Z")),
+                                                new TaskRecord.Call(
+                                                        null,
+                                                        Instant.parse("2026-11-02T11:00:00Z"),
+                                                        null)),
+                                        Role.Workspace.OWN,
+                                        null,
+                                        null)
+                                .withModel("claude-opus"));
     }
 
     // Harm: the planner takes an interrupted task for a running one, or a task Porelo could not

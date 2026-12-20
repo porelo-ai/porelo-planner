@@ -688,7 +688,8 @@ class OfferStarterTest {
                                 beans.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
                                 beans.getBeanProvider(TaskWatch.class),
                                 beans.getBeanProvider(
-                                        org.fuin.porelo.planner.app.mock.MockMode.class));
+                                        org.fuin.porelo.planner.app.mock.MockMode.class),
+                                (project, since) -> List.of());
         try {
             order(service, "UNATTENDED");
             eventually(() -> methods.contains("List"));

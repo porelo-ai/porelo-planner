@@ -54,6 +54,8 @@ class WorkAnswersTest {
                         new org.fuin.porelo.planner.core.porelo.PlanHolds.Reasons(List.of(), false),
                         null,
                         false,
+                        java.util.Set.of(),
+                        Map.of(),
                         java.util.Set.of());
 
         final org.fuin.porelo.planner.app.answers.StoryWorkOrder answer =

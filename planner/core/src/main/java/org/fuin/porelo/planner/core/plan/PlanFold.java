@@ -145,7 +145,7 @@ public final class PlanFold {
                             "true".equals(change.get("built"))
                                     ? reached(next, change, Forecast.BUILT)
                                     : next;
-            case PLAN_HELD -> {
+            case PLAN_HELD, USAGE_REACHED -> {
                 final List<Reason> held = new ArrayList<>(next.held());
                 held.removeIf(reason -> reason.code().equals(event.reason().code()));
                 held.add(event.reason());

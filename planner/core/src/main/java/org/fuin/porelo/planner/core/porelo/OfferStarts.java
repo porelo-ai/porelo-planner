@@ -589,7 +589,12 @@ public final class OfferStarts {
                 vault = decision.plan().vaultLocked();
                 // A held group is looked at again by itself, as a write that places it anew may
                 // come before the placements it reads.
-                if (planWide || !decision.held().isEmpty() || !decision.takenBack().isEmpty()) {
+                // So is a sum not known, with no offer waiting too: the person is asked for it.
+                if (planWide
+                        || !decision.held().isEmpty()
+                        || !decision.takenBack().isEmpty()
+                        || decision.overBound().values().stream()
+                                .anyMatch(usage -> !usage.known())) {
                     next = Next.AGAIN;
                 }
             }
@@ -599,7 +604,15 @@ public final class OfferStarts {
                             : StartResult.WaitsOn.STARTS_HELD;
             for (final Candidate candidate : candidates) {
                 final List<String> key = List.of(project, key(candidate));
-                if (settled.contains(key) || back.contains(key(candidate))) {
+                if (settled.contains(key)) {
+                    continue;
+                }
+                if (back.contains(key(candidate))) {
+                    if (candidate.pressed()) {
+                        // Its press's stock ends with its run or with the planner as any other's.
+                        runOf.put(key, candidate.run());
+                        pressing.add(key);
+                    }
                     continue;
                 }
                 final PlanHolds.@Nullable Reasons plan =
@@ -614,7 +627,10 @@ public final class OfferStarts {
                                         ? plan.startsNothing(candidate.offered().task().agent())
                                         : vault);
                 try {
-                    if (!handle(project, candidate, held, plan != null, on, wanted, ended)) {
+                    final boolean lookedUp =
+                            decision != null && decision.lookedUp().contains(key(candidate));
+                    if (!handle(
+                            project, candidate, held, plan != null, lookedUp, on, wanted, ended)) {
                         next = Next.AGAIN;
                     }
                 } catch (final RuntimeException failed) {
@@ -631,9 +647,9 @@ public final class OfferStarts {
     }
 
     /**
-     * Asks the running plan which offers start now; a pressed one is the person's own start and is
-     * never held back by a placement, nor is one the planner does not start. Null where no plan
-     * runs.
+     * Asks the running plan which offers start now; a pressed one of a plan is asked for too, as
+     * the plan's bound keeps it, though no placement does. One the planner does not start is never
+     * held back. Null where no plan runs.
      */
     private PlacedOffers.@Nullable Decision place(
             final String project, final List<Candidate> candidates, final StartsHolds.Held read) {
@@ -644,7 +660,7 @@ public final class OfferStarts {
         final List<Candidate> open = new ArrayList<>();
         for (final Candidate candidate : candidates) {
             // Only an offer the planner starts is placed; the others are settled as before.
-            if (!candidate.pressed()
+            if ((!candidate.pressed() || candidate.plan() != null)
                     && notOurs(candidate) == null
                     && !settled.contains(List.of(project, key(candidate)))) {
                 open.add(candidate);
@@ -677,6 +693,7 @@ public final class OfferStarts {
             final Candidate candidate,
             final boolean held,
             final boolean grouped,
+            final boolean lookedUp,
             final StartResult.WaitsOn on,
             final Predicate<Candidate> wanted,
             final Predicate<String> ended) {
@@ -717,6 +734,9 @@ public final class OfferStarts {
             }
             keyless.remove(key);
             return false;
+        }
+        if (lookedUp) {
+            return unanswered(project, candidate);
         }
         // An offer that found no key takes nothing while Porelo counts its stock empty, so its
         // issues do
@@ -798,8 +818,9 @@ public final class OfferStarts {
     }
 
     /**
-     * An offer whose Start was sent and not answered before its plan ended. Porelo may still be
-     * making its task, so it is looked for over one polling period before the person is asked.
+     * An offer whose Start was sent and not answered before its plan ended, reached its bound or
+     * could not be read any more. Porelo may still be making its task, so it is looked for over one
+     * polling period before the person is asked.
      */
     private boolean unanswered(final String project, final Candidate candidate) {
         final List<String> key = List.of(project, key(candidate));
@@ -840,8 +861,8 @@ public final class OfferStarts {
                                         Map.of(),
                                         sentHere.contains(key)
                                                 ? "The planner sent this Start before its plan"
-                                                        + " ended, and Porelo knows no task by its"
-                                                        + " key."
+                                                        + " stopped starting tasks, and Porelo knows"
+                                                        + " no task by its key."
                                                 : "The planner sent this Start before it stopped,"
                                                         + " and Porelo knows no task by its key."));
                 if (candidate.pressed()) {
