@@ -231,7 +231,8 @@ public class PoreloConfiguration {
                         new StartsOverCalls(
                                 calls,
                                 lookup(calls, projects, factors),
-                                factors.polling(StartsOverCalls.PAUSE)),
+                                factors.polling(StartsOverCalls.PAUSE),
+                                taskRuns(calls, projects, factors)),
                         lookup(calls, projects, factors),
                         work.stockEnds(),
                         new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),
@@ -284,11 +285,14 @@ public class PoreloConfiguration {
     /** Finds the task of an offer, one that stands already and runs again for it too. */
     private static PoreloTaskLookup lookup(
             final PoreloCalls calls, final Projects projects, final LimitFactors factors) {
-        return new PoreloTaskLookup(
-                calls,
-                new TaskRuns(
-                        new PoreloTaskRecords(calls, factors),
-                        project -> projects.work(project).snapshot()));
+        return new PoreloTaskLookup(calls, taskRuns(calls, projects, factors));
+    }
+
+    private static TaskRuns taskRuns(
+            final PoreloCalls calls, final Projects projects, final LimitFactors factors) {
+        return new TaskRuns(
+                new PoreloTaskRecords(calls, factors),
+                project -> projects.work(project).snapshot());
     }
 
     /**

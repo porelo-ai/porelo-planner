@@ -1,0 +1,2 @@
+title: An issue whose start failed halfway and used its key asks you to start it again, instead of standing still as if its task ran.
+type: fixed

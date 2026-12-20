@@ -195,6 +195,7 @@ class OfferStartsTest {
 
     @Test
     void a_key_already_used_is_the_planners_own_start_found_again() {
+        starts.usedKeys().then(new PoreloStarts.UsedKey.Ran("task-1"));
         starts.script()
                 .then(
                         new PoreloStarts.Outcome.Refused(
@@ -668,6 +669,7 @@ class OfferStartsTest {
 
     @Test
     void a_started_task_is_told_with_its_container_and_the_machine_also_when_found_by_its_key() {
+        starts.usedKeys().then(new PoreloStarts.UsedKey.Ran("task-3"));
         starts.script()
                 .then(
                         new PoreloStarts.Outcome.Started("task-1"),
@@ -688,6 +690,63 @@ class OfferStartsTest {
         assertThat(rule.result("p", "k3"))
                 .as("found by the used key")
                 .isEqualTo(new StartResult.Started("task-3", "box"));
+    }
+
+    private static PoreloStarts.Outcome used() {
+        return new PoreloStarts.Outcome.Refused(
+                new PoreloStarts.Refusal.CallerKeyUsed("task-1", Instant.EPOCH, true));
+    }
+
+    @Test
+    void a_used_key_with_no_run_asks_the_person_once_and_says_what_still_stands() {
+        // Harm: what is left of a failed start is taken for a running task, and nobody is asked.
+        starts.script().then(used(), used());
+        starts.usedKeys()
+                .then(
+                        new PoreloStarts.UsedKey.Free(),
+                        new PoreloStarts.UsedKey.Kept("task-1 holds work"));
+        final List<Candidate> both = List.of(unattended("k1"), unattended("k2"));
+
+        rule.pass("p", both);
+        rule.pass("p", both);
+
+        assertThat(starts.script().calls()).as("one Start each").hasSize(2);
+        assertThat(refused).as("the person is asked once each").hasSize(2);
+        assertThat(
+                        refused.stream()
+                                .map(each -> java.util.Objects.requireNonNull(each.refusal()))
+                                .toList())
+                .as("why, and what still stands")
+                .satisfiesExactly(
+                        free -> {
+                            assertThat(free.name()).isEqualTo(OfferStarts.KEY_USED);
+                            assertThat(free.detail()).doesNotContain("task-1");
+                        },
+                        kept -> {
+                            assertThat(kept.name()).isEqualTo(OfferStarts.KEY_USED);
+                            assertThat(kept.detail()).contains("task-1 holds work");
+                        });
+    }
+
+    @Test
+    void a_used_key_waits_while_nobody_can_say_what_it_stands_for() {
+        // Harm: one read of Porelo fails, and the person is asked for a task that runs.
+        starts.script().then(used(), used());
+        starts.usedKeys()
+                .then(new PoreloStarts.UsedKey.Unsettled(), new PoreloStarts.UsedKey.Ran("task-1"));
+
+        assertThat(rule.pass("p", List.of(unattended("k1"))))
+                .as("asked again")
+                .isEqualTo(Next.AGAIN);
+        assertThat(rule.result("p", "k1"))
+                .as("nobody knows yet")
+                .isEqualTo(new StartResult.Starting());
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(rule.result("p", "k1"))
+                .as("its run is known")
+                .isEqualTo(new StartResult.Started("task-1", "box"));
+        assertThat(refused).as("nobody is asked").isEmpty();
     }
 
     @Test

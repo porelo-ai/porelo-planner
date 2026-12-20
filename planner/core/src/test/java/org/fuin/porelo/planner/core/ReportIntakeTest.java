@@ -916,6 +916,31 @@ class ReportIntakeTest extends WorkRunSupport {
     }
 
     @Test
+    void aUsedKeyEndsTheOfferAndItsRefusalMayBeSentAgain() {
+        // Harm: the person starts the same offer again, whose key is used for ever; or a refusal
+        // whose answer was lost is sent again without end.
+        final Fixture f = new Fixture();
+        final Offered offer = f.order().tasks().getFirst();
+        final Report refused =
+                Report.refused(
+                        offer.offer(),
+                        "workstation",
+                        new StartRefusal("CallerKeyUsed", Map.of(), "its key is used"));
+
+        f.run.report("task", refused);
+        final Run first = java.util.Objects.requireNonNull(f.run.work("ST1"));
+        f.run.report("task", refused);
+        final Run again = java.util.Objects.requireNonNull(f.run.work("ST1"));
+
+        assertThat(first.offers().getFirst().status()).as("the offer ended").isEqualTo("VOID");
+        assertThat(first.issues().get("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(WorkRun.PASSABLE)
+                .as("for a reason a new start passes over")
+                .contains(first.issues().get("AA1").reason());
+        assertThat(again).as("sent again, it changes nothing").isEqualTo(first);
+    }
+
+    @Test
     void everyWellShapedRefusalNameStandsOnItsIssueAndTheOfferStaysOffered() {
         // Harm: a Start Porelo refused is lost, so the person never learns why nothing runs; or
         // the planner judges a name it does not know and drops it; or the refusal moves the issue.

@@ -557,6 +557,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   `polling`, or by the last reply. How a run ends is read from Porelo's records alone. Until the planner's own record
   names a task just started, for at most three minutes times `polling`, no other group of its plan starts, since the
   plan's placements do not count that task yet, and the planner does not start itself anew.
+- **A used key is no running task.** Where Porelo refuses a start since its key is used, Porelo's records and list
+  decide. A run by that key counts as started, and a start that may still be under way is asked again. Otherwise an
+  earlier try of the start failed: the stopped container it left holds the branch of the pull request, so the planner
+  removes it, without force and only where Porelo shows that it never ran. The offer ends, and the person is asked,
+  with what was not removed and why; their next start has a new key and goes on in the same open pull request.
 - **The plan says why it starts nothing** in the board's `planHeld`, with `placedAt`, when its placements were read:
   STARTS_HELD with each hold of the account's starts Porelo lists (an answer Porelo did not give is never read as
   none, and a refusal for holds none of which can be read names one hold of the kind `unreadable`), VAULT_LOCKED

@@ -162,6 +162,10 @@ final class ReportIntake {
                         .findFirst()
                         .orElseThrow();
         if (known.status().equals("VOID")) {
+            if (report.event() == Event.REFUSED && known.startRefusal() != null) {
+                // The refusal that ended the offer, sent again.
+                return new Answered(parts.saves.answer(run, known.following()));
+            }
             throw WorkRefusal.taskNotAnswered(task, report.offer());
         }
         if (report.event() == Event.REFUSED) {
@@ -978,8 +982,9 @@ final class ReportIntake {
      * Judges Porelo's refusal of a Start: it stands on the offer, which stays offered, and each of
      * its issues asks the person under {@link WorkRun#START_REFUSED}; a rework at its kept place
      * refused as the task's push not being the place's says the place changed instead. The offer's
-     * take is owed back, but for a Start whose fate a restart lost. Nothing is written to the
-     * store.
+     * take is owed back, but for a Start whose fate a restart lost. An offer whose key is used ends
+     * instead, since no Start by it is possible any more, and the person may start its issues
+     * again. Nothing is written to the store.
      */
     private Judged refused(
             final Snapshot snapshot,
@@ -988,6 +993,9 @@ final class ReportIntake {
             final String task,
             final StartRefusal refusal,
             final Run run) {
+        if (refusal.name().equals(org.fuin.porelo.planner.core.porelo.OfferStarts.KEY_USED)) {
+            return keyUsed(snapshot, draft, known, refusal);
+        }
         final boolean place = refusal.name().equals("NotTheTasksPush") && atKeptPlace(run, known);
         final Claim claim = known.claim();
         draft.set(
@@ -1035,6 +1043,29 @@ final class ReportIntake {
                             + " was refused as "
                             + refusal.name()
                             + (place ? ", so its place changed" : ""));
+        }
+        return new Judged(snapshot, draft, RunGuards.NOTHING, known.id(), known.following());
+    }
+
+    private static Judged keyUsed(
+            final Snapshot snapshot,
+            final Draft draft,
+            final Offer known,
+            final StartRefusal refusal) {
+        draft.set(
+                StartTakes.notStarted(
+                                RunSaves.withStatus(known, "VOID"),
+                                StartRefusal.clipped(
+                                        org.fuin.porelo.planner.core.porelo.OfferStarts.NOT_STARTED,
+                                        java.util.Map.of(),
+                                        refusal.detail()))
+                        .withClaim(owedBack(known)));
+        for (final String id : known.binding().issues()) {
+            final NextStep.Progress before = draft.progress.get(id);
+            if (before != null
+                    && (!before.needsYou() || before.reason().equals(WorkRun.NO_CERTIFIED_KEY))) {
+                draft.unavailable(id, before, "its start was not made: " + refusal.detail());
+            }
         }
         return new Judged(snapshot, draft, RunGuards.NOTHING, known.id(), known.following());
     }

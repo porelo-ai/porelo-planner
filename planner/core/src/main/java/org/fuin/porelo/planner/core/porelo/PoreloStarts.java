@@ -18,6 +18,43 @@ public interface PoreloStarts {
     Outcome start(Offer offer);
 
     /**
+     * Says what a key stands for that Porelo refused as used, and removes the stopped container a
+     * failed Start left, where Porelo shows for certain that it never ran.
+     *
+     * @param project the project's name
+     * @param key the offer's key
+     * @param used the refusal
+     * @return what the key stands for; never throws for an answer Porelo did not give
+     */
+    default UsedKey usedKey(
+            final String project, final String key, final Refusal.CallerKeyUsed used) {
+        return new UsedKey.Unsettled();
+    }
+
+    /** What a used key stands for. */
+    sealed interface UsedKey {
+        /**
+         * A run of the offer stands or is over.
+         *
+         * @param container its container
+         */
+        record Ran(String container) implements UsedKey {}
+
+        /** No run is known, and nothing of the failed Start stands any more. */
+        record Free() implements UsedKey {}
+
+        /**
+         * No run is known, and what the failed Start left still stands.
+         *
+         * @param why why it was not removed
+         */
+        record Kept(String why) implements UsedKey {}
+
+        /** The Start may still be under way, or Porelo did not answer readably. */
+        record Unsettled() implements UsedKey {}
+    }
+
+    /**
      * One start's arguments.
      *
      * @param project the project the task starts in

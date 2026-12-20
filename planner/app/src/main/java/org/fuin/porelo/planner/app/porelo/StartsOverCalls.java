@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app.porelo;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -64,8 +65,27 @@ public final class StartsOverCalls implements PoreloStarts {
 
     private final Duration pause;
 
+    private final UsedKeys usedKeys;
+
     /** Which agents take no model, asked before each start. */
     private final PoreloAgents agents;
+
+    /**
+     * Starts over porelod's socket with no task records, so what a used key stands for stays open.
+     *
+     * @param calls the calls to porelod
+     * @param runs finds the run of an offer in Porelo's records
+     * @param pause how long to wait between two looks for the run of a task that stands
+     */
+    StartsOverCalls(final PoreloCalls calls, final TaskLookup runs, final Duration pause) {
+        this(
+                calls,
+                runs,
+                pause,
+                (project, since) -> {
+                    throw new TaskRecords.Unanswered("no task records");
+                });
+    }
 
     /**
      * Starts over porelod's socket.
@@ -73,8 +93,14 @@ public final class StartsOverCalls implements PoreloStarts {
      * @param calls the calls to porelod
      * @param runs finds the run of an offer in Porelo's records
      * @param pause how long to wait between two looks for the run of a task that stands
+     * @param records the task records, which say whether a used key's task ran
      */
-    public StartsOverCalls(final PoreloCalls calls, final TaskLookup runs, final Duration pause) {
+    public StartsOverCalls(
+            final PoreloCalls calls,
+            final TaskLookup runs,
+            final Duration pause,
+            final TaskRecords records) {
+        this.usedKeys = new UsedKeys(calls, records, Clock.systemUTC());
         this.calls = calls;
         this.runs = runs;
         this.pause = pause;
@@ -106,6 +132,12 @@ public final class StartsOverCalls implements PoreloStarts {
         return offer.rerun() == null
                 ? read(offer, parameters, new Run())
                 : again(offer, parameters, new Run());
+    }
+
+    @Override
+    public UsedKey usedKey(
+            final String project, final String key, final Refusal.CallerKeyUsed used) {
+        return usedKeys.settled(project, key, used);
     }
 
     /** What is known of a run while its Start is read. */

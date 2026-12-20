@@ -41,6 +41,12 @@ public final class OfferStarts {
      */
     public static final String START_UNKNOWN = "StartUnknown";
 
+    /**
+     * The name of a refusal after which no Start of the offer is possible any more, as an earlier
+     * try failed and used its key: the offer ends, and the person's next start has a new key.
+     */
+    public static final String KEY_USED = "CallerKeyUsed";
+
     /** Porelo's refusal of a start at a pull request whose head is not the task's push. */
     private static final String ANOTHERS = "NotTheTasksPush";
 
@@ -1245,7 +1251,7 @@ public final class OfferStarts {
             // of it to refuse the same Start by.
             return restarted(project, candidate);
         }
-        final PoreloStarts.Outcome outcome =
+        final PoreloStarts.Outcome answered =
                 starts.start(
                         new PoreloStarts.Offer(
                                 project,
@@ -1264,6 +1270,33 @@ public final class OfferStarts {
                                                 candidate.offered().task().place()),
                                 candidate.goesOnIn()));
         final List<String> key = List.of(project, key(candidate));
+        final PoreloStarts.UsedKey used =
+                answered instanceof PoreloStarts.Outcome.Refused refused
+                                && refused.refusal()
+                                        instanceof PoreloStarts.Refusal.CallerKeyUsed by
+                        ? starts.usedKey(project, key(candidate), by)
+                        : null;
+        if (used instanceof PoreloStarts.UsedKey.Free
+                || used instanceof PoreloStarts.UsedKey.Kept) {
+            takenWaits.remove(key);
+            noKey.remove(key);
+            keyless.remove(key);
+            return refused(
+                    project,
+                    candidate,
+                    new PoreloStarts.Refusal.Other(
+                            KEY_USED,
+                            List.of(),
+                            "An earlier try of this start failed and used its key"
+                                    + (used instanceof PoreloStarts.UsedKey.Kept left
+                                            ? "; " + left.why()
+                                            : "")
+                                    + "."));
+        }
+        final PoreloStarts.Outcome outcome =
+                used instanceof PoreloStarts.UsedKey.Ran ran
+                        ? new PoreloStarts.Outcome.Started(ran.container())
+                        : answered;
         if (outcome instanceof PoreloStarts.Outcome.Refused refused
                 && refused.refusal() instanceof PoreloStarts.Refusal.Other other) {
             if (candidate.goesOnIn() != null
@@ -1448,8 +1481,8 @@ public final class OfferStarts {
                                 new StartResult.Waiting(
                                         StartResult.WaitsOn.CONVERSATION_UNREACHABLE,
                                         unreachable.detail());
-                        case PoreloStarts.Refusal.CallerKeyUsed used ->
-                                new StartResult.Started(used.task(), machine);
+                        // What the key stands for is not known yet.
+                        case PoreloStarts.Refusal.CallerKeyUsed used -> new StartResult.Starting();
                         case PoreloStarts.Refusal.Other other ->
                                 throw new IllegalStateException("handled before");
                     };

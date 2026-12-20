@@ -16,6 +16,22 @@ public final class FakePoreloStarts implements PoreloStarts {
         return script;
     }
 
+    private final Script<String, PoreloStarts.UsedKey> usedKeys =
+            new Script<>(new PoreloStarts.UsedKey.Unsettled());
+
+    /**
+     * @return the keys asked about and what each stands for
+     */
+    public Script<String, PoreloStarts.UsedKey> usedKeys() {
+        return usedKeys;
+    }
+
+    @Override
+    public PoreloStarts.UsedKey usedKey(
+            final String project, final String key, final Refusal.CallerKeyUsed used) {
+        return usedKeys.answer(key);
+    }
+
     @Override
     public PoreloStarts.Outcome start(final Offer offer) {
         return StandingTaskRule.answer(offer, script.answer(offer));

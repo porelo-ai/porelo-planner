@@ -161,6 +161,15 @@ class ReworkPlacesTest extends WorkRunSupport {
         PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box");
         TaskLookup.Found known = new TaskLookup.Found.NotFound();
 
+        /** Whether a stopped container a failed Start left holds the pull request's branch. */
+        boolean left;
+
+        /** Whether Porelo removes that container. */
+        boolean removes = true;
+
+        /** The key that container was made with. */
+        String used = "";
+
         /** What changes at Porelo while a Start is answered. */
         Runnable onCall = () -> {};
 
@@ -208,11 +217,28 @@ class ReworkPlacesTest extends WorkRunSupport {
             final WorkRun work = run;
             places = new ReworkPlaces("project", () -> work, porelo, porelo::names, clock, PAUSE);
             return new OfferStarts(
-                    offer -> {
-                        calls.add(offer);
-                        final PoreloStarts.Outcome now = answer;
-                        onCall.run();
-                        return StandingTaskRule.answer(offer, now);
+                    new PoreloStarts() {
+                        @Override
+                        public Outcome start(final Offer offer) {
+                            calls.add(offer);
+                            if (left
+                                    && offer.goesOnIn() != null
+                                    && !used.equals(offer.callerKey())) {
+                                return refused("BranchTaken", "a stopped task keeps its branch");
+                            }
+                            final Outcome now = answer;
+                            onCall.run();
+                            return StandingTaskRule.answer(offer, now);
+                        }
+
+                        @Override
+                        public UsedKey usedKey(
+                                final String project,
+                                final String key,
+                                final Refusal.CallerKeyUsed by) {
+                            left = !removes;
+                            return removes ? new UsedKey.Free() : new UsedKey.Kept("it holds work");
+                        }
                     },
                     (project, key) -> known,
                     refused -> work.report(refused.offer(), refused),
@@ -1494,6 +1520,75 @@ class ReworkPlacesTest extends WorkRunSupport {
         assertThat(p.calls).as("first its own task, then a new one").hasSize(2);
         assertThat(p.calls.getFirst().rerun()).as("its own").isEqualTo("task");
         goesOnInIt(p);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aReworkWhoseKeyAFailedStartUsedAsksThePersonAndGoesOnOnceItsBranchIsFree(
+            final boolean removed) {
+        // Harm: the task is removed while its rework starts, Porelo keeps the key for what is left
+        // of that start, and the issue stands for ever with nobody asked.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.removes = removed;
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+        p.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.Other("NotTheTasksPush", List.of(), "not yours"));
+        p.onCall =
+                () -> {
+                    if (p.used.isEmpty()) {
+                        p.left = true;
+                        p.used = p.calls.getLast().callerKey();
+                    }
+                    p.answer =
+                            new PoreloStarts.Outcome.Refused(
+                                    new PoreloStarts.Refusal.CallerKeyUsed(
+                                            "task", Instant.EPOCH, true));
+                };
+
+        p.pass();
+        p.pass();
+        p.later();
+        p.later();
+
+        assertThat(p.calls).as("its own task, then a new one").hasSizeGreaterThanOrEqualTo(2);
+        assertThat(p.calls.getLast().goesOnIn()).as("in the pull request").isEqualTo(ADDRESS);
+        assertThat(p.issue("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(Objects.requireNonNull(p.work().offers().getLast().startRefusal()).detail())
+                .as("what still stands is named where it does")
+                .matches(said -> said.contains("it holds work") != removed);
+        final int before = p.calls.size();
+        p.onCall = () -> {};
+        p.answer = new PoreloStarts.Outcome.Started("box");
+
+        // The task itself is gone since it was removed.
+        p.porelo.own.clear();
+        Elsewhere.GONE.at(p);
+        p.f.store.current = moved(p.f.store.current, "AA1", "Backlog");
+        p.run.order(
+                "ST1",
+                "Building",
+                new WorkOrder.Decision(
+                        "AGENT",
+                        Basis.of(p.f.store.board()),
+                        null,
+                        "",
+                        1,
+                        null,
+                        List.of("AA1"),
+                        null),
+                new org.fuin.porelo.planner.core.work.Start(
+                        null,
+                        new org.fuin.porelo.planner.core.work.PassOver(
+                                "AA1", "NEXT_STEP_UNAVAILABLE", p.work().id())));
+        p.later();
+
+        assertThat(p.calls).as("the person's start goes out once").hasSize(before + 1);
+        assertThat(p.calls.getLast().callerKey()).as("by a key of its own").isNotEqualTo(p.used);
+        assertThat(p.calls.getLast().goesOnIn()).as("in the pull request").isEqualTo(ADDRESS);
+        assertThat(p.issue("AA1").needsYou())
+                .as("asked again only while the branch is held")
+                .isEqualTo(!removed);
     }
 
     @ParameterizedTest
