@@ -274,5 +274,10 @@ void main() {
       'board': '1',
       'plans': '1?view=plans',
     }, reason: 'another machine\'s rows never take this computer\'s project');
+
+    host.go(const BlockPlace(machine: 'build', place: '1?project=far&source=local'));
+    await _until(() => places('laptop')['board'] != '1?project=demo&source=local', 'the other machine\'s board');
+
+    expect(places('laptop')['board'], '1', reason: 'this computer\'s row never takes another machine\'s project');
   });
 }

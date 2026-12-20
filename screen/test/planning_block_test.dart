@@ -217,11 +217,7 @@ void main() {
     final rows = block.entries('here').value;
     expect(rows.map((entry) => entry.id), ['board', 'plans'], reason: 'the two rows');
     expect(rows.map((entry) => (entry.count, entry.countWords)), everyElement((null, null)), reason: 'never 0');
-    expect(
-      (placeOf(rows.first.place) as BoardPlace).filter,
-      PlanningFilter.review,
-      reason: 'the row opens the reviews',
-    );
+    expect((placeOf(rows.first.place) as BoardPlace).filter, isNull, reason: 'the row opens every story');
     host.go(
       BlockPlace(
         machine: 'here',
@@ -352,8 +348,9 @@ void main() {
     await until(tester, () => (count() ?? 0) == 0, 'the draft gone from the count');
   });
 
-  // Harm: a saved place, or the count of reviews, shows another project's board than the one it names.
-  testWidgets('a place shows the project it names, and a project chosen on the board stands', (tester) async {
+  // Harm: a saved place shows another project's board than the one it names, or a click on the Board row changes the
+  // project because a story waits for a review in another one.
+  testWidgets('a place shows the project it names, and the Board row stays at the project shown', (tester) async {
     final client = FakePlanningClient([
       provider('one', FakePlanningSource(_figures(review: 0), label: 'one'), project: 'first'),
       PlanningProvider(
@@ -372,6 +369,10 @@ void main() {
 
     host.go(BlockPlace(place: block.entries('here').value.singleWhere((entry) => entry.id == 'board').place));
     await tester.pump(const Duration(seconds: 1));
+    expect(block.boards.selected!.project, 'first', reason: 'a story waits in the second project alone');
+
+    host.go(BlockPlace(place: const BoardPlace(project: 'second').written));
+    await tester.pump(const Duration(seconds: 1));
     expect(block.boards.selected!.project, 'second');
 
     block.boards.select('first');
@@ -382,8 +383,8 @@ void main() {
     expect(block.boards.selected!.project, 'first');
   });
 
-  // Harm: the Board row opens the reviews of a project other than the one shown while that one has some too.
-  testWidgets('the Board row opens the reviews of the shown project first, and follows the shown one', (tester) async {
+  // Harm: the Board row opens another project than the one shown last.
+  testWidgets('the Board row follows the project shown, with every story', (tester) async {
     final client = FakePlanningClient([
       provider('one', FakePlanningSource(_figures(review: 1), label: 'one'), project: 'first'),
       provider('two', FakePlanningSource(_figures(review: 1), label: 'two'), project: 'second'),
@@ -392,13 +393,17 @@ void main() {
     addTearDown(block.dispose);
     await tester.pumpWidget(_Window(block, host));
     await tester.pump(const Duration(seconds: 1));
-    PlanningPlace row() => placeOf(block.entries('here').value.singleWhere((entry) => entry.id == 'board').place);
-    expect(block.boards.selected!.project, 'first');
-    expect((row().project, (row() as BoardPlace).filter), ('first', PlanningFilter.review));
+    Future<void> opensEveryStoryOf(String project) async {
+      host.go(BlockPlace(place: block.entries('here').value.singleWhere((entry) => entry.id == 'board').place));
+      await tester.pump(const Duration(seconds: 1));
+      expect(block.boards.selected!.project, project);
+      expect((placeOf(host.place!.place) as BoardPlace).filter, isNull, reason: 'every story of $project');
+    }
 
+    await opensEveryStoryOf('first');
     block.boards.select('second');
     await tester.pump(const Duration(seconds: 1));
-    expect((row().project, (row() as BoardPlace).filter), ('second', PlanningFilter.review));
+    await opensEveryStoryOf('second');
   });
 
   // Harm: a shortcut or the finder runs a move on another provider's board than the one it was chosen for.
@@ -831,21 +836,17 @@ void main() {
     expect(block.asksToLeave, isFalse);
   });
 
-  // Harm: the row opens the reviews where none wait, or the plain board where some do.
-  testWidgets('the Board row opens the reviews where stories wait and the plain board where none waits', (
-    tester,
-  ) async {
-    final block = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 1)))]));
-    addTearDown(block.dispose);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect((placeOf(block.entries('here').value.first.place) as BoardPlace).filter, PlanningFilter.review);
-
-    final none = _block(host, FakePlanningClient([provider('local', FakePlanningSource(_figures(review: 0)))]));
-    addTearDown(none.dispose);
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
-    expect((placeOf(none.entries('here').value.first.place) as BoardPlace).filter, isNull);
+  // Harm: stories are missing from the board the row opens, hidden by a filter the person did not choose.
+  testWidgets('the Board row opens every story, whether or not one waits for a review', (tester) async {
+    for (final waiting in [1, 0]) {
+      final source = FakePlanningSource(_figures(review: waiting));
+      final block = _block(host, FakePlanningClient([provider('local', source)]));
+      addTearDown(block.dispose);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      final place = placeOf(block.entries('here').value.first.place) as BoardPlace;
+      expect(place.filter, isNull, reason: '$waiting waiting for a review');
+    }
   });
 
   // Harm: the window's closing is asked as a move to another page.

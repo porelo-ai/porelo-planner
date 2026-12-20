@@ -6,7 +6,6 @@ import '../board/board_place.dart';
 import '../board/planning_board.dart';
 import '../board/ui/actions.dart';
 import '../board/ui/board_pages.dart';
-import '../board/ui/planning_state_kind.dart';
 import '../plans/planning_client.dart';
 import 'block_rows.dart';
 import 'block_window.dart';
@@ -103,39 +102,12 @@ class BoardBlock implements Block {
     ];
   }
 
-  /// What this computer's row opens: the reviews while stories wait for one, else the board of the project shown. While
-  /// the board itself is shown it names that board, so the window finds the row of its place.
+  /// What this computer's row opens: the project shown last, with every story. While the board itself is shown it
+  /// names that board, so the window finds the row of its place. With no project named, the board opens the one it
+  /// showed last.
   BoardPlace _herePlace() {
-    final shown = host.place != null;
-    final waits =
-        core.reached &&
-        ((_boards.review.value ?? 0) > 0 ||
-            _boards.sources.any((board) => !_boards.isShown(board) && (core.here.needsCount(board) ?? 0) > 0));
-    if (waits && !shown) return _reviewPlace();
-    final place = core.place;
+    final place = core.placeHere;
     return BoardPlace(project: place?.project, source: place?.source);
-  }
-
-  /// The board filtered to the stories waiting for review: on the project shown when it has some, else on the first
-  /// project that has some, since the count covers every project and a board shows one.
-  BoardPlace _reviewPlace() {
-    // Only a board the count was taken from, live or reopening after a save; a stale one may still say reviews that
-    // are gone.
-    bool reviewing(ProjectBoard board) {
-      if (!(board.live || board.reopening) || board.unsupported) return false;
-      final waiting = planningStoryReviewState(board.snapshot);
-      return waiting != null && board.stories.any((story) => story.state == waiting);
-    }
-
-    final shown = _boards.selected;
-    final board = shown != null && reviewing(shown)
-        ? shown
-        : _boards.sources.where((board) => (core.here.needsCount(board) ?? 0) > 0).firstOrNull;
-    return BoardPlace(
-      project: board?.project,
-      source: board == null ? null : _boards.sourceOf(board),
-      filter: PlanningFilter.review,
-    );
   }
 
   @override

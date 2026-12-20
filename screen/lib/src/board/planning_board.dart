@@ -12,7 +12,6 @@ import '../shared/reading.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
 import '../shared/seconds.dart';
-import 'ui/planning_state_kind.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
 import 'board_client.dart';
 import 'board_work.dart';
@@ -1386,23 +1385,7 @@ class MachineBoards extends ChangeNotifier {
       }
       next?.watch(true);
     }
-    _count();
     notifyListeners();
-  }
-
-  /// The stories waiting for review on the selected board; null while it is not read or not live.
-  ValueListenable<int?> get review => _review;
-
-  final ValueNotifier<int?> _review = ValueNotifier(null);
-
-  void _count() {
-    final board = _following;
-    final waiting = planningStoryReviewState(board?.snapshot);
-    _review.value = board == null || !planningFiguresKnown(board) || board.snapshot?.complete != true
-        ? null
-        : waiting == null
-        ? 0
-        : board.stories.where((story) => story.state == waiting).length;
   }
 
   /// Boards whose save waits for the planner's answer, including providers no longer selected: a save other than a
@@ -1516,7 +1499,6 @@ class MachineBoards extends ChangeNotifier {
       board.dispose();
     }
     _boards.clear();
-    _review.dispose();
     super.dispose();
   }
 }

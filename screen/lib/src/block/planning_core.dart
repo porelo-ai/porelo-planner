@@ -123,6 +123,13 @@ class PlanningCore extends ChangeNotifier {
     null => null,
   };
 
+  /// [place] where it is one of this computer; null where another machine's is shown, whose project is none of this
+  /// computer's.
+  PlanningPlace? get placeHere {
+    final machine = _at?.machine;
+    return machine == null || machine == listedMachine(host, null)?.id ? place : null;
+  }
+
   /// The page drawn last, over which a form the person asked for is shown.
   BuildContext? get page => _drawn?.page;
 
@@ -193,9 +200,9 @@ class PlanningCore extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// The board shows the selected project, so a saved place or the count of reviews selects the one it names, once
-  /// per place, on the boards of the machine the place names: another machine's once its boards are made. A place that
-  /// names a story selects its project too, so the story is read from that project's own board and stream.
+  /// The board shows the selected project, so a saved place selects the one it names, once per place, on the boards of
+  /// the machine the place names: another machine's once its boards are made. A place that names a story selects its
+  /// project too, so the story is read from that project's own board and stream.
   void _selectKept() {
     final at = _at;
     final machine = at?.machine;
@@ -479,7 +486,6 @@ class PlanningMachine {
       boards = MachineBoards(this.client, watching: false, preferencesOf: _core.preferences.of);
     }
     _told.addListener(_core.changed);
-    boards.review.addListener(_core.changed);
     projectList?.addListener(_core.changed);
     this.client.addListener(_core.changed);
     if (id != null) unawaited(reach());
@@ -544,7 +550,6 @@ class PlanningMachine {
   void _unheard() {
     client.removeListener(_core.changed);
     projectList?.removeListener(_core.changed);
-    boards.review.removeListener(_core.changed);
     _told.removeListener(_core.changed);
   }
 }
