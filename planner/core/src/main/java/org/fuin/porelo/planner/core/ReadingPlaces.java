@@ -270,7 +270,7 @@ final class ReadingPlaces {
     }
 
     /**
-     * The offers of a run made without any request of the window's, which may wait for the window
+     * The offers of a run made without any request of the window's, which may wait for the planner
      * to start them, unchecked against the board: an author's rework at its kept place or a
      * reviewer there, or the building work of an issue its Start held back, following no end; never
      * an order's own offers, nor an end's. What the window is given is {@link #placeStarts(Run,
@@ -305,7 +305,7 @@ final class ReadingPlaces {
     }
 
     /**
-     * The offers of a run the window starts without the person, as {@link #placeStarts(Run)}
+     * The offers of a run the planner starts without the person, as {@link #placeStarts(Run)}
      * answers them, a freed issue's building work only while its issue is still free to be built on
      * the board as it stands: one whose blocker went back to rework, or that was moved or became a
      * person's since, waits, and is served again once it is free again.

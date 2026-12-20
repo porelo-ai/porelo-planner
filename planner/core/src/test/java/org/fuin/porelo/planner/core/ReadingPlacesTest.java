@@ -1275,9 +1275,8 @@ class ReadingPlacesTest extends WorkRunSupport {
 
     @Test
     void aReworkAReadOfferedFollowsNoEndSoAReplayedEventNeverNamesIt() {
-        // Harm: a window replaying the author's end or start is handed the rework as a follow-up
-        // and starts it through its pressed Start, beside the start the read's offers get; or
-        // refuses the whole reply for a mode only the rework has.
+        // Harm: a replay of the author's end or start names the rework as its follow-up, beside
+        // the start the read's offers get.
         final Fixture f = new Fixture();
         final Offered build = waiting(f);
         f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
@@ -1302,7 +1301,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .as("no replayed event names the rework")
                 .doesNotContain(rework);
         assertThat(WorkRun.placeStarts(f.run.work("ST1")).stream().map(Offered::offer))
-                .as("the window's start of offered work has it")
+                .as("the planner's start of offered work has it")
                 .containsExactly(rework);
     }
 
@@ -1632,7 +1631,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .as("the issue stays in its reading state")
                 .isEqualTo("Reading");
         assertThat(WorkRun.placeStarts(f.run.work("ST1")))
-                .as("the window is given the reviewer to start")
+                .as("the planner is given the reviewer to start")
                 .extracting(Offered::offer)
                 .containsExactly(reviewer.id());
         assertThat(f.run.work("ST1").places().get("AA1").reviewed())
@@ -2189,7 +2188,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .as("its author sent back to the own pull request")
                 .containsExactly(true, RunPlace.own());
         assertThat(WorkRun.placeStarts(run))
-                .as("the window starts it")
+                .as("the planner starts it")
                 .extracting(Offered::offer)
                 .containsExactly(rework.id());
     }

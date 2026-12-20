@@ -291,7 +291,7 @@ final class StartOrders {
      * @param to the working state
      * @param decision the person's choices
      * @param start the run it replaces and the reason it passes over, as the person saw them
-     * @return the offers the window starts
+     * @return the offers the planner starts
      * @throws WorkRefusal {@code RunChanged} when the run or reason named is not the one standing,
      *     or when unstarted offers stand and the Start does not name their run
      */
@@ -627,7 +627,7 @@ final class StartOrders {
 
     /**
      * Whether an offer an end or a person's choice made, a reader or a rework, still waits for the
-     * window to start: one offered beside work that already ran, or one an end lists. An order no
+     * planner to start: one offered beside work that already ran, or one an end lists. An order no
      * task of which ran yet, beside a build it carries for its readers, may still be replaced.
      */
     private static boolean followUpWaits(final Run run) {

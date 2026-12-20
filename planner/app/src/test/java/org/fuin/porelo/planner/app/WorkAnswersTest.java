@@ -80,7 +80,7 @@ class WorkAnswersTest {
                         });
     }
 
-    // Harm: the window starts a tracked project's stage without the tracker's issues and phase, so
+    // Harm: the planner starts a tracked project's stage without the tracker's issues and phase, so
     // Porelo's Start records the task for no issue, or for one of the several it owns.
     @Test
     void aStartHandsTheWindowEveryIssueTheTaskOwnsAndItsPhaseAsParameters() {
@@ -165,7 +165,7 @@ class WorkAnswersTest {
                         org.assertj.core.groups.Tuple.tuple(1, true));
     }
 
-    // Harm: the window hands Start no place, or one the planner did not offer, so a run works at
+    // Harm: the planner hands Start no place, or one the offer did not name, so a run works at
     // the wrong place; an offer without one must name none, so Start takes its default.
     @Test
     void aStartHandsTheWindowThePlaceOnlyWhereTheOfferNamesIt() throws Exception {
@@ -232,8 +232,8 @@ class WorkAnswersTest {
 
     @Test
     void aFreedIssuesStartIsServedOnlyWhileTheBoardStillLetsItBeBuilt() {
-        // Harm: the window is served a freed issue's start the board no longer lets be built, such
-        // as one whose blockers no longer hold it, and starts it without the person.
+        // Harm: the window is told that a freed issue's work starts without the person while the
+        // board no longer lets it be built.
         final WorkRule rule = build();
         final org.fuin.porelo.planner.core.WorkOrder.Task task =
                 new org.fuin.porelo.planner.core.WorkOrder.Task(
@@ -1101,8 +1101,8 @@ class WorkAnswersTest {
 
     @Test
     void theWorkAnswersAReadsReworkInStartsAndNoOrdersOwnOffer() {
-        // Harm: a window starts nothing for a rework offered on a poll, or starts an order's own
-        // offer beside the form that starts it.
+        // Harm: the window is not told of a rework that starts without the person, or is told of an
+        // order's own offer as one.
         final org.fuin.porelo.planner.core.work.Run sample =
                 SerializationCheck.workRecord().runs().get("ST1");
         final org.fuin.porelo.planner.core.work.Offer rework = sample.offers().getFirst();

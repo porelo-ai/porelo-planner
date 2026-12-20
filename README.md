@@ -15,8 +15,8 @@ work in Porelo's tasks.
 ![The planner between the issue tracker and Porelo's tasks](doc/images/planner-bridge.svg)
 
 For example, a person opens the board in the Porelo window, asks for a story's work, and the planner proposes which
-issue is built first and by which agent and model; the window starts those tasks, and as each ends the planner moves
-its issue on in the tracker with the person's own login.
+issue is built first and by which agent and model; it starts those tasks through Porelo, and as each ends it moves the
+task's issue on in the tracker with the person's own login.
 
 <a href="doc/images/planner-board.png"><img src="doc/images/planner-board.png" width="320" alt="The board: the project's stories in columns by stage, each card with its priority, open issues and time left"></a>
 

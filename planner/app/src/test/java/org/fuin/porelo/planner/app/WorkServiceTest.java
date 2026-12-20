@@ -157,7 +157,7 @@ class WorkServiceTest {
 
     @Test
     void aStartRecordsItsOffersAndAnnouncesWithoutWritingTheBoard() throws Exception {
-        // Harm: the window starts an offer that is absent from the record or other windows.
+        // Harm: the planner starts an offer that is absent from the record or the windows.
         try (var window = changes.subscribe("project")) {
             final String offer = offer();
             assertThat(projects.work("project").snapshot().runs().get("ST1").offers())

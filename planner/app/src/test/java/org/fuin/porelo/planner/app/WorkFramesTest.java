@@ -146,7 +146,7 @@ class WorkFramesTest {
         assertThat(sent.getLast()).as("as the first frame was").isEqualTo(sent.getFirst());
     }
 
-    // Harm: a window starts work by the rules from before an edit, or reads them anew for every
+    // Harm: a window orders work by the rules from before an edit, or reads them anew for every
     // save.
     @Test
     void changedRulesAloneAreToldOnceAndUnchangedOnesNotAtAll() throws IOException {

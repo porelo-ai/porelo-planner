@@ -31,7 +31,7 @@ Map<String, dynamic> _atPullRequest(String role) => servedFollowUp(1, role: role
 Map<String, dynamic> _stage() => servedFollowUp(1, role: 'analyst');
 
 void main() {
-  // Harm: the window cannot start a discussion the planner offered, or starts it with altered arguments.
+  // Harm: the screen cannot read a discussion the planner offered, or reads it with altered arguments.
   test('a discussion order reads without a repository, a role or a result file', () {
     final task = PlanningTaskOrder.from(_discussion());
     expect(
@@ -157,8 +157,8 @@ void main() {
     );
   });
 
-  // Harm: the window derives or drops a part of Start, so Porelo starts the task with other rights, another
-  // workspace or another account than the planner ordered; or a part the planner never hands on reaches Start.
+  // Harm: the screen derives or drops a part of Start, so it shows a task with other rights, another workspace or
+  // another account than the planner ordered; or it takes a part the planner never hands on.
   test("a work order hands Start's members as served and refuses one Start is not handed", () {
     final order = PlanningTaskOrder.from(_atPullRequest('screener'));
     expect(
@@ -273,7 +273,7 @@ void main() {
     }
   });
 
-  // Harm: a task at another task's work is started under that task's name, or one named by the window is also run
+  // Harm: a task at another task's work is started under that task's name, or one with a name of its own is also run
   // again, so Start mixes two tasks' work.
   test('a task asked under a name of its own says so only as true, never beside a task it runs again', () {
     final reviewer = servedFollowUp(1, role: 'reviewer')
@@ -297,11 +297,11 @@ void main() {
         {'name': 'PR1.md', 'text': '# PR1\n'},
       ];
     final order = PlanningTaskOrder.from(stage());
-    expect(order.result, 'analysis.json', reason: 'the window starts the stage with its result file');
+    expect(order.result, 'analysis.json', reason: 'the planner starts the stage with its result file');
     expect(
       [for (final file in order.given) '${file.name}=${file.text}'],
       ['PR1.md=# PR1\n'],
-      reason: 'the window mounts each issue\'s text read only',
+      reason: 'the planner hands Start each issue\'s text to read',
     );
     final changes = <String, Map<String, dynamic>>{
       'an idea result': stage()..['result'] = 'idea.json',
@@ -334,7 +334,7 @@ void main() {
     }
   });
 
-  // Harm: a readiness check cannot start because the window refuses its result file, or a stage writes a file the
+  // Harm: a readiness check cannot be ordered because the screen refuses its result file, or a stage writes a file the
   // planner never reads.
   test('a stage hands back each of the planner\'s three result files and no other', () {
     Map<String, dynamic> stage(String result) => _stage()
@@ -511,7 +511,7 @@ void main() {
   });
 
   // Harm: a request sends back the offered role's name over other parts, so the person confirmed one role and the
-  // window starts another.
+  // planner starts another.
   test('a request that sends back the offered role by its name with other parts is refused', () {
     final proposal = StoryWorkOrder.readProposal(servedProposal());
     final changed = servedProposal();
@@ -801,7 +801,7 @@ void main() {
     }
   });
 
-  // Harm: the window starts another effort than the one the person confirmed.
+  // Harm: the planner starts another effort than the one the person confirmed.
   test('an order whose effort differs from the one sent back is refused before any start', () {
     final map = servedProposal();
     final repo = (map['repositories'] as List).single as Map<String, dynamic>;

@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The work a working state stands for: from which states it starts, which state its success leads
- * to, and what the window starts for it.
+ * to, and what the planner starts for it.
  *
  * @param from the states a story or an issue may enter this work from
  * @param done the state the work's success leads to when no further work follows

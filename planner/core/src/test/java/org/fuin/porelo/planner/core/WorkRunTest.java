@@ -1563,12 +1563,12 @@ class WorkRunTest extends WorkRunSupport {
 
     @Test
     void onlyTheReworkAReadOfferedWaitsInStartsAndItsWordsArePlainLines() {
-        // Harm: a window starts an order's own offers beside the form that starts them; or a
+        // Harm: an order's own offers are named beside the order that starts them; or a
         // point's text breaks the rework's order into lines of its own.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
         assertThat(WorkRun.placeStarts(f.run.work("ST1")))
-                .as("an order's own offer is started by its form")
+                .as("an order's own offer is started with its order")
                 .isEmpty();
         f.start(build);
         f.run.report(
@@ -1651,7 +1651,7 @@ class WorkRunTest extends WorkRunSupport {
                 .as("the issue goes back to the state that built it")
                 .isEqualTo("Building");
         assertThat(WorkRun.placeStarts(run))
-                .as("the window starts it")
+                .as("the planner starts it")
                 .extracting(Offered::offer)
                 .containsExactly(rework.id());
     }
@@ -3528,7 +3528,7 @@ class WorkRunTest extends WorkRunSupport {
 
     @Test
     void aStopOfAStoppedRunAnswersItsTaskUntilTheTasksEndLetsTheStoryStartAgain() {
-        // Prevents a story that can never be started again: a stopped run whose task the window
+        // Prevents a story that can never be started again: a stopped run whose task the planner
         // never ended stays at work, and a Stop asked again must name that task to end.
         final Fixture f = new Fixture();
         final Offered offer = f.order().tasks().getFirst();
@@ -3537,7 +3537,7 @@ class WorkRunTest extends WorkRunSupport {
 
         final Run again = java.util.Objects.requireNonNull(f.run.stop("ST1", stopped.id()));
         assertThat(again.offers())
-                .as("a Stop asked again names the task still at work, so the window ends it")
+                .as("a Stop asked again names the task still at work, so the planner ends it")
                 .anyMatch(o -> o.status().equals("STARTED") && "task".equals(o.task()));
         f.run.report(
                 "task",
@@ -3552,7 +3552,7 @@ class WorkRunTest extends WorkRunSupport {
     @Test
     void aTaskWhoseStartWasRefusedEndsAndItsStoryStartsAgainAfterAStop() {
         // Prevents a story that can never be started again after its task's start was answered
-        // with a refusal: the window then reports the task's end, which must be taken.
+        // with a refusal: the task's end is then reported, and must be taken.
         final Fixture f = new Fixture();
         final Offered offer = f.order().tasks().getFirst();
         f.store.failure = new StoreException.StaleRevision("board@9");
@@ -3562,7 +3562,7 @@ class WorkRunTest extends WorkRunSupport {
         f.store.failure = null;
         final Run stopped = java.util.Objects.requireNonNull(f.run.stop("ST1"));
         assertThat(f.run.stop("ST1", stopped.id()).offers())
-                .as("a Stop names the task whose start was refused, so the window ends it")
+                .as("a Stop names the task whose start was refused, so the planner ends it")
                 .anyMatch(o -> o.status().equals("STARTED") && "task".equals(o.task()));
 
         final Answer end =

@@ -311,8 +311,8 @@ class WorkRunHttpTest {
 
     @Test
     void aStopOfATaskWhoseEndIsRecordedAnswersWhatStandsAndSavesNothing() throws Exception {
-        // Harm: the window's stop of an ended task's container is answered 409, which the window
-        // shows in red under the board head although the board is right.
+        // Harm: a reported stop of an ended task's container is answered 409 although the board is
+        // right.
         final JsonNode order =
                 call(
                         "/stories/ST1/work",
@@ -777,7 +777,7 @@ class WorkRunHttpTest {
                 .as("the offer is the build's reading")
                 .isEqualTo("REPORTS_FINDINGS");
         assertThat(landed.at("/tasks/0/readLanded"))
-                .as("the window starts the reader naming the build's task")
+                .as("the planner starts the reader naming the build's task")
                 .hasSize(1)
                 .first()
                 .satisfies(
@@ -914,7 +914,7 @@ class WorkRunHttpTest {
     @Test
     void aStartPoreloRefusedStandsOnItsIssueWithItsNameAndAMalformedRefusalIsRefused()
             throws Exception {
-        // Harm: the window's report of a refused Start is taken for another event, or answered
+        // Harm: the report of a refused Start is taken for another event, or answered
         // without the reason the person must read, or a malformed one reaches the record.
         final String offer =
                 call(
