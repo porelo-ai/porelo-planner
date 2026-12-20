@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import org.fuin.porelo.planner.core.work.Run;
+import org.jspecify.annotations.Nullable;
+
 /** The purposes of the key stocks the planner draws from; the prefix names the program. */
 public final class StockPurposes {
 
@@ -9,13 +12,28 @@ public final class StockPurposes {
     private StockPurposes() {}
 
     /**
-     * @param run the planner's id of an ordered run
+     * The stock of a released plan, which all its runs draw from, or of a run in no plan.
+     *
+     * @param id the id of a released plan, or the planner's id of an ordered run that has a stock
+     *     of its own; both are made unique
      * @return the purpose of its stock
-     * @throws IllegalArgumentException where the id is blank or holds a slash, so no run is named
+     * @throws IllegalArgumentException where the id is blank or holds a slash, so none is named
      *     like a press
      */
-    public static String plan(final String run) {
-        return PLAN + name(run);
+    public static String plan(final String id) {
+        return PLAN + name(id);
+    }
+
+    /**
+     * The stock a run's tasks draw from: the one of the plan it was released in, which all runs of
+     * that plan share, or its own for a run in no plan.
+     *
+     * @param run the run
+     * @return the purpose of the stock
+     */
+    public static String of(final Run run) {
+        final @Nullable String plan = run.plan();
+        return plan(plan == null ? run.id() : plan);
     }
 
     /**

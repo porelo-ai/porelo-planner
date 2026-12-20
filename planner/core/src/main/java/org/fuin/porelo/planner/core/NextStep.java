@@ -106,6 +106,11 @@ public final class NextStep {
             return new Progress(rounds, findings, false, "MANUAL", answer);
         }
 
+        /** Keeps the reading of an issue that no longer asks the person. */
+        public Progress settled() {
+            return new Progress(rounds, findings, false, "NONE", answer);
+        }
+
         /** Retains the reading while making a failure visible. */
         public Progress attention(final String why) {
             return new Progress(rounds, findings, true, why, answer);

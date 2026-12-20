@@ -36,6 +36,7 @@ import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
 import 'planner_source.dart';
 import 'run_places.dart';
+import 'ui/plan_keys_notice.dart';
 
 /// The plan of [board]'s project, read through its source.
 class PlanningPlanView extends StatefulWidget {
@@ -505,6 +506,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         project: widget.board.project,
         plan: shown,
         board: widget.board.snapshot,
+        keys: widget.board.runs.keys,
         now: widget.now,
         openLink: widget.openLink,
         onGone: () {
@@ -566,6 +568,15 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _statusLine(theme, plan),
+            if (plan.state == 'RUNNING')
+              PlanStockNotice(
+                keys: widget.board.runs.keys,
+                source: source,
+                project: widget.board.project,
+                stock: plan.id,
+                proposed: () async => plan.endBound,
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+              ),
             Expanded(
               child: narrow
                   ? Stack(

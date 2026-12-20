@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -206,8 +207,24 @@ final class PlanRecording implements WorkRun.Record {
                 setup.installation().read().kind() != Installation.Kind.HOMESERVER_MISSING);
     }
 
+    /** Those of the plans named that ended; one that cannot be read is not known to. */
+    Set<String> ended(final Set<String> plans) {
+        final Set<String> ended = new TreeSet<>();
+        for (final String id : plans) {
+            try {
+                final @Nullable Plan plan = plans(id).recorded();
+                if (plan != null && plan.state() == PlanState.ENDED) {
+                    ended.add(id);
+                }
+            } catch (final RuntimeException unreadable) {
+                // Not known to have ended: its runs keep waiting for the plan's stock.
+            }
+        }
+        return ended;
+    }
+
     /** The ids of the plans the runs of a record name. */
-    private static Set<String> named(final Snapshot work) {
+    static Set<String> named(final Snapshot work) {
         final Set<String> ids = new TreeSet<>();
         work.runs()
                 .values()

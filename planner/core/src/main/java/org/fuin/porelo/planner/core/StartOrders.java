@@ -46,6 +46,7 @@ final class StartOrders {
     private final Record record;
     private final Clock clock;
     private final java.util.function.Consumer<String> told;
+    private final java.util.function.UnaryOperator<Set<String>> endedPlans;
 
     private final StartAcceptance acceptance;
     private final RunParts parts;
@@ -56,13 +57,15 @@ final class StartOrders {
             final ProjectRules rules,
             final Record record,
             final Clock clock,
-            final java.util.function.Consumer<String> told) {
+            final java.util.function.Consumer<String> told,
+            final java.util.function.UnaryOperator<Set<String>> endedPlans) {
         this.parts = parts;
         this.store = store;
         this.rules = rules;
         this.record = record;
         this.clock = clock;
         this.told = told;
+        this.endedPlans = endedPlans;
         this.acceptance = new StartAcceptance(store);
     }
 
@@ -126,7 +129,8 @@ final class StartOrders {
                 waits ->
                         record.locked(
                                 session -> {
-                                    final Snapshot snapshot = parts.saves.read(session);
+                                    final Snapshot snapshot =
+                                            settled(parts.saves.read(session), storyId);
                                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId));
                                     final Board board =
                                             beforeOwed(
@@ -186,7 +190,7 @@ final class StartOrders {
             final WorkOrder.Decision decision,
             final Start start,
             final boolean whole) {
-        final Snapshot snapshot = record.latest();
+        final Snapshot snapshot = settled(record.latest(), story);
         final Board read = ordered(snapshot, story);
         final Work work = rules.current();
         final Board board;
@@ -200,6 +204,37 @@ final class StartOrders {
             // Refused under the lock, on the record as it then stands; only that refusal counts.
             return StartAcceptance.Waits.NONE;
         }
+    }
+
+    /**
+     * The record as an order of the story takes it: where the plan of its run ended, what nothing
+     * starts any more stands in no order's way. An offer whose Start was sent stays, since its task
+     * may still run.
+     */
+    private Snapshot settled(final Snapshot snapshot, final String story) {
+        final Run run = snapshot.runs().get(story);
+        final @Nullable String plan = run == null ? null : run.plan();
+        if (run == null
+                || plan == null
+                || run.pending() != null
+                || !endedPlans.apply(Set.of(plan)).contains(plan)) {
+            return snapshot;
+        }
+        final Draft draft = new Draft(run);
+        for (final Offer offer : run.offers()) {
+            final @Nullable Claim taken = offer.claim();
+            if (offer.status().equals("OFFERED") && (taken == null || !taken.startSent())) {
+                draft.set(RunSaves.withStatus(offer, "VOID"));
+            }
+        }
+        draft.progress.replaceAll(
+                (issue, progress) ->
+                        progress.needsYou() && progress.reason().equals(WorkRun.NO_CERTIFIED_KEY)
+                                ? progress.settled()
+                                : progress);
+        final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
+        runs.put(story, draft.freeze());
+        return snapshot.withRuns(snapshot.generation(), runs);
     }
 
     /** The board a run is ordered on: an issue of no story is ordered as a story of that issue. */
@@ -328,7 +363,7 @@ final class StartOrders {
             final StartAcceptance.Waits waits) {
         return record.locked(
                 session -> {
-                    final Snapshot snapshot = parts.saves.read(session);
+                    final Snapshot snapshot = settled(parts.saves.read(session), storyId);
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId));
                     final Board read = ordered(snapshot, storyId);
                     final Work work = rules.current();

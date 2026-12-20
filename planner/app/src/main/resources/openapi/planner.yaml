@@ -985,7 +985,9 @@ paths:
         each run its `run` id, its `keysWanted` (the offers the planner starts from the run's stock without a press
         and has not started yet, so no offer worked with the person, none whose role starts or stops other tasks and
         none Porelo refused; each started task lowers the number and each rework raises it) and its `keysLeft` (the
-        certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). `stories`
+        certified keys left in the run's stock, absent where Porelo did not say and for a run that is over). A run of
+        a released plan has no stock of its own while the plan runs: it names its `plan`, and `planStocks` holds each
+        such plan's one stock, which the runs of all its stories and issues draw from. `stories`
         holds each story's recorded run as getStoryWork answers it and `issues` the work of each issue that has any as
         getIssueWork answers it; a story or issue left out has none. Both are read against the board and are absent
         while the planner holds none to read them against: absent is not known yet, an empty list none. `plan` and
@@ -9066,6 +9068,14 @@ components:
           type: string
           pattern: '^[a-z0-9-]{1,64}$'
           description: The id of the project's newest running plan, as getProjectPlans lists it; absent while no plan runs.
+        planStocks:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            The one stock of certified keys of each running plan that has a recorded run, by the plan's id; absent
+            where no such plan runs.
+          items:
+            $ref: '#/components/schemas/PlanStock'
         installation:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           description: >-
@@ -9073,6 +9083,28 @@ components:
             takes plans as available.
           allOf:
             - $ref: '#/components/schemas/Installation'
+    PlanStock:
+      description: >-
+        The stock of certified keys of a running plan, whose purpose is `planner/<plan>`: the tasks of every story and
+        every issue of no story of the plan draw from it, and it ends with the plan.
+      type: object
+      required: [plan, keysWanted]
+      properties:
+        plan:
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: The plan's id, as getPlans names it.
+        keysWanted:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: How many certified keys the stock is to hold, the sum of `keysWanted` of the plan's runs.
+        keysLeft:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: The certified keys left in the stock; absent where Porelo did not say, which is never none.
     ProjectWorkRun:
       type: object
       required: [story, run, since, tasks, keysWanted]
@@ -9083,7 +9115,14 @@ components:
           type: string
           description: >-
             The planner's id of the ordered run, as `getStoryWork` answers it; the stock of the run's certified keys
-            has the purpose `planner/<run>`.
+            has the purpose `planner/<run>`, unless the run names a `plan`.
+        plan:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[a-z0-9-]{1,64}$'
+          description: >-
+            The id of the running plan whose stock the run draws its keys from, one of `planStocks`; absent for a run
+            with a stock of its own, as a start from the board makes, and once the plan ended.
         since:
           type: string
           description: When the run started.
@@ -9105,8 +9144,9 @@ components:
           minimum: 0
           maximum: 2147483647
           description: >-
-            The certified keys left in the run's stock; absent where Porelo did not say, which is never none, and
-            for a stopped or halted run, whose stock is ended.
+            The certified keys left in the run's stock; absent where Porelo did not say, which is never none, for a
+            stopped or halted run, whose stock is ended, and for a run that names a `plan`, whose keys `planStocks`
+            counts.
         held:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array

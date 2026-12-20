@@ -238,19 +238,10 @@ class StoryWork extends ChangeNotifier {
   DateTime? get until => planEndFrom(untilText);
 
   /// The reserve typed, or null where it is not a whole number from 0 to 1000.
-  int? get reserve {
-    final value = int.tryParse(reserveText.trim());
-    return value != null && value >= 0 && value <= 1000 ? value : null;
-  }
+  int? get reserve => planReserveFrom(reserveText);
 
   /// Why the latest end or the reserve cannot go to the planner, in words, or null when they can or none is asked.
-  String? get untilProblem {
-    final keys = this.keys;
-    if (keys == null) return null;
-    if (untilText.trim().isNotEmpty && until == null) return 'Write the latest end as year-month-day hour:minute.';
-    if (keys.endProblem(until) case final problem?) return problem;
-    return reserve == null ? 'The reserve must be a whole number from 0 to 1000.' : null;
-  }
+  String? get untilProblem => keys?.typedProblem(untilText, reserveText);
 
   /// Keeps the latest end as the person typed it.
   void setUntil(String value) {

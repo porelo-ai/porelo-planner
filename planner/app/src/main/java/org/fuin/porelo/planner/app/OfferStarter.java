@@ -76,6 +76,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     /** The ids of the runs each project's last pass saw, to find those that left the record. */
     private final Map<String, Set<String>> seen = new HashMap<>();
 
+    /** The plans the runs of each project named in this life of the planner. */
+    private final Map<String, Set<String>> seenPlans = new HashMap<>();
+
     private final Set<String> again = new HashSet<>();
 
     /** The projects with a pass that starts offers under way right now, not one that waits. */
@@ -369,9 +372,38 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         final Snapshot snapshot = work.snapshot();
         final Set<String> present = new HashSet<>();
         snapshot.runs().values().forEach(run -> present.add(run.id()));
+        final boolean first;
+        synchronized (this) {
+            first = !seenPlans.containsKey(project);
+        }
+        if (first) {
+            // A plan that ended while no planner ran, or whose end Porelo did not take before the
+            // last planner stopped, may have no run left that names it.
+            rule.plansEnded(
+                    project,
+                    work.endedPlans(
+                            work.allPlans().stream()
+                                    .map(Plans::id)
+                                    .collect(java.util.stream.Collectors.toSet())));
+        }
+        final Set<String> plans;
+        synchronized (this) {
+            // A plan whose last run a new order replaced is named by no run any more, and its end
+            // still ends its stock.
+            final Set<String> named = seenPlans.computeIfAbsent(project, name -> new HashSet<>());
+            snapshot.runs().values().stream()
+                    .map(Run::plan)
+                    .filter(java.util.Objects::nonNull)
+                    .forEach(named::add);
+            plans = Set.copyOf(named);
+        }
+        final Set<String> endedPlans = work.endedPlans(plans);
         final OfferStarts.Waiting waiting =
                 OfferStarts.waiting(
-                        snapshot, projects.store(project).board(), work.rules().current());
+                        snapshot,
+                        projects.store(project).board(),
+                        work.rules().current(),
+                        endedPlans);
         waiting.skipped()
                 .forEach(
                         line ->
@@ -389,7 +421,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
         }
         rule.runsEnded(project, over);
+        rule.plansEnded(project, endedPlans);
         rule.offersVoid(project, waiting.voided());
+        // Taken for a start that its plan's end kept from being sent: nobody works on the issues.
+        waiting.left().forEach(work::oweTake);
         final List<OfferStarts.Candidate> candidates = new ArrayList<>();
         final Map<String, Offered> talks;
         synchronized (this) {
@@ -403,7 +438,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                                             candidate.rerun(),
                                                             candidate.run(),
                                                             true,
-                                                            candidate.barred())
+                                                            candidate.barred(),
+                                                            candidate.plan())
                                                     : candidate));
             talks = new LinkedHashMap<>(discussions.getOrDefault(project, Map.of()));
         }
@@ -413,7 +449,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                 candidates.add(
                                         new OfferStarts.Candidate(talk, null, talk.offer(), true)));
         final OfferStarts.Next next =
-                rule.pass(project, candidates, candidate -> wanted(project, candidate));
+                rule.pass(
+                        project,
+                        candidates,
+                        candidate -> wanted(project, candidate),
+                        plan -> !work.endedPlans(Set.of(plan)).isEmpty());
         // Written once the pass let go of its locks, so a slow or failed write holds no start.
         final @Nullable PlanStarts plan;
         synchronized (this) {

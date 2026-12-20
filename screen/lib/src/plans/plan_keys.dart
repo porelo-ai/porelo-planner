@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart' show BlockRefusal, BlockUnanswered;
@@ -7,6 +8,7 @@ import '../shared/client.dart';
 import '../board/planning_board.dart';
 import 'story_work_order.dart';
 import 'planner_source.dart';
+import 'project_work.dart';
 import 'start_hooks.dart';
 
 /// What the window made when it certified keys: how many it made, the count asked for and until when they hold.
@@ -41,14 +43,18 @@ abstract interface class KeyCertifier {
   });
 }
 
-/// A plan's keys as the planner reads them for one run of a project's work: how many its offers want and how many are
-/// left in its stock. A number the planner could not read is null, never none.
+/// The keys of one stock as the planner reads them with a project's work: how many its offers want and how many are
+/// left in it. A number the planner could not read is null, never none.
 @immutable
 class PlanRunKeys {
-  const PlanRunKeys({required this.run, this.keysWanted, this.keysLeft});
+  const PlanRunKeys({required this.run, this.keysWanted, this.keysLeft, this.plan});
 
-  /// The planner's id of the run.
+  /// The id the stock is named by: the planner's id of the run, or the plan's for the one stock of a running plan.
   final String run;
+
+  /// The running plan whose stock the run draws from, so it has none of its own; null for a run with its own stock
+  /// and for one whose plan ended, which starts nothing more.
+  final String? plan;
 
   /// The unused keys the plan's unattended offers want, or null where unreadable.
   final int? keysWanted;
@@ -62,17 +68,36 @@ class PlanRunKeys {
 
 /// Reads the keys of the runs of a `getProjectWork` answer. A number that is absent, not a whole number or below
 /// zero is unreadable (null), never none; a run without an id is left out.
-List<PlanRunKeys> planRunKeysOf(Map<String, dynamic> answer) {
+List<PlanRunKeys> planRunKeysOf(Map<String, dynamic> answer) => _keysIn(answer['runs'], 'run');
+
+/// Reads the one stock of each running plan of a `getProjectWork` answer, as [planRunKeysOf] reads its runs.
+List<PlanRunKeys> planStocksOf(Map<String, dynamic> answer) => _keysIn(answer['planStocks'], 'plan');
+
+List<PlanRunKeys> _keysIn(Object? listed, String name) {
   int? count(Object? value) => value is int && value >= 0 ? value : null;
   return [
-    if (answer['runs'] case final List<dynamic> runs)
-      for (final run in runs.whereType<Map<String, dynamic>>())
-        if (run['run'] case final String id when id.isNotEmpty)
-          PlanRunKeys(run: id, keysWanted: count(run['keysWanted']), keysLeft: count(run['keysLeft'])),
+    if (listed case final List<dynamic> stocks)
+      for (final stock in stocks.whereType<Map<String, dynamic>>())
+        if (stock[name] case final String id when id.isNotEmpty)
+          PlanRunKeys(
+            run: id,
+            plan: switch (stock['plan']) {
+              final String plan when name == 'run' && plan.isNotEmpty => plan,
+              _ => null,
+            },
+            keysWanted: count(stock['keysWanted']),
+            keysLeft: count(stock['keysLeft']),
+          ),
   ];
 }
 
-/// What the screen keeps of one plan's keys while the window lives.
+int _turns = 0;
+
+/// The next turn, later than every one before: a read of a project's work takes one as it begins and a released plan
+/// one as its release is answered, so a read that began before that answer is told from one that began after it.
+int nextWorkTurn() => ++_turns;
+
+/// What the screen keeps of one stock's keys while the window lives: a released plan's, or a run's of its own.
 class PlanKeysState {
   PlanKeysState._(this.until, this.reserve);
 
@@ -115,6 +140,9 @@ class _Release {
 ///
 /// It calls the window's certify once for a plan after its release or Start work was taken, once for each press and
 /// once for each Certify more, and for nothing else; a read, a reconnect or a raised number alone calls nothing.
+///
+/// A released plan has one stock, named by the plan's id, which every run that names the plan draws from; a run that
+/// names none has its own, named by the run's id. What is kept and read is kept by that id.
 class PlanKeys extends ChangeNotifier {
   /// Certifies through [certifier], on the machine [machineOf] names for a source and project; [now] tells the time.
   PlanKeys(this.certifier, {required this.machineOf, DateTime Function()? now}) : _now = now ?? DateTime.now;
@@ -130,10 +158,19 @@ class PlanKeys extends ChangeNotifier {
   final _runOf = <(PlannerSource, String, String), String?>{};
   final _read = <(PlannerSource, String, String), PlanRunKeys>{};
   final _plans = <(PlannerSource, String, String), PlanKeysState>{};
+
+  /// The turn each released plan was answered at, while it waits for a read that began later to name its keys.
+  final _releases = <(PlannerSource, String, String), int>{};
+
+  /// The turn the newest read of each project's work began at, so an older one that comes later changes nothing.
+  final _readAt = <(PlannerSource, String), int>{};
+
+  /// The plans each project's newest read named a stock of.
+  final _stocks = <(PlannerSource, String), Set<String>>{};
   bool _disposed = false;
 
-  /// The stock of a plan's keys.
-  static String planPurpose(String run) => 'planner/$run';
+  /// The stock named by [id]: a running plan's, or that of a run with its own.
+  static String planPurpose(String id) => 'planner/$id';
 
   /// The stock of a start a person pressed for one offer.
   static String pressPurpose(String offer) => 'planner/press/$offer';
@@ -154,6 +191,68 @@ class PlanKeys extends ChangeNotifier {
     if (end == null) return 'Set the latest end of the work.';
     return end.isAfter(_now()) ? null : 'The latest end must be later than now.';
   }
+
+  /// Why the latest end and the reserve typed for a plan's keys cannot be taken, in words, or null when they can.
+  String? typedProblem(String until, String reserve) {
+    final end = planEndFrom(until);
+    if (until.trim().isNotEmpty && end == null) return 'Write the latest end as year-month-day hour:minute.';
+    if (endProblem(end) case final problem?) return problem;
+    return planReserveFrom(reserve) == null ? 'The reserve must be a whole number from 0 to 1000.' : null;
+  }
+
+  /// Notes that the planner answered the release of [plan] in [project] of [source], for which the person asked for
+  /// keys valid until [until] and for [reserve] beyond the offers. The plan's one stock is certified once a read of
+  /// the project's work that began after this names its keys wanted: one that began while the planner still ordered
+  /// the plan's stories names too few. That read is asked for here.
+  Future<void> planReleased({
+    required PlannerSource source,
+    required String project,
+    required String plan,
+    required DateTime until,
+    required int reserve,
+  }) async {
+    final key = (source, project, plan);
+    final kept = _plans[key] ??= PlanKeysState._(until, reserve);
+    kept
+      ..until = until
+      ..reserve = reserve;
+    _releases[key] = nextWorkTurn();
+    await _readWork(source, project);
+  }
+
+  /// Reads the work of [project] once; a read that fails leaves what is known, and a later read of the work, which
+  /// its change brings, says what this one would have.
+  Future<void> _readWork(PlannerSource source, String project) async {
+    final begun = nextWorkTurn();
+    try {
+      workRead(source, project, await source.readProjectWork(project), begun: begun);
+    } on Object {
+      return;
+    }
+  }
+
+  /// Notes a read of the project's work that [begun] at that turn: the keys of its runs and the stock of each running
+  /// plan. A read that began before one noted already changes nothing.
+  void workRead(PlannerSource source, String project, ProjectWorkRead read, {required int begun}) {
+    if (_disposed || begun < (_readAt[(source, project)] ?? 0)) return;
+    _readAt[(source, project)] = begun;
+    final stocks = {for (final stock in read.planStocks) stock.run};
+    for (final gone in (_stocks[(source, project)] ?? const <String>{}).difference(stocks)) {
+      _read.remove((source, project, gone));
+    }
+    _stocks[(source, project)] = stocks;
+    for (final stock in read.planStocks) {
+      _read[(source, project, stock.run)] = stock;
+      _settlePlan(source, project, stock.run);
+    }
+    for (final run in read.keys) {
+      keysRead(source, project, run);
+    }
+    _changed();
+  }
+
+  /// The id of the stock [run] draws its keys from: its running plan's, or its own.
+  String stockOf(PlannerSource source, String project, String run) => keysOf(source, project, run)?.plan ?? run;
 
   /// Notes that the planner took the order of [story] in [project] of [source], which asked for keys valid until
   /// [until] and for [reserve] beyond the offers, and which replaced the run [replaces] the request named; the plan is
@@ -188,6 +287,19 @@ class PlanKeys extends ChangeNotifier {
     _changed();
   }
 
+  /// Certifies the released [plan] for the keys the planner wants, once a read after its release named them.
+  void _settlePlan(PlannerSource source, String project, String plan) {
+    final key = (source, project, plan);
+    final released = _releases[key];
+    if (released == null || (_readAt[(source, project)] ?? 0) < released) return;
+    final kept = _plans[key];
+    final wanted = _read[key]?.keysWanted;
+    // One certify of a plan at a time: one that is out settles the release when it ends.
+    if (kept == null || kept.certifying || wanted == null) return;
+    _releases.remove(key);
+    unawaited(_certify(source, project, plan, kept, wanted + kept.reserve));
+  }
+
   /// What the planner last said of [run]'s keys, or null before any read.
   PlanRunKeys? keysOf(PlannerSource source, String project, String run) => _read[(source, project, run)];
 
@@ -217,6 +329,8 @@ class PlanKeys extends ChangeNotifier {
     // One certify of a plan at a time: a second press while one is out asks the person twice for one stock.
     if (plan.certifying) return;
     plan.until = until;
+    // The person's press does what a release still waiting for a read would do.
+    _releases.remove((source, project, run));
     await _certify(source, project, run, plan, wanted + plan.reserve);
   }
 
@@ -224,7 +338,13 @@ class PlanKeys extends ChangeNotifier {
     final release = _pending[(source, project, story)];
     final run = _runOf[(source, project, story)];
     if (release == null || run == null || run == release.replaces) return;
-    final wanted = _read[(source, project, run)]?.keysWanted;
+    final read = _read[(source, project, run)];
+    // A run that names a plan has no stock of its own to certify.
+    if (read?.plan != null) {
+      _pending.remove((source, project, story));
+      return;
+    }
+    final wanted = read?.keysWanted;
     // A number the planner could not read is no number of none: the release waits for one.
     if (wanted == null) return;
     _pending.remove((source, project, story));
@@ -253,7 +373,8 @@ class PlanKeys extends ChangeNotifier {
         machine: machineOf(source, project) ?? (throw PlanningRefusal('NoMachine', const {}, _noMachine(project))),
         project: project,
         purpose: planPurpose(run),
-        count: count,
+        // The window refuses a stock above its limit whole, so the plan takes what one stock may hold.
+        count: min(count, planKeysMost),
         until: plan.until,
         progress: (done, count) {
           plan.progress = (done, count);
@@ -267,6 +388,11 @@ class PlanKeys extends ChangeNotifier {
       plan.progress = null;
       _changed();
     }
+    if (_disposed || !(_stocks[(source, project)]?.contains(run) ?? false)) return;
+    _settlePlan(source, project, run);
+    // The plans of every project stand on one page, where no board's change reads a project's work again: the numbers
+    // beside what was made are read once after it.
+    if (!plan.certifying) await _readWork(source, project);
   }
 
   /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now; a refusal is the
@@ -313,6 +439,22 @@ class PlanKeys extends ChangeNotifier {
 }
 
 final _endForm = RegExp(r'^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$');
+
+/// The most keys the window certifies for one stock.
+const planKeysMost = 1000;
+
+/// The reading rounds the planner allows an issue where an order names none, as a release does.
+const _readingRounds = 2;
+
+/// The reserve proposed for a plan of [issues] issues. Each may take, beyond its first task, which the keys wanted
+/// count already, its first reading and for each further round a rework and a reading; no more than the field takes.
+int planReserveProposed(int issues) => min(issues * (1 + 2 * _readingRounds), planKeysMost);
+
+/// The reserve of keys [text] writes, or null where it is not a whole number from 0 to 1000.
+int? planReserveFrom(String text) {
+  final value = int.tryParse(text.trim());
+  return value != null && value >= 0 && value <= planKeysMost ? value : null;
+}
 
 /// The latest end [text] writes in local time, or null where it is no date and time of that form.
 DateTime? planEndFrom(String text) {

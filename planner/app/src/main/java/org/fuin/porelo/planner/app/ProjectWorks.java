@@ -4,9 +4,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.stream.Collectors;
 import org.fuin.porelo.planner.app.answers.HeldGroup;
 import org.fuin.porelo.planner.app.answers.PlanHeldReason;
+import org.fuin.porelo.planner.app.answers.PlanStock;
 import org.fuin.porelo.planner.app.answers.PlanningStartTask;
 import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
@@ -35,14 +37,6 @@ final class ProjectWorks {
     private ProjectWorks() {}
 
     /**
-     * The purpose of the stock a plan's keys are certified for, the planner's own program prefix
-     * first.
-     */
-    static String purpose(final Run run) {
-        return StockPurposes.plan(run.id());
-    }
-
-    /**
      * Answers the project's running work.
      *
      * @param board the board as it stands, or null for an answer from the work record alone, which
@@ -50,6 +44,7 @@ final class ProjectWorks {
      * @param work the project's work rules, which say what waits for a start
      * @param snapshot the project's runs
      * @param held the held items Porelo's records gave, by task
+     * @param endedPlans the ids of the plans known to have ended, of which nothing starts any more
      * @param stocks the key stocks the person certified ahead
      * @param project the project's name
      * @param placed what the running plan decided at its last pass, or null for none
@@ -64,6 +59,7 @@ final class ProjectWorks {
             final Work work,
             final Snapshot snapshot,
             final TaskHelds.Counts held,
+            final Set<String> endedPlans,
             final KeyStocks stocks,
             final String project,
             final PlacedOffers.@Nullable Decision placed,
@@ -72,15 +68,22 @@ final class ProjectWorks {
             final org.fuin.porelo.planner.app.answers.@Nullable Installation installation) {
         final List<ProjectWorkRun> runs = new ArrayList<>();
         final List<ProjectWorkNeed> needs = new ArrayList<>();
+        // The keys each running plan still wants, summed over its runs.
+        final Map<String, Integer> planned = new TreeMap<>();
         snapshot.runs().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(Map.Entry::getValue)
                 .forEach(
                         run -> {
-                            final List<ProjectWorkNeed> asking = needs(board, run);
+                            final boolean over = over(run, endedPlans);
+                            final List<ProjectWorkNeed> asking = needs(board, run, over);
                             needs.addAll(asking);
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
-                            final int wanted = wanting(run, board, work);
+                            final int wanted = over ? 0 : wanting(run, board, work);
+                            final @Nullable String shared = over ? null : run.plan();
+                            if (shared != null) {
+                                planned.merge(shared, wanted, Integer::sum);
+                            }
                             final List<HeldGroup> waiting = heldGroups(run, placed);
                             // A run that waits for keys or for its placement is listed though none
                             // of its tasks started.
@@ -92,10 +95,13 @@ final class ProjectWorks {
                                         new ProjectWorkRun(
                                                 run.story(),
                                                 run.id(),
+                                                shared,
                                                 run.since(),
                                                 tasks,
                                                 wanted,
-                                                left(stocks, project, run),
+                                                run.plan() == null
+                                                        ? left(stocks, project, run)
+                                                        : null,
                                                 waiting.isEmpty() ? null : waiting));
                             }
                         });
@@ -111,6 +117,7 @@ final class ProjectWorks {
                 facts == null ? null : List.copyOf(facts.stories().values()),
                 facts == null ? null : List.copyOf(facts.issues().values()),
                 plan,
+                planned.isEmpty() ? null : planStocks(planned, stocks, project),
                 installation);
     }
 
@@ -147,19 +154,52 @@ final class ProjectWorks {
         if (run.stopped() || run.halted()) {
             return null;
         }
-        return stocks.left(project, purpose(run)) instanceof KeyStocks.StockLeft.Count count
+        return left(stocks, project, StockPurposes.of(run));
+    }
+
+    private static @Nullable Integer left(
+            final KeyStocks stocks, final String project, final String purpose) {
+        return stocks.left(project, purpose) instanceof KeyStocks.StockLeft.Count count
                 ? count.keys()
                 : null;
     }
 
-    /** The issues of a run that ask the person, one a person works only while a task does too. */
-    private static List<ProjectWorkNeed> needs(final @Nullable Board board, final Run run) {
+    /** The one stock of each running plan, with the keys its runs still want together. */
+    private static List<PlanStock> planStocks(
+            final Map<String, Integer> planned, final KeyStocks stocks, final String project) {
+        final List<PlanStock> answer = new ArrayList<>();
+        planned.forEach(
+                (plan, wanted) ->
+                        answer.add(
+                                new PlanStock(
+                                        plan,
+                                        wanted,
+                                        left(stocks, project, StockPurposes.plan(plan)))));
+        return answer;
+    }
+
+    /** Whether the run belongs to a plan that ended, of which nothing starts any more. */
+    private static boolean over(final Run run, final Set<String> endedPlans) {
+        final @Nullable String plan = run.plan();
+        return plan != null && endedPlans.contains(plan);
+    }
+
+    /**
+     * The issues of a run that ask the person, one a person works only while a task does too, and
+     * none for a key once its plan ended, since nothing of it starts.
+     */
+    private static List<ProjectWorkNeed> needs(
+            final @Nullable Board board, final Run run, final boolean over) {
         return run.issues().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .filter(
                         entry ->
                                 entry.getValue().needsYou()
                                         && !entry.getValue().reason().equals("NONE")
+                                        && !(over
+                                                && entry.getValue()
+                                                        .reason()
+                                                        .equals(WorkRun.NO_CERTIFIED_KEY))
                                         && (!manual(board, entry.getKey())
                                                 || WorkAnswers.started(run, entry.getKey())))
                 .map(

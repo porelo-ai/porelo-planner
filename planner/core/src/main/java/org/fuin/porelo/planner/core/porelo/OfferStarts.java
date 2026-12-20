@@ -45,16 +45,19 @@ public final class OfferStarts {
      *
      * @param offered the offer
      * @param rerun the task an author's rework runs again, or null for a new task
-     * @param run the planner's id of the run the offer belongs to, whose stock it draws a key from
+     * @param run the planner's id of the run the offer belongs to
      * @param pressed whether the person pressed the start of this one offer (With you, a
      *     discussion), which draws from a stock of its own
+     * @param barred why the planner starts no task of the offer, or null where nothing bars it
+     * @param plan the plan whose stock the offer draws a key from, or null for the stock of its run
      */
     public record Candidate(
             Offered offered,
             @Nullable String rerun,
             String run,
             boolean pressed,
-            @Nullable String barred) {
+            @Nullable String barred,
+            @Nullable String plan) {
 
         /** A candidate nothing bars. */
         public Candidate(
@@ -62,7 +65,7 @@ public final class OfferStarts {
                 final @Nullable String rerun,
                 final String run,
                 final boolean pressed) {
-            this(offered, rerun, run, pressed, null);
+            this(offered, rerun, run, pressed, null, null);
         }
     }
 
@@ -92,13 +95,17 @@ public final class OfferStarts {
      * @param candidates the offers of runs that go on, OFFERED and not refused
      * @param ended the ids of the runs that are stopped, which no offer can start again
      * @param skipped why an offer was left out that cannot be started, one line each
-     * @param voided the ids of the offers that went void, which no start can reach
+     * @param voided the ids of the offers no start can reach: those that went void, and those of an
+     *     ended plan no start was sent for
+     * @param left the ids of the offers among them whose issues were taken before their plan ended
+     *     and are not owed back yet
      */
     public record Waiting(
             List<Candidate> candidates,
             List<String> ended,
             List<String> skipped,
-            List<String> voided) {}
+            List<String> voided,
+            List<String> left) {}
 
     /**
      * Reads which offers wait to be started and which runs are over. An offer a run made by itself
@@ -107,16 +114,19 @@ public final class OfferStarts {
      * @param snapshot the work record
      * @param board the board as it stands
      * @param work the project's work rules
+     * @param endedPlans the ids of the plans known to have ended, of which nothing starts any more
      * @return the offers to start, the runs that are over and the offers that went void
      */
     public static Waiting waiting(
             final org.fuin.porelo.planner.core.work.Snapshot snapshot,
             final Board board,
-            final Work work) {
+            final Work work,
+            final Set<String> endedPlans) {
         final List<Candidate> candidates = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         final List<String> skipped = new ArrayList<>();
         final List<String> voided = new ArrayList<>();
+        final List<String> left = new ArrayList<>();
         final Set<String> agents = agentsOffered(board, work);
         for (final org.fuin.porelo.planner.core.work.Run run : snapshot.runs().values()) {
             if (run.stopped()) {
@@ -134,8 +144,18 @@ public final class OfferStarts {
                 ended.add(run.id());
                 continue;
             }
+            final boolean over = run.plan() != null && endedPlans.contains(run.plan());
             for (final org.fuin.porelo.planner.core.work.Offer offer : run.offers()) {
                 if (StartRule.waits(run, offer, board, work)) {
+                    // A Start sent before the plan ended may have made its task, so it is settled.
+                    final org.fuin.porelo.planner.core.work.@Nullable Claim taken = offer.claim();
+                    if (over && (taken == null || !taken.startSent())) {
+                        voided.add(offer.id());
+                        if (taken != null && !taken.owedBack()) {
+                            left.add(offer.id());
+                        }
+                        continue;
+                    }
                     final Offered offered = new Offered(offer.id(), offer.arguments());
                     final String agent = offer.arguments().agent();
                     try {
@@ -147,14 +167,15 @@ public final class OfferStarts {
                                         false,
                                         agents.contains(agent)
                                                 ? null
-                                                : "No work rule offers the agent " + agent + "."));
+                                                : "No work rule offers the agent " + agent + ".",
+                                        run.plan()));
                     } catch (final IllegalStateException unplaced) {
                         skipped.add("offer " + offer.id() + ": " + unplaced.getMessage());
                     }
                 }
             }
         }
-        return new Waiting(candidates, ended, skipped, voided);
+        return new Waiting(candidates, ended, skipped, voided, left);
     }
 
     /**
@@ -370,8 +391,22 @@ public final class OfferStarts {
     }
 
     /**
-     * Tells that runs are over, so each plan's stock of keys ends, once in each life of the
-     * planner, and again where Porelo did not answer, and what was kept of their offers is dropped.
+     * Tells that plans ended, so the stock all runs of each drew from ends, once in each life of
+     * the planner, and again where Porelo did not answer. The end of one of its runs ends nothing
+     * of it.
+     *
+     * @param project the project's name
+     * @param plans the ids of the plans that ended
+     */
+    public void plansEnded(final String project, final java.util.Collection<String> plans) {
+        for (final String plan : plans) {
+            stockEnds.ended(project, StockPurposes.plan(plan));
+        }
+    }
+
+    /**
+     * Tells that runs are over, so the own stock of each ends, once in each life of the planner,
+     * and again where Porelo did not answer, and what was kept of their offers is dropped.
      *
      * @param project the project's name
      * @param runs the planner's ids of the runs that ended
@@ -506,6 +541,24 @@ public final class OfferStarts {
             final String project,
             final List<Candidate> candidates,
             final Predicate<Candidate> wanted) {
+        return pass(project, candidates, wanted, plan -> false);
+    }
+
+    /**
+     * One pass as {@link #pass(String, List, Predicate)}, in which nothing of an ended plan is sent
+     * to Start any more.
+     *
+     * @param project the project's name
+     * @param candidates its offers not started, in the order the runs hold them
+     * @param wanted whether an offer still waits when its turn comes, read afresh by the caller
+     * @param ended whether the plan of that id ended by now, read afresh before each Start
+     * @return whether to come back
+     */
+    public Next pass(
+            final String project,
+            final List<Candidate> candidates,
+            final Predicate<Candidate> wanted,
+            final Predicate<String> ended) {
         monitor.lock();
         try {
             Next next = Next.DONE;
@@ -561,7 +614,7 @@ public final class OfferStarts {
                                         ? plan.startsNothing(candidate.offered().task().agent())
                                         : vault);
                 try {
-                    if (!handle(project, candidate, held, plan != null, on, wanted)) {
+                    if (!handle(project, candidate, held, plan != null, on, wanted, ended)) {
                         next = Next.AGAIN;
                     }
                 } catch (final RuntimeException failed) {
@@ -625,7 +678,8 @@ public final class OfferStarts {
             final boolean held,
             final boolean grouped,
             final StartResult.WaitsOn on,
-            final Predicate<Candidate> wanted) {
+            final Predicate<Candidate> wanted,
+            final Predicate<String> ended) {
         final List<String> key = List.of(project, key(candidate));
         runOf.put(key, candidate.run());
         final Not not = notOurs(candidate);
@@ -678,7 +732,8 @@ public final class OfferStarts {
         // Right before Start: the take writes to the store, so the pass lets the monitor go.
         final OfferTakes.Take take = outside(() -> takes.take(project, key(candidate)));
         return switch (take) {
-            case OfferTakes.Take.Free free -> startOne(project, candidate, false);
+            case OfferTakes.Take.Free free ->
+                    over(candidate, ended) ? false : startOne(project, candidate, false);
             case OfferTakes.Take.Lost lost -> lost(project, candidate, lost.why());
             case OfferTakes.Take.Later later -> false;
             case OfferTakes.Take.Taken taken -> {
@@ -688,6 +743,10 @@ public final class OfferStarts {
                 }
                 if (taken.sent() && !sentHere.contains(key)) {
                     yield restarted(project, candidate);
+                }
+                if (over(candidate, ended)) {
+                    // Not sent, its take is owed back at the next pass; sent, only its task counts.
+                    yield taken.sent() && unanswered(project, candidate);
                 }
                 if (!taken.sent() && !outside(() -> takes.sent(project, key(candidate)))) {
                     yield false;
@@ -732,6 +791,29 @@ public final class OfferStarts {
         return true;
     }
 
+    /** Whether the candidate's plan ended by now, so nothing of it is sent to Start any more. */
+    private static boolean over(final Candidate candidate, final Predicate<String> ended) {
+        final @Nullable String plan = candidate.plan();
+        return plan != null && ended.test(plan);
+    }
+
+    /**
+     * An offer whose Start was sent and not answered before its plan ended. Porelo may still be
+     * making its task, so it is looked for over one polling period before the person is asked.
+     */
+    private boolean unanswered(final String project, final Candidate candidate) {
+        final List<String> key = List.of(project, key(candidate));
+        final Instant since = takenWaits.computeIfAbsent(key, k -> keyAsk.clock().instant());
+        if (keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))
+                && !(lookup.byCallerKey(project, key(candidate))
+                        instanceof TaskLookup.Found.Task)) {
+            results.put(key, new StartResult.Starting());
+            return false;
+        }
+        takenWaits.remove(key);
+        return restarted(project, candidate);
+    }
+
     /**
      * An offer whose Start was sent before the planner stopped: found by its key, it goes on; not
      * found, the person is asked and nothing is started; unreadable, it waits.
@@ -756,8 +838,12 @@ public final class OfferStarts {
                                 new StartRefusal(
                                         START_UNKNOWN,
                                         Map.of(),
-                                        "The planner sent this Start before it stopped, and Porelo"
-                                                + " knows no task by its key."));
+                                        sentHere.contains(key)
+                                                ? "The planner sent this Start before its plan"
+                                                        + " ended, and Porelo knows no task by its"
+                                                        + " key."
+                                                : "The planner sent this Start before it stopped,"
+                                                        + " and Porelo knows no task by its key."));
                 if (candidate.pressed()) {
                     stockEnds.ended(project, StockPurposes.press(key(candidate)));
                 }
@@ -800,9 +886,11 @@ public final class OfferStarts {
 
     /** The purpose of the stock a start of the candidate draws its key from. */
     private static String purpose(final Candidate candidate) {
-        return candidate.pressed()
-                ? StockPurposes.press(key(candidate))
-                : StockPurposes.plan(candidate.run());
+        if (candidate.pressed()) {
+            return StockPurposes.press(key(candidate));
+        }
+        final @Nullable String plan = candidate.plan();
+        return StockPurposes.plan(plan == null ? candidate.run() : plan);
     }
 
     /**

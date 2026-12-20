@@ -9,6 +9,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.OfferStarts.Candidate;
@@ -909,7 +910,12 @@ class OfferStartsTest {
                 "p",
                 List.of(
                         new Candidate(
-                                old.offered(), null, "r1", false, "No work rule offers claude.")));
+                                old.offered(),
+                                null,
+                                "r1",
+                                false,
+                                "No work rule offers claude.",
+                                null)));
 
         assertThat(starts.script().calls()).as("not started").isEmpty();
         assertThat(refused)
@@ -975,7 +981,8 @@ class OfferStartsTest {
                                         snapshot,
                                         board,
                                         new org.fuin.porelo.planner.core.Work(
-                                                java.util.Map.of(), List.of()))
+                                                java.util.Map.of(), List.of()),
+                                        Set.of())
                                 .ended())
                 .as("the stopped run alone, whose offers can never start again")
                 .containsExactly("a");

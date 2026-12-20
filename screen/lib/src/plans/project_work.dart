@@ -119,7 +119,14 @@ class PlanHeldReason {
 /// A project's running work as one read of the planner answered it (`getProjectWork`).
 @immutable
 class ProjectWorkRead {
-  const ProjectWorkRead._(this.tasks, this.needsYou, this.keys, [this.planHeld = const [], this.placedAt]);
+  const ProjectWorkRead._(
+    this.tasks,
+    this.needsYou,
+    this.keys,
+    this.planStocks, [
+    this.planHeld = const [],
+    this.placedAt,
+  ]);
 
   /// Reads [answer]; an answer without its lists, or a task or item missing a field it must have, is no answer.
   factory ProjectWorkRead.from(Map<String, dynamic> answer) {
@@ -170,6 +177,7 @@ class ProjectWorkRead {
       List.unmodifiable(tasks),
       List.unmodifiable(needsYou),
       planRunKeysOf(answer),
+      planStocksOf(answer),
       List.unmodifiable(_planHeld(answer['planHeld'])),
       switch (answer['placedAt']) {
         null => null,
@@ -230,6 +238,9 @@ class ProjectWorkRead {
   /// The keys each run wants and has left.
   final List<PlanRunKeys> keys;
 
+  /// The keys the one stock of each running plan wants and has left, each named by its plan's id.
+  final List<PlanRunKeys> planStocks;
+
   /// The task started by [callerKey]; null for an empty key or one no task of this read carries, so a task of the
   /// same name on another machine is never taken for it.
   ProjectWorkTask? taskOf(String callerKey) =>
@@ -253,10 +264,13 @@ final class ProjectWorkUnknown extends ProjectWorkState {
 /// The work as the planner's last read answered it.
 final class ProjectWorkKnown extends ProjectWorkState {
   /// Takes the read.
-  const ProjectWorkKnown(this.read);
+  const ProjectWorkKnown(this.read, {this.begun = 0});
 
   /// The last read.
   final ProjectWorkRead read;
+
+  /// The turn the read began at, as [nextWorkTurn] counts them.
+  final int begun;
 }
 
 /// The work part of [board] in one text: its work rules and each story's run, by the story's id in id order, so a
@@ -363,9 +377,10 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
 
   Future<void> _read(PlannerSource reader) async {
     final read = ++_reads;
+    final begun = nextWorkTurn();
     ProjectWorkState now;
     try {
-      now = ProjectWorkKnown(await reader.readProjectWork(project));
+      now = ProjectWorkKnown(await reader.readProjectWork(project), begun: begun);
     } on PlanningRefusal catch (refusal) {
       now = ProjectWorkUnknown(refusal.description.isEmpty ? refusal.name : refusal.description);
     } on FormatException catch (error) {

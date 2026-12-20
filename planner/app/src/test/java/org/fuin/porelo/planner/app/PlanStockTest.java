@@ -1,0 +1,660 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.PlanReleases;
+import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.ReadingCycle;
+import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.OfferTakes;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/**
+ * The one stock of certified keys of a released plan: the tasks of all its stories and issues of no
+ * story draw from it, over a Porelo that starts a task only for a key of the stock named.
+ */
+@org.junit.jupiter.api.Timeout(60)
+class PlanStockTest {
+
+    private static final String PROJECT = "project";
+
+    /** An issue of no story, named as a tracker names it. */
+    private static final String ALONE = "delta#4";
+
+    private static final List<String> WORKING = List.of("Building", "Reading", "Reworking");
+
+    private final Porelo porelo = new Porelo();
+    private final WorkRecord records = new WorkRecord(Map.of(), true);
+    private final Store store = new Store();
+    private final FakeTaskLookup lookup = new FakeTaskLookup();
+    private Projects projects;
+    private ChangesRegistry changes;
+    private WorkService service;
+    private OfferStarter starter;
+
+    @BeforeEach
+    void serve() {
+        projects = TestProjects.of(Openers.ruled(() -> store, () -> RULES), records);
+        projects.put(PROJECT, "https://example.org/store.git", null);
+        changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor());
+        service =
+                new WorkService(
+                        projects,
+                        changes,
+                        ReportReading.idle(),
+                        new TaskHelds(),
+                        RunStops.unavailable(),
+                        porelo);
+        starter = starts();
+    }
+
+    private OfferStarter starts() {
+        return new OfferStarter(
+                projects,
+                service,
+                porelo,
+                lookup,
+                service.stockEnds(),
+                StartsHolds.Held.None::new,
+                Duration.ofHours(1),
+                Duration.ofMillis(300),
+                // Each pass of these tests is the test's own.
+                Duration.ofHours(1));
+    }
+
+    @AfterEach
+    void close() {
+        starter.close();
+        changes.close();
+        projects.forgetAll();
+    }
+
+    // Harm: a released plan waits for a release of each of its stories, so it never runs by itself.
+    @Test
+    void everyStoryAndIssueOfAReleasedPlanStartsFromThePlansOneStock() {
+        final String plan = released("AA1", "BB2", "CC3", ALONE);
+        starter.pass(PROJECT);
+        assertThat(porelo.started).as("nothing starts without a key").isEmpty();
+        final ProjectWorkReply before = service.getProjectWork(PROJECT);
+        assertThat(before.planStocks())
+                .as("the keys are counted once, for the plan")
+                .singleElement()
+                .satisfies(
+                        stock -> {
+                            assertThat(stock.plan()).isEqualTo(plan);
+                            assertThat(stock.keysWanted()).isEqualTo(4);
+                            assertThat(stock.keysLeft()).isZero();
+                        });
+        assertThat(before.runs())
+                .as("each run names the plan and no keys of its own")
+                .hasSize(4)
+                .allSatisfy(
+                        run -> {
+                            assertThat(run.plan()).isEqualTo(plan);
+                            assertThat(run.keysLeft()).isNull();
+                        });
+
+        porelo.keys.put("planner/" + plan, 4);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started)
+                .as("the three stories and the issue of no story, one key each")
+                .containsExactlyInAnyOrder("alpha", "beta", "gamma", "delta");
+        assertThat(porelo.keys).as("all four drawn").containsEntry("planner/" + plan, 0);
+    }
+
+    // Harm: a plan released for the night stands still after its first tasks, since nobody is there
+    // to certify keys for the readings and the rework.
+    @Test
+    void aReadingAReworkAndASecondReadingDrawFromTheKeysCertifiedAtTheRelease() {
+        final String plan = released("AA1", "BB2");
+        // What the release proposes: two first tasks, and for each issue one and twice its two
+        // rounds.
+        porelo.keys.put("planner/" + plan, 12);
+        starter.pass(PROJECT);
+        ends("Built.", true);
+        starter.pass(PROJECT);
+        ends("Findings:\n1. blocking | - | - | Preserve data", false);
+
+        projects.work(PROJECT)
+                .choose(
+                        "ST1",
+                        "AA1",
+                        1,
+                        ReadingCycle.Choice.REWORK,
+                        "",
+                        Basis.of(store.board()),
+                        null);
+        starter.pass(PROJECT);
+        ends("Built.", true);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started)
+                .as("the two builds, then the first's reading, rework and second reading")
+                .containsExactlyInAnyOrder("alpha", "beta", "alpha", "alpha", "alpha");
+        assertThat(porelo.keys).as("one key each").containsEntry("planner/" + plan, 7);
+        assertThat(service.getProjectWork(PROJECT).needsYou()).as("nobody is asked").isEmpty();
+    }
+
+    // Harm: one story that is stopped takes the keys of every other story of its plan.
+    @Test
+    void aStoppedStoryLeavesThePlansStockToTheOthersAndThePlansEndEndsItOnce() {
+        final String plan = released("AA1", "BB2");
+        service.stopStoryWork(
+                PROJECT,
+                "ST1",
+                new org.fuin.porelo.planner.core.ShownRun(null, null, null),
+                given -> java.util.Set.of());
+        starter.pass(PROJECT);
+        assertThat(porelo.ended).as("the plan goes on").doesNotContain("planner/" + plan);
+
+        porelo.keys.put("planner/" + plan, 2);
+        starter.pass(PROJECT);
+        assertThat(porelo.started).as("the other story").containsExactly("beta");
+
+        end(plan);
+        starter.pass(PROJECT);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.ended)
+                .as("the plan's stock ends with the plan, once")
+                .containsOnlyOnce("planner/" + plan);
+    }
+
+    // Harm: a plan starts tasks with the keys the person released for another plan.
+    @Test
+    void twoPlansAtOnceDrawEachFromItsOwnStock() {
+        final String one = released("AA1");
+        final String two = released("BB2");
+        porelo.keys.put("planner/" + one, 5);
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the plan with keys alone").containsExactly("alpha");
+        assertThat(porelo.keys).containsEntry("planner/" + one, 4);
+        assertThat(service.getProjectWork(PROJECT).planStocks())
+                .as("each plan's own numbers")
+                .anySatisfy(
+                        stock -> {
+                            assertThat(stock.plan()).isEqualTo(two);
+                            assertThat(stock.keysWanted()).isEqualTo(1);
+                            assertThat(stock.keysLeft()).isZero();
+                        });
+    }
+
+    // Harm: a start from the board spends the keys of a plan, or waits for a plan's release.
+    @Test
+    void aStartFromTheBoardKeepsItsOwnStockBesideARunningPlan() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 5);
+        order("ST2");
+        final String run = projects.work(PROJECT).work("ST2").id();
+        porelo.keys.put("planner/" + run, 1);
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactlyInAnyOrder("alpha", "beta");
+        assertThat(porelo.keys)
+                .containsEntry("planner/" + plan, 4)
+                .containsEntry("planner/" + run, 0);
+    }
+
+    // Harm: a planner stopped between the release and its orders starts the plan's stories from
+    // stocks nobody filled.
+    @Test
+    void storiesOrderedAfterAStopDrawFromThePlansStockToo() {
+        final PlanReleases releases = projects.work(PROJECT).releases();
+        final PlanReleases.Draft draft = releases.create(scope("AA1", "BB2"), PROJECT);
+        final String plan = draft.plan().id();
+        final Map<String, String> marks = new HashMap<>();
+        List.of("AA1", "BB2").forEach(issue -> marks.put(issue, projects.host() + "/" + plan));
+        store.save(store.board().revision(), Writes.plans(marks));
+        // The release's own write stands, and the planner stopped before any order.
+        plans(plan).release(draft.plan().revision(), store.board(), PROJECT);
+        porelo.keys.put("planner/" + plan, 2);
+
+        assertThat(releases.resume(PROJECT)).as("each story left is ordered").hasSize(2);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactlyInAnyOrder("alpha", "beta");
+        assertThat(porelo.keys).containsEntry("planner/" + plan, 0);
+    }
+
+    // Harm: a plan the person ended goes on starting tasks, or asks for keys that start nothing.
+    @Test
+    void nothingOfAnEndedPlanStartsOrAsksForAKey() {
+        final String plan = released("AA1");
+        starter.pass(PROJECT);
+        end(plan);
+        final String run = projects.work(PROJECT).work("ST1").id();
+        porelo.keys.put("planner/" + plan, 5);
+        porelo.keys.put("planner/" + run, 5);
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("no task of the ended plan").isEmpty();
+        final ProjectWorkReply answer = service.getProjectWork(PROJECT);
+        assertThat(answer.planStocks()).as("no running plan").isNull();
+        assertThat(answer.needsYou()).as("nobody is asked").isEmpty();
+        assertThat(answer.runs())
+                .allSatisfy(
+                        each -> {
+                            assertThat(each.plan()).isNull();
+                            assertThat(each.keysWanted()).isZero();
+                            assertThat(each.keysLeft()).isNull();
+                        });
+    }
+
+    // Harm: an issue taken for a start that its plan's end kept from being sent stands in its
+    // working state for good, with nobody at work.
+    @Test
+    void anIssueTakenRightBeforeItsPlanEndedGoesBack() {
+        final String plan = released("AA1");
+        final WorkRun work = projects.work(PROJECT);
+        final String offer = work.work("ST1").offers().getFirst().id();
+        assertThat(work.take(offer)).isInstanceOf(OfferTakes.Take.Taken.class);
+        assertThat(store.board().issue("AA1").orElseThrow().state()).isEqualTo("Building");
+        end(plan);
+
+        starter.pass(PROJECT);
+        work.giveBack();
+
+        assertThat(porelo.started).isEmpty();
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("free for a start from the board")
+                .isEqualTo("Backlog");
+    }
+
+    // Harm: a task Porelo made just before the plan's end works on unseen, its work never taken.
+    @Test
+    void aStartSentRightBeforeItsPlanEndedIsStillFollowedToItsTask() {
+        final String plan = released("AA1");
+        final WorkRun work = projects.work(PROJECT);
+        final String offer = work.work("ST1").offers().getFirst().id();
+        work.take(offer);
+        work.startSent(offer);
+        lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
+        end(plan);
+
+        starter.pass(PROJECT);
+
+        assertThat(lookup.script().calls()).as("Porelo is asked for the task").isNotEmpty();
+        assertThat(porelo.started).as("and no second one is started").isEmpty();
+        assertThat(work.work("ST1").offers().getFirst().claim().owedBack())
+                .as("the issue stays with its task")
+                .isFalse();
+    }
+
+    // Harm: a plan's keys stay valid after it ended, since a new order took over its last run.
+    @Test
+    void theStockOfAnEndedPlanWhoseLastRunWasReplacedIsEndedToo() {
+        final String plan = released("AA1");
+        starter.pass(PROJECT);
+        end(plan);
+        order("ST1");
+        assertThat(projects.work(PROJECT).work("ST1").plan()).as("in no plan now").isNull();
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.ended).contains("planner/" + plan);
+    }
+
+    // Harm: a plan that ends while one start is under way goes on starting the tasks behind it.
+    @Test
+    void aPlanThatEndsDuringAPassStartsNothingMore() {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 2);
+        porelo.atStart = () -> end(plan);
+
+        starter.pass(PROJECT);
+        porelo.atStart = () -> {};
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the start under way alone").hasSize(1);
+    }
+
+    // Harm: a start without an answer makes a new task of a plan the person ended meanwhile.
+    @Test
+    void aStartWithoutAnAnswerIsNotSentAgainOnceItsPlanEnded() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.silent = true;
+        starter.pass(PROJECT);
+        end(plan);
+        porelo.silent = false;
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("no task of the ended plan").isEmpty();
+    }
+
+    // Harm: a planner that stops right after a plan's end leaves the plan's keys valid for good.
+    @Test
+    void theStockOfAReplacedPlanIsEndedAfterARestartToo() {
+        final String plan = released("AA1");
+        end(plan);
+        order("ST1");
+
+        try (OfferStarter again = starts()) {
+            again.pass(PROJECT);
+        }
+
+        assertThat(porelo.ended).contains("planner/" + plan);
+    }
+
+    // Harm: the reading an ended plan never starts keeps the person from starting it on the board.
+    @Test
+    void aStartFromTheBoardTakesOverTheReadingAnEndedPlanLeft() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        starter.pass(PROJECT);
+        ends("Built.", true);
+        end(plan);
+        starter.pass(PROJECT);
+        // As any reading nobody started, the issue is moved back to where a reading starts from.
+        store.save(store.board().revision(), new Writes(Map.of("AA1", "Building"), Map.of()));
+
+        order("ST1", "Reading");
+
+        assertThat(projects.work(PROJECT).work("ST1").plan()).as("in no plan now").isNull();
+    }
+
+    // Harm: an ended plan that waited for a key keeps its story from every start, unseen.
+    @Test
+    void aStartFromTheBoardTakesOverAStoryWhoseEndedPlanWaitedForAKey() {
+        final String plan = released("AA1");
+        final WorkRun work = projects.work(PROJECT);
+        work.keyMissing("ST1", work.work("ST1").offers().getFirst().id());
+        assertThat(service.getProjectWork(PROJECT).needsYou()).as("a key is asked").isNotEmpty();
+        end(plan);
+
+        order("ST1");
+
+        assertThat(work.work("ST1").plan()).as("in no plan now").isNull();
+    }
+
+    /** Drafts the issues and releases the draft; answers the running plan's id. */
+    private String released(final String... issues) {
+        final PlanReleases releases = projects.work(PROJECT).releases();
+        final PlanReleases.Draft draft = releases.create(scope(issues), PROJECT);
+        assertThat(draft.checks()).as("the draft may be released").isEmpty();
+        final String id = draft.plan().id();
+        final PlanReleases.Released released =
+                releases.release(plans(id), draft.plan().revision(), PROJECT);
+        assertThat(released.orders())
+                .as("every order was taken")
+                .hasSize(issues.length)
+                .allSatisfy(order -> assertThat(order.refused()).isNull());
+        return id;
+    }
+
+    /** Reports the start and the end of ST1's task, its work landed where it built something. */
+    private void ends(final String answer, final boolean landed) {
+        final Offer at =
+                java.util.Objects.requireNonNull(projects.work(PROJECT).work("ST1"))
+                        .offers()
+                        .stream()
+                        .filter(offer -> offer.status().equals("OFFERED"))
+                        .findFirst()
+                        .orElseThrow();
+        final String task = "task-" + at.id();
+        service.taskEvent(
+                PROJECT, task, new Report(at.id(), Event.STARTED, "box-1", "workstation", null));
+        final NextStep.Landing built =
+                new NextStep.Landing(
+                        "work/built",
+                        "refs/landed/task/work/built",
+                        "origin/landed/task/work/built",
+                        "0123456789abcdef0123456789abcdef01234567");
+        service.taskEvent(
+                PROJECT,
+                task,
+                new Report(
+                        at.id(),
+                        Event.ENDED,
+                        "box-1",
+                        "workstation",
+                        new Ended(
+                                java.time.Instant.EPOCH.toString(),
+                                true,
+                                "",
+                                answer,
+                                0,
+                                landed ? List.of(built) : List.of(),
+                                null)));
+    }
+
+    private void end(final String plan) {
+        final Plan now = java.util.Objects.requireNonNull(plans(plan).plan());
+        plans(plan).end(now.revision(), PROJECT);
+    }
+
+    private Plans plans(final String id) {
+        return java.util.Objects.requireNonNull(projects.work(PROJECT).plans(id));
+    }
+
+    private Scope scope(final String... issues) {
+        final List<Scope.Entry> entries = new ArrayList<>();
+        for (final String issue : issues) {
+            entries.add(
+                    new Scope.Entry(
+                            issue,
+                            store.board().stories().stream()
+                                    .filter(story -> story.issues().contains(issue))
+                                    .map(Story::id)
+                                    .findFirst()
+                                    .orElse(null)));
+        }
+        return new Scope(entries);
+    }
+
+    /** Orders a story's work from the board, in no plan, in place of the run it has. */
+    private void order(final String story) {
+        order(story, "Building");
+    }
+
+    private void order(final String story, final String to) {
+        final org.fuin.porelo.planner.core.work.@Nullable Run before =
+                projects.work(PROJECT).work(story);
+        service.orderStoryWork(
+                PROJECT,
+                story,
+                () ->
+                        new WorkService.StartBody(
+                                new PlanRequests.Request(
+                                        PROJECT,
+                                        story,
+                                        to,
+                                        "UNATTENDED",
+                                        Basis.of(store.board()),
+                                        null,
+                                        null,
+                                        1,
+                                        null,
+                                        null,
+                                        before == null ? null : before.id(),
+                                        null,
+                                        null),
+                                null),
+                WorkService.FindingsWrite.NONE);
+    }
+
+    /** Starts a task only for a key left in the stock the start names, and remembers both. */
+    private static final class Porelo implements PoreloStarts, KeyStocks {
+        final Map<String, Integer> keys = new HashMap<>();
+        final List<String> started = new ArrayList<>();
+        final List<String> ended = new ArrayList<>();
+        Runnable atStart = () -> {};
+        boolean silent;
+
+        @Override
+        public synchronized Outcome start(final PoreloStarts.Offer offer) {
+            if (silent) {
+                return new Outcome.NoAnswer();
+            }
+            atStart.run();
+            final String purpose = java.util.Objects.requireNonNull(offer.certifiedAhead());
+            final int left = keys.getOrDefault(purpose, 0);
+            if (left == 0) {
+                return new Outcome.Refused(new Refusal.NoCertifiedKey(PROJECT, purpose));
+            }
+            keys.put(purpose, left - 1);
+            started.add(offer.offered().task().repository());
+            return new Outcome.Started("task-" + started.size());
+        }
+
+        @Override
+        public synchronized StockLeft left(final String project, final String purpose) {
+            return new StockLeft.Count(keys.getOrDefault(purpose, 0));
+        }
+
+        @Override
+        public synchronized EndStock end(final String project, final String purpose) {
+            keys.remove(purpose);
+            ended.add(purpose);
+            return new EndStock.Done();
+        }
+    }
+
+    private static WorkRule rule(
+            final List<String> from, final @Nullable String then, final @Nullable String blocked) {
+        return new WorkRule(
+                from,
+                "Review",
+                then,
+                blocked,
+                WorkRule.Per.REPOSITORY,
+                List.of("UNATTENDED"),
+                "Work on {story}: {issues}; {tasks}",
+                Map.of("codex", "model-a"),
+                Roles.forRule(blocked, null));
+    }
+
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "Building",
+                            rule(List.of("Backlog"), "Reading", null),
+                            "Reading",
+                            rule(List.of("Building", "Reworking"), null, "Reworking"),
+                            "Reworking",
+                            rule(List.of("Reading"), "Reading", null)),
+                    List.of());
+
+    /**
+     * Three stories of one issue each and an issue of no story, each in a repository of its own.
+     */
+    private static final class Store implements PlanningStore {
+        private Board board =
+                new Board(
+                        new Revision("board@1"),
+                        new Workflow(
+                                        List.of(
+                                                "Backlog",
+                                                "Building",
+                                                "Reading",
+                                                "Reworking",
+                                                "Review",
+                                                "Done"),
+                                        List.of(),
+                                        List.of("Done"),
+                                        WORKING)
+                                .marked(WORKING, "Review"),
+                        List.of(story("ST1", "AA1"), story("ST2", "BB2"), story("ST3", "CC3")),
+                        List.of(
+                                issue("AA1", "alpha"),
+                                issue("BB2", "beta"),
+                                issue("CC3", "gamma"),
+                                issue(ALONE, "delta")),
+                        ProjectRepository.named(
+                                List.of("project", "alpha", "beta", "gamma", "delta")));
+
+        private static Story story(final String id, final String issue) {
+            return new Story(id, "Story " + id, "Backlog", "High", null, List.of(issue), "", null);
+        }
+
+        private static Issue issue(final String id, final String repository) {
+            return new Issue(
+                    id,
+                    repository,
+                    "Issue " + id,
+                    "Backlog",
+                    null,
+                    List.of(),
+                    null,
+                    null,
+                    "",
+                    Worker.AGENT,
+                    Risk.ORDINARY,
+                    30.0,
+                    null);
+        }
+
+        @Override
+        public boolean keepsPlanMarks() {
+            return true;
+        }
+
+        @Override
+        public synchronized Board board() {
+            return board;
+        }
+
+        @Override
+        public Optional<Revision> held() {
+            return Optional.of(board().revision());
+        }
+
+        @Override
+        public Board refresh() {
+            return board();
+        }
+
+        @Override
+        public synchronized Board save(final @Nullable Revision revision, final Writes writes) {
+            board = PlanDraftHttpTest.written(board, writes);
+            return board;
+        }
+    }
+}

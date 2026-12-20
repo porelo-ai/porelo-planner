@@ -11,6 +11,7 @@ import '../story_work.dart';
 import '../story_work_order.dart';
 import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
+import 'plan_keys_fields.dart';
 import 'run_widgets.dart';
 import '../../shared/task_role.dart';
 
@@ -134,8 +135,8 @@ class _StoryWorkSteps {
     // Only a window that certifies keys asks for an end to hold them until.
     if (work.keys != null)
       BlockWizardStep(
-        title: 'Latest end',
-        words: 'When the work is to end; the keys certified for it hold until then.',
+        title: planKeysTitle,
+        words: planKeysWords,
         panel: (context) => _proposed(context, _until),
         check: () => work.untilProblem,
         summary: () => [
@@ -549,35 +550,16 @@ class _StoryWorkSteps {
     );
   }
 
-  Widget _until(BuildContext context, StoryWorkProposal proposal) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      TextFormField(
-        key: const Key('story-work-until'),
-        initialValue: work.untilText,
-        enabled: _enabled,
-        decoration: InputDecoration(
-          labelText: 'Latest end',
-          helperText: storyMinutesLeft(work.story) == null
-              ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
-              : 'Year-month-day hour:minute, local time. Proposed: now plus the minutes left.',
-          helperMaxLines: 3,
-        ),
-        onChanged: work.setUntil,
-      ),
-      TextFormField(
-        key: const Key('story-work-reserve'),
-        initialValue: work.reserveText,
-        keyboardType: TextInputType.number,
-        enabled: _enabled,
-        decoration: const InputDecoration(
-          labelText: 'Reserve of keys',
-          helperText: 'Unused keys kept beyond the offers, valid until the same end.',
-          helperMaxLines: 3,
-        ),
-        onChanged: work.setReserve,
-      ),
-    ],
+  Widget _until(BuildContext context, StoryWorkProposal proposal) => PlanKeysFields(
+    name: 'story-work',
+    until: work.untilText,
+    untilHelp: storyMinutesLeft(work.story) == null
+        ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
+        : 'Year-month-day hour:minute, local time. Proposed: now plus the minutes left.',
+    reserve: work.reserveText,
+    enabled: _enabled,
+    onUntil: work.setUntil,
+    onReserve: work.setReserve,
   );
 
   Widget _findings(BuildContext context) => TextFormField(

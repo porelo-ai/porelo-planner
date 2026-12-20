@@ -8,16 +8,21 @@
 /// leaves the board and the tracker as they are.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../shared/client.dart';
 import '../board/board_models.dart';
+import 'plan_keys.dart';
 import 'plan_draft.dart';
 import 'plan_gantt.dart';
 import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'plan_view.dart';
 import 'planner_source.dart';
+import 'ui/plan_keys_fields.dart';
+import 'ui/plan_keys_notice.dart';
 
 /// The draft [plan] of [project], read and changed through [source].
 class PlanDraftView extends StatefulWidget {
@@ -27,6 +32,7 @@ class PlanDraftView extends StatefulWidget {
     required this.project,
     required this.plan,
     this.board,
+    this.keys,
     this.now,
     this.openLink,
     this.onGone,
@@ -42,6 +48,9 @@ class PlanDraftView extends StatefulWidget {
 
   /// The board the picker offers issues of and the issues' titles, states and dependencies are read from.
   final BoardSnapshot? board;
+
+  /// Where the keys of the released plan are certified; null where the window certifies none.
+  final PlanKeys? keys;
 
   /// The time the picture's now line marks; the clock's when absent.
   final DateTime Function()? now;
@@ -248,13 +257,30 @@ class _PlanDraftViewState extends State<PlanDraftView> {
   Future<void> _release() async {
     final draft = _draft;
     if (draft == null || _busy) return;
+    final (source, project, keys) = (widget.source, widget.project, widget.keys);
+    final asked = keys == null
+        ? null
+        : await askPlanRelease(
+            context,
+            keys,
+            title: draft.title,
+            end: draft.plan.endBound,
+            issues: draft.issues.length,
+          );
+    // The view may show another draft by now; the one asked about is released only where it still stands.
+    if (!mounted || keys != null && asked == null || _draft?.id != draft.id || _busy) return;
     setState(() {
       _busy = true;
       _said = null;
       _refusedChecks = const [];
     });
     try {
-      final released = await widget.source.releasePlan(widget.project, draft.id, draft.revision);
+      final released = await source.releasePlan(project, draft.id, draft.revision);
+      if (asked case (:final until, :final reserve)) {
+        unawaited(
+          keys!.planReleased(source: source, project: project, plan: released.plan.id, until: until, reserve: reserve),
+        );
+      }
       if (mounted) setState(() => _released = released);
     } on PlanningRefusal catch (refusal) {
       if (!mounted) return;
@@ -558,6 +584,14 @@ class _PlanDraftViewState extends State<PlanDraftView> {
             style: order.refused == null ? null : muted?.copyWith(color: theme.colorScheme.error),
           ),
         ),
+      PlanStockNotice(
+        keys: widget.keys,
+        source: widget.source,
+        project: widget.project,
+        stock: released.plan.id,
+        proposed: () async => released.plan.endBound,
+        padding: const EdgeInsets.only(top: 12),
+      ),
       if (widget.onShowPlan case final show?)
         Padding(
           padding: const EdgeInsets.only(top: 12),

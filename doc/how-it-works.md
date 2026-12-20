@@ -231,7 +231,8 @@ What it answers:
   mock mode, which keeps no log.
 - **`GET /projects/{project}/work` reads a project's running work in one answer**: each run with a task at work or
   an issue asking the person, with its tasks, every open item asking the person with the board's reason, and the keys
-  the runs still want by purpose. A task that ended stays named while such an item names its issue; a task no run of
+  still wanted and left: once for each running plan in `planStocks`, whose runs name the plan and no keys left of their
+  own, and on the run itself for a run in no plan. A task that ended stays named while such an item names its issue; a task no run of
   this planner started is never named. It answers from the planner's own record and starts no read of a store.
 
 ## The plan
@@ -293,7 +294,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   of no story until it ends; the board then shows the issue in that story. Only a tracker reference can stand as such
   a story's id: an issue of no story of a local directory, whose id cannot, is held by the plan and refused at its
   order as IssueOfNoStory. The offers start as
-  every offer does, an attended one when the person presses it. When the planner stops between the release and an
+  every offer does, an attended one when the person presses it; all of them draw their keys from the plan's one stock,
+  `planner/<plan>`, which the window certifies at the release for every key the plan's runs want, and the person fills
+  by one press when the plan needs more. When the planner stops between the release and an
   order, its next opening of the project orders, once, each story of a released, running plan that neither a run of
   the plan nor a RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not
   written, so that opening orders it again.
@@ -307,7 +310,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   takes the built-in bounds.
 - **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends it
   (`POST /projects/{project}/plans/{plan}/end` with the revision seen); or when its end time passes. Running tasks run
-  on; a group not started stays not started and joins a later plan only by that plan's release.
+  on, and nothing more of the plan starts, neither a group not started nor a rework or a reading; such work joins a later
+  plan only by that plan's release, or is started from the board. The end also ends the plan's stock of keys; a story
+  that ends or is stopped before leaves the stock to the others.
 - **A released plan holds its issues in the tracker's text field `Plan`**, which reads `<host id>/<plan id>`: the
   host id is the planner's own opaque id, made once and kept in its state folder. Before the release's PLAN_STARTED,
   the draft's mark is written on each of its issues that lacks it, through the store's field write and checked

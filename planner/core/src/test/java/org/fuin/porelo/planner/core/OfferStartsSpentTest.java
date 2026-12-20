@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -22,7 +23,8 @@ class OfferStartsSpentTest {
                         OfferStarts.waiting(
                                         snapshot,
                                         NextStepTest.board("Backlog", "Review"),
-                                        NextStepTest.rules())
+                                        NextStepTest.rules(),
+                                        Set.of())
                                 .ended())
                 .as("its issue in review: nothing left to start")
                 .containsExactly("run-AA1.1");
@@ -30,7 +32,8 @@ class OfferStartsSpentTest {
                         OfferStarts.waiting(
                                         snapshot,
                                         NextStepTest.board("Backlog", "Backlog"),
-                                        NextStepTest.rules())
+                                        NextStepTest.rules(),
+                                        Set.of())
                                 .ended())
                 .as("its issue still in the backlog: its stock stays")
                 .isEmpty();

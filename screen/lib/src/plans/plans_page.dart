@@ -11,10 +11,13 @@ import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../shared/reading.dart';
 import 'plan_draft.dart';
+import 'plan_keys.dart';
 import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
 import 'plans_read.dart';
 import 'planner_source.dart';
+import 'ui/plan_keys_fields.dart';
+import 'ui/plan_keys_notice.dart';
 
 /// Which plans the page lists, by their state.
 enum PlansShown { all, running, drafts, ended }
@@ -59,6 +62,7 @@ class PlansPage extends StatelessWidget {
     this.machine,
     this.host,
     this.provider = '',
+    this.keys,
     this.projects = const [],
     this.sortKept,
     this.keepSort,
@@ -81,6 +85,9 @@ class PlansPage extends StatelessWidget {
 
   /// The machine as the window's connection names it; empty where none is known.
   final String provider;
+
+  /// Where the keys of a released plan are certified; null where the window certifies none.
+  final PlanKeys? keys;
 
   /// The projects a new plan may be made for.
   final List<String> projects;
@@ -599,11 +606,27 @@ class _PlansPageState extends State<_PlansView> {
       setState(() => _unfolded.add(plan.id));
       return;
     }
+    final keys = _page.keys;
+    final asked = keys == null
+        ? null
+        : await askPlanRelease(context, keys, title: plan.title, end: plan.end, issues: plan.issues);
+    if (!mounted || keys != null && asked == null) return;
     setState(() => _refused.remove(plan.id));
     String? said;
     await _act(plan.id, (source) async {
       try {
         final released = await source.releasePlan(plan.project, plan.id, plan.revision);
+        if (asked case (:final until, :final reserve)) {
+          unawaited(
+            keys!.planReleased(
+              source: source,
+              project: plan.project,
+              plan: released.plan.id,
+              until: until,
+              reserve: reserve,
+            ),
+          );
+        }
         // Each story or issue of no story the planner did not order is named, beside the plan that now runs.
         said = [
           'Released into the plan ${released.plan.name ?? released.plan.id}.',
@@ -738,6 +761,15 @@ class _PlanRow extends StatelessWidget {
             style: const TextStyle(fontSize: 13, height: 1.45, color: _Colors.muted),
           ),
           ?_progress(),
+          if (plan.isRunning)
+            PlanStockNotice(
+              keys: page._page.keys,
+              source: page._page.plans.sourceOf(),
+              project: plan.project,
+              stock: plan.id,
+              proposed: () async => plan.end,
+              padding: const EdgeInsets.only(top: 6),
+            ),
           if (narrow) ...[const SizedBox(height: 8), buttons],
         ],
       );

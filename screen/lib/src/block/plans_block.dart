@@ -254,10 +254,8 @@ class PlansBlock implements Block {
 
   void _workChanged(ProjectWork work) {
     if (_disposed) return;
-    if (work.value case ProjectWorkKnown(:final read)) {
-      for (final each in read.keys) {
-        _tools.keys.keysRead(work.source, work.project, each);
-      }
+    if (work.value case ProjectWorkKnown(:final read, :final begun)) {
+      _tools.keys.workRead(work.source, work.project, read, begun: begun);
     }
     _tasksChanged();
   }

@@ -97,6 +97,7 @@ class PlansPages extends StatelessWidget {
         plans: plans.plans,
         host: host,
         provider: plans.plansProvider,
+        keys: plans.keys,
         machine: machine == null || machine.isThisComputer ? null : machine.name,
         projects: _boards.projects,
         sortKept: sortKept,

@@ -193,7 +193,18 @@ public final class WorkRun implements RefusedEventResave {
         final Set<String> waiting = java.util.concurrent.ConcurrentHashMap.newKeySet();
         this.parts =
                 new RunParts(
-                        p -> new StartOrders(p, store, rules, record, clock, told),
+                        p ->
+                                new StartOrders(
+                                        p,
+                                        store,
+                                        rules,
+                                        record,
+                                        clock,
+                                        told,
+                                        plans ->
+                                                recording == null
+                                                        ? java.util.Set.of()
+                                                        : recording.ended(plans)),
                         p -> new ReportIntake(p, store, record, clock, waiting),
                         p -> new ReadingPlaces(p, store, rules, record, told),
                         p -> new RunSaves(p, store, rules, record, told, queue));
@@ -307,6 +318,27 @@ public final class WorkRun implements RefusedEventResave {
      */
     public List<Plans> allPlans() {
         return recording == null ? List.of() : recording.allPlans();
+    }
+
+    /**
+     * The plans the runs of a record name that are known to have ended. One that cannot be read is
+     * left out, so a plan that may still run keeps its stock.
+     *
+     * @param work the record
+     * @return their ids
+     */
+    public java.util.Set<String> endedPlans(final org.fuin.porelo.planner.core.work.Snapshot work) {
+        return endedPlans(PlanRecording.named(work));
+    }
+
+    /**
+     * Those of the plans named that are known to have ended; one that cannot be read is left out.
+     *
+     * @param plans the plans' ids
+     * @return the ids of those that ended
+     */
+    public java.util.Set<String> endedPlans(final java.util.Set<String> plans) {
+        return recording == null ? java.util.Set.of() : recording.ended(plans);
     }
 
     /**

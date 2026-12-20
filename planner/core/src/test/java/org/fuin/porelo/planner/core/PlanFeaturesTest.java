@@ -205,6 +205,35 @@ class PlanFeaturesTest {
     }
 
     @Test
+    void nothingOfAPlanStartsOnceItsEndTimeCameAlsoBeforeItsEndIsWritten() {
+        // Harm: a plan goes on starting tasks past the end the person set, until something writes
+        // that end.
+        final PlanReleases.Draft draft = draft();
+        final PlanReleases.Released released = release(draft, draft.plan().revision());
+        assertThat(starts()).as("while it runs").isNotEmpty();
+
+        time.set(released.plan().bounds().end());
+
+        assertThat(run.endedPlans(run.snapshot()))
+                .as("ended, though no event says so yet")
+                .containsExactly(draft.plan().id());
+        assertThat(starts()).as("at its end time").isEmpty();
+
+        // Nobody can say whether the homeserver is there: the plan's end holds all the same.
+        installation.set(Installation.Fact.unreadable("marker"));
+        assertThat(starts()).as("its installation unread").isEmpty();
+    }
+
+    private List<org.fuin.porelo.planner.core.porelo.OfferStarts.Candidate> starts() {
+        return org.fuin.porelo.planner.core.porelo.OfferStarts.waiting(
+                        run.snapshot(),
+                        f.store.current,
+                        f.store.work,
+                        run.endedPlans(run.snapshot()))
+                .candidates();
+    }
+
+    @Test
     void aReleaseDuringTheHomeserversRemovalIsRefusedAndChangesNothing() {
         // Harm: a plan starts on a homeserver that is going, or the refusal leaves a mark.
         final PlanReleases.Draft draft = draft();

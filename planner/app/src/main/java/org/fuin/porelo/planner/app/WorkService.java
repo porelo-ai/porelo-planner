@@ -675,6 +675,7 @@ public class WorkService {
                 rules,
                 snapshot,
                 held,
+                projects.work(project).endedPlans(snapshot),
                 stocks,
                 project,
                 handover.placed(project),
@@ -735,11 +736,28 @@ public class WorkService {
 
     private ProjectWorkReply recordAlone(final String project) {
         final WorkRun work = projects.work(project);
+        final Snapshot snapshot = work.snapshot();
         return ProjectWorks.of(
                 null,
                 work.rules().current(),
-                work.snapshot(),
+                snapshot,
                 helds.in(project),
+                // Only an ask for a key ends with its plan, so no other run's plan is read, which
+                // waits for the record's writer.
+                work.endedPlans(
+                        snapshot.runs().values().stream()
+                                .filter(
+                                        run ->
+                                                run.issues().values().stream()
+                                                        .anyMatch(
+                                                                each ->
+                                                                        each.reason()
+                                                                                .equals(
+                                                                                        WorkRun
+                                                                                                .NO_CERTIFIED_KEY)))
+                                .map(org.fuin.porelo.planner.core.work.Run::plan)
+                                .filter(java.util.Objects::nonNull)
+                                .collect(java.util.stream.Collectors.toSet())),
                 KeyStocks.unavailable(),
                 project,
                 null,

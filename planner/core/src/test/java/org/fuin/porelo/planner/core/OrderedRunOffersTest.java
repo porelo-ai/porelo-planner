@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -98,7 +99,7 @@ class OrderedRunOffersTest extends WorkRunSupport {
     }
 
     private static List<Offered> toStart(final Fixture f) {
-        return OfferStarts.waiting(f.run.snapshot(), f.store.board(), f.store.work)
+        return OfferStarts.waiting(f.run.snapshot(), f.store.board(), f.store.work, Set.of())
                 .candidates()
                 .stream()
                 .map(OfferStarts.Candidate::offered)

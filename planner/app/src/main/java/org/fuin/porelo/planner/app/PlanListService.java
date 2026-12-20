@@ -171,6 +171,7 @@ public class PlanListService {
                                 work.rules().current(),
                                 snapshot,
                                 TaskHelds.Counts.NONE,
+                                work.endedPlans(snapshot),
                                 KeyStocks.unavailable(),
                                 project,
                                 null,

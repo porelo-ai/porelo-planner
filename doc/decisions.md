@@ -569,6 +569,27 @@ nowhere. A release first starts the plan by one event, then orders each story th
 Start takes, naming the released plan, so a refusal of one story leaves the others running and the release itself is
 never undone. Each run ordered into the plan writes one RUN_ORDERED with the run, in the same write, and each refusal
 one RUN_ORDERED of its own; together with the runs that name the plan they say which stories a stop cut off, so the next
-opening of the project orders each of those once. An issue of no story is held by the plan but not ordered, as work is
-ordered by its story. The plan's chat `plan-<id>` and a key stock purpose of `planner/<plan>` are not set by an order:
-the start of a task names no chat, and the stock's purpose is `planner/<run>`, which ends with its run.
+opening of the project orders each of those once. An issue of no story is ordered the same
+way, as a run of its own. The start of a task names no chat of the plan.
+
+## A plan has one stock of keys, and it ends with the plan
+
+A person releases a plan once, so its keys are certified once: every run of a plan draws its tasks' keys from one stock,
+`planner/<plan>`, and never from one of its own. A stock for each run made each story wait for a press of its own, so a
+released plan did not run by itself. The plan's end ends the stock, whoever or whatever ends the plan; a story that ends,
+is stopped or is ordered anew ends nothing of it, since the plan's other stories draw on. Two plans never share a stock,
+and a Start from the board, which joins no plan, keeps `planner/<run>`.
+
+Nothing of an ended plan starts, no new work, no rework and no reading, though its running tasks go on: a start would
+need a key of a stock that is gone, and the person would be asked for keys of a plan they ended. Work wanted after the
+end is a Start from the board or a new plan, which takes over a story of the ended plan: what that plan left waiting, a
+reading or a wait for a key, keeps no such start back. A Start sent before the end and not answered is looked for by its
+key and never sent again. A plan whose files cannot be read is not known to have ended, so its stock
+stays and its runs keep waiting for it; ending keys on a guess would stop a plan that runs.
+
+The release starts the plan first and the keys are certified after it, since only then the runs and their count stand. A
+window closed in between leaves a running plan without keys, which waits for one press for the plan.
+
+The release proposes a reserve beside the keys of the first tasks: one key for a reading of each open issue and two for
+each further round, a rework and its reading, as many as the reading rounds allow. A plan released without it would run
+its first tasks and then wait for a press at the first reading. The person may change the number.
