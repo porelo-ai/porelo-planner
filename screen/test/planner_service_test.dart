@@ -84,9 +84,23 @@ void main() {
       expect(await PlannerService(run: commands.call, user: 'person').start(), isNull);
       expect(commands.ran, [
         'loginctl show-user person -p Linger',
-        'loginctl enable-linger',
+        'loginctl enable-linger person',
         'systemctl --user enable --now porelo-planner',
       ]);
+    });
+
+    // Harm: in WSL the service never starts, since loginctl finds no login session there to take the account from.
+    test('where no login session names the account, it is read and given along', () async {
+      final commands = _Commands(
+        (program, arguments) => switch ((program, arguments)) {
+          ('id', _) => _ok('person\n'),
+          ('loginctl', ['enable-linger']) => BlockRun(1, '', 'Could not get session properties: No such file'),
+          ('loginctl', ['show-user', ...]) => _ok('Linger=no\n'),
+          _ => _ok(),
+        },
+      );
+      expect(await PlannerService(run: commands.call).start(), isNull);
+      expect(commands.ran.last, 'systemctl --user enable --now porelo-planner');
     });
 
     test('a refused linger starts nothing and says why', () async {
@@ -112,7 +126,7 @@ void main() {
       final refused = await PlannerService(run: commands.call, user: 'person').start();
       expect(refused, contains('bad setting'));
       expect(refused, isNot(contains('now lingers')));
-      expect(commands.ran.last, 'loginctl disable-linger');
+      expect(commands.ran.last, 'loginctl disable-linger person');
     });
 
     test('a refused start leaves a linger that was on before', () async {
@@ -124,7 +138,7 @@ void main() {
         },
       );
       await PlannerService(run: commands.call, user: 'person').start();
-      expect(commands.ran, isNot(contains('loginctl disable-linger')));
+      expect(commands.ran, isNot(contains('loginctl disable-linger person')));
     });
 
     test('a refused start says that the account lingers where the linger cannot be taken back', () async {
@@ -136,7 +150,7 @@ void main() {
         },
       );
       final refused = await PlannerService(run: commands.call, user: 'person').start();
-      expect(refused, contains('loginctl disable-linger'));
+      expect(refused, contains('loginctl disable-linger person'));
     });
 
     test('a restart is one systemctl restart, its refusal said', () async {

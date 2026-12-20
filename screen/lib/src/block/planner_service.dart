@@ -84,14 +84,18 @@ class PlannerService {
 
   /// Starts the service for good: the account lingers first, so a refused linger starts nothing, then the unit is
   /// enabled and started. A refused start takes back a linger it turned on, or says that it stays on. Answers null, or
-  /// the refusal in its words.
+  /// the refusal in its words. The account is named to loginctl, which without a name takes it from the login session,
+  /// and WSL has none.
   Future<String?> start() async {
-    final lingered = await _lingers();
-    if (await _step('loginctl', const ['enable-linger']) case final refused?) return refused;
+    final user = await _account();
+    final named = [?user];
+    final lingered = user == null ? null : await _lingers(user);
+    if (await _step('loginctl', ['enable-linger', ...named]) case final refused?) return refused;
     final refused = await _step('systemctl', const ['--user', 'enable', '--now', plannerUnit]);
     if (refused == null || lingered == true) return refused;
-    if (lingered == false && await _step('loginctl', const ['disable-linger']) == null) return refused;
-    return '$refused; this account now lingers, and `loginctl disable-linger` ends that.';
+    if (lingered == false && await _step('loginctl', ['disable-linger', ...named]) == null) return refused;
+    final undo = ['loginctl', 'disable-linger', ...named].join(' ');
+    return '$refused; this account now lingers, and `$undo` ends that.';
   }
 
   /// Restarts the running service, as after an upgrade of its package. Answers null, or the refusal in its words.
@@ -116,10 +120,14 @@ class PlannerService {
   /// package is built for.
   Future<String?> installLine() async => plannerInstallLine(await (_osRelease?.call() ?? _readOsRelease()));
 
-  /// Whether the account lingers now; null where loginctl does not say.
-  Future<bool?> _lingers() async {
+  /// The name of the machine's account, or null where the machine does not say.
+  Future<String?> _account() async {
     final user = (_user ?? await _ran('id', const ['-un']))?.trim();
-    if (user == null || user.isEmpty) return null;
+    return user == null || user.isEmpty ? null : user;
+  }
+
+  /// Whether [user] lingers now; null where loginctl does not say.
+  Future<bool?> _lingers(String user) async {
     return switch ((await _ran('loginctl', ['show-user', user, '-p', 'Linger']))?.trim()) {
       'Linger=yes' => true,
       'Linger=no' => false,

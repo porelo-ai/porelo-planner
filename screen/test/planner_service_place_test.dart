@@ -131,7 +131,10 @@ void main() {
 
   // Harm: a start the person confirmed leaves the planning place waiting without end, or says nothing of a refusal.
   test('a start the person asked for lingers, enables the unit, and finds the planner it starts', () async {
-    final service = UserService(_stopped, answer: (_, arguments) => BlockRun(0, 'Linger=no\n', ''));
+    final service = UserService(
+      _stopped,
+      answer: (program, _) => BlockRun(0, program == 'id' ? 'person\n' : 'Linger=no\n', ''),
+    );
     service.afterwards = (arguments) {
       if (arguments.contains('--now')) {
         service.shown = _running(pid);
@@ -143,7 +146,7 @@ void main() {
 
     expect(await planning.startService(), isNull);
 
-    expect(service.changes, ['loginctl enable-linger', 'systemctl --user enable --now porelo-planner']);
+    expect(service.changes, ['loginctl enable-linger person', 'systemctl --user enable --now porelo-planner']);
     expect(planning.notReached, isNull);
     expect(planning.providers, hasLength(1));
   });
