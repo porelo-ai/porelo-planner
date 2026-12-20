@@ -19,7 +19,7 @@ class WorkReaderTest {
             """
             roles:
               author: {end: push, workspace: own, rights: [push, reply]}
-              reader: {end: findings, workspace: readOnly, readLanded: true, rights: [report]}
+              reader: {end: findings, workspace: own, readLanded: true, rights: [report]}
             work:
               Implementing:
                 from: [Backlog, Rework]
@@ -54,7 +54,7 @@ class WorkReaderTest {
             new Role(
                     "reader",
                     Role.End.REPORTS_FINDINGS,
-                    Role.Workspace.READ_ONLY,
+                    Role.Workspace.OWN,
                     true,
                     true,
                     List.of(Role.Right.REPORT));
@@ -291,7 +291,16 @@ class WorkReaderTest {
                         + " reports findings nor gives points)");
         broken.put(
                 "{end: findings, workspace: none, readLanded: true, rights: [report]}",
-                "breaks readLandedNeedsWorkspace (readLanded without a workspace)");
+                "breaks readLandedNeedsWorkspace (readLanded at readOnly, allRepositories or none,"
+                        + " which hold no landed work)");
+        broken.put(
+                "{end: findings, workspace: readOnly, readLanded: true, rights: [report]}",
+                "breaks readLandedNeedsWorkspace (readLanded at readOnly, allRepositories or none,"
+                        + " which hold no landed work)");
+        broken.put(
+                "{end: findings, workspace: allRepositories, readLanded: true, rights: [report]}",
+                "breaks readLandedNeedsWorkspace (readLanded at readOnly, allRepositories or none,"
+                        + " which hold no landed work)");
         broken.put(
                 "{end: push, workspace: own, rights: [push, reject]}",
                 "breaks rejectWithPush (reject together with push), rejectOverOwnWork (reject"
@@ -325,7 +334,7 @@ class WorkReaderTest {
                 "{end: result, workspace: none, rights: [done]}",
                 "breaks endNeedsReport (an end that reports findings or hands back a result"
                         + " without report)");
-        assertThat(broken).as("the broken roles' reference set").hasSize(12);
+        assertThat(broken).as("the broken roles' reference set").hasSize(14);
         assertThat(Arrays.stream(Role.Broken.values()).map(Role.Broken::word))
                 .as("every rule a role can break is among them")
                 .allMatch(word -> broken.values().stream().anyMatch(fault -> fault.contains(word)));

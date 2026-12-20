@@ -305,7 +305,10 @@ final class TaskFollower implements AutoCloseable {
                                 .findFirst()
                                 .orElse(null);
                 final Instant start = instant(offer.since() != null ? offer.since() : run.since());
-                final String why = start == null ? null : NeverLands.why(record, readSince, start);
+                final String why =
+                        start == null
+                                ? null
+                                : NeverLands.why(record, offer.binding().role(), readSince, start);
                 if (why != null && service.neverLands(project, offer.id(), why)) {
                     LOG.info(
                             "The work of offer {} of project {} will not land: {}",

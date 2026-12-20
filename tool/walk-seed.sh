@@ -102,7 +102,7 @@ umask 077
 
 work_yml='roles:
   author: {end: push, workspace: own, rights: [push, reply]}
-  reader: {end: findings, workspace: readOnly, readLanded: true, rights: [report]}
+  reader: {end: findings, workspace: own, readLanded: true, rights: [report]}
 work:
   Implementing:
     from: [Backlog]

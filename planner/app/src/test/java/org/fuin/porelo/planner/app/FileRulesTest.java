@@ -84,6 +84,10 @@ class FileRulesTest {
 
         assertThat(rules.current().faults()).as("no fault").isEmpty();
         assertThat(rules.current().rules()).as("the carried rules").containsKey("Implementing");
+        // Harm: a reader judges main, since a read-only workspace holds no landed work.
+        assertThat(rules.current().rules().get("Reading").role())
+                .as("its reader fetches the landed work and may not push")
+                .isEqualTo(Roles.READER);
     }
 
     @Test

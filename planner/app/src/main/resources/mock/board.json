@@ -145,7 +145,7 @@
     },
     "reader": {
       "end": "REPORTS_FINDINGS",
-      "workspace": "readOnly",
+      "workspace": "own",
       "readLanded": true,
       "projectServices": true,
       "rights": [

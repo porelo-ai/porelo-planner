@@ -190,7 +190,7 @@ public record Role(
         FOREIGN_WORK_NEEDS_READING("foreignWorkNeedsReading"),
         /** A role says its findings in its answer and reads no landed work to find them in. */
         FINDINGS_NEED_LANDED_WORK("findingsNeedLandedWork"),
-        /** A role reads landed work and has no workspace to read it in. */
+        /** A role reads landed work at a workspace that cannot hold it. */
         READ_LANDED_NEEDS_WORKSPACE("readLandedNeedsWorkspace"),
         /** A role gives points and can neither open a thread nor reject. */
         POINTS_NEED_THREADS("pointsNeedThreads"),
@@ -395,7 +395,12 @@ public record Role(
         if (answersWithFindings() && !readLanded) {
             broken.add(Broken.FINDINGS_NEED_LANDED_WORK);
         }
-        if (readLanded && workspace == Workspace.NONE) {
+        // Porelo hands readOnly and allRepositories out at main and without .git, so landed work
+        // can never be fetched there.
+        if (readLanded
+                && (workspace == Workspace.READ_ONLY
+                        || workspace == Workspace.ALL_REPOSITORIES
+                        || workspace == Workspace.NONE)) {
             broken.add(Broken.READ_LANDED_NEEDS_WORKSPACE);
         }
         if (givesPoints() && !holds(Right.OPEN_THREADS) && !judges()) {

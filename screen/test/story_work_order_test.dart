@@ -183,6 +183,8 @@ void main() {
     );
     final reading = PlanningTaskOrder.from(servedFollowUp(1, role: 'reader'));
     expect(reading.readLanded, ['builder-task'], reason: 'the tasks whose work it reads besides, as served');
+    expect(reading.readOnly, isFalse, reason: 'a reader has a clone of its own to fetch that work in');
+    expect(PlanningTaskOrder.from(servedFollowUp(1, role: 'analyst')).readOnly, isTrue, reason: 'taken as served');
     final changes = <String, Map<String, dynamic>>{
       'no rights': servedFollowUp(1)..remove('rights'),
       'other rights than the role': servedFollowUp(1)..['rights'] = ['openThreads', 'report', 'push'],
@@ -198,9 +200,9 @@ void main() {
       'project services other than the role': servedFollowUp(1)..['projectServices'] = false,
       'project services at another task\'s work': _atPullRequest('tester')..['projectServices'] = true,
       // Start's workspace members are the role's workspace, in Start's words.
-      'a read-only role without readOnly': servedFollowUp(1)..remove('readOnly'),
-      'a read-only role over every repository': servedFollowUp(1)..['allRepositories'] = true,
-      'a read-only role without a gate': servedFollowUp(1)..['noGate'] = true,
+      'a read-only role without readOnly': servedFollowUp(1, role: 'analyst')..remove('readOnly'),
+      'a read-only role over every repository': servedFollowUp(1, role: 'analyst')..['allRepositories'] = true,
+      'a read-only role without a gate': servedFollowUp(1, role: 'analyst')..['noGate'] = true,
       'a role at its own work read only': servedFollowUp(1, role: 'author')..['readOnly'] = true,
       'a role at its own work without a gate': servedFollowUp(1, role: 'author')..['noGate'] = true,
       'a role at another task\'s work read only': _atPullRequest('tester')..['readOnly'] = true,

@@ -852,6 +852,41 @@ class WorkServiceTest {
                 .isEqualTo(reason);
     }
 
+    @Test
+    void aReaderThatEndedIsSettledAsLandingNothingThoughItsCloneIsItsOwn() throws Exception {
+        // Harm: every pass reads Porelo's records for a reader that may not push, and the keys of
+        // its plan are never given back.
+        final String build = offer();
+        service.taskEvent("project", "build", started(build));
+        service.taskEvent("project", "build", ended(build, "Built", true));
+        final String reader =
+                projects.work("project").snapshot().runs().get("ST1").offers().getLast().id();
+        service.taskEvent("project", "read", started(reader));
+        service.taskEvent("project", "read", ended(reader, "Findings:", false));
+        final Instant began = Instant.now().minusSeconds(120);
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(recordOf(reader, began, began.plusSeconds(60)));
+                        });
+
+        follower.changed("project");
+        until(() -> looks.get() == 1 && follower.idle());
+        follower.close();
+
+        assertThat(projects.work("project").snapshot().runs().get("ST1").offers())
+                .filteredOn(offer -> offer.id().equals(reader))
+                .singleElement()
+                .satisfies(
+                        offer ->
+                                assertThat(offer.ended().neverLands())
+                                        .as("settled by its role, which holds no push")
+                                        .contains("no right to push"));
+    }
+
     private boolean landed(final String offer) {
         return projects.work("project").snapshot().runs().get("ST1").offers().stream()
                 .filter(o -> o.id().equals(offer))

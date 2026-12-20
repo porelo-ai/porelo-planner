@@ -86,7 +86,7 @@ final class FileRules implements ProjectRules {
             roles:
               analyst: {end: result, workspace: readOnly, rights: [report]}
               author: {end: push, workspace: own, rights: [push, reply]}
-              reader: {end: findings, workspace: readOnly, readLanded: true, rights: [report]}
+              reader: {end: findings, workspace: own, readLanded: true, rights: [report]}
             work:
               In analysis:
                 from: [New, Accepted]

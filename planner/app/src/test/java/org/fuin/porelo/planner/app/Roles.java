@@ -25,7 +25,7 @@ final class Roles {
             new Role(
                     "reader",
                     Role.End.REPORTS_FINDINGS,
-                    Role.Workspace.READ_ONLY,
+                    Role.Workspace.OWN,
                     true,
                     true,
                     List.of(Role.Right.REPORT));

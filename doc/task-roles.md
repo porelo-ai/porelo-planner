@@ -16,7 +16,9 @@ the planner hands it only the parts.
 - **`workspace`**: `own`, `foreign` (another task's work), `readOnly`, `allRepositories` or `none`.
 - **`readLanded`**: whether the task also reads the forwarded work of the tasks whose build it reads; `false` when
   absent. Only for a role with `readLanded: true` does a start name the task whose build is read; a role at another
-  task's work reads that work through its place.
+  task's work reads that work through its place. Such a role takes the workspace `own`, a clone that fetches the
+  landed work, and is kept from pushing by not holding `push`: `readOnly` and `allRepositories` show main without
+  `.git`, so landed work cannot be read there.
 - **`projectServices`**: whether the task has the project's services; when absent, `true`, except at `foreign`, where
   it is `false`.
 - **`rights`**: a list of Porelo's words. No role loads with an empty list.
@@ -125,7 +127,7 @@ of its faults.
 | `endNeedsReport` | an end that reports findings or hands back a result without report |
 | `foreignWorkNeedsReading` | another task's work with an end that neither reports findings nor gives points |
 | `findingsNeedLandedWork` | findings in its answer without readLanded |
-| `readLandedNeedsWorkspace` | readLanded without a workspace |
+| `readLandedNeedsWorkspace` | readLanded at `readOnly`, `allRepositories` or `none`, which hold no landed work |
 | `pointsNeedThreads` | points without openThreads and without reject |
 
 ## Where a task works

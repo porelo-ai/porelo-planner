@@ -37,7 +37,7 @@ final reviewerRole = plannedRole('reviewer', 'GIVES_POINTS', 'foreign', [
 ], projectServices: false);
 
 /// A role that reads the landed work of other tasks and reports what it found.
-final readerRole = plannedRole('reader', 'REPORTS_FINDINGS', 'readOnly', ['report'], readLanded: true);
+final readerRole = plannedRole('reader', 'REPORTS_FINDINGS', 'own', ['report'], readLanded: true);
 
 /// A work order of [role], its parts written out as Start is handed them, with [members] beside or over them.
 Map<String, dynamic> workOrder(Map<String, dynamic> role, Map<String, dynamic> members) => <String, dynamic>{

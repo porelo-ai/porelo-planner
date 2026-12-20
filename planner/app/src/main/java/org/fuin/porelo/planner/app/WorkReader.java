@@ -334,7 +334,8 @@ final class WorkReader {
                     "another task's work with an end that neither reports findings nor gives"
                             + " points";
             case FINDINGS_NEED_LANDED_WORK -> "findings in its answer without readLanded";
-            case READ_LANDED_NEEDS_WORKSPACE -> "readLanded without a workspace";
+            case READ_LANDED_NEEDS_WORKSPACE ->
+                    "readLanded at readOnly, allRepositories or none, which hold no landed work";
             case POINTS_NEED_THREADS -> "points without openThreads and without reject";
             case END_NEEDS_REPORT ->
                     "an end that reports findings or hands back a result without report";

@@ -16,12 +16,16 @@ public final class NeverLands {
      *
      * @param record Porelo's record of the offer's task in a read that covered the offer's start,
      *     or null where that read holds none
+     * @param role the role of the rule the offer was made by
      * @param readSince where the read began
      * @param offerStart when the offer's run or the offer itself began
      * @return the reason in plain words, or null
      */
     public static @Nullable String why(
-            final @Nullable TaskRecord record, final Instant readSince, final Instant offerStart) {
+            final @Nullable TaskRecord record,
+            final Role role,
+            final Instant readSince,
+            final Instant offerStart) {
         if (record == null) {
             // A record Porelo's read covering the start does not hold is gone, not yet written.
             return readSince.isBefore(offerStart)
@@ -37,15 +41,18 @@ public final class NeverLands {
                     + end.name().toLowerCase(java.util.Locale.ROOT)
                     + ", so its work never lands.";
         }
-        // A task with a gate of its own may keep its push there after its readers ended, so only
-        // one without lands nothing.
+        // A task's push may wait at its own gate after its readers ended, so only one without such
+        // a gate, or without the right to push, lands nothing.
         final TaskRecord.Closing closing = record.closing();
         final Role.Workspace workspace = record.workspace();
-        return closing != null
-                        && closing.landed().isEmpty()
-                        && workspace != null
-                        && workspace != Role.Workspace.OWN
-                ? "Its task ended with no gate of its own, so its work never lands."
+        if (closing == null || !closing.landed().isEmpty()) {
+            return null;
+        }
+        if (workspace != null && workspace != Role.Workspace.OWN) {
+            return "Its task ended with no gate of its own, so its work never lands.";
+        }
+        return !role.holds(Role.Right.PUSH)
+                ? "Its task ended with no right to push, so it has no work to land."
                 : null;
     }
 }

@@ -1,0 +1,2 @@
+title: "The reader in the planner's own work rules sees the work a build landed instead of main, and a role that reads landed work at `readOnly` or `allRepositories` no longer loads: a project's own `stories/work.yml` gives such a role `workspace: own` without the right `push`."
+type: fixed

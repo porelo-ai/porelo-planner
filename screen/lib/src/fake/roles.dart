@@ -8,7 +8,7 @@ Map<String, dynamic> mockRole(String name) => switch (name) {
   'tester' => _role(name, 'REPORTS_FINDINGS', 'foreign', rights: ['openThreads', 'report']),
   'screener' => _role(name, 'GIVES_POINTS', 'foreign', rights: ['reply', 'openThreads', 'reject']),
   'analyst' => _role(name, 'HANDS_BACK_RESULT', 'readOnly', services: true, rights: ['report']),
-  'reader' => _role(name, 'REPORTS_FINDINGS', 'readOnly', readLanded: true, services: true, rights: ['report']),
+  'reader' => _role(name, 'REPORTS_FINDINGS', 'own', readLanded: true, services: true, rights: ['report']),
   _ => throw ArgumentError.value(name, 'name', 'The stand-in board defines no such role'),
 };
 

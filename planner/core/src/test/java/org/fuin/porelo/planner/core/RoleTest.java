@@ -22,6 +22,11 @@ class RoleTest {
         return new Role("tester", end, workspace, false, services, List.of(rights));
     }
 
+    private static Role reader(final Workspace workspace) {
+        return new Role(
+                "reader", End.REPORTS_FINDINGS, workspace, true, true, List.of(Right.REPORT));
+    }
+
     @Test
     void theFourExampleRolesBreakNoRule() {
         // Harm: a role every project is shown as an example would fail its own load.
@@ -147,17 +152,16 @@ class RoleTest {
         assertThat(role(End.REPORTS_FINDINGS, Workspace.READ_ONLY, true, Right.REPORT).broken())
                 .as("findings in the answer about no landed work")
                 .containsExactly(Broken.FINDINGS_NEED_LANDED_WORK);
-        assertThat(
-                        new Role(
-                                        "reader",
-                                        End.REPORTS_FINDINGS,
-                                        Workspace.NONE,
-                                        true,
-                                        true,
-                                        List.of(Right.REPORT))
-                                .broken())
-                .as("landed work read without a workspace to read it in")
-                .containsExactly(Broken.READ_LANDED_NEEDS_WORKSPACE);
+        assertThat(reader(Workspace.OWN).broken())
+                .as("a reader in a clone of its own, with no right to push")
+                .isEmpty();
+        for (final Workspace blind :
+                List.of(Workspace.READ_ONLY, Workspace.ALL_REPOSITORIES, Workspace.NONE)) {
+            // Harm: a reader judges the state before the build and says nothing of it.
+            assertThat(reader(blind).broken())
+                    .as("landed work read at %s, which holds none of it", blind)
+                    .containsExactly(Broken.READ_LANDED_NEEDS_WORKSPACE);
+        }
         assertThat(role(End.GIVES_POINTS, Workspace.FOREIGN, false, Right.REPLY).broken())
                 .as("points that can neither open a thread nor reject")
                 .containsExactly(Broken.POINTS_NEED_THREADS);
