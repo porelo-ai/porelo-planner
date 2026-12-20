@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
@@ -654,7 +655,22 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         return new Take.Free();
                     }
                 }
-                return projects.work(project).take(offer);
+                final WorkRun work = projects.work(project);
+                // Given back, its issues stay free while the homeserver its chat needs is being
+                // taken out, so they do not move back and forth on the board.
+                if (rule(project).result(project, offer) instanceof StartResult.Waiting waiting
+                        && waiting.on() == StartResult.WaitsOn.CONVERSATION_UNREACHABLE
+                        && work.homeserverRemoving()
+                        && claim(work, offer) == null) {
+                    return new Take.Later("the homeserver is being taken out");
+                }
+                return work.take(offer);
+            }
+
+            @Override
+            public boolean unanswered(final String name, final String offer) {
+                final @Nullable Claim claim = claim(projects.work(project), offer);
+                return claim != null && claim.startSent() && !claim.owedBack();
             }
 
             @Override
@@ -672,6 +688,18 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 projects.work(project).oweTake(offer);
             }
         };
+    }
+
+    /** The take the record holds of an offer, or null where it holds none. */
+    private static @Nullable Claim claim(final WorkRun work, final String offer) {
+        for (final Run run : work.snapshot().runs().values()) {
+            for (final Offer each : run.offers()) {
+                if (each.id().equals(offer)) {
+                    return each.claim();
+                }
+            }
+        }
+        return null;
     }
 
     /**

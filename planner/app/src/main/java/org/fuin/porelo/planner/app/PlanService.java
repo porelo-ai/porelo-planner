@@ -819,7 +819,10 @@ public class PlanService {
                                 .toList()
                         : null,
                 null,
-                tokensUsed);
+                tokensUsed,
+                plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
+                        ? null
+                        : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()));
     }
 
     private static PlanPlacement placement(

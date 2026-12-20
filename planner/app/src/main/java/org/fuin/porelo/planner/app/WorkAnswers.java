@@ -292,6 +292,8 @@ public final class WorkAnswers {
                                 case VAULT_LOCKED -> StartedTask.WaitsOnEnum.VAULT_LOCKED;
                                 case STARTS_HELD -> StartedTask.WaitsOnEnum.STARTS_HELD;
                                 case NO_CERTIFIED_KEY -> StartedTask.WaitsOnEnum.NO_CERTIFIED_KEY;
+                                case CONVERSATION_UNREACHABLE ->
+                                        StartedTask.WaitsOnEnum.CONVERSATION_UNREACHABLE;
                             },
                             null);
             case StartResult.Refused refused ->

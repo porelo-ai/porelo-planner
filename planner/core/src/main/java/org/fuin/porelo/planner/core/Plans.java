@@ -221,8 +221,9 @@ public final class Plans {
      * The plan that bounds a start, as {@link #plan()} answers it, but never taken as none while
      * nobody can tell.
      *
-     * @return the plan, or null when the project never had one or no homeserver is installed
-     * @throws PlanStore.Unavailable when the plan's files or the installation cannot be read
+     * @return the plan, or null when the project never had one
+     * @throws PlanStore.Unavailable when the plan's files or the installation cannot be read, or no
+     *     homeserver is installed, whose chat the plan's tasks start in
      */
     public @Nullable Plan forStarts() {
         final Installation.Fact installation = setup.installation().read();
@@ -230,7 +231,10 @@ public final class Plans {
             throw new PlanStore.Unavailable(
                     "The installation cannot be read: " + installation.reason());
         }
-        return installation.plansGoOn() ? standing() : null;
+        if (!installation.plansGoOn()) {
+            throw new PlanStore.Unavailable("This computer has no homeserver.");
+        }
+        return standing();
     }
 
     /** The plan as it stands now. */

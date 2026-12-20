@@ -1059,4 +1059,123 @@ class OfferStartsTest {
                 .as("done once the end went through")
                 .isEqualTo(Next.DONE);
     }
+
+    private static Candidate ofPlan(
+            final String key,
+            final @org.jspecify.annotations.Nullable String plan,
+            final @org.jspecify.annotations.Nullable String rerun,
+            final org.fuin.porelo.planner.core.@org.jspecify.annotations.Nullable RunPlace place) {
+        final Offered plain = unattended(key).offered();
+        return new Candidate(
+                place == null ? plain : new Offered(key, plain.task().again(place)),
+                rerun,
+                "r1",
+                false,
+                null,
+                plan);
+    }
+
+    // Harm: a task of a plan misses the chat, or one that may not be in it is put there.
+    @Test
+    void a_start_names_the_plans_chat_for_a_new_task_at_no_other_place_alone() {
+        rule.pass(
+                "p",
+                List.of(
+                        ofPlan("new", "a1", null, null),
+                        ofPlan(
+                                "push",
+                                "a1",
+                                null,
+                                org.fuin.porelo.planner.core.RunPlace.gate("repo", "task-1")),
+                        ofPlan(
+                                "pull",
+                                "a1",
+                                null,
+                                new org.fuin.porelo.planner.core.RunPlace(
+                                        null, "https://github.com/owner/shop/pull/7", null)),
+                        ofPlan(
+                                "again",
+                                "a1",
+                                "task-2",
+                                org.fuin.porelo.planner.core.RunPlace.own()),
+                        ofPlan("unplaced", "a1", "task-3", null),
+                        ofPlan("alone", null, null, null)));
+
+        assertThat(starts.script().calls())
+                .extracting(PoreloStarts.Offer::callerKey, PoreloStarts.Offer::conversation)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("new", "plan-a1"),
+                        org.assertj.core.groups.Tuple.tuple("push", null),
+                        org.assertj.core.groups.Tuple.tuple("pull", null),
+                        org.assertj.core.groups.Tuple.tuple("again", null),
+                        org.assertj.core.groups.Tuple.tuple("unplaced", null),
+                        org.assertj.core.groups.Tuple.tuple("alone", null));
+    }
+
+    // Harm: a chat that is down for a minute asks the person for every task of the plan, or its
+    // tasks start beside the chat and never agree.
+    @Test
+    void an_unreachable_chat_waits_with_porelos_words_and_is_tried_again_with_the_same_chat() {
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.ConversationUnreachable(
+                                        "The homeserver does not answer.")),
+                        new PoreloStarts.Outcome.Started("task-1"));
+        final List<Candidate> one = List.of(ofPlan("k1", "a1", null, null));
+
+        assertThat(rule.pass("p", one)).isEqualTo(Next.AGAIN);
+        assertThat(rule.result("p", "k1"))
+                .isEqualTo(
+                        new StartResult.Waiting(
+                                StartResult.WaitsOn.CONVERSATION_UNREACHABLE,
+                                "The homeserver does not answer."));
+        assertThat(rule.pass("p", one)).isEqualTo(Next.DONE);
+
+        assertThat(refused).as("nobody is asked").isEmpty();
+        assertThat(starts.script().calls())
+                .as("never started without its chat")
+                .extracting(PoreloStarts.Offer::conversation)
+                .containsExactly("plan-a1", "plan-a1");
+    }
+
+    // Harm: a plan whose chat cannot be named starts its tasks without one, unseen.
+    @Test
+    void a_plan_whose_id_names_no_chat_starts_nothing_and_says_why() {
+        rule.pass("p", List.of(ofPlan("k1", "a".repeat(44), null, null)));
+
+        assertThat(starts.script().calls()).isEmpty();
+        assertThat(refused)
+                .singleElement()
+                .satisfies(
+                        report ->
+                                assertThat(report.refusal().detail())
+                                        .contains("cannot name the plan's chat"));
+    }
+
+    // Harm: work that needs no chat is refused for a chat's name, so a plan's last work stands.
+    @Test
+    void a_plan_whose_id_names_no_chat_still_starts_what_is_in_no_chat() {
+        final String plan = "a".repeat(44);
+        rule.pass(
+                "p",
+                List.of(
+                        ofPlan(
+                                "push",
+                                plan,
+                                null,
+                                org.fuin.porelo.planner.core.RunPlace.gate("repo", "task-1")),
+                        ofPlan(
+                                "again",
+                                plan,
+                                "task-2",
+                                org.fuin.porelo.planner.core.RunPlace.own())));
+
+        assertThat(refused).isEmpty();
+        assertThat(starts.script().calls())
+                .extracting(PoreloStarts.Offer::callerKey, PoreloStarts.Offer::conversation)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("push", null),
+                        org.assertj.core.groups.Tuple.tuple("again", null));
+    }
 }

@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** How the planner's offer is handed to Porelo's Start and its answer read. */
@@ -105,7 +106,8 @@ class StartsOverCallsTest {
                 null,
                 240,
                 true,
-                certified);
+                certified,
+                null);
     }
 
     /** Refuses a mode outside the wire enum before it reaches Start. */
@@ -509,7 +511,8 @@ class StartsOverCallsTest {
                                 null,
                                 240,
                                 true,
-                                "planner/press/6b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b12"));
+                                "planner/press/6b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b12",
+                                null));
 
         assertThat(calls.asked)
                 .singleElement()
@@ -622,6 +625,30 @@ class StartsOverCallsTest {
                 .containsEntry("model", "opus");
     }
 
+    private static PoreloStarts.Offer inChat(final String conversation) {
+        final PoreloStarts.Offer plain = offer("planner/a1");
+        return new PoreloStarts.Offer(
+                plain.project(),
+                plain.offered(),
+                plain.rerun(),
+                plain.runMinutes(),
+                plain.more(),
+                plain.certifiedAhead(),
+                conversation);
+    }
+
+    // Harm: a task of a plan is started beside the plan's chat, or one in no plan is refused for a
+    // chat it never named.
+    @Test
+    void aStartNamesTheChatExactlyWhenTheOfferDoes() {
+        final Stream calls = new Stream();
+        new StartsOverCalls(calls).start(inChat("plan-a1"));
+        new StartsOverCalls(calls).start(offer("planner/r1"));
+
+        assertThat(calls.asked.get(0)).containsEntry("conversation", "plan-a1");
+        assertThat(calls.asked.get(1)).doesNotContainKey("conversation");
+    }
+
     private static PoreloStarts.Offer withFileAndValue(final @Nullable String rerun) {
         final PoreloStarts.Offer plain = offer(null);
         final WorkOrder.Task task = plain.order();
@@ -654,6 +681,7 @@ class StartsOverCallsTest {
                 rerun,
                 plain.runMinutes(),
                 plain.more(),
+                null,
                 null);
     }
 
@@ -760,5 +788,62 @@ class StartsOverCallsTest {
                                                                         new PoreloStarts.Parameter(
                                                                                 "reason",
                                                                                 "certification_refused"))));
+    }
+
+    private static PoreloStarts.Refusal unreachable(final int exitCode, final String reason) {
+        final Stream calls = new Stream();
+        calls.replies =
+                List.of(
+                        Map.of(
+                                "step",
+                                Map.of(
+                                        "step",
+                                        "CHECKS",
+                                        "state",
+                                        "FAILED",
+                                        "text",
+                                        "Putting the task into its chat",
+                                        "cause",
+                                        "the homeserver does not answer")),
+                        Map.of("exitCode", exitCode, "reason", reason));
+        return ((PoreloStarts.Outcome.Refused) new StartsOverCalls(calls).start(inChat("plan-a1")))
+                .refusal();
+    }
+
+    // Harm: a chat that passes by itself asks the person, who can do nothing about it.
+    @Test
+    void aChatOutOfReachForNowIsWaitedForWithPorelosWords() {
+        assertThat(unreachable(75, "conversation_being_taken_out"))
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Refusal.ConversationUnreachable.class,
+                        refusal ->
+                                assertThat(refusal.detail())
+                                        .contains("the homeserver does not answer"));
+    }
+
+    // Harm: a locked vault is shown as a broken chat.
+    @ParameterizedTest
+    @CsvSource({"77, vault_needed", "69, vault_locked"})
+    void aStartThatNeedsTheLockedVaultWaitsForTheVault(final int exitCode, final String reason) {
+        assertThat(unreachable(exitCode, reason)).isEqualTo(new PoreloStarts.Refusal.VaultLocked());
+    }
+
+    // Harm: a chat that stays out of reach, or a start Porelo refuses, waits for ever unseen.
+    @ParameterizedTest
+    @CsvSource({"69, conversations_unreachable", "64, task_kept_as_made"})
+    void aChatOnlyThePersonSettlesAsksThePersonWithPorelosWords(
+            final int exitCode, final String reason) {
+        assertThat(unreachable(exitCode, reason))
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Refusal.Other.class,
+                        refusal ->
+                                assertThat(refusal.detail())
+                                        .contains("the homeserver does not answer"));
+    }
+
+    // Harm: another failure with the same exit code is taken for the chat's and never shown.
+    @Test
+    void theSameExitCodeForAnotherReasonAsksThePerson() {
+        assertThat(unreachable(75, "agent_refused")).isInstanceOf(PoreloStarts.Refusal.Other.class);
     }
 }

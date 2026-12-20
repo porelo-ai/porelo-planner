@@ -21,6 +21,7 @@ What holds and why: one row per decision, and its full text below.
 | Work | [A story is the sum of its issues](#a-story-is-the-sum-of-its-issues) |
 | Build | [The planner is built for Linux alone](#the-planner-is-built-for-linux-alone) |
 | Work | [Plans need the Matrix homeserver itself, not a kind of installation](#plans-need-the-matrix-homeserver-itself-not-a-kind-of-installation) |
+| Work | [A plan's new tasks share a chat, and a reader of unreviewed work is not in it](#a-plans-new-tasks-share-a-chat-and-a-reader-of-unreviewed-work-is-not-in-it) |
 | Work | [A move is saved at once, warned where it can do harm](#a-move-is-saved-at-once-warned-where-it-can-do-harm) |
 | Store | [The adapter owns the board's cache; the planner keeps no board content on disk](#the-adapter-owns-the-boards-cache-the-planner-keeps-no-board-content-on-disk) |
 | Screen | [A store's text is shown in its own format, never reaching out](#a-stores-text-is-shown-in-its-own-format-never-reaching-out) |
@@ -570,7 +571,21 @@ Start takes, naming the released plan, so a refusal of one story leaves the othe
 never undone. Each run ordered into the plan writes one RUN_ORDERED with the run, in the same write, and each refusal
 one RUN_ORDERED of its own; together with the runs that name the plan they say which stories a stop cut off, so the next
 opening of the project orders each of those once. An issue of no story is ordered the same
-way, as a run of its own. The start of a task names no chat of the plan.
+way, as a run of its own.
+
+## A plan's new tasks share a chat, and a reader of unreviewed work is not in it
+
+The tasks of a plan agree with each other on what they deliver, so the start of each new task of a plan names the plan's
+chat, `plan-<plan id>`, and its order's text names the same chat; one rule decides both. A reader of landed work is in
+the chat as any new task is. A reader at another task's waiting push or at a pull request is not, and its order says
+nothing of a chat: nobody has reviewed what it reads, so none of it may reach a room or another agent. A task started
+again names no chat, since Porelo puts only a new task into one. The chat follows the run's plan: a start from the board
+on a story of an ended plan is in no plan and names none, and no task moves from one chat to another.
+
+A start whose chat Porelo does not grant is never made without it: the tasks would work beside each other unseen. A
+chat out of reach for now waits with Porelo's words and is tried again, and any other failure asks the person. A plan's
+id too long for a chat's name is refused at the start and never cut, since a cut name may be another plan's chat.
+Without the homeserver nothing of a plan starts.
 
 ## A running plan reworks a blocking reading by itself
 

@@ -724,6 +724,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
             'placements': const <Object>[],
           }
         : _placed(project, plan, issues, seen + 1);
+    started['conversation'] = 'plan-$plan';
     if ((draft ?? summary)?['name'] case final String name) started['name'] = name;
     releasedPlans.putIfAbsent(project, () => []).add(started);
     drafts.remove('$project/$plan');

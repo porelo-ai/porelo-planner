@@ -3426,4 +3426,72 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .as("built in beta in the run's mode, not the rule's first")
                 .containsExactly("beta", "AGENT");
     }
+
+    @Test
+    void aReworkAtAWaitingPushIsToldOfNoChatThoughItsRunIsInAPlan() {
+        // Harm: a task started again is told to agree in a chat its start does not name.
+        final Fixture f = new Fixture();
+        waiting(f);
+        f.record.value = withRun(f.record.value, inPlan(f.run.work("ST1")));
+
+        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
+
+        final Offer rework = f.run.work("ST1").offers().getLast();
+        assertThat(rework.status()).isEqualTo("OFFERED");
+        assertThat(rework.arguments().prompt()).doesNotContain("chat");
+    }
+
+    @Test
+    void aReaderAtAWaitingPushIsToldOfNoChatThoughItsRunIsInAPlan() {
+        // Harm: a reader of what nobody reviewed is told to write about it into the plan's chat.
+        final Fixture f = new Fixture();
+        f.store.work = reviewed(f.store.work);
+        waiting(f);
+        f.record.value = withRun(f.record.value, inPlan(f.run.work("ST1")));
+
+        assertThat(
+                        f.run.placeRead(
+                                "ST1", "AA1", atTask(at(COMMIT, ReviewOpen.Decision.OPEN, 0, 0))))
+                .isEqualTo(WorkRun.PlaceOutcome.READING_OFFERED);
+
+        assertThat(f.run.work("ST1").offers().getLast().arguments().prompt())
+                .doesNotContain("chat");
+    }
+
+    @Test
+    void anIssueFreedInARunOfAPlanIsToldOfThePlansChat() {
+        // Harm: the issue that waited for its blocker is built by an agent that misses the chat.
+        final Fixture f = heldBack();
+        f.order();
+        f.record.value = withRun(f.record.value, inPlan(f.run.work("ST1")));
+        f.store.current = moved(f.store.current, "AA1", "Review");
+
+        assertThat(f.run.freed()).containsExactly("ST1");
+
+        assertThat(f.run.work("ST1").offers().getLast().arguments().prompt())
+                .containsOnlyOnce("chat plan-a1");
+    }
+
+    private static Run inPlan(final Run run) {
+        return new Run(
+                run.id(),
+                "a1",
+                run.story(),
+                run.to(),
+                run.mode(),
+                run.comment(),
+                run.coordinator(),
+                run.readingRounds(),
+                run.issueReadingRounds(),
+                run.repositories(),
+                run.since(),
+                run.offers(),
+                run.issues(),
+                run.stopped(),
+                run.halted(),
+                run.pending(),
+                run.places(),
+                run.placeOffers(),
+                run.heldBack());
+    }
 }

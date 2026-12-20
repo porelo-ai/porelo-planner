@@ -8195,11 +8195,13 @@ components:
         waitsOn:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
-          enum: [vaultLocked, startsHeld, noCertifiedKey]
+          enum: [vaultLocked, startsHeld, noCertifiedKey, conversationUnreachable]
           description: >-
             Present with waiting. vaultLocked: the Porelo-Vault is locked, so unlock it. startsHeld: the account's
             unattended starts are held and the person lifts the hold in Porelo. noCertifiedKey: the stock of keys for
             the run (or for this pressed start) is used up, so the person certifies more in Porelo.
+            conversationUnreachable: the plan's chat cannot be reached now, which passes by itself; the project's
+            `planHeld` says why in Porelo's words.
         refusal:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           $ref: '#/components/schemas/TaskRefusal'
@@ -8246,12 +8248,14 @@ components:
       properties:
         code:
           type: string
-          enum: [STARTS_HELD, VAULT_LOCKED, USAGE_REACHED, NO_DEPUTY, RECORDS_UNREAD]
+          enum: [STARTS_HELD, VAULT_LOCKED, USAGE_REACHED, NO_DEPUTY, RECORDS_UNREAD, CONVERSATION_UNREACHABLE]
           description: >-
             STARTS_HELD: the account's unattended starts are held, `holds` names each, or none where Porelo did not
             say, which is never read as no hold. VAULT_LOCKED: the Porelo-Vault is locked; the placements rest on the
             last read (`placedAt`). USAGE_REACHED: the agents' usage limit is reached. NO_DEPUTY: the deputy is not
-            live. RECORDS_UNREAD: Porelo's task records are not read yet.
+            live. RECORDS_UNREAD: Porelo's task records are not read yet. CONVERSATION_UNREACHABLE: a plan's chat
+            cannot be reached now, in Porelo's words, which keeps that plan's tasks that start in its chat and passes
+            by itself.
         text:
           type: string
           description: The reason in words.
@@ -10914,6 +10918,15 @@ components:
             The tokens the plan's tasks used, cache reads included, from Porelo's task records, beside the bound in
             `bounds.tokens`; absent for a draft and wherever the figure is not known whole, never 0 in its place, and
             in the answers of the plan's writes.
+        conversation:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,47}$'
+          description: >-
+            The name of the plan's chat within its project, `plan-<plan id>`, which the window opens in the person's own
+            client; in every answer of a plan but a draft's, which has no chat, and that of a plan whose id is too long
+            to name one. The plan's new tasks are in it, the readers of landed work among them; a reader of work nobody
+            has reviewed is not.
     PlanLane:
       description: One lane's answer from the plan's analysis.
       type: object

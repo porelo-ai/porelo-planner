@@ -174,6 +174,10 @@ class SideHost implements BlockHost {
   void openMachine(String machine, {String? section}) => _window.openMachine(machine, section: section);
 
   @override
+  Future<void> openConversation(String machine, String project, String conversation) =>
+      _window.openConversation(machine, project, conversation);
+
+  @override
   void openTask(BlockTask task) => _window.openTask(task);
 
   @override

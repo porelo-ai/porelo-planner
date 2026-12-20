@@ -374,6 +374,20 @@ baselines and forecasts are kept per story, and per issue of no story.
   - An issue that waits counts in the keys the plan wants from the release on, unless its `Plan` field no longer names
     the plan or a warning holds it or its story.
   - Nothing that waits in a plan that ended is offered.
+- **A plan's new tasks are started in the plan's chat**, `plan-<plan id>`, a conversation of the project in Porelo: the
+  start names it as `conversation`, the order's text names it to the agent, and every answer of a plan carries it but a
+  draft's and that of a plan whose id is too long to name a chat, whose new tasks the planner refuses. In the chat are
+  the builders, the readers of landed work and a rework that is a new task. Not in it are a reader at another task's
+  waiting push and one at a pull request, since nobody has reviewed what they read and none of it may reach a room or
+  another agent, and a task started again, whose start names no chat. A run in no plan names none, and no task moves
+  between chats. Where Porelo ends a start with the reason `conversation_being_taken_out`, the offer waits and is tried
+  again at the next passes, with Porelo's words in the board's `planHeld` as CONVERSATION_UNREACHABLE, which keeps no
+  other offer and is not written to the plan; while the homeserver is being taken out, an offer whose issues were given
+  back takes none again; `vault_needed` and `vault_locked` wait for the locked vault, told there as VAULT_LOCKED; any
+  other reason, `conversations_unreachable` among them, asks the person with Porelo's words. While the homeserver is
+  missing, or the installation cannot be read, no offer of a plan's run is handed to Start: it is held as NOT_PLACED,
+  and one whose Start was sent before is looked up by its key. Where the window can open chats, the plan view
+  has the link Open chat beside the plan's name; why a chat does not open is said by the window itself.
 - **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
   600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
   rules, and the plan takes the built-in bounds.

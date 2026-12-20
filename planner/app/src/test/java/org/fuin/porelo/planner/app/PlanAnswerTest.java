@@ -58,4 +58,30 @@ class PlanAnswerTest {
                         org.assertj.core.groups.Tuple.tuple(
                                 null, "BB1", AT.plusSeconds(1800).toString()));
     }
+
+    @Test
+    void everyPlanButADraftIsAnsweredWithItsChat() {
+        // Harm: the window offers to open a chat a draft does not have, or none for a plan's own.
+        assertThat(conversation(PlanState.DRAFT)).isNull();
+        assertThat(conversation(PlanState.RUNNING)).isEqualTo("plan-a1");
+        assertThat(conversation(PlanState.ENDED)).isEqualTo("plan-a1");
+    }
+
+    private static @org.jspecify.annotations.Nullable String conversation(final PlanState state) {
+        final Plan plan =
+                new Plan(
+                        "a1",
+                        state,
+                        2,
+                        AT,
+                        new Scope(List.of(new Scope.Entry("BB1", null))),
+                        Bounds.of(AT.plusSeconds(7200), 1),
+                        Inputs.EMPTY,
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+        return PlanService.answer(plan, false, PlanService.Facts.NONE).conversation();
+    }
 }

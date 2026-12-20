@@ -427,6 +427,9 @@ enum PlanningStartWait {
 
   /// No certified key is left for the start.
   noCertifiedKey,
+
+  /// The plan's chat cannot be reached now.
+  conversationUnreachable,
 }
 
 /// What became of the planner's start of one offer: started on [machine] in [container], waiting for [waitsOn], or

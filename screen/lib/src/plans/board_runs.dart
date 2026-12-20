@@ -403,7 +403,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     };
   }
 
-  /// Says on the board what the starts of [story]'s order wait for in Porelo, which only the person lifts there; a wait
+  /// Says on the board what the starts of [story]'s order wait for in Porelo; a wait
   /// for the person's key is not said, for the window presses that.
   void noteStartWaits(String story, Iterable<PlanningStartedTask> starts) {
     if (_disposed) return;
@@ -415,6 +415,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       if (waits.contains(PlanningStartWait.vaultLocked)) 'the Porelo-Vault is locked. Unlock it in Porelo',
       if (waits.contains(PlanningStartWait.startsHeld))
         'Porelo holds the starts on this machine. Lift the hold in Porelo',
+      if (waits.contains(PlanningStartWait.conversationUnreachable))
+        'the plan\'s chat cannot be reached. The planner tries again by itself',
     ];
     if (words.isEmpty) return;
     startWaits[story] = 'The start of ${planningShown(story, multiline: false)} waits: ${words.join('; ')}.';

@@ -103,6 +103,27 @@ public final class PlacedOffers {
             overBound = Map.copyOf(overBound);
             lookedUp = Set.copyOf(lookedUp);
         }
+
+        /**
+         * This decision with a reason shown beside its own, which keeps no group of it.
+         *
+         * @param more the reason shown too
+         * @return the decision
+         */
+        Decision showing(final PlanHeld more) {
+            final List<PlanHeld> shown = new ArrayList<>(plan.shown());
+            shown.add(more);
+            return new Decision(
+                    offered,
+                    held,
+                    takenBack,
+                    new PlanHolds.Reasons(shown, plan.startsNothing(), plan.usage()),
+                    placedAt,
+                    stale,
+                    grouped,
+                    overBound,
+                    lookedUp);
+        }
     }
 
     /**

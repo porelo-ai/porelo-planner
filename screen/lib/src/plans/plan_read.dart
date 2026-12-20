@@ -258,6 +258,7 @@ class PlanRead {
     this.subAgentsMost = const {},
     this.endBound,
     this.tokens,
+    this.conversation,
   });
 
   /// Reads getPlan's answer.
@@ -293,6 +294,7 @@ class PlanRead {
         final Object bounds when _object(bounds, 'bounds')['tokens'] == null => null,
         final Object bounds => _int(_object(bounds, 'bounds'), 'tokens'),
       },
+      conversation: _optional(json, 'conversation'),
     );
   }
 
@@ -330,6 +332,9 @@ class PlanRead {
   final DateTime? endBound;
   final int? tokens;
 
+  /// The name of the plan's chat within its project, which new tasks of the plan are in; null for a draft.
+  final String? conversation;
+
   /// This plan with [name] or [revision] in place of its own, as a rename answers them.
   PlanRead copy({String? name, int? revision}) => PlanRead(
     id: id,
@@ -341,6 +346,7 @@ class PlanRead {
     subAgentsMost: subAgentsMost,
     endBound: endBound,
     tokens: tokens,
+    conversation: conversation,
   );
 
   /// DRAFT, RUNNING or ENDED.

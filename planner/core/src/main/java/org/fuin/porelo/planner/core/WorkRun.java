@@ -323,6 +323,16 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Whether the homeserver plans need is known to be under removal, during which Porelo starts no
+     * task in a plan's chat.
+     *
+     * @return false where it stays or is gone, and where nobody can tell
+     */
+    public boolean homeserverRemoving() {
+        return recording != null && recording.homeserverRemoving();
+    }
+
+    /**
      * Every plan of the project, ended ones included.
      *
      * @return the plans, none for runs that write none

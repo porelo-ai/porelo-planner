@@ -29,6 +29,7 @@ public interface PoreloStarts {
      * @param more whether the start is called as a stream, so its steps can be read
      * @param certifiedAhead the purpose of the stock whose oldest key names the task, or null to
      *     start with no stock's key
+     * @param conversation the chat of its project the new task is put into, or null for none
      */
     record Offer(
             String project,
@@ -36,7 +37,8 @@ public interface PoreloStarts {
             @Nullable String rerun,
             int runMinutes,
             boolean more,
-            @Nullable String certifiedAhead) {
+            @Nullable String certifiedAhead,
+            @Nullable String conversation) {
         /** Refuses a blank project and a run of no minutes. */
         public Offer {
             if (project.isBlank() || runMinutes < 1) {
@@ -141,6 +143,18 @@ public interface PoreloStarts {
             @Override
             public String name() {
                 return "NoCertifiedKey";
+            }
+        }
+
+        /**
+         * The chat the start names cannot be reached now, which passes by itself.
+         *
+         * @param detail Porelo's words
+         */
+        record ConversationUnreachable(String detail) implements Refusal {
+            @Override
+            public String name() {
+                return "ConversationUnreachable";
             }
         }
 

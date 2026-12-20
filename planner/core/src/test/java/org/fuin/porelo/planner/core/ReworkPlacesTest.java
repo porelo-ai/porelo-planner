@@ -543,6 +543,7 @@ class ReworkPlacesTest extends WorkRunSupport {
         assertThat(p.calls.getFirst().order().place())
                 .as("no place, since Porelo refuses a pull request that is not there")
                 .isNull();
+        assertThat(p.calls.getFirst().conversation()).as("it keeps its chat").isNull();
         assertThat(p.calls.getFirst().certifiedAhead()).as("it keeps its key").isNull();
         assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
         p.started("task", offerOf(p.work(), rework));

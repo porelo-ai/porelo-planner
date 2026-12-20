@@ -149,6 +149,7 @@ class PlanGantt extends StatefulWidget {
     this.onAnalyze,
     this.events,
     this.durations,
+    this.chat,
   });
 
   final PlanRead plan;
@@ -185,6 +186,9 @@ class PlanGantt extends StatefulWidget {
 
   /// Each size's 80th percentile, for the marks on running issues past it; none while not read.
   final PlanDurations? durations;
+
+  /// The way to the plan's chat, shown beside its name; none where there is no way or no chat.
+  final Widget? chat;
 
   static const double axisHeight = 30;
 
@@ -1000,7 +1004,7 @@ class _PlanGanttState extends State<PlanGantt> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           // A draft's page names it above.
-          if (_plan.state != 'DRAFT') _name(theme),
+          if (_plan.state != 'DRAFT') ...[_name(theme), ?widget.chat],
           // New stories or issues in the plan, or a running analysis: the plan is analyzed anew by every agent with
           // a lane before its times hold.
           if (widget.onAnalyze != null && (_unanalyzed.isNotEmpty || _analyzing)) ...[

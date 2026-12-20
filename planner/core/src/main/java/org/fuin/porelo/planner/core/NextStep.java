@@ -343,7 +343,8 @@ public final class NextStep {
 
     /**
      * Judges continuation without allowing a bad next rule to refuse the accepted end; {@code
-     * ended} is the build that ended, whose work a following reader is told to read. A reader of a
+     * ended} is the build that ended, whose work a following reader is told to read, and {@code
+     * conversation} the plan's chat the next tasks are started in, or null for none. A reader of a
      * build whose work has not landed yet is not offered here, but by {@link #landed}.
      */
     public static Result after(
@@ -353,8 +354,20 @@ public final class NextStep {
             final WorkEnds.Judgment judgment,
             final Map<String, Progress> previous,
             final String comment,
-            final Build ended) {
-        return after(board, work, binding, judgment, previous, comment, true, "", null, ended);
+            final Build ended,
+            final @Nullable String conversation) {
+        return after(
+                board,
+                work,
+                binding,
+                judgment,
+                previous,
+                comment,
+                true,
+                "",
+                null,
+                ended,
+                conversation);
     }
 
     /**
@@ -371,7 +384,8 @@ public final class NextStep {
             final boolean reviewAnyway,
             final String operatorWords,
             final @Nullable Settings rework,
-            final Build ended) {
+            final Build ended,
+            final @Nullable String conversation) {
         final WorkEnds.Judgment judgment =
                 binding.reading()
                         ? new WorkEnds.Read(
@@ -390,7 +404,8 @@ public final class NextStep {
                 false,
                 operatorWords,
                 rework,
-                ended);
+                ended,
+                conversation);
     }
 
     private static Result after(
@@ -403,7 +418,8 @@ public final class NextStep {
             final boolean countReading,
             final String operatorWords,
             final @Nullable Settings rework,
-            final Build ended) {
+            final Build ended,
+            final @Nullable String conversation) {
         final Map<String, Progress> progress = new LinkedHashMap<>(previous);
         binding.issues().forEach(id -> progress.putIfAbsent(id, Progress.start(2)));
         final Optional<String> held = held(board, binding);
@@ -566,7 +582,8 @@ public final class NextStep {
                                     settings,
                                     comment,
                                     words,
-                                    ended));
+                                    ended,
+                                    conversation));
                 } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
                     unavailable(
                             progress,
@@ -595,6 +612,7 @@ public final class NextStep {
      * @param previous the run's progress
      * @param comment the run's comment
      * @param build the build with where its work landed
+     * @param conversation the plan's chat the readers are started in, or null for none
      * @return the readers, writing nothing
      */
     public static Result landed(
@@ -603,7 +621,8 @@ public final class NextStep {
             final Binding binding,
             final Map<String, Progress> previous,
             final String comment,
-            final Build build) {
+            final Build build,
+            final @Nullable String conversation) {
         final Map<String, Progress> progress = new LinkedHashMap<>(previous);
         final List<Planned> tasks = new ArrayList<>();
         final Map<String, String> unavailable = new LinkedHashMap<>();
@@ -646,7 +665,8 @@ public final class NextStep {
                                 null,
                                 comment,
                                 "",
-                                build));
+                                build,
+                                conversation));
             } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
                 if (progress.containsKey(id)) {
                     unavailable(
@@ -694,7 +714,7 @@ public final class NextStep {
      * mode and the agent and model it names for the issue's risk when the planner starts it by
      * itself, always with the effort it names for that risk; a reading's order names the Porelo
      * task {@code built} whose work it reads and where that work landed, and its offer reads that
-     * task.
+     * task. {@code conversation} is the plan's chat the task is started in, or null for none.
      */
     public static Planned task(
             final Board board,
@@ -705,14 +725,26 @@ public final class NextStep {
             final @Nullable Settings chosen,
             final String comment,
             final String words,
-            final Build built) {
-        return task(board, storyId, issue, state, rule, chosen, comment, words, built, null);
+            final Build built,
+            final @Nullable String conversation) {
+        return task(
+                board,
+                storyId,
+                issue,
+                state,
+                rule,
+                chosen,
+                comment,
+                words,
+                built,
+                null,
+                conversation);
     }
 
     /**
      * Builds the run of a rule whose role reads another task's work, for one issue: a run at the
      * place the work waits at, reading the task bound there; what it finds it writes at that place,
-     * so its order asks for no findings block.
+     * so its order asks for no findings block, and it is in no chat.
      *
      * @param board the board as it stands
      * @param storyId the story
@@ -754,7 +786,8 @@ public final class NextStep {
                         story,
                         WorkOrder.issueText(board, story, state, List.of(issue.id())),
                         "the work of Porelo task " + task + " at " + said,
-                        fence(comment));
+                        fence(comment),
+                        null);
         if (prompt.getBytes(StandardCharsets.UTF_8).length > WorkEnds.MOST_ANSWER) {
             throw WorkRefusal.invalidSettings();
         }
@@ -787,8 +820,8 @@ public final class NextStep {
 
     /**
      * Builds a single-issue task as {@link #task(Board, String, Issue, String, WorkRule, Settings,
-     * String, String, Build)} does, with the effort a person chose when {@code effort} is given,
-     * which is then the one the task is said to use.
+     * String, String, Build, String)} does, with the effort a person chose when {@code effort} is
+     * given, which is then the one the task is said to use.
      */
     public static Planned task(
             final Board board,
@@ -800,7 +833,8 @@ public final class NextStep {
             final String comment,
             final String words,
             final Build built,
-            final @Nullable Chosen effort) {
+            final @Nullable Chosen effort,
+            final @Nullable String conversation) {
         final Role role = rule.role();
         final Choice choice = Choice.of(state, rule, board, List.of(issue));
         final Settings settings = Settings.of(rule, choice, chosen);
@@ -817,7 +851,8 @@ public final class NextStep {
                         story,
                         WorkOrder.issueText(board, story, state, List.of(issue.id())),
                         role.reads() ? builtBy(built) : "",
-                        fence(comment));
+                        fence(comment),
+                        conversation);
         if (!words.isEmpty()) {
             prompt += WORDS + fence(words);
         }

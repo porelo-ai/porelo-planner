@@ -826,6 +826,7 @@ String _startWords(PlanningStartedTask start) => switch (start) {
     PlanningStartWait.vaultLocked => 'Waiting: the Porelo-Vault is locked',
     PlanningStartWait.startsHeld => 'Waiting: Porelo holds the starts on this machine',
     PlanningStartWait.noCertifiedKey => 'Waiting for your key',
+    PlanningStartWait.conversationUnreachable => 'Waiting: the plan\'s chat cannot be reached',
     null => 'Waiting',
   },
   PlanningStartedTask(state: PlanningStartState.refused) => 'Not started',

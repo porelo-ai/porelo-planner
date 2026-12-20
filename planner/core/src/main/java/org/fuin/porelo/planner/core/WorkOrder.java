@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -650,7 +651,7 @@ public record WorkOrder(
             final String issues = issueText(board, story, to, source.issues());
             final String names =
                     String.join("\n", kept.stream().map(WorkProposal.Assignment::id).toList());
-            String mainPrompt = prompt(rule, story, issues, names, comment);
+            String mainPrompt = prompt(rule, story, issues, names, comment, null);
             if (!dropped.isEmpty()) {
                 mainPrompt +=
                         "\n\nOwn work from dropped participants:\n"
@@ -688,7 +689,8 @@ public record WorkOrder(
                                         story,
                                         issueText(board, story, to, List.of(helper.issue())),
                                         "",
-                                        comment),
+                                        comment,
+                                        null),
                                 helper.basis()));
             }
         }
@@ -926,7 +928,8 @@ public record WorkOrder(
             final Story story,
             final String issues,
             final String tasks,
-            final String comment) {
+            final String comment,
+            final @Nullable String conversation) {
         final Matcher matcher = PLACEHOLDER.matcher(rule.order());
         final StringBuilder expanded = new StringBuilder();
         while (matcher.find()) {
@@ -948,6 +951,7 @@ public record WorkOrder(
                 + rule.done()
                 + "."
                 + PLANNER_MOVES
+                + PlanChat.words(conversation)
                 + "\n\nOperator comment:\n"
                 + comment;
     }

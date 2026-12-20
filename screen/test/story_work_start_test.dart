@@ -446,7 +446,11 @@ void main() {
 
   // Harm: a start that waits for the vault or a lifted hold closes its dialog and says nothing, so the person never
   // learns why nothing runs.
-  for (final (wait, words) in [('vaultLocked', 'Porelo-Vault is locked'), ('startsHeld', 'holds the starts')]) {
+  for (final (wait, words) in [
+    ('vaultLocked', 'Porelo-Vault is locked'),
+    ('startsHeld', 'holds the starts'),
+    ('conversationUnreachable', 'chat cannot be reached'),
+  ]) {
     test('an order whose start waits on $wait is said on the board', () async {
       source.answers = [
         {'state': 'waiting', 'waitsOn': wait},

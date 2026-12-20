@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -854,7 +855,8 @@ final class ReportIntake {
                                     judgment,
                                     draft.progress,
                                     draft.comment,
-                                    new NextStep.Build(task, ended.landed()));
+                                    new NextStep.Build(task, ended.landed()),
+                                    PlanChat.of(run.plan(), null));
                     draft.progress.putAll(next.progress());
                     draft.unavailable.putAll(next.unavailable());
                     writes = next.writes();

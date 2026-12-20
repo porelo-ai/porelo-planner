@@ -13,6 +13,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Record;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -399,6 +400,8 @@ final class StartOrders {
                             WorkOrder.findingsStill(
                                     board, work, to, ordered(order), decision.findings());
                     final Run old = snapshot.runs().get(storyId);
+                    final @Nullable String plan = record.planFor(old, start.into());
+                    final @Nullable String conversation = PlanChat.of(plan, null);
                     final int rounds =
                             decision.readingRounds() == null
                                     ? 2
@@ -460,7 +463,8 @@ final class StartOrders {
                                                         task.effort(),
                                                         decision.comment() == null
                                                                 ? ""
-                                                                : decision.comment()),
+                                                                : decision.comment(),
+                                                        conversation),
                                                 storyId));
                             }
                         }
@@ -558,7 +562,8 @@ final class StartOrders {
                                                     NextStep.fence(
                                                             decision.comment() == null
                                                                     ? ""
-                                                                    : decision.comment()))
+                                                                    : decision.comment()),
+                                                    PlanChat.of(plan, task.place()))
                                             + (findings == null
                                                     ? ""
                                                     : NextStep.WORDS + NextStep.fence(findings));
@@ -635,7 +640,6 @@ final class StartOrders {
                             decision.issues() == null || start.into() != null
                                     ? accepted.heldBack()
                                     : stillHeld(earlier, to, decision.issues());
-                    final @Nullable String plan = record.planFor(old, start.into());
                     final Map<String, List<String>> waitedFor =
                             waitedFor(board, old, plan, heldBack, accepted.after().keySet());
                     final Run run =
@@ -824,7 +828,8 @@ final class StartOrders {
             final String issueId,
             final NextStep.Settings settings,
             final @Nullable String effort,
-            final String comment) {
+            final String comment,
+            final @Nullable String conversation) {
         final NextStep.Build built =
                 run == null ? new NextStep.Build("", List.of()) : RunSaves.lastBuild(run, issueId);
         final Issue issue = board.issue(issueId).orElseThrow();
@@ -847,7 +852,8 @@ final class StartOrders {
                 comment,
                 "",
                 built,
-                new NextStep.Chosen(effort));
+                new NextStep.Chosen(effort),
+                conversation);
     }
 
     private static void allowed(

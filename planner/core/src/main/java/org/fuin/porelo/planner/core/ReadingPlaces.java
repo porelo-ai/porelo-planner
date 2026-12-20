@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.WorkRun.PlaceOutcome;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
 import org.fuin.porelo.planner.core.plan.PlanMark;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -566,7 +567,8 @@ final class ReadingPlaces {
                         null,
                         run.comment(),
                         "",
-                        RunSaves.lastBuild(run, id));
+                        RunSaves.lastBuild(run, id),
+                        PlanChat.of(run.plan(), null));
         if (!planned.task().mode().equals(run.mode()) && rule.modes().contains(run.mode())) {
             // The issue is built in the run's mode where the rule allows it.
             planned =
@@ -580,7 +582,8 @@ final class ReadingPlaces {
                                     run.mode(), planned.task().agent(), planned.task().model()),
                             run.comment(),
                             "",
-                            RunSaves.lastBuild(run, id));
+                            RunSaves.lastBuild(run, id),
+                            PlanChat.of(run.plan(), null));
         }
         return RunSaves.offer(
                 new NextStep.Planned(
@@ -1277,6 +1280,11 @@ final class ReadingPlaces {
                 // Judged now, so a move that is not allowed asks the person; the take makes it.
                 NextStep.writes(board, run.story(), Map.of(issueId, target));
                 final String words = openPoints(place, answer);
+                final RunPlace at =
+                        place.place().ownPullRequest() != null
+                                ? RunPlace.own()
+                                : RunPlace.gate(null, place.task());
+                final String conversation = PlanChat.of(run.plan(), at);
                 NextStep.Planned planned =
                         NextStep.task(
                                 board,
@@ -1287,7 +1295,8 @@ final class ReadingPlaces {
                                 null,
                                 run.comment(),
                                 words,
-                                RunSaves.lastBuild(run, issueId));
+                                RunSaves.lastBuild(run, issueId),
+                                conversation);
                 final String mode = bound.binding().mode();
                 if (!planned.task().mode().equals(mode) && rule.modes().contains(mode)) {
                     // The author goes on in its own mode where the rework allows it.
@@ -1302,17 +1311,13 @@ final class ReadingPlaces {
                                             mode, planned.task().agent(), planned.task().model()),
                                     run.comment(),
                                     words,
-                                    RunSaves.lastBuild(run, issueId));
+                                    RunSaves.lastBuild(run, issueId),
+                                    conversation);
                 }
                 final Offer next =
                         RunSaves.offer(
                                 new NextStep.Planned(
-                                        planned.task()
-                                                .again(
-                                                        place.place().ownPullRequest() != null
-                                                                ? RunPlace.own()
-                                                                : RunPlace.gate(
-                                                                        null, place.task())),
+                                        planned.task().again(at),
                                         planned.state(),
                                         // The rule that built the work reworks it from where it
                                         // waits, though it may take no new work from there.
@@ -1863,7 +1868,8 @@ final class ReadingPlaces {
                                                     .collect(java.util.stream.Collectors.toSet())),
                                     draft.progress,
                                     draft.comment,
-                                    new NextStep.Build(task, landed));
+                                    new NextStep.Build(task, landed),
+                                    PlanChat.of(run.plan(), null));
                     draft.progress.putAll(next.progress());
                     draft.unavailable.putAll(next.unavailable());
                     anothers.stream()
@@ -1950,10 +1956,11 @@ final class ReadingPlaces {
             final NextStep.Binding binding,
             final Map<String, NextStep.Progress> progress,
             final String comment,
-            final NextStep.Build build) {
+            final NextStep.Build build,
+            final @Nullable String conversation) {
         final Work work = rules.current();
         try {
-            return NextStep.landed(board, work, binding, progress, comment, build);
+            return NextStep.landed(board, work, binding, progress, comment, build, conversation);
         } catch (final WorkRefusal
                 | IllegalArgumentException
                 | UnsupportedOperationException cannotBuild) {

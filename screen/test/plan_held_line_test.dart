@@ -121,6 +121,21 @@ void main() {
     expect(find.byKey(_open), findsNothing, reason: 'no way to a lift that cannot work');
   });
 
+  // Harm: a chat out of reach is told as a plan that stands still, though its other tasks start.
+  testWidgets('a chat out of reach is said in Porelo\'s words and not as a plan that starts nothing', (tester) async {
+    const words = 'The chat plan-a1 cannot be reached, so the plan\'s new tasks wait: no answer.';
+    await _show(
+      tester,
+      _PlainWindow(),
+      _read([
+        {'code': 'CONVERSATION_UNREACHABLE', 'text': words, 'holds': <Object>[]},
+      ]),
+    );
+
+    expect(find.text(words), findsOne);
+    expect(find.textContaining('starts nothing'), findsNothing);
+  });
+
   // Harm: a reason why nothing starts left out, so the person looks for the wrong one.
   testWidgets('every reason is shown, a locked vault with the time of the placements it rests on', (tester) async {
     await _show(

@@ -15,6 +15,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.plan.PlanHeld;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.StartRefusal;
@@ -618,7 +619,8 @@ public final class OfferStarts {
             }
             final StartsHolds.Held read = holds.read();
             final Set<String> back = new HashSet<>();
-            final PlacedOffers.@Nullable Decision decision = place(project, candidates, read);
+            final PlacedOffers.@Nullable Decision decision =
+                    place(project, candidates, read, ended);
             boolean planWide = false;
             boolean vault = false;
             if (decision != null) {
@@ -686,6 +688,9 @@ public final class OfferStarts {
                     next = Next.AGAIN;
                 }
             }
+            if (decision != null) {
+                placed.put(project, withWaits(project, candidates, decision));
+            }
             // Here, so a press's end follows its answer at once and a failed end is tried again.
             stockEnds.pass();
             return stockEnds.pending() > 0 ? Next.AGAIN : next;
@@ -700,7 +705,10 @@ public final class OfferStarts {
      * held back. Null where no plan runs.
      */
     private PlacedOffers.@Nullable Decision place(
-            final String project, final List<Candidate> candidates, final StartsHolds.Held read) {
+            final String project,
+            final List<Candidate> candidates,
+            final StartsHolds.Held read,
+            final Predicate<String> ended) {
         final @Nullable Placing plan = placing;
         if (plan == null) {
             return null;
@@ -722,13 +730,59 @@ public final class OfferStarts {
                                 flying.add(key.get(1));
                             }
                         });
+        // Sent before a restart, a Start may have made its task though its plan is held now.
+        for (final Candidate candidate : open) {
+            if (takes.unanswered(project, key(candidate)) && over(candidate, ended)) {
+                flying.add(key(candidate));
+            }
+        }
         final PlacedOffers.@Nullable Decision decision = plan.decide(open, flying, read);
         if (decision == null) {
             placed.remove(project);
         } else {
-            placed.put(project, decision);
+            placed.put(project, withWaits(project, candidates, decision));
         }
         return decision;
+    }
+
+    /**
+     * The decision with what only a start finds and no decision knows before, for what is shown:
+     * why a plan's chat keeps its new tasks, in Porelo's words, and that the vault is locked.
+     */
+    private PlacedOffers.Decision withWaits(
+            final String project,
+            final List<Candidate> candidates,
+            final PlacedOffers.Decision decision) {
+        final Map<String, String> words = new LinkedHashMap<>();
+        boolean locked = false;
+        for (final Candidate candidate : candidates) {
+            final @Nullable String plan = candidate.plan();
+            if (plan == null
+                    || !(results.get(List.of(project, key(candidate)))
+                            instanceof StartResult.Waiting waiting)) {
+                continue;
+            }
+            locked |= waiting.on() == StartResult.WaitsOn.VAULT_LOCKED;
+            if (waiting.on() == StartResult.WaitsOn.CONVERSATION_UNREACHABLE) {
+                words.put(
+                        plan,
+                        "The chat "
+                                + PlanChat.name(plan)
+                                + " cannot be reached, so the plan's new tasks wait: "
+                                + waiting.words());
+            }
+        }
+        final PlacedOffers.Decision shown =
+                locked && !decision.plan().vaultLocked()
+                        ? decision.showing(new PlanHeld(PlanHeld.Code.VAULT_LOCKED))
+                        : decision;
+        return words.isEmpty()
+                ? shown
+                : shown.showing(
+                        new PlanHeld(
+                                PlanHeld.Code.CONVERSATION_UNREACHABLE,
+                                String.join("\n", words.values()),
+                                List.of()));
     }
 
     /** One candidate; whether it is settled, false where it must be asked again. */
@@ -1027,6 +1081,13 @@ public final class OfferStarts {
         if (candidate.barred() != null) {
             return new Not(Objects.requireNonNull(candidate.barred()), true);
         }
+        final @Nullable String plan = candidate.plan();
+        if (plan != null
+                && candidate.rerun() == null
+                && candidate.offered().task().place() == null
+                && PlanChat.name(plan) == null) {
+            return new Not("The plan's id " + plan + " cannot name the plan's chat.", true);
+        }
         final String unpressed = StartRule.notOurs(candidate.offered(), candidate.pressed());
         return unpressed == null ? null : new Not(unpressed, false);
     }
@@ -1063,7 +1124,12 @@ public final class OfferStarts {
                                 RUN_MINUTES,
                                 true,
                                 // A key of a stock names a new task; one that stands has its own.
-                                candidate.rerun() != null ? null : purpose));
+                                candidate.rerun() != null ? null : purpose,
+                                candidate.rerun() != null
+                                        ? null
+                                        : PlanChat.of(
+                                                candidate.plan(),
+                                                candidate.offered().task().place())));
         final List<String> key = List.of(project, key(candidate));
         if (outcome instanceof PoreloStarts.Outcome.Refused refused
                 && refused.refusal() instanceof PoreloStarts.Refusal.Other other) {
@@ -1183,6 +1249,10 @@ public final class OfferStarts {
                                 new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY);
                         case PoreloStarts.Refusal.VaultLocked locked ->
                                 new StartResult.Waiting(StartResult.WaitsOn.VAULT_LOCKED);
+                        case PoreloStarts.Refusal.ConversationUnreachable unreachable ->
+                                new StartResult.Waiting(
+                                        StartResult.WaitsOn.CONVERSATION_UNREACHABLE,
+                                        unreachable.detail());
                         case PoreloStarts.Refusal.CallerKeyUsed used ->
                                 new StartResult.Started(used.task(), machine);
                         case PoreloStarts.Refusal.Other other ->

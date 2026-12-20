@@ -73,6 +73,16 @@ abstract interface class PlanningMachinePage {
   bool openMachinePage({required String provider, String? section});
 }
 
+/// What a window may also do for the screen: open a project's chat in the person's own client.
+///
+/// Optional: the screen finds it by `host is PlanningConversation` and shows no chat to a host without it.
+abstract interface class PlanningConversation {
+  /// Opens [conversation], a chat of [project] by its name there, on [provider], the machine whose planner holds the
+  /// plan. Ends once the client was started, or the person left what the window asked or told; which of these it was is
+  /// not said. Throws only where the call is wrong; a `PlanningRefusal` says why in words for the person.
+  Future<void> openConversation({required String provider, required String project, required String conversation});
+}
+
 /// What a window may also do for the screen: open the Porelo-Vault of the machine whose planner said it is locked.
 ///
 /// Optional: the screen finds it by `host is PlanningVaultUnlock` and offers no unlock to a host without it. The

@@ -73,6 +73,11 @@ final class PlanRecording implements WorkRun.Record {
         return record.standing();
     }
 
+    /** Whether the homeserver plans need is being taken out, so no task starts in a chat. */
+    boolean homeserverRemoving() {
+        return setup.installation().read().kind() == Installation.Kind.HOMESERVER_REMOVING;
+    }
+
     /**
      * The project's newest running plan, else its newest ended plan, of those that can be read: a
      * damaged plan is told and passed over, and refuses only when no other plan can be read.

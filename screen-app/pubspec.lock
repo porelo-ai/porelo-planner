@@ -159,8 +159,8 @@ packages:
     dependency: transitive
     description:
       path: "packages/porelo_block"
-      ref: "554a72f49409d296a6de62bfb71608bfac1f75b7"
-      resolved-ref: "554a72f49409d296a6de62bfb71608bfac1f75b7"
+      ref: "47746c73aec9ba6799f6b682673f1363b385afd0"
+      resolved-ref: "47746c73aec9ba6799f6b682673f1363b385afd0"
       url: "https://github.com/porelo-ai/porelo-frontend.git"
     source: git
     version: "0.7.0-SNAPSHOT"

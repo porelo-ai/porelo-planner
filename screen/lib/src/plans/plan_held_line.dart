@@ -82,7 +82,9 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.small,
             children: [
-              const Text('The plan starts nothing now:'),
+              // A plan's chat out of reach keeps only its new tasks, as its own words say.
+              if (read.planHeld.any((reason) => reason.code != 'CONVERSATION_UNREACHABLE'))
+                const Text('The plan starts nothing now:'),
               for (final reason in read.planHeld) ...[
                 Text(reason.text, key: Key('plan-held-${reason.code}')),
                 for (final hold in reason.holds)

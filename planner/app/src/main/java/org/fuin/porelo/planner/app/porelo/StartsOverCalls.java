@@ -31,6 +31,9 @@ public final class StartsOverCalls implements PoreloStarts {
     /** The origin Porelo records for a parameter the planner gave. */
     private static final String ORIGIN = "planner";
 
+    /** The reason of a start whose conversation is out of reach for now, which passes by itself. */
+    private static final String CHAT_TAKEN_OUT = "conversation_being_taken_out";
+
     /** The reasons of a start that only the locked Porelo-Vault keeps back. */
     private static final Set<String> NEED_VAULT = Set.of("vault_needed", "vault_locked");
 
@@ -130,6 +133,12 @@ public final class StartsOverCalls implements PoreloStarts {
             return new Outcome.Started(container.get());
         }
         if (exitCode.get() instanceof Number code && code.intValue() != 0) {
+            if (CHAT_TAKEN_OUT.equals(reason.get())) {
+                final String said = failed.get() != null ? failed.get() : last.get();
+                return new Outcome.Refused(
+                        new Refusal.ConversationUnreachable(
+                                said == null ? "Porelo gave no reason." : said));
+            }
             if (reason.get() != null && NEED_VAULT.contains(reason.get())) {
                 return new Outcome.Refused(new Refusal.VaultLocked());
             }
@@ -207,6 +216,9 @@ public final class StartsOverCalls implements PoreloStarts {
         p.put("callerKey", offer.callerKey());
         if (offer.certifiedAhead() != null) {
             p.put("certifiedAhead", offer.certifiedAhead());
+        }
+        if (offer.conversation() != null) {
+            p.put("conversation", offer.conversation());
         }
         p.put("steps", offer.more());
         if (role != null) {

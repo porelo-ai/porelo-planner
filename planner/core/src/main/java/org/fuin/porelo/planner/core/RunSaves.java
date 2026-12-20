@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.WorkRun.Session;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -1418,7 +1419,8 @@ final class RunSaves {
                             old.reviewAnyway(),
                             old.reworkComment(),
                             old.rework(),
-                            build(old));
+                            build(old),
+                            PlanChat.of(draft.original.plan(), null));
             draft.progress.putAll(next.progress());
             draft.unavailable.putAll(next.unavailable());
             targets.putAll(next.writes().issues());
@@ -1467,10 +1469,18 @@ final class RunSaves {
             final WorkEnds.Judgment judgment,
             final Map<String, NextStep.Progress> progress,
             final String comment,
-            final NextStep.Build ended) {
+            final NextStep.Build ended,
+            final @Nullable String conversation) {
         try {
             return NextStep.after(
-                    board, rules.current(), binding, judgment, progress, comment, ended);
+                    board,
+                    rules.current(),
+                    binding,
+                    judgment,
+                    progress,
+                    comment,
+                    ended,
+                    conversation);
         } catch (final WorkRefusal
                 | IllegalArgumentException
                 | UnsupportedOperationException cannotBuild) {

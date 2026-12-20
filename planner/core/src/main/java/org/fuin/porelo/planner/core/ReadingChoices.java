@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
@@ -296,7 +297,8 @@ final class ReadingChoices {
                                             run.comment(),
                                             NextStep.findingText(previous.findings())
                                                     + (comment.isEmpty() ? "" : "\n" + comment),
-                                            RunSaves.lastBuild(run, issueId)),
+                                            RunSaves.lastBuild(run, issueId),
+                                            PlanChat.of(run.plan(), null)),
                                     story);
                     draft.offers.add(next);
                     following.add(next.id());

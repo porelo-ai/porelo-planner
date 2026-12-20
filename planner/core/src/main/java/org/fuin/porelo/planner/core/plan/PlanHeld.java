@@ -41,7 +41,9 @@ public record PlanHeld(Code code, String text, List<Hold> holds) {
         /** The deputy that answers for the person is not live. */
         NO_DEPUTY("The deputy is not live."),
         /** Porelo's task records are not read yet. */
-        RECORDS_UNREAD("Porelo's task records are not read yet.");
+        RECORDS_UNREAD("Porelo's task records are not read yet."),
+        /** The plan's chat cannot be reached, so its new tasks wait; the others start. */
+        CONVERSATION_UNREACHABLE("The plan's chat cannot be reached.");
 
         private final String text;
 

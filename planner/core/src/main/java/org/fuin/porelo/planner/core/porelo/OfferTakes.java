@@ -51,6 +51,18 @@ public interface OfferTakes {
     boolean sent(String project, String offer);
 
     /**
+     * Whether the work record keeps a Start of the offer whose answer is not known, as after a
+     * restart of the planner.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     * @return whether Porelo may hold a task of the offer
+     */
+    default boolean unanswered(final String project, final String offer) {
+        return false;
+    }
+
+    /**
      * Keeps in the work record that the offer's Start made no task, as when Porelo answered that it
      * waits, so a restart starts it again.
      *

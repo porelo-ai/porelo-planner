@@ -1,5 +1,6 @@
 {
   "id": "mock-plan",
+  "conversation": "plan-mock-plan",
   "name": "The mock round",
   "state": "RUNNING",
   "revision": 1,

@@ -60,7 +60,7 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.WorkFrame.class, 11),
                     Map.entry(org.fuin.porelo.planner.app.answers.IssueWorkReply.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.ProjectWorkReply.class, 10),
-                    Map.entry(org.fuin.porelo.planner.app.answers.Plan.class, 11),
+                    Map.entry(org.fuin.porelo.planner.app.answers.Plan.class, 12),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanList.class, 1),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanListed.class, 5),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanDraft.class, 6),

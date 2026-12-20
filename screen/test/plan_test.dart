@@ -175,6 +175,7 @@ void main() {
       expect(await refusal(source.releasePlan('any', draft.id, draft.revision)), 'PlanChanged');
       final released = await source.releasePlan('any', draft.id, settled.revision);
       expect(released.plan.state, 'RUNNING');
+      expect(released.plan.conversation, 'plan-${draft.id}', reason: 'a running plan names its chat');
       expect(released.plan.placements.map((placed) => placed.group), ['ST292:F445', 'ST292:F444', 'ST296:B871']);
       expect([for (final order in released.orders) (order.run, order.offers.length)], [('ST292', 2), ('ST296', 1)]);
       expect(await refusal(source.readDraft('any', draft.id)), 'NoPlan', reason: 'a released draft is no draft');
@@ -239,7 +240,7 @@ void main() {
         expect(refusal.name, 'DraftNotReady');
         expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) check.words], ['B871 has no estimate.']);
       }
-      await source.releasePlan('any', 'ready', 2);
+      expect((await source.releasePlan('any', 'ready', 2)).plan.conversation, 'plan-ready');
       final running = source.machinePlans!.singleWhere((plan) => plan['id'] == 'ready');
       expect((running['state'], running.containsKey('checks')), ('RUNNING', false), reason: 'no checks once it runs');
 

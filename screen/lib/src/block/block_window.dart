@@ -68,7 +68,13 @@ Exception planningRefusalOf(BlockRefusal refused) => refused.notOffered
 /// The window, as the screen asks it: the block's place, and the window's base functions for the planner on this
 /// computer, whose vault is the only one a planner the block reaches uses.
 class BlockPlanningHost
-    implements PlanningHost, PlanningForgeAccess, PlanningVaultUnlock, PlanningMachineProjects, PlanningMachinePage {
+    implements
+        PlanningHost,
+        PlanningForgeAccess,
+        PlanningVaultUnlock,
+        PlanningMachineProjects,
+        PlanningMachinePage,
+        PlanningConversation {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
   ///
   /// [read] gives the place a text of the window names, and [open] the block's first page of a project.
@@ -167,14 +173,35 @@ class BlockPlanningHost
   /// [provider], or this computer's for its own planner; [section] names the entry of that page to open.
   @override
   bool openMachinePage({required String provider, String? section}) {
-    final machines = window.machines.value;
-    final machine = machineId != null
-        ? listedMachine(window, machineId)
-        : machines.where((each) => each.name == provider).firstOrNull ??
-              (provider == planner ? machines.where((each) => each.isThisComputer).firstOrNull : null);
+    final machine = _machineOf(provider);
     if (machine == null) return false;
     window.openMachine(machine.id, section: section);
     return true;
+  }
+
+  /// Has the window open the chat on the machine [openMachinePage] would show.
+  @override
+  Future<void> openConversation({
+    required String provider,
+    required String project,
+    required String conversation,
+  }) async {
+    final machine = _machineOf(provider);
+    if (machine == null) {
+      throw PlanningRefusal('NoMachine', const {}, 'This window does not list the machine "$provider".');
+    }
+    try {
+      await window.openConversation(machine.id, project, conversation);
+    } on BlockRefusal catch (refused) {
+      throw planningRefusalOf(refused);
+    }
+  }
+
+  BlockMachine? _machineOf(String provider) {
+    if (machineId != null) return listedMachine(window, machineId);
+    final machines = window.machines.value;
+    return machines.where((each) => each.name == provider).firstOrNull ??
+        (provider == planner ? machines.where((each) => each.isThisComputer).firstOrNull : null);
   }
 
   /// Hands the person's token on only for this computer's planner; one at a time, so a second ask while the first

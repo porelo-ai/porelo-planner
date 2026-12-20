@@ -547,6 +547,261 @@ class PlanStockTest {
         assertThat(work.work("ST1").plan()).as("in no plan now").isNull();
     }
 
+    // Harm: tasks of one plan meet in no chat or in another plan's, or an order speaks of a chat
+    // its
+    // task is not in.
+    @Test
+    void everyNewTaskOfAPlanStartsInItsOwnPlansChatAsItsOrderSays() {
+        final String one = released("AA1");
+        final String two = released("BB2");
+        order("ST3");
+        porelo.keys.put("planner/" + one, 5);
+        porelo.keys.put("planner/" + two, 5);
+        porelo.keys.put("planner/" + projects.work(PROJECT).work("ST3").id(), 5);
+        starter.pass(PROJECT);
+        ends("Built.", true);
+        // A planner started anew names the same chat.
+        starter.close();
+        starter = starts();
+        starter.pass(PROJECT);
+        ends("Findings:\n1. blocking | - | - | Preserve data", false);
+        starter.pass(PROJECT);
+
+        assertThat(chats("alpha"))
+                .as("the builder, the reader of its landed work and the rework as a new task")
+                .containsExactly("plan-" + one, "plan-" + one, "plan-" + one);
+        assertThat(chats("beta")).as("the other plan's own").containsOnly("plan-" + two);
+        assertThat(chats("gamma")).as("started from the board, in no plan").containsOnlyNulls();
+        assertThat(porelo.asked)
+                .allSatisfy(
+                        offer -> {
+                            final String prompt = offer.offered().task().prompt();
+                            if (offer.conversation() == null) {
+                                assertThat(prompt).doesNotContain("chat");
+                            } else {
+                                assertThat(prompt).containsOnlyOnce("chat " + offer.conversation());
+                            }
+                        });
+    }
+
+    private List<@Nullable String> chats(final String repository) {
+        final List<@Nullable String> chats = new ArrayList<>();
+        porelo.asked.stream()
+                .filter(offer -> offer.offered().task().repository().equals(repository))
+                .forEach(offer -> chats.add(offer.conversation()));
+        return chats;
+    }
+
+    // Harm: a plan whose chat is down stands still and nobody sees why.
+    @Test
+    void aPlanWhoseChatIsOutOfReachSaysSoInPorelosWordsUntilItsTasksStart() {
+        final String plan = released("AA1");
+        final String other = released("BB2");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.keys.put("planner/" + other, 1);
+        porelo.unreachable = "The homeserver does not answer.";
+        service.handingOver(starter);
+        starter.pass(PROJECT);
+
+        final ProjectWorkReply waiting = service.getProjectWork(PROJECT);
+        assertThat(waiting.planHeld())
+                .as("one reason, naming each plan's chat")
+                .singleElement()
+                .satisfies(
+                        reason -> {
+                            assertThat(reason.code().getValue())
+                                    .isEqualTo("CONVERSATION_UNREACHABLE");
+                            assertThat(reason.text())
+                                    .contains("plan-" + plan, "plan-" + other)
+                                    .contains("The homeserver does not answer.");
+                        });
+        assertThat(waiting.needsYou()).as("nobody is asked").isEmpty();
+
+        porelo.unreachable = null;
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactlyInAnyOrder("alpha", "beta");
+        assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
+    }
+
+    // Harm: without the homeserver a plan's tasks start as if it had no bounds and no chat.
+    @Test
+    void nothingOfAPlanStartsWhileTheHomeserverIsMissing() {
+        final String plan = released("AA1");
+        order("ST2");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.keys.put("planner/" + projects.work(PROJECT).work("ST2").id(), 1);
+        service.handingOver(starter);
+        for (final Installation.Fact gone :
+                List.of(
+                        Installation.Fact.homeserverMissing(),
+                        Installation.Fact.unreadable("not read"))) {
+            installation = gone;
+            assertThat(starter.pass(PROJECT)).isEqualTo(OfferStarts.Next.AGAIN);
+            assertThat(porelo.started).as("the start from the board alone").containsExactly("beta");
+            assertThat(service.getProjectWork(PROJECT).runs())
+                    .filteredOn(run -> run.story().equals("ST1"))
+                    .singleElement()
+                    .satisfies(
+                            run ->
+                                    assertThat(run.held())
+                                            .as("the reason is shown while %s", gone.kind())
+                                            .singleElement()
+                                            .satisfies(
+                                                    held ->
+                                                            assertThat(held.reason())
+                                                                    .isEqualTo("NOT_PLACED")));
+        }
+
+        installation = Installation.Fact.ready();
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactly("beta", "alpha");
+    }
+
+    // Harm: a homeserver taken out while a pass runs leaves the rest of the plan starting.
+    @Test
+    void aHomeserverGoneDuringAPassStopsThePlansNextStart() {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 2);
+        porelo.atStart = () -> installation = Installation.Fact.homeserverMissing();
+
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the start under way alone").hasSize(1);
+    }
+
+    // Harm: a task Porelo made before the planner stopped works on unseen, as its plan is held.
+    @Test
+    void aStartSentBeforeARestartIsLookedUpThoughTheHomeserverIsMissing() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.silent = true;
+        starter.pass(PROJECT);
+        starter.close();
+        starter = starts();
+        porelo.silent = false;
+        installation = Installation.Fact.homeserverMissing();
+        final int asked = lookup.script().calls().size();
+        final TaskLookup.Found found =
+                new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING);
+        lookup.script().then(found, found);
+
+        assertThat(starter.pass(PROJECT))
+                .as("found by its key, nothing waits")
+                .isEqualTo(OfferStarts.Next.DONE);
+
+        assertThat(lookup.script().calls()).as("Porelo is asked").hasSizeGreaterThan(asked);
+        assertThat(projects.work(PROJECT).work("ST1").offers().getFirst().startRefusal())
+                .as("the person is asked nothing")
+                .isNull();
+        assertThat(porelo.started).as("and no second one is started").isEmpty();
+    }
+
+    // Harm: a plan waits for a locked vault that only its start finds, and nobody sees why.
+    @Test
+    void aVaultFoundLockedByAStartAloneIsShownAsThePlansReason() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.locked = true;
+        service.handingOver(starter);
+
+        starter.pass(PROJECT);
+
+        assertThat(service.getProjectWork(PROJECT).planHeld())
+                .singleElement()
+                .satisfies(
+                        reason -> assertThat(reason.code().getValue()).isEqualTo("VAULT_LOCKED"));
+
+        porelo.locked = false;
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactly("alpha");
+        assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
+    }
+
+    // Harm: while the homeserver is taken out a plan's issues move back and forth on the board.
+    @Test
+    void anOfferWhoseChatIsTakenOutTakesNothingAgainUntilTheHomeserverStays() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.unreachable = "The homeserver is being taken out.";
+        installation = Installation.Fact.homeserverRemoving();
+        service.handingOver(starter);
+        final WorkRun work = projects.work(PROJECT);
+        starter.pass(PROJECT);
+        assertThat(state("AA1")).as("taken for its first start").isEqualTo("Building");
+        // As the starter does once the start waited one polling period.
+        work.oweTake(work.work("ST1").offers().getFirst().id());
+        work.giveBack();
+        assertThat(state("AA1")).as("given back").isEqualTo("Backlog");
+        final int asked = porelo.asked.size();
+
+        starter.pass(PROJECT);
+
+        assertThat(state("AA1")).as("not taken again").isEqualTo("Backlog");
+        assertThat(porelo.asked).as("nor sent again").hasSize(asked);
+        assertThat(service.getProjectWork(PROJECT).planHeld())
+                .as("the reason stays")
+                .singleElement()
+                .satisfies(
+                        reason ->
+                                assertThat(reason.code().getValue())
+                                        .isEqualTo("CONVERSATION_UNREACHABLE"));
+
+        installation = Installation.Fact.ready();
+        porelo.unreachable = null;
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the homeserver stays").containsExactly("alpha");
+    }
+
+    // Harm: a reader the person starts for a plan's issue misses the plan's chat.
+    @Test
+    void aReaderStartedByHandIsInItsPlansChat() {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 5);
+        starter.pass(PROJECT);
+        ends("Built.", true);
+        starter.pass(PROJECT);
+        ends("Findings: none", false);
+        store.save(store.board().revision(), new Writes(Map.of("AA1", "Building"), Map.of()));
+        order("ST1", "Reading");
+
+        starter.pass(PROJECT);
+
+        assertThat(chats("alpha"))
+                .as("the builder, its reader and the reader started by hand")
+                .containsExactly("plan-" + plan, "plan-" + plan, "plan-" + plan);
+        assertThat(porelo.asked.getLast().offered().task().prompt())
+                .containsOnlyOnce("chat plan-" + plan);
+    }
+
+    // Harm: a story ordered in a new plan goes on in the chat of the plan it was in before.
+    @Test
+    void aStoryWhoseNextRunIsInAnotherPlanStartsInThatPlansChat() {
+        final String before = released("AA1");
+        porelo.keys.put("planner/" + before, 1);
+        porelo.unreachable = "The homeserver does not answer.";
+        starter.pass(PROJECT);
+        end(before);
+        starter.pass(PROJECT);
+        projects.work(PROJECT).giveBack();
+        porelo.unreachable = null;
+
+        final String next = released("AA1");
+        porelo.keys.put("planner/" + next, 1);
+        starter.pass(PROJECT);
+
+        assertThat(chats("alpha")).containsExactly("plan-" + before, "plan-" + next);
+        assertThat(porelo.asked.getLast().offered().task().prompt())
+                .containsOnlyOnce("chat plan-" + next);
+    }
+
+    private String state(final String issue) {
+        return store.board().issue(issue).orElseThrow().state();
+    }
+
     /** Drafts the issues and releases the draft; answers the running plan's id. */
     private String released(final String... issues) {
         final PlanReleases releases = projects.work(PROJECT).releases();
@@ -660,6 +915,16 @@ class PlanStockTest {
         final List<String> ended = new ArrayList<>();
         Runnable atStart = () -> {};
         boolean silent;
+
+        /** What Porelo says of a chat it cannot reach, or null while it reaches every chat. */
+        @Nullable String unreachable;
+
+        /** Whether a start finds the Porelo-Vault locked. */
+        boolean locked;
+
+        /** Each start asked for, also one refused. */
+        final List<PoreloStarts.Offer> asked = new ArrayList<>();
+
         final List<TaskRecord> records = new java.util.concurrent.CopyOnWriteArrayList<>();
 
         @Override
@@ -668,6 +933,13 @@ class PlanStockTest {
                 return new Outcome.NoAnswer();
             }
             atStart.run();
+            asked.add(offer);
+            if (locked) {
+                return new Outcome.Refused(new Refusal.VaultLocked());
+            }
+            if (unreachable != null && offer.conversation() != null) {
+                return new Outcome.Refused(new Refusal.ConversationUnreachable(unreachable));
+            }
             final String purpose = java.util.Objects.requireNonNull(offer.certifiedAhead());
             final int left = keys.getOrDefault(purpose, 0);
             if (left == 0) {

@@ -26,6 +26,7 @@ import '../board/planning_board.dart';
 import '../board/planning_detail.dart';
 import '../board/ui/planning_issue_view.dart';
 import '../board/ui/planning_story_view.dart';
+import 'plan_chat_link.dart';
 import 'plan_draft_view.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
@@ -584,7 +585,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                         Positioned.fill(
                           child: SingleChildScrollView(
                             key: const Key('plan-list'),
-                            child: PlanList(plan: plan, onOpen: _open),
+                            child: PlanList(plan: plan, onOpen: _open, chat: _chat(plan)),
                           ),
                         ),
                         if (_story != null) Positioned.fill(child: _panel(theme, box.maxWidth, narrow: true)),
@@ -608,6 +609,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                             onAdd: _newDraft,
                             events: _events,
                             durations: _durations,
+                            chat: _chat(plan),
                           ),
                         ),
                         if (_story != null)
@@ -624,6 +626,23 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           ],
         );
       },
+    );
+  }
+
+  /// The way to [plan]'s chat; none for a draft, which has no chat, and in a window that opens none.
+  Widget? _chat(PlanRead plan) {
+    final window = widget.host;
+    final conversation = plan.conversation;
+    if (plan.state == 'DRAFT' || conversation == null || widget.provider.isEmpty || window is! PlanningConversation) {
+      return null;
+    }
+    return PlanChatLink(
+      // Another plan's chat is a link of its own: what one under way answers is not this one's.
+      key: ValueKey(('plan-chat-link', widget.provider, widget.board.project, conversation)),
+      window: window as PlanningConversation,
+      provider: widget.provider,
+      project: widget.board.project,
+      conversation: conversation,
     );
   }
 
