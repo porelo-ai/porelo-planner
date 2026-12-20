@@ -6,7 +6,6 @@ import 'package:porelo_block/porelo_block.dart';
 
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
-import '../plans/run_models.dart';
 import '../shared/planning_limits.dart';
 import '../shared/planning_machines.dart';
 import 'planner_build.dart';
@@ -16,7 +15,6 @@ import 'planner_service.dart';
 import '../plans/planning_client.dart';
 import '../board/http_tracker_source.dart';
 import '../plans/http_planner_source.dart';
-import '../plans/planner_source.dart';
 
 /// What the planning place says where this computer has no planner service.
 const plannerNotInstalled =
@@ -51,18 +49,6 @@ const plannerLookedFor = 'Looking for porelo-planner…';
 const plannerWaitsForLimits =
     'Planning waits until this computer\'s Porelo gives its limits and the person\'s settings, which the planner '
     'follows; its machine\'s details say why they are not given.';
-
-/// Reports a change of a task started for an offer.
-typedef PlanningReport = Future<void> Function(
-  String project,
-  String task,
-  PlanningTaskEvent event, {
-  required String offer,
-  required String container,
-  required String machine,
-  PlanningTaskEnded? ended,
-  List<PlanningLanding> landed,
-});
 
 /// Opens the planner's board reads over the sockets [open] gives.
 typedef OpenPlanner = PlannerConnection Function({required PlannerOpen open});
