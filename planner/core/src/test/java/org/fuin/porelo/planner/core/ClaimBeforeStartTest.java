@@ -874,8 +874,8 @@ class ClaimBeforeStartTest extends WorkRunSupport {
             }
 
             @Override
-            public void unsent(final String project, final String offer) {
-                run.startUnsent(offer);
+            public boolean unsent(final String project, final String offer) {
+                return run.startUnsent(offer);
             }
 
             @Override

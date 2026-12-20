@@ -113,6 +113,12 @@ final class RecordCodec {
         if (tree instanceof ObjectNode root && !root.has("builds")) {
             root.putObject("builds");
         }
+        // A build kept before a new task could go on in its pull request awaits none.
+        for (final JsonNode build : tree.path("builds")) {
+            if (build instanceof ObjectNode kept && !kept.has("next")) {
+                kept.putNull("next");
+            }
+        }
         // A record written before stages handed in their results holds none.
         if (tree instanceof ObjectNode root && !root.has("results")) {
             root.putObject("results");

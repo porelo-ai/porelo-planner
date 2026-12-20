@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Tells the windows what a decision where an offer starts wrote into the work record: that it waits
@@ -38,6 +39,18 @@ record ToldPlaces(StartPlaces places, LongSupplier generation, Runnable told)
     @Override
     public void notStarted(final String offer) {
         places.notStarted(offer);
+    }
+
+    @Override
+    public Again refused(
+            final String offer,
+            final String name,
+            final @Nullable String reason,
+            final String words) {
+        final long before = generation.getAsLong();
+        final Again again = places.refused(offer, name, reason, words);
+        tell(before);
+        return again;
     }
 
     private void tell(final long before) {

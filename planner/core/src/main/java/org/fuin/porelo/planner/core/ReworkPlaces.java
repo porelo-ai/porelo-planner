@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.planner.core.porelo.LiveTasks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
+import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -21,14 +22,18 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Decides where the rework of an issue starts by the pull request that holds its last build, as
- * Porelo answers it right before the Start: while it is open, the task that opened it goes on
- * there; where none is known, the task goes on while it stands, as after an approval that only
- * pushed its branch; once it is merged, a new task starts from main; where it is closed or cannot
- * be told, nothing starts and the person is asked, whose own start of the issue then begins from
- * main. An answer that cannot be read is asked for again. No lock is held while Porelo is asked,
- * and no answer is kept for a later try.
+ * Porelo answers it right before the Start: while it is open, the task that built it goes on there,
+ * or a new task where that one is gone or somebody else's commit stands on the branch; where none
+ * is known, the task goes on while it stands, as after an approval that only pushed its branch;
+ * once it is merged, a new task starts from main; where it is closed or cannot be told, nothing
+ * starts and the person is asked, whose own start of the issue then begins from main. An answer
+ * that cannot be read is asked for again. No lock is held while Porelo is asked, and no answer is
+ * kept for a later try.
  */
 public final class ReworkPlaces implements StartPlaces {
+
+    /** Porelo's reasons where it finds no task of the name it is asked by. */
+    private static final Set<String> UNFOUND = Set.of("NotInProject", "NoSuchPush");
 
     /** What became of a pull request the person is asked about, as the screen is told it. */
     private static final String CLOSED = "CLOSED";
@@ -55,6 +60,9 @@ public final class ReworkPlaces implements StartPlaces {
     private final Map<String, String> heads = new ConcurrentHashMap<>();
 
     private final Map<String, String> refused = new ConcurrentHashMap<>();
+
+    /** The offers whose start in a pull request Porelo refused since that has ended. */
+    private final Set<String> over = ConcurrentHashMap.newKeySet();
 
     /**
      * @param project the project's name
@@ -87,6 +95,12 @@ public final class ReworkPlaces implements StartPlaces {
         /** None is known and the task still stands, so it goes on there. */
         record Standing() implements Found {}
 
+        /**
+         * It is open, or nobody can tell but Porelo's Start, and its task cannot go on there, so a
+         * new one does.
+         */
+        record Elsewhere(String address, boolean open) implements Found {}
+
         /** It is merged, or the person left it behind, so a new task starts from main. */
         record Merged() implements Found {}
 
@@ -110,7 +124,7 @@ public final class ReworkPlaces implements StartPlaces {
         if (subject.builds().values().stream().allMatch(IssueBuild::anew)) {
             // The person was told that their start begins from main, whatever becomes of the task
             // and its pull request meanwhile.
-            return here(candidate, work.get().buildStarts().startsAnew(subject), null);
+            return here(candidate, work.get().buildStarts().startsAnew(subject), null, null);
         }
         for (final String task : subject.tasks()) {
             if (BuildStarts.busy(snapshot, task, offer, let)) {
@@ -125,6 +139,10 @@ public final class ReworkPlaces implements StartPlaces {
             }
             let.put(offer, subject.tasks().iterator().next());
             return new At.Here(candidate);
+        }
+        final Claim claim = subject.offer().claim();
+        if (claim != null && claim.owedBack()) {
+            return new At.Owed();
         }
         final Instant again = next.get(offer);
         if (again != null && clock.instant().isBefore(again)) {
@@ -141,7 +159,7 @@ public final class ReworkPlaces implements StartPlaces {
                     subject.builds().values().stream()
                             .filter(build -> build.task().equals(task))
                             .toList();
-            all.add(found(offer, task, builds));
+            all.add(judged(offer, found(offer, task, builds), builds));
         }
         for (final Found found : all) {
             if (found instanceof Found.Waits waits) {
@@ -151,9 +169,10 @@ public final class ReworkPlaces implements StartPlaces {
             }
         }
         next.remove(offer);
+        over.remove(offer);
         final BuildStarts starts = work.get().buildStarts();
         if (all.stream().allMatch(Found.Merged.class::isInstance)) {
-            return here(candidate, starts.startsAnew(subject), null);
+            return here(candidate, starts.startsAnew(subject), null, null);
         }
         if (subject.ofOneTask()
                 && (all.getFirst() instanceof Found.Standing
@@ -166,7 +185,7 @@ public final class ReworkPlaces implements StartPlaces {
         if (subject.ofOneTask() && all.getFirst() instanceof Found.Standing) {
             final String task = subject.tasks().iterator().next();
             heads.remove(offer);
-            final At at = here(candidate, noPlace(starts.goesOn(subject, null)), task);
+            final At at = here(candidate, noPlace(starts.goesOn(subject, null)), task, null);
             if (at instanceof At.Here) {
                 let.put(offer, task);
             }
@@ -174,10 +193,22 @@ public final class ReworkPlaces implements StartPlaces {
         }
         if (subject.ofOneTask() && all.getFirst() instanceof Found.Open open) {
             final String task = subject.tasks().iterator().next();
-            final At at = here(candidate, starts.goesOn(subject, open.address()), task);
+            final At at = here(candidate, starts.goesOn(subject, open.address()), task, null);
             if (at instanceof At.Here) {
                 let.put(offer, task);
                 heads.put(offer, open.head());
+            }
+            return at;
+        }
+        if (subject.ofOneTask() && all.getFirst() instanceof Found.Elsewhere elsewhere) {
+            final At at =
+                    here(
+                            candidate,
+                            starts.goesOnIn(subject, elsewhere.address()),
+                            null,
+                            elsewhere.address());
+            if (at instanceof At.Here) {
+                let.put(offer, subject.tasks().iterator().next());
             }
             return at;
         }
@@ -221,11 +252,27 @@ public final class ReworkPlaces implements StartPlaces {
                 : new Offered(kept.offer(), kept.task().standing(kept.task().lead(), true, null));
     }
 
+    /** What was found, unless Porelo refused a start there since the pull request has ended. */
+    private Found judged(final String offer, final Found found, final List<IssueBuild> builds) {
+        if (!(found instanceof Found.Elsewhere elsewhere) || !over.contains(offer)) {
+            return found;
+        }
+        final String said = "the pull request " + elsewhere.address();
+        if (elsewhere.open()) {
+            over.remove(offer);
+            return new Found.Waits(
+                    WorkRun.PLACE_UNREADABLE,
+                    said + " ended by one answer and is open by another, so nothing starts");
+        }
+        return left(builds, new Found.Ended(UNKNOWN, untold(said, "it has ended")));
+    }
+
     /** The candidate as its offer was kept, or a wait where the record changed meanwhile. */
     private static At here(
             final OfferStarts.Candidate candidate,
             final @Nullable Offered kept,
-            final @Nullable String task) {
+            final @Nullable String task,
+            final @Nullable String goesOnIn) {
         return kept == null
                 ? new At.Later()
                 : new At.Here(
@@ -235,7 +282,8 @@ public final class ReworkPlaces implements StartPlaces {
                                 candidate.run(),
                                 candidate.pressed(),
                                 candidate.barred(),
-                                candidate.plan()));
+                                candidate.plan(),
+                                goesOnIn));
     }
 
     /** Asks Porelo for the pull request of a build: by its task, then by the address kept. */
@@ -247,8 +295,17 @@ public final class ReworkPlaces implements StartPlaces {
         } catch (final PlaceReviews.Refused none) {
             return switch (none.refusal()) {
                 case "NoPullRequest" -> byAddress(task, builds);
-                case "PlaceUnreadable" -> unread(said, none);
-                case "HeadNotInGate" -> changed(said + " holds a commit of somebody else");
+                case "PlaceUnreadable" ->
+                        UNFOUND.contains(String.valueOf(none.reason()))
+                                ? unfound(said, none, task, builds)
+                                : unread(said, none);
+                case "HeadNotInGate" -> {
+                    final String kept = address(builds);
+                    // Open or ended is not said; Start refuses one that has ended.
+                    yield kept == null
+                            ? elsewhere(null, said + " holds a commit of somebody else")
+                            : left(builds, new Found.Elsewhere(kept, false));
+                }
                 default -> left(builds, new Found.Ended(UNKNOWN, untold(said, none.refusal())));
             };
         } catch (final TaskRecords.Unanswered none) {
@@ -262,12 +319,13 @@ public final class ReworkPlaces implements StartPlaces {
         if (head == null) {
             return new Found.Waits(WorkRun.PLACE_UNREADABLE, said + " names no head");
         }
+        final String address = own.pullRequest() == null ? address(builds) : own.pullRequest();
         if (head.equals(refused.get(offer))) {
-            return changed(said + " holds a commit of somebody else");
+            return elsewhere(address, said + " holds a commit of somebody else");
         }
         try {
             if (!tasks.names(project).contains(task)) {
-                return changed(said + " is open, but the task is gone");
+                return elsewhere(address, said + " is open, but the task is gone");
             }
         } catch (final TaskRecords.Unanswered none) {
             return unread("the list of tasks", none);
@@ -275,13 +333,46 @@ public final class ReworkPlaces implements StartPlaces {
         return new Found.Open(own.pullRequest(), head);
     }
 
+    /**
+     * Where Porelo finds no task of that name: a removed one's pull request is open or ended, which
+     * only Start can say, by the address kept. A task that is listed still stands.
+     */
+    private Found unfound(
+            final String said,
+            final PlaceReviews.Refused none,
+            final String task,
+            final List<IssueBuild> builds) {
+        try {
+            if (tasks.names(project).contains(task)) {
+                return unread(said, none);
+            }
+        } catch (final TaskRecords.Unanswered unlisted) {
+            return unread("the list of tasks", unlisted);
+        }
+        final String address = address(builds);
+        return address == null
+                ? standing(task, builds)
+                : left(builds, new Found.Elsewhere(address, false));
+    }
+
+    /** The address kept with a task's builds, or null where none is known. */
+    private static @Nullable String address(final List<IssueBuild> builds) {
+        return builds.stream()
+                .map(IssueBuild::pullRequest)
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** A new task in the open pull request, or a wait where nobody named its address. */
+    private static Found elsewhere(final @Nullable String address, final String why) {
+        return address == null
+                ? changed(why + " and its address is not known")
+                : new Found.Elsewhere(address, true);
+    }
+
     private Found byAddress(final String task, final List<IssueBuild> builds) {
-        final String address =
-                builds.stream()
-                        .map(IssueBuild::pullRequest)
-                        .filter(java.util.Objects::nonNull)
-                        .findFirst()
-                        .orElse(null);
+        final String address = address(builds);
         if (address == null) {
             return standing(task, builds);
         }
@@ -290,14 +381,17 @@ public final class ReworkPlaces implements StartPlaces {
         try {
             kept = reviews.open(project, new RunPlace(null, address, null), task);
         } catch (final PlaceReviews.Refused none) {
-            return none.refusal().equals("PlaceUnreadable")
-                    ? unread(said, none)
-                    : left(builds, new Found.Ended(UNKNOWN, untold(said, none.refusal())));
+            return switch (none.refusal()) {
+                case "PlaceUnreadable" -> unread(said, none);
+                // Open or ended is not said; Start refuses one that has ended.
+                case "HeadNotInGate" -> left(builds, new Found.Elsewhere(address, false));
+                default -> left(builds, new Found.Ended(UNKNOWN, untold(said, none.refusal())));
+            };
         } catch (final TaskRecords.Unanswered none) {
             return unread(said, none);
         }
         final Found ended = ended(said, kept, builds);
-        return ended != null ? ended : changed(said + " is open, but not from task " + task);
+        return ended != null ? ended : new Found.Elsewhere(address, true);
     }
 
     /** Where no pull request of a build is known: its task goes on, or the person is asked. */
@@ -337,8 +431,8 @@ public final class ReworkPlaces implements StartPlaces {
     }
 
     /** Takes the person's start as the decision to begin from main, asked for before. */
-    private static Found left(final List<IssueBuild> builds, final Found.Ended ended) {
-        return builds.stream().allMatch(IssueBuild::anew) ? new Found.Merged() : ended;
+    private static Found left(final List<IssueBuild> builds, final Found found) {
+        return builds.stream().allMatch(IssueBuild::anew) ? new Found.Merged() : found;
     }
 
     private static Found changed(final String why) {
@@ -375,6 +469,7 @@ public final class ReworkPlaces implements StartPlaces {
         for (final Map<String, ?> kept : List.of(next, let, heads, refused)) {
             kept.keySet().retainAll(waiting);
         }
+        over.retainAll(waiting);
     }
 
     @Override
@@ -397,12 +492,34 @@ public final class ReworkPlaces implements StartPlaces {
         if (head != null) {
             refused.put(offer, head);
         }
-        next.put(offer, clock.instant().plus(pause));
-        work.get()
-                .buildStarts()
-                .waits(
-                        offer,
-                        WorkRun.PLACE_CHANGED,
-                        "its pull request holds a commit of somebody else, so nothing starts");
+    }
+
+    @Override
+    public Again refused(
+            final String offer,
+            final String name,
+            final @Nullable String reason,
+            final String words) {
+        let.remove(offer);
+        if ("pull_request_ended".equals(reason)) {
+            over.add(offer);
+            return Again.NOW;
+        }
+        if ("pull_request_moved".equals(reason)) {
+            return Again.LATER;
+        }
+        if (name.equals("BranchTaken") || name.equals("PlaceUnreadable")) {
+            next.put(offer, clock.instant().plus(pause));
+            work.get()
+                    .buildStarts()
+                    .waits(
+                            offer,
+                            name.equals("PlaceUnreadable")
+                                    ? WorkRun.PLACE_UNREADABLE
+                                    : WorkRun.PLACE_CHANGED,
+                            words);
+            return Again.LATER;
+        }
+        return Again.NEVER;
     }
 }

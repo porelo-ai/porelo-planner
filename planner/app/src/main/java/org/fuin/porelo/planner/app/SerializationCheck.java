@@ -344,7 +344,8 @@ final class SerializationCheck {
                                                 "origin/landed/task/work/sample",
                                                 "0123456789abcdef0123456789abcdef01234567")),
                                 "https://forge.example/sample/pull/7",
-                                false)));
+                                false,
+                                "00000000-0000-0000-0000-000000000003")));
     }
 
     /** The id of the author's rework a read of its kept push offered. */

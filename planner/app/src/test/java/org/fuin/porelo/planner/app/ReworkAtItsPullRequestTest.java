@@ -54,6 +54,9 @@ class ReworkAtItsPullRequestTest {
         final StandingTasks tasks =
                 new StandingTasks("build", () -> this.merged || this.closed ? null : ADDRESS);
 
+        /** Whether the first task was removed. */
+        volatile boolean gone;
+
         /** Whether the pull request of the build was merged. */
         volatile boolean merged;
 
@@ -85,7 +88,7 @@ class ReworkAtItsPullRequestTest {
         private Map<String, Object> listed() {
             return Map.of(
                     "tasks",
-                    tasks.rows(),
+                    gone ? List.of() : tasks.rows(),
                     "startsHeld",
                     List.of(),
                     "usageReached",
@@ -200,13 +203,23 @@ class ReworkAtItsPullRequestTest {
                     .containsEntry("place", Map.of("ownPullRequest", true));
             end(porelo, service, projects);
 
-            porelo.merged = true;
+            porelo.gone = true;
             store.backTo("Backlog");
             order(service, projects, store);
             eventually(() -> porelo.starts.size() == 3);
             assertThat(porelo.starts.get(2))
-                    .as("the work is in main, so a new task starts from there")
+                    .as("the first task is gone, so a new one goes on in the pull request")
+                    .containsEntry("goesOnIn", ADDRESS)
                     .doesNotContainKeys("task", "place");
+            end(porelo, service, projects, "build-2");
+
+            porelo.merged = true;
+            store.backTo("Backlog");
+            order(service, projects, store);
+            eventually(() -> porelo.starts.size() == 4);
+            assertThat(porelo.starts.get(3))
+                    .as("the work is in main, so a new task starts from there")
+                    .doesNotContainKeys("task", "place", "goesOnIn");
             assertThat(porelo.asked.getLast())
                     .as("the merged pull request was found by its kept address")
                     .containsEntry("place", Map.of("pullRequest", ADDRESS));
@@ -442,7 +455,14 @@ class ReworkAtItsPullRequestTest {
     /** The task of the build ran for the offer that waits, ended done and its work landed. */
     private static void end(
             final Porelo porelo, final WorkService service, final Projects projects) {
-        final String task = "build";
+        end(porelo, service, projects, "build");
+    }
+
+    private static void end(
+            final Porelo porelo,
+            final WorkService service,
+            final Projects projects,
+            final String task) {
         porelo.tasks.ends(task, "Built");
         porelo.tasks.lands(task, "feature/cart", COMMIT);
         final Offer offer = run(projects).offers().getLast();

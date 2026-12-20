@@ -456,14 +456,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                         record("box", Role.Workspace.OWN, repository, null),
                         record("box", null, null, RunPlace.gate(repository, "task")),
                         record("box", Role.Workspace.OWN, "walk", null),
-                        record("box", Role.Workspace.OWN, "walk", RunPlace.gate("walk", "task")),
-                        // A rework at its own pull request, whose next push waits at the gate.
-                        record("box", Role.Workspace.OWN, "walk", RunPlace.own()),
-                        record(
-                                "box",
-                                Role.Workspace.OWN,
-                                "walk",
-                                new RunPlace(null, "https://forge.example/alpha/pulls/7", null)))) {
+                        record("box", Role.Workspace.OWN, "walk", RunPlace.gate("walk", "task")))) {
             assertThat(f.run.placeRead("ST1", "AA1", new PlaceRead.Recorded(same)))
                     .as("a matching record: " + same)
                     .isEqualTo(WorkRun.PlaceOutcome.UNCHANGED);

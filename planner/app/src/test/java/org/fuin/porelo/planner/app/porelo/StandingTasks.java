@@ -283,11 +283,8 @@ public final class StandingTasks {
         record.put("toolCalls", List.of());
         record.put("workspace", "own");
         PARTS.forEach(part -> record.put(part, task.made.get(part)));
-        record.put(
-                "place",
-                task.pullRequest == null
-                        ? Map.of("gatePush", Map.of("name", task.name))
-                        : Map.of("pullRequest", task.pullRequest));
+        // The place of the first start, also once the task goes on at its pull request.
+        record.put("place", Map.of("gatePush", Map.of("name", task.name)));
         if (task.endedAt != null) {
             record.put(
                     "agentEnded",

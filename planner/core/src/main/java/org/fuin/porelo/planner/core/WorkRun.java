@@ -1223,9 +1223,10 @@ public final class WorkRun implements RefusedEventResave {
      * so a restart starts it again instead of asking the person.
      *
      * @param offer the offer's id
+     * @return whether the record says so; false while a save of its run is on its way
      */
-    public void startUnsent(final String offer) {
-        takes.unsent(offer);
+    public boolean startUnsent(final String offer) {
+        return takes.unsent(offer);
     }
 
     /**

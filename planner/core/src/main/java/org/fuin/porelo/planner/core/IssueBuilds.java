@@ -43,6 +43,9 @@ final class IssueBuilds {
                                     .filter(o -> o.id().equals(offer.id()))
                                     .findFirst()
                                     .orElse(null);
+            if (stood != null && stood.task() == null && offer.task() != null) {
+                takenOver(after, offer.id(), offer.task());
+            }
             final Ended ended = offer.ended();
             if (stood == null
                     || ended == null
@@ -59,6 +62,30 @@ final class IssueBuilds {
             }
         }
         return after;
+    }
+
+    /**
+     * A started offer that goes on in a pull request another task opened is the last build of every
+     * issue whose work that pull request holds, so a later rework goes on in its task.
+     */
+    private static void takenOver(
+            final Map<String, IssueBuild> builds, final String offer, final String task) {
+        final IssueBuild awaits =
+                builds.values().stream()
+                        .filter(build -> offer.equals(build.next()))
+                        .findFirst()
+                        .orElse(null);
+        if (awaits != null && awaits.pullRequest() != null) {
+            final String address = awaits.pullRequest();
+            // Its task may have built an issue whose build names no pull request yet.
+            builds.replaceAll(
+                    (issue, build) ->
+                            address.equals(build.pullRequest())
+                                            || build.pullRequest() == null
+                                                    && build.task().equals(awaits.task())
+                                    ? build.at(address).takenOver(offer, task)
+                                    : build);
+        }
     }
 
     /**

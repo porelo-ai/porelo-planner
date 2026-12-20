@@ -30,6 +30,8 @@ public interface PoreloStarts {
      * @param certifiedAhead the purpose of the stock whose oldest key names the task, or null to
      *     start with no stock's key
      * @param conversation the chat of its project the new task is put into, or null for none
+     * @param goesOnIn the https address of the open pull request a new task goes on in, on its
+     *     branch as it stands at the forge, or null for a task on a branch of its own
      */
     record Offer(
             String project,
@@ -38,12 +40,39 @@ public interface PoreloStarts {
             int runMinutes,
             boolean more,
             @Nullable String certifiedAhead,
-            @Nullable String conversation) {
+            @Nullable String conversation,
+            @Nullable String goesOnIn) {
         /** Refuses a blank project and a run of no minutes. */
         public Offer {
             if (project.isBlank() || runMinutes < 1) {
                 throw new IllegalArgumentException("A start names a project and a run");
             }
+            if (goesOnIn != null && (rerun != null || offered.task().place() != null)) {
+                throw new IllegalArgumentException(
+                        "A start goes on in a pull request as a new task without a place");
+            }
+        }
+
+        /**
+         * A start of a task on a branch of its own.
+         *
+         * @param project the project the task starts in
+         * @param offered the offer
+         * @param rerun the task an author's rework runs again, or null for a new task
+         * @param runMinutes how long the run may take, in minutes
+         * @param more whether the start is called as a stream
+         * @param certifiedAhead the purpose of the stock whose oldest key names the task, or null
+         * @param conversation the chat of its project the new task is put into, or null for none
+         */
+        public Offer(
+                final String project,
+                final Offered offered,
+                final @Nullable String rerun,
+                final int runMinutes,
+                final boolean more,
+                final @Nullable String certifiedAhead,
+                final @Nullable String conversation) {
+            this(project, offered, rerun, runMinutes, more, certifiedAhead, conversation, null);
         }
 
         /**

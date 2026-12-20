@@ -57,6 +57,7 @@ public final class OfferStarts {
      *     discussion), which draws from a stock of its own
      * @param barred why the planner starts no task of the offer, or null where nothing bars it
      * @param plan the plan whose stock the offer draws a key from, or null for the stock of its run
+     * @param goesOnIn the address of the open pull request it goes on in as a new task, or null
      */
     public record Candidate(
             Offered offered,
@@ -64,7 +65,28 @@ public final class OfferStarts {
             String run,
             boolean pressed,
             @Nullable String barred,
-            @Nullable String plan) {
+            @Nullable String plan,
+            @Nullable String goesOnIn) {
+
+        /**
+         * A candidate that goes on in no pull request of another task.
+         *
+         * @param offered the offer
+         * @param rerun the task an author's rework runs again, or null for a new task
+         * @param run the planner's id of the run the offer belongs to
+         * @param pressed whether the person pressed the start of this one offer
+         * @param barred why the planner starts no task of the offer, or null
+         * @param plan the plan whose stock the offer draws a key from, or null
+         */
+        public Candidate(
+                final Offered offered,
+                final @Nullable String rerun,
+                final String run,
+                final boolean pressed,
+                final @Nullable String barred,
+                final @Nullable String plan) {
+            this(offered, rerun, run, pressed, barred, plan, null);
+        }
 
         /** A candidate nothing bars. */
         public Candidate(
@@ -304,6 +326,17 @@ public final class OfferStarts {
     private final @Nullable Placing placing;
     private final OfferTakes takes;
     private final StartPlaces places;
+
+    /** The offers whose pull request ended under their Start, decided anew in the same pass. */
+    private final Set<List<String>> anew = new HashSet<>();
+
+    /**
+     * The Starts at a decided place that made no task while the record still says they were sent,
+     * as a save of the run was on its way: that is written before anything of the offer is decided
+     * or sent again.
+     */
+    private final Map<List<String>, Unwritten> unwritten = new HashMap<>();
+
     // Read by the board's answer while a pass decides anew.
     private final Map<String, PlacedOffers.Decision> placed =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -487,6 +520,7 @@ public final class OfferStarts {
                         keyless.remove(key);
                         inFlight.remove(key);
                         sentHere.remove(key);
+                        unwritten.remove(key);
                         takenWaits.remove(key);
                         noKey.remove(key);
                     });
@@ -813,6 +847,13 @@ public final class OfferStarts {
         if (!wanted.test(candidate)) {
             return true;
         }
+        final Unwritten made = unwritten.get(key);
+        if (made != null) {
+            final boolean told = madeNone(project, made);
+            // The next pass decides from the record as it stands then.
+            anew.remove(key);
+            return told;
+        }
         if (not != null) {
             final boolean told =
                     settleRefused(
@@ -853,16 +894,27 @@ public final class OfferStarts {
             waitForKey(project, candidate, waits);
             return false;
         }
+        return decided(project, waiting, ended);
+    }
+
+    /** Decides where a candidate starts and starts it there; whether it is settled. */
+    private boolean decided(
+            final String project, final Candidate waiting, final Predicate<String> ended) {
+        Candidate candidate = waiting;
+        final List<String> key = List.of(project, key(candidate));
         // Asked before the take, so an offer that does not start moves nothing; one whose Start was
         // called and not answered goes out again exactly as it was sent. Asking Porelo takes its
-        // time,
-        // so the pass lets the monitor go.
+        // time, so the pass lets the monitor go.
         final Candidate sent = inFlight.get(key);
         if (sent == null) {
             switch (outside(() -> places.at(waiting))) {
                 case StartPlaces.At.Here here -> candidate = here.candidate();
                 case StartPlaces.At.Later later -> {
                     results.put(key, new StartResult.Starting());
+                    return false;
+                }
+                case StartPlaces.At.Owed owed -> {
+                    // What Porelo answered last stands until its take is given back.
                     return false;
                 }
                 case StartPlaces.At.Never never -> {
@@ -877,16 +929,20 @@ public final class OfferStarts {
                             waiting.run(),
                             waiting.pressed(),
                             waiting.barred(),
-                            waiting.plan());
+                            waiting.plan(),
+                            sent.goesOnIn());
         }
+        final boolean settledNow;
         try {
-            return taken(project, candidate, ended);
+            settledNow = taken(project, candidate, ended);
         } finally {
             // Only a Start that made a task, or may yet, holds another offer of that task back.
             if (!inFlight.containsKey(key) && !(results.get(key) instanceof StartResult.Started)) {
                 places.notStarted(key(candidate));
             }
         }
+        // Its pull request ended between the decision and the Start, which made nothing.
+        return !settledNow && anew.remove(key) ? decided(project, waiting, ended) : settledNow;
     }
 
     /** Takes a candidate's issues on the board and starts it; whether it is settled. */
@@ -916,6 +972,9 @@ public final class OfferStarts {
                     yield false;
                 }
                 sentHere.add(key);
+                // Until its answer is judged it may have made its task, so it goes out again as it
+                // was sent.
+                inFlight.put(key, candidate);
                 yield startOne(project, candidate, true);
             }
         };
@@ -1092,6 +1151,19 @@ public final class OfferStarts {
         return unpressed == null ? null : new Not(unpressed, false);
     }
 
+    /**
+     * The offer as it is sent to Start. What stands in an open pull request nobody has reviewed
+     * yet, so the order of a task that goes on there names no chat; the record keeps the order
+     * whole, since the pull request may be merged before a task starts.
+     */
+    private static Offered asSent(final Candidate candidate) {
+        return candidate.goesOnIn() == null
+                ? candidate.offered()
+                : new Offered(
+                        candidate.offered().offer(),
+                        candidate.offered().task().inNoChat(candidate.plan()));
+    }
+
     /** Whether an offer goes on at its task's own pull request, as decided before its Start. */
     private boolean atOwn(final Candidate candidate) {
         final org.fuin.porelo.planner.core.RunPlace place = candidate.offered().task().place();
@@ -1119,49 +1191,32 @@ public final class OfferStarts {
                 starts.start(
                         new PoreloStarts.Offer(
                                 project,
-                                candidate.offered(),
+                                asSent(candidate),
                                 candidate.rerun(),
                                 RUN_MINUTES,
                                 true,
                                 // A key of a stock names a new task; one that stands has its own.
                                 candidate.rerun() != null ? null : purpose,
-                                candidate.rerun() != null
+                                // What stands in an open pull request nobody has reviewed yet, so
+                                // a task that goes on there is in no chat.
+                                candidate.rerun() != null || candidate.goesOnIn() != null
                                         ? null
                                         : PlanChat.of(
                                                 candidate.plan(),
-                                                candidate.offered().task().place())));
+                                                candidate.offered().task().place()),
+                                candidate.goesOnIn()));
         final List<String> key = List.of(project, key(candidate));
         if (outcome instanceof PoreloStarts.Outcome.Refused refused
                 && refused.refusal() instanceof PoreloStarts.Refusal.Other other) {
-            final boolean gone = other.name().equals(NONE_OPEN);
-            if (atOwn(candidate) && (gone || other.name().equals(ANOTHERS))) {
-                // Its pull request may be merged or closed, so the refusal is not the end.
-                outside(
-                        () -> {
-                            takes.unsent(project, key(candidate));
-                            if (gone) {
-                                places.gone(key(candidate));
-                            } else {
-                                places.anothers(key(candidate));
-                            }
-                            return true;
-                        });
+            if (candidate.goesOnIn() != null
+                    || atOwn(candidate)
+                            && (other.name().equals(NONE_OPEN) || other.name().equals(ANOTHERS))) {
                 inFlight.remove(key);
                 takenWaits.remove(key);
                 results.put(key, new StartResult.Starting());
-                return false;
+                return madeNone(project, new Unwritten(candidate, other));
             }
-            final Map<String, String> parameters = new LinkedHashMap<>();
-            other.parameters().forEach(p -> parameters.put(p.name(), p.value()));
-            final boolean told =
-                    settleRefused(
-                            project,
-                            candidate,
-                            StartRefusal.clipped(other.name(), parameters, other.detail()));
-            if (candidate.pressed()) {
-                stockEnds.ended(project, purpose);
-            }
-            return told;
+            return refused(project, candidate, other);
         }
         final StartResult result = resultOf(project, candidate, outcome);
         results.put(key, result);
@@ -1173,11 +1228,11 @@ public final class OfferStarts {
         }
         if (taken && result instanceof StartResult.Waiting) {
             // Porelo made no task, so a restart starts it again instead of asking the person.
-            outside(
-                    () -> {
-                        takes.unsent(project, key(candidate));
-                        return true;
-                    });
+            if (!outside(() -> takes.unsent(project, key(candidate)))
+                    && (candidate.goesOnIn() != null || candidate.rerun() != null)) {
+                // Sent again without a new decision it would go where the record alone leads.
+                unwritten.put(key, new Unwritten(candidate, null));
+            }
             final Instant since = takenWaits.computeIfAbsent(key, k -> keyAsk.clock().instant());
             if (!keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))) {
                 takenWaits.remove(key);
@@ -1206,6 +1261,87 @@ public final class OfferStarts {
             }
         }
         return settledNow;
+    }
+
+    /**
+     * A Start that made no task and may not be taken for sent any more.
+     *
+     * @param candidate the offer as it was sent
+     * @param refusal Porelo's refusal to judge once that is written, or null for an answer that the
+     *     Start waits
+     */
+    private record Unwritten(Candidate candidate, PoreloStarts.Refusal.@Nullable Other refusal) {}
+
+    /**
+     * Keeps that a Start at a decided place made no task, so the offer is free to be decided again,
+     * and then judges its refusal: the offer may go on elsewhere or later. Where the record cannot
+     * be written yet, the next pass does it first. Whether the offer is settled.
+     */
+    private boolean madeNone(final String project, final Unwritten made) {
+        final Candidate candidate = made.candidate();
+        final List<String> key = List.of(project, key(candidate));
+        unwritten.put(key, made);
+        if (!outside(() -> takes.unsent(project, key(candidate)))) {
+            return false;
+        }
+        unwritten.remove(key);
+        sentHere.remove(key);
+        final PoreloStarts.Refusal.Other other = made.refusal();
+        if (other == null) {
+            return false;
+        }
+        if (candidate.goesOnIn() == null) {
+            // It may go on in its pull request as a new task, or that one may be merged or closed,
+            // so
+            // the refusal is not the end.
+            outside(
+                    () -> {
+                        if (other.name().equals(NONE_OPEN)) {
+                            places.gone(key(candidate));
+                        } else {
+                            places.anothers(key(candidate));
+                        }
+                        return true;
+                    });
+            return false;
+        }
+        final StartPlaces.Again again =
+                outside(
+                        () ->
+                                places.refused(
+                                        key(candidate),
+                                        other.name(),
+                                        parameters(other).get("reason"),
+                                        other.detail()));
+        if (again == StartPlaces.Again.NEVER) {
+            return refused(project, candidate, other);
+        }
+        if (again == StartPlaces.Again.NOW) {
+            anew.add(key);
+        }
+        return false;
+    }
+
+    /** Settles an offer Porelo refused to start; whether that is reported. */
+    private boolean refused(
+            final String project,
+            final Candidate candidate,
+            final PoreloStarts.Refusal.Other other) {
+        final boolean told =
+                settleRefused(
+                        project,
+                        candidate,
+                        StartRefusal.clipped(other.name(), parameters(other), other.detail()));
+        if (candidate.pressed()) {
+            stockEnds.ended(project, purpose(candidate));
+        }
+        return told;
+    }
+
+    private static Map<String, String> parameters(final PoreloStarts.Refusal.Other other) {
+        final Map<String, String> parameters = new LinkedHashMap<>();
+        other.parameters().forEach(p -> parameters.put(p.name(), p.value()));
+        return parameters;
     }
 
     /**

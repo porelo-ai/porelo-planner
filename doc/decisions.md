@@ -578,7 +578,8 @@ way, as a run of its own.
 The tasks of a plan agree with each other on what they deliver, so the start of each new task of a plan names the plan's
 chat, `plan-<plan id>`, and its order's text names the same chat; one rule decides both. A reader of landed work is in
 the chat as any new task is. A reader at another task's waiting push or at a pull request is not, and its order says
-nothing of a chat: nobody has reviewed what it reads, so none of it may reach a room or another agent. A task started
+nothing of a chat: nobody has reviewed what it reads, so none of it may reach a room or another agent. The same holds
+for a rework that goes on in its issue's open pull request as a new task, as long as it goes on there. A task started
 again names no chat, since Porelo puts only a new task into one. The chat follows the run's plan: a start from the board
 on a story of an ended plan is in no plan and names none, and no task moves from one chat to another.
 
@@ -606,8 +607,12 @@ since a pull request may be merged between the two, so no answer is kept.
 The last build is kept for the issue and outside its run, as a run is replaced by the next order and its places are
 cleared when the issue reaches Review, which is where a person sends it back from. Where the pull request was closed
 unmerged, or nobody can tell what became of it, a new start could repeat work or throw it away, so the person decides by
-starting it; while it is open and the task cannot go on there, nothing starts, since no second pull request may stand
-beside it.
+starting it.
+
+While the pull request is open and the task that built it is gone, or somebody else's commit stands on the branch, a new
+task goes on in the same pull request from the branch as it stands at the forge: no second pull request stands beside
+it, no commit is lost and the person has nothing to settle. Whether a pull request that cannot be read by its task is
+still open is left to Porelo's Start, which refuses one that has ended, so the planner never guesses it.
 
 An issue of the plan that only a blocker or a wait holds back does not refuse its story's order: it waits in the run and
 starts in it, since a person releases a plan once and nobody is there to order the rest of it later. A person's Start

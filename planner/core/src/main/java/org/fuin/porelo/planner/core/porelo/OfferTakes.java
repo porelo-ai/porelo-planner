@@ -21,8 +21,9 @@ public interface OfferTakes {
                 }
 
                 @Override
-                public void unsent(final String project, final String offer) {
+                public boolean unsent(final String project, final String offer) {
                     // Nothing was taken, so no Start is kept.
+                    return true;
                 }
 
                 @Override
@@ -68,8 +69,9 @@ public interface OfferTakes {
      *
      * @param project the project's name
      * @param offer the offer's id
+     * @return whether the record says so; false while a save of its run is on its way
      */
-    void unsent(String project, String offer);
+    boolean unsent(String project, String offer);
 
     /**
      * Keeps in the work record that the offer's take is owed back to where its issues came from.

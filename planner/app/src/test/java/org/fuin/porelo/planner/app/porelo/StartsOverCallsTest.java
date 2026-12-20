@@ -136,6 +136,45 @@ class StartsOverCallsTest {
         assertThat(calls.asked).as("no malformed Start is sent").isEmpty();
     }
 
+    // Harm: the new task starts on a branch of its own, or Porelo refuses a field beside the
+    // address.
+    @Test
+    void aNewTaskGoesOnInAPullRequestByItsAddressAlone() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+        final PoreloStarts.Offer plain = offer(null);
+
+        final PoreloStarts.Outcome outcome =
+                new StartsOverCalls(calls)
+                        .start(
+                                new PoreloStarts.Offer(
+                                        plain.project(),
+                                        plain.offered(),
+                                        null,
+                                        240,
+                                        true,
+                                        null,
+                                        null,
+                                        "https://forge.example/shop/pulls/7"));
+
+        assertThat(calls.asked.getFirst())
+                .as("the address alone")
+                .containsEntry("goesOnIn", "https://forge.example/shop/pulls/7")
+                .doesNotContainKeys(
+                        "place",
+                        "task",
+                        "from",
+                        "fromLanded",
+                        "branch",
+                        "upstream",
+                        "noGate",
+                        "allRepositories",
+                        "readOnly",
+                        "sources",
+                        "checkout");
+        assertThat(outcome).as("started").isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+    }
+
     /** Sends every declared mode as its enum's string value. */
     @ParameterizedTest
     @ValueSource(strings = {"SHELL", "AGENT", "UNATTENDED"})

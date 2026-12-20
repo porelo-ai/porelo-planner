@@ -1098,7 +1098,8 @@ class WorkRecordTest {
                                         "origin/landed/task/feature/cart",
                                         "0123456789abcdef0123456789abcdef01234567")),
                         "https://github.com/example/store/pull/7",
-                        true);
+                        true,
+                        "00000000-0000-0000-0000-000000000003");
         try (WorkRecord records =
                 new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
             final WorkRun.Record record =
@@ -1115,6 +1116,12 @@ class WorkRecordTest {
             assertThat(builds(records)).as("read back as written").isEqualTo(Map.of("AA1", build));
             final var document = (ObjectNode) json.readTree(Files.readString(file));
             final var kept = (ObjectNode) document.path("builds").path("AA1");
+            kept.remove("next");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(builds(records))
+                    .as("a build of an older record awaits no offer")
+                    .isEqualTo(Map.of("AA1", build.awaiting(null)));
             kept.put("pullRequest", "ftp://example.org/pull/7");
             Files.writeString(file, json.writeValueAsString(document));
             records.forget("project");

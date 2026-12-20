@@ -725,25 +725,27 @@ final class StartTakes {
 
     /**
      * Keeps that the offer's Start made no task, so a restart starts it again instead of asking;
-     * nothing where its take is not sent.
+     * nothing where its take is not sent. Whether the record says so, false while its run's save is
+     * in flight.
      */
-    void unsent(final String offer) {
-        record.locked(
-                session -> {
-                    final Snapshot snapshot = session.read();
-                    final Found found = find(snapshot, offer);
-                    final Claim claim = found == null ? null : found.offer().claim();
-                    if (found == null
-                            || claim == null
-                            || !claim.startSent()
-                            || found.run().pending() != null) {
-                        return false;
-                    }
-                    final Draft draft = new Draft(found.run());
-                    draft.set(found.offer().withClaim(claim.unsent()));
-                    session.write(RunSaves.replace(snapshot, draft.freeze()));
-                    return true;
-                });
+    boolean unsent(final String offer) {
+        return Boolean.TRUE.equals(
+                record.locked(
+                        session -> {
+                            final Snapshot snapshot = session.read();
+                            final Found found = find(snapshot, offer);
+                            final Claim claim = found == null ? null : found.offer().claim();
+                            if (found == null || claim == null || !claim.startSent()) {
+                                return true;
+                            }
+                            if (found.run().pending() != null) {
+                                return false;
+                            }
+                            final Draft draft = new Draft(found.run());
+                            draft.set(found.offer().withClaim(claim.unsent()));
+                            session.write(RunSaves.replace(snapshot, draft.freeze()));
+                            return true;
+                        }));
     }
 
     /**

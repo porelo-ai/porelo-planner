@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.work.Claim;
@@ -274,18 +275,20 @@ final class BuildStarts {
     @Nullable Offered goesOn(final Subject judged, final @Nullable String address) {
         return decided(
                 judged,
-                (draft, builds) -> {
+                (now, draft, builds) -> {
                     final Offer offer = judged.offer();
                     if (!RunPlace.own().equals(offer.arguments().place())) {
                         draft.set(
                                 RunSaves.withArguments(
                                         offer, offer.arguments().again(RunPlace.own())));
                     }
-                    judged.builds()
+                    now.builds()
                             .forEach(
                                     (issue, build) -> {
                                         builds.put(
-                                                issue, address == null ? build : build.at(address));
+                                                issue,
+                                                (address == null ? build : build.at(address))
+                                                        .awaiting(null));
                                         final IssuePlace place = draft.places.get(issue);
                                         if (place == null || !place.task().equals(build.task())) {
                                             draft.places.remove(issue);
@@ -305,19 +308,44 @@ final class BuildStarts {
      * @return the offer as kept, or null where the record changed since
      */
     @Nullable Offered startsAnew(final Subject judged) {
+        return asNewTask(judged, build -> build.awaiting(null));
+    }
+
+    /**
+     * Keeps on an offer that it starts as a new task in the open pull request of its issues' last
+     * build, whose task is gone or whose branch holds a commit of somebody else.
+     *
+     * @param judged the offer as it was judged
+     * @param address the pull request's address
+     * @return the offer as kept, or null where the record changed since
+     */
+    @Nullable Offered goesOnIn(final Subject judged, final String address) {
+        return asNewTask(judged, build -> build.at(address).awaiting(judged.offer().id()));
+    }
+
+    private @Nullable Offered asNewTask(
+            final Subject judged, final UnaryOperator<IssueBuild> kept) {
         return decided(
                 judged,
-                (draft, builds) -> {
+                (now, draft, builds) -> {
+                    now.builds()
+                            .forEach(
+                                    (issue, build) -> {
+                                        final IssueBuild next = kept.apply(build);
+                                        if (!next.equals(build)) {
+                                            builds.put(issue, next);
+                                        }
+                                    });
                     final Offer offer = judged.offer();
-                    if (offer.arguments().place() != null) {
-                        draft.set(
-                                RunSaves.withArguments(
-                                        offer,
-                                        offer.arguments()
-                                                .standing(offer.arguments().lead(), false, null)));
+                    WorkOrder.Task task = offer.arguments();
+                    if (task.place() != null) {
+                        task = task.standing(task.lead(), false, null);
                         draft.placeOffers.remove(offer.id());
                     }
-                    judged.builds()
+                    if (!task.equals(offer.arguments())) {
+                        draft.set(RunSaves.withArguments(offer, task));
+                    }
+                    now.builds()
                             .forEach(
                                     (issue, build) -> {
                                         final IssuePlace place = draft.places.get(issue);
@@ -328,9 +356,12 @@ final class BuildStarts {
                 });
     }
 
-    /** What a decision changes of an offer's run and of the last builds. */
+    /**
+     * What a decision changes of an offer's run and of the last builds, as they stand when it is
+     * written: what was written of them since the offer was judged stays.
+     */
     private interface Change {
-        void in(Draft draft, Map<String, IssueBuild> builds);
+        void in(Subject now, Draft draft, Map<String, IssueBuild> builds);
     }
 
     /** Writes a decision where it changes anything and ends the asks made while it was open. */
@@ -347,7 +378,7 @@ final class BuildStarts {
                     }
                     final Draft draft = new Draft(now.run());
                     final Map<String, IssueBuild> builds = new LinkedHashMap<>(snapshot.builds());
-                    change.in(draft, builds);
+                    change.in(now, draft, builds);
                     now.offer()
                             .binding()
                             .issues()
@@ -629,8 +660,11 @@ final class BuildStarts {
         final Claim claim = offer.claim();
         return claim != null
                 && claim.startSent()
-                && offer.arguments().place() != null
                 && kept(snapshot, run, offer).values().stream()
-                        .anyMatch(build -> Objects.equals(build.task(), task));
+                        .anyMatch(
+                                build ->
+                                        Objects.equals(build.task(), task)
+                                                && (offer.arguments().place() != null
+                                                        || offer.id().equals(build.next())));
     }
 }

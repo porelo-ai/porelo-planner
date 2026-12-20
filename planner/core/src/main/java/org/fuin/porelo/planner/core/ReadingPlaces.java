@@ -1596,14 +1596,7 @@ final class ReadingPlaces {
                                         : place;
                 yield task.task().equals(bound.containerId())
                                 && !other
-                                && (kept.same(at, repository)
-                                        || kept.forwardedFrom(at, repository)
-                                        // Porelo keeps naming the pull request a rework went on
-                                        // at, though its next push waits at the gate.
-                                        || !kept.foreign()
-                                                && kind == Role.Workspace.OWN
-                                                && (at.pullRequest() != null
-                                                        || at.ownPullRequest() != null))
+                                && (kept.same(at, repository) || kept.forwardedFrom(at, repository))
                         ? null
                         : "Porelo's record of container "
                                 + task.task()

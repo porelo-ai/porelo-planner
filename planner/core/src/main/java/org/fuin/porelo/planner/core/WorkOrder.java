@@ -177,6 +177,36 @@ public record WorkOrder(
         }
 
         /**
+         * This task in no chat of its plan, whose order then names none.
+         *
+         * @param plan the id of the plan its run belongs to, or null for a run in no plan
+         * @return the task
+         */
+        public Task inNoChat(final @Nullable String plan) {
+            final String words = PlanChat.words(PlanChat.of(plan, null));
+            return words.isEmpty() || !prompt.contains(words)
+                    ? this
+                    : new Task(
+                            repository,
+                            issues,
+                            role,
+                            agent,
+                            model,
+                            effort,
+                            mode,
+                            prompt.replace(words, ""),
+                            readLanded,
+                            basis,
+                            used,
+                            result,
+                            given,
+                            parameters,
+                            lead,
+                            again,
+                            place);
+        }
+
+        /**
          * Answers the task with the standing given, as another task of the run has it.
          *
          * @param leads whether it leads its repository's work

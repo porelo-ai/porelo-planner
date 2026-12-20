@@ -254,6 +254,9 @@ public final class StartsOverCalls implements PoreloStarts {
                                     values.put(name, Map.of("values", each, "origin", ORIGIN)));
             p.put("parameters", values);
         }
+        if (offer.goesOnIn() != null) {
+            p.put("goesOnIn", offer.goesOnIn());
+        }
         if (task.place() != null) {
             p.put("place", place(task.place()));
         }

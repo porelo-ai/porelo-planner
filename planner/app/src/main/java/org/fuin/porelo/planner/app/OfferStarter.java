@@ -679,8 +679,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
 
             @Override
-            public void unsent(final String name, final String offer) {
-                projects.work(project).startUnsent(offer);
+            public boolean unsent(final String name, final String offer) {
+                return projects.work(project).startUnsent(offer);
             }
 
             @Override

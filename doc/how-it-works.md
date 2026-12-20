@@ -43,8 +43,15 @@ for, and how to install it, are on the [overview](index.md).
   - Merged: a new task starts from the default branch, which holds the work.
   - Closed unmerged, or nobody can tell: nothing starts and the person is asked; their next Start begins anew from the
     default branch.
-  - Open with somebody else's commit on its branch, or the task gone: nothing starts and the person is told; it goes
-    on once the pull request is merged or closed.
+  - Open with somebody else's commit on its branch, or the task gone: a new task with a new name goes on in that pull
+    request, on its branch as it stands at the forge with every commit on it, named to Start by the address alone. Once
+    it started it is the last build of every issue whose work the pull request holds. While the address is not known,
+    nothing starts and the person is told.
+    Porelo finds no pull request by the name of a removed task, so there its Start says whether the kept one is still
+    open.
+  - Porelo refuses that start: the pull request ended, it is decided anew at once; it moved, it is started again at
+    the next pass; the forge cannot be read or a task that still stands, a stopped one too, holds the branch, it waits
+    with the reason shown and is tried later; anything else asks the person with Porelo's words.
   - No whole answer: the offer waits with the reason shown and is asked for again.
   - Issues built by different tasks are offered apart, and two reworks of one task run one after the other. What the
     task landed before, in any earlier run of it, is never taken for the rework's landing.
@@ -377,10 +384,10 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **A plan's new tasks are started in the plan's chat**, `plan-<plan id>`, a conversation of the project in Porelo: the
   start names it as `conversation`, the order's text names it to the agent, and every answer of a plan carries it but a
   draft's and that of a plan whose id is too long to name a chat, whose new tasks the planner refuses. In the chat are
-  the builders, the readers of landed work and a rework that is a new task. Not in it are a reader at another task's
-  waiting push and one at a pull request, since nobody has reviewed what they read and none of it may reach a room or
-  another agent, and a task started again, whose start names no chat. A run in no plan names none, and no task moves
-  between chats. Where Porelo ends a start with the reason `conversation_being_taken_out`, the offer waits and is tried
+  the builders, the readers of landed work and a rework that is a new task from the default branch. Not in it are a
+  reader at another task's waiting push, one at a pull request and a rework that goes on in an open pull request as a
+  new task, since nobody has reviewed what they read and none of it may reach a room or another agent, and a task
+  started again, whose start names no chat. A run in no plan names none, and no task moves between chats. Where Porelo ends a start with the reason `conversation_being_taken_out`, the offer waits and is tried
   again at the next passes, with Porelo's words in the board's `planHeld` as CONVERSATION_UNREACHABLE, which keeps no
   other offer and is not written to the plan; while the homeserver is being taken out, an offer whose issues were given
   back takes none again; `vault_needed` and `vault_locked` wait for the locked vault, told there as VAULT_LOCKED; any
