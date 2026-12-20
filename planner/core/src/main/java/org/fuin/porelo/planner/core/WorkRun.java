@@ -415,8 +415,8 @@ public final class WorkRun implements RefusedEventResave {
 
     /**
      * Clears the {@code Plan} field this planner wrote on each issue not built of every plan of the
-     * project that ended, by the person, by its time or built; nothing is written while no such
-     * field stands. A clear that fails is told and tried again at the next call.
+     * project that ended, whatever ended it; nothing is written while no such field stands. A clear
+     * that fails is told and tried again at the next call.
      *
      * @return the issues whose field was cleared, none for runs that write no plan
      */

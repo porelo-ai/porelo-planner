@@ -2354,10 +2354,7 @@ List<Map<String, dynamic>> mockMachinePlans(DateTime now) {
       'bounds': {'end': at(-390), 'tokens': 300000000},
       'started': at(-1110),
       'ended': at(-500),
-      'endedReason': {
-        'code': 'ENDED_BUILT',
-        'text': 'Every group of the plan is built; none is offered, running or asking.',
-      },
+      'endedReason': {'code': 'ENDED_REVIEWED', 'text': 'Every issue of the plan stands in review or is closed.'},
       'timeUsed': 0.85,
       'tokensUsed': 210000000,
       'needsYou': 0,

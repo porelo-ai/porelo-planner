@@ -80,7 +80,7 @@ class PlanWritesTest {
                 new Snapshot(1, Map.of(), Map.of(), Map.of()),
                 new Snapshot(2, Map.of(run.story(), run)),
                 Maker.PERSON,
-                T0,
+                id -> T0,
                 false);
     }
 

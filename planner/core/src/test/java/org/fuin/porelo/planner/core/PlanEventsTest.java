@@ -71,9 +71,30 @@ class PlanEventsTest {
         }
     }
 
+    /** A clock that stands still until the test sets it, back too. */
+    private static final class MovedClock extends java.time.Clock {
+        volatile Instant now = T0;
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return java.time.ZoneOffset.UTC;
+        }
+
+        @Override
+        public java.time.Clock withZone(final java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
     /** A run of the fixture's board that writes its plan, its maker and reason set by the test. */
     private static final class Planned {
         final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
+        final MovedClock clock = new MovedClock();
         final FakePlanCodec codec = new FakePlanCodec();
         final AtomicReference<Maker> maker = new AtomicReference<>(Maker.PERSON);
         final AtomicReference<Reason> reason = new AtomicReference<>();
@@ -90,7 +111,7 @@ class PlanEventsTest {
         }
 
         Planned(final PlanStore.Retention retention) {
-            record = new PlannedRecord(f.record, codec, f.clock, retention);
+            record = new PlannedRecord(f.record, codec, clock, retention);
             setup =
                     new PlanSetup(
                             codec,
@@ -132,8 +153,8 @@ class PlanEventsTest {
                             told::add,
                             "host-1");
             // Wired as the work service wires it, the recording kept so a test writes through it.
-            recording = new PlanRecording(record, setup, f.clock, f.store::board, () -> saves);
-            run = new WorkRun(f.store, f.store.rules, recording, f.clock, told::add, f.queue, null);
+            recording = new PlanRecording(record, setup, clock, f.store::board, () -> saves);
+            run = new WorkRun(f.store, f.store.rules, recording, clock, told::add, f.queue, null);
         }
 
         Plans plans() {
@@ -203,7 +224,7 @@ class PlanEventsTest {
 
         Restarted restarted() {
             return new Restarted(
-                    new PlanRecording(record, setup, f.clock, f.store::board, () -> saves));
+                    new PlanRecording(record, setup, clock, f.store::board, () -> saves));
         }
 
         /** A save of one issue that ended: the board shows its move, the saves name it. */
@@ -258,11 +279,11 @@ class PlanEventsTest {
         p.order();
         p.plans().saved();
 
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         p.plans().saved();
         p.save("AA1", "Building", OFFERED);
         p.plans().saved();
-        final Board hand = p.move("AA1", "Finished");
+        final Board hand = p.move("AA1", "Reworking");
         p.plans().polled(hand);
         p.plans().polled(hand);
         p.maker.set(Maker.PLANNER);
@@ -284,7 +305,7 @@ class PlanEventsTest {
                 .containsExactly("MOVED", "MOVED", "MOVED_OUTSIDE", "SAVED");
         assertThat(moves.stream().limit(3).map(event -> event.change().get("to")).toList())
                 .as("where each move went")
-                .containsExactly("Review", "Building", "Finished");
+                .containsExactly("Reading", "Building", "Reworking");
         assertThat(moves.getFirst().subject()).as("the issue").isEqualTo("AA1");
         assertThat(p.told).as("nothing failed").isEmpty();
     }
@@ -296,7 +317,7 @@ class PlanEventsTest {
         final Planned p = new Planned();
         p.order();
         p.plans().saved();
-        final Board moved = p.save("AA1", "Review", "task:alpha:gone");
+        final Board moved = p.save("AA1", "Reading", "task:alpha:gone");
 
         p.plans().saved();
         p.plans().polled(moved);
@@ -319,7 +340,7 @@ class PlanEventsTest {
         p.order();
         p.plans().saved();
 
-        p.save("AA1", "Review", OFFERED);
+        p.save("AA1", "Reading", OFFERED);
         p.plans().saved();
 
         assertThat(p.moves().stream().map(PlanEvent::maker).toList())
@@ -333,7 +354,7 @@ class PlanEventsTest {
         final Planned p = new Planned();
         p.order();
 
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         p.plans().saved();
 
         assertThat(p.moves().stream().map(PlanEvent::maker).toList())
@@ -351,9 +372,9 @@ class PlanEventsTest {
         final Runnable written = p.plans().writing();
 
         final String was = p.f.store.current.issue("AA1").orElseThrow().state();
-        final Board saved = p.move("AA1", "Review");
+        final Board saved = p.move("AA1", "Reading");
         p.plans().polled(saved);
-        p.saves.end("", Map.of("AA1", was), Map.of("AA1", "Review"));
+        p.saves.end("", Map.of("AA1", was), Map.of("AA1", "Reading"));
         p.plans().saved();
         written.run();
         p.plans().polled(p.f.store.current);
@@ -372,7 +393,7 @@ class PlanEventsTest {
         p.plans().saved();
         final Board read = p.f.store.current;
 
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         p.plans().saved();
         p.plans().polled(read);
         p.plans().polled(p.f.store.current);
@@ -383,7 +404,7 @@ class PlanEventsTest {
                 .containsExactly(Maker.PERSON);
         assertThat(moves.stream().map(event -> event.change().get("to")).toList())
                 .as("where the move went")
-                .containsExactly("Review");
+                .containsExactly("Reading");
     }
 
     @Test
@@ -396,7 +417,7 @@ class PlanEventsTest {
         final int boards = p.f.store.boardReads;
 
         p.plans().saved();
-        p.plans().polled(moved(p.f.store.current, "AA1", "Review"));
+        p.plans().polled(moved(p.f.store.current, "AA1", "Reading"));
 
         assertThat(p.record.planReads).as("the plan's reads without a plan").hasValue(0);
         assertThat(p.f.store.boardReads).as("the board's reads without a plan").isEqualTo(boards);
@@ -423,7 +444,7 @@ class PlanEventsTest {
         p.plans().saved();
         final WorkRun.Mark mark = mark(p);
 
-        final Board saved = p.move("AA1", "Review");
+        final Board saved = p.move("AA1", "Reading");
         p.plans().polled(saved);
         p.recording.saved(mark, Planned::unmarked);
         p.plans().polled(p.f.store.current);
@@ -442,7 +463,7 @@ class PlanEventsTest {
         p.plans().saved();
         final WorkRun.Mark mark = mark(p);
 
-        p.move("AA1", "Review");
+        p.move("AA1", "Reading");
         p.recording.outcome(mark, Planned::unmarked);
         p.plans().polled(p.f.store.current);
 
@@ -460,9 +481,9 @@ class PlanEventsTest {
         p.plans().saved();
         final String was = p.f.store.current.issue("AA1").orElseThrow().state();
 
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         final Planned.Restarted after = p.restarted();
-        p.move("AA1", "Finished");
+        p.move("AA1", "Reworking");
         after.recording().opened();
         after.plans().polled(p.f.store.current);
         p.move("AA1", "Building");
@@ -481,7 +502,7 @@ class PlanEventsTest {
                             assertThat(event.change())
                                     .as("its move")
                                     .containsEntry("from", was)
-                                    .containsEntry("to", "Review")
+                                    .containsEntry("to", "Reading")
                                     .containsEntry("number", "1");
                         });
         assertThat(
@@ -501,7 +522,7 @@ class PlanEventsTest {
         p.order();
         p.plans().saved();
         final Runnable written = p.plans().writing();
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
 
         p.plans().saved();
         p.plans().polled(p.f.store.current);
@@ -525,7 +546,7 @@ class PlanEventsTest {
         p.order();
         p.plans().saved();
         // The log as a stop after the first of the save's two moves leaves it.
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         p.plans().saved();
         p.saves.kept.set(
                 0,
@@ -535,7 +556,7 @@ class PlanEventsTest {
                         "",
                         T0.plusSeconds(60),
                         Map.of("AA1", "Building", "ST1", "Building"),
-                        Map.of("AA1", "Review", "ST1", "Review")));
+                        Map.of("AA1", "Reading", "ST1", "Reading")));
 
         p.restarted().recording().opened();
         p.restarted().recording().opened();
@@ -551,7 +572,7 @@ class PlanEventsTest {
         // running as it started.
         final Planned p = new Planned();
         final String was = p.f.store.current.issue("AA1").orElseThrow().state();
-        p.saves.end("", Map.of("AA1", "Review"), Map.of("AA1", was));
+        p.saves.end("", Map.of("AA1", "Reading"), Map.of("AA1", was));
         p.order();
         p.save("AA1", "Building", OFFERED);
 
@@ -571,19 +592,19 @@ class PlanEventsTest {
         p.plans().saved();
         final String was = p.f.store.current.issue("AA1").orElseThrow().state();
         p.saves.open.add("AA1");
-        p.plans().polled(p.move("AA1", "Review"));
+        p.plans().polled(p.move("AA1", "Reading"));
         assertThat(p.moves()).as("left to the running save").isEmpty();
 
         p.saves.open.clear();
-        p.saves.standing.put("AA1", "Review");
+        p.saves.standing.put("AA1", "Reading");
         p.plans().polled(p.f.store.current);
         assertThat(p.moves()).as("left to the held save").isEmpty();
 
         p.saves.standing.clear();
-        p.saves.end(OFFERED, Map.of("AA1", was), Map.of("AA1", "Review"));
+        p.saves.end(OFFERED, Map.of("AA1", was), Map.of("AA1", "Reading"));
         p.plans().saved();
-        p.saves.standing.put("AA1", "Review");
-        p.plans().polled(p.move("AA1", "Finished"));
+        p.saves.standing.put("AA1", "Reading");
+        p.plans().polled(p.move("AA1", "Reworking"));
 
         assertThat(p.moves().stream().map(PlanEvent::maker).toList())
                 .as("the save's, then the hand's in another state")
@@ -598,7 +619,7 @@ class PlanEventsTest {
         p.order();
         p.plans().saved();
         final String was = p.f.store.current.issue("AA1").orElseThrow().state();
-        p.saves.end("", Map.of("AA1", was), Map.of("AA1", "Review"));
+        p.saves.end("", Map.of("AA1", was), Map.of("AA1", "Reading"));
 
         p.plans().saved();
         p.plans().saved();
@@ -606,7 +627,7 @@ class PlanEventsTest {
                 .as("the save's alone")
                 .containsExactly(Maker.PERSON);
 
-        p.plans().polled(p.move("AA1", "Review"));
+        p.plans().polled(p.move("AA1", "Reading"));
         assertThat(p.moves()).as("the board caught up").hasSize(1);
 
         p.plans().polled(p.move("AA1", was));
@@ -621,7 +642,7 @@ class PlanEventsTest {
         final Planned p = new Planned();
         p.order();
         p.plans().saved();
-        p.move("AA1", "Review");
+        p.move("AA1", "Reading");
         p.saves.newest = 4;
         p.saves.end("", Map.of("ZZ9", "Backlog"), Map.of("ZZ9", "Building"));
 
@@ -642,7 +663,7 @@ class PlanEventsTest {
         // so their moves are never told.
         final Planned p = new Planned();
         p.order();
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         p.save("AA1", "Building", "");
         p.plans().saved();
         p.saves.kept.clear();
@@ -650,7 +671,7 @@ class PlanEventsTest {
         final Planned.Restarted after = p.restarted();
         after.recording().opened();
 
-        p.save("AA1", "Finished", OFFERED);
+        p.save("AA1", "Reworking", OFFERED);
         after.plans().saved();
 
         assertThat(p.moves().stream().map(e -> e.change().get("number")).toList())
@@ -668,7 +689,7 @@ class PlanEventsTest {
         p.saves.end("", Map.of("ZZ9", "Backlog"), Map.of("ZZ9", "Building"));
         p.plans().saved();
         assertThat(p.moves()).as("an item outside its scope").isEmpty();
-        p.save("AA1", "Review", "");
+        p.save("AA1", "Reading", "");
         final Plans plans = p.plans();
         plans.end(Objects.requireNonNull(plans.plan(), "plan").revision(), "project");
         final int boards = p.f.store.boardReads;
@@ -795,7 +816,7 @@ class PlanEventsTest {
                 new PlanRecording(
                         new Locking(p.record, mutex, openerAsks),
                         p.setup,
-                        p.f.clock,
+                        p.clock,
                         p.f.store::board,
                         () -> p.saves);
         final org.fuin.porelo.planner.core.work.PendingSave pending = WorkRunSupport.pendingMark();
@@ -859,7 +880,7 @@ class PlanEventsTest {
                 new PlanRecording(
                         new Locking(p.record, mutex, new java.util.concurrent.CountDownLatch(1)),
                         p.setup,
-                        p.f.clock,
+                        p.clock,
                         p.f.store::board,
                         () -> p.saves);
         mutex.lock();
@@ -886,7 +907,7 @@ class PlanEventsTest {
         first.run();
         p.plans().saved();
 
-        p.move("AA1", "Review");
+        p.move("AA1", "Reading");
         p.plans().polled(p.f.store.current);
 
         assertThat(p.moves().stream().map(PlanEvent::maker).toList())
@@ -907,7 +928,7 @@ class PlanEventsTest {
         other.saved();
         final WorkRun.Mark mark = mark(p);
 
-        p.move("AA1", "Review");
+        p.move("AA1", "Reading");
         p.move("AA3", "Building");
         p.recording.saved(mark, Planned::unmarked);
         other.polled(p.f.store.current);
@@ -1060,5 +1081,305 @@ class PlanEventsTest {
         assertThat(Objects.requireNonNull(p.plans().plan(), "plan").held())
                 .as("and is no longer held")
                 .isEmpty();
+    }
+
+    /** The start of ST1's task reported, as the planner writes it; answers the offer. */
+    private static String start(final Planned p) {
+        final String offer =
+                Objects.requireNonNull(p.run.work("ST1"), "run").offers().getFirst().id();
+        p.run.report(
+                "build-1",
+                new org.fuin.porelo.planner.core.work.Report(
+                        offer,
+                        org.fuin.porelo.planner.core.work.Event.STARTED,
+                        "box",
+                        "workstation",
+                        null));
+        return offer;
+    }
+
+    private static Instant end(final Planned p) {
+        return Objects.requireNonNull(p.plans().plan(), "plan").bounds().end();
+    }
+
+    @Test
+    void noWriteTakesAPlanWhoseEndTimePassedAsRunning() {
+        // Harm: the person sets a later end on a plan whose keys and marks are gone already, and
+        // the plan runs again without them.
+        final Planned p = new Planned();
+        p.order();
+        final long seen = Objects.requireNonNull(p.plans().plan(), "plan").revision();
+        final Instant end = end(p);
+        p.clock.now = end.plusSeconds(60);
+
+        final org.fuin.porelo.planner.core.plan.InputsChange later =
+                new org.fuin.porelo.planner.core.plan.InputsChange(
+                        null, null, null, end.plusSeconds(3_600), null, null, null);
+        for (final org.assertj.core.api.ThrowableAssert.ThrowingCallable write :
+                List.<org.assertj.core.api.ThrowableAssert.ThrowingCallable>of(
+                        () -> p.plans().setInputs(seen, later, "project"),
+                        () -> p.plans().end(seen, "project"),
+                        () -> p.plans().rename(seen, "Night", "project"))) {
+            final WorkRefusal refused = catchThrowableOfType(WorkRefusal.class, write);
+            assertThat(refused).as("the write is refused").isNotNull();
+            assertThat(refused.name()).isEqualTo("NoPlan");
+        }
+
+        assertThat(runs(p)).as("the plan stays ended").isFalse();
+    }
+
+    @Test
+    void aPlanSeenPastItsEndNeverRunsAgainWhenTheClockStepsBack() {
+        // Harm: a corrected clock starts a plan again whose keys and marks are gone already.
+        final Planned p = new Planned();
+        p.order();
+        final Instant end = end(p);
+        p.clock.now = end.plusSeconds(60);
+        assertThat(runs(p)).as("ended by its time").isFalse();
+
+        p.clock.now = end.minusSeconds(600);
+
+        assertThat(runs(p)).as("still ended").isFalse();
+        start(p);
+        assertThat(ends(p))
+                .as("the next write ends it in its log")
+                .singleElement()
+                .satisfies(event -> assertThat(event.reason().code()).isEqualTo("ENDED_TIME"));
+    }
+
+    @Test
+    void aClockEarlierThanThePlansLastEventIsNotTakenAsNowAfterARestartToo() {
+        // Harm: a plan whose log already passed its end runs on, as the clock was set back.
+        final Planned p = new Planned();
+        p.order();
+        final Instant end = end(p);
+        p.record.commitPlan(
+                "plan-1",
+                revision ->
+                        p.codec.line(
+                                new PlanEvent(
+                                        revision,
+                                        end.plusSeconds(5),
+                                        EventKind.ISSUE_MOVED,
+                                        Maker.PERSON,
+                                        PlanReasons.MOVED,
+                                        null,
+                                        "AA1",
+                                        Map.of())));
+        p.clock.now = end.minusSeconds(600);
+
+        assertThat(Objects.requireNonNull(p.restarted().plans().plan(), "plan").running())
+                .as("its end passed by its own log")
+                .isFalse();
+    }
+
+    /** The ends the plan's log keeps. */
+    private static List<PlanEvent> ends(final Planned p) {
+        return p.plans().kept().stream()
+                .filter(event -> event.kind() == EventKind.PLAN_ENDED)
+                .toList();
+    }
+
+    private static boolean runs(final Planned p) {
+        return Objects.requireNonNull(p.plans().plan(), "plan").running();
+    }
+
+    /** The record with every offer of ST1's run ended finished, its issues left as they stand. */
+    private static Snapshot finished(final Snapshot snapshot) {
+        final org.fuin.porelo.planner.core.work.Run run =
+                Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+        return WorkRunSupport.withRun(
+                snapshot,
+                new org.fuin.porelo.planner.core.work.Run(
+                        run.id(),
+                        run.plan(),
+                        run.story(),
+                        run.to(),
+                        run.mode(),
+                        run.comment(),
+                        run.coordinator(),
+                        run.readingRounds(),
+                        run.issueReadingRounds(),
+                        run.repositories(),
+                        run.since(),
+                        run.offers().stream()
+                                .map(
+                                        offer ->
+                                                new org.fuin.porelo.planner.core.work.Offer(
+                                                        offer.id(),
+                                                        offer.arguments(),
+                                                        offer.binding(),
+                                                        "ENDED",
+                                                        "task",
+                                                        "box",
+                                                        "workstation",
+                                                        T0.toString(),
+                                                        WorkRunSupport.ended("Built"),
+                                                        offer.fingerprint(),
+                                                        offer.following(),
+                                                        offer.deferred(),
+                                                        offer.refusal()))
+                                .toList(),
+                        run.issues(),
+                        run.stopped(),
+                        run.halted(),
+                        run.pending(),
+                        run.places(),
+                        run.placeOffers(),
+                        run.heldBack()));
+    }
+
+    @Test
+    void aPlanWhoseTasksAllEndedRunsOnUntilItsIssueStandsInReviewAndThenEndsOnce() {
+        // Harm: a plan ends under an issue that still waits for its reading or rework, so neither
+        // ever starts; or its end is written twice and its keys are ended twice.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        p.recording.locked(
+                session -> {
+                    session.write(finished(session.read()));
+                    return true;
+                });
+        p.plans().polled(p.move("AA1", "Reading"));
+
+        assertThat(runs(p)).as("runs while its issue is read").isTrue();
+
+        p.plans().polled(p.move("AA1", "Review"));
+        p.plans().polled(p.f.store.current);
+        p.plans().saved();
+
+        assertThat(ends(p))
+                .as("one end, the planner's")
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.reason())
+                                    .as("its reason")
+                                    .isEqualTo(PlanReasons.ENDED_REVIEWED);
+                            assertThat(event.maker()).as("its maker").isEqualTo(Maker.PLANNER);
+                        });
+        assertThat(p.moves().getLast().change().get("to"))
+                .as("the move that ended it stands in its log")
+                .isEqualTo("Review");
+    }
+
+    @Test
+    void aPlanWhoseLastIssueCameToReviewWhileThePlannerWasOffEndsAtTheFirstRead() {
+        // Harm: a move made on the tracker while the planner was off leaves the plan running with
+        // its keys until its end time.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        p.move("AA1", "Review");
+
+        final Planned.Restarted after = p.restarted();
+        after.recording().opened();
+        after.plans().polled(p.f.store.current);
+
+        assertThat(ends(p).stream().map(PlanEvent::reason).toList())
+                .as("its end")
+                .containsExactly(PlanReasons.ENDED_REVIEWED);
+    }
+
+    @Test
+    void anEndedPlanStaysEndedWhenAnIssueLeavesReviewAgain() {
+        // Harm: an issue moved back reopens a plan whose keys are gone.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        p.plans().polled(p.move("AA1", "Review"));
+
+        p.plans().polled(p.move("AA1", "Reworking"));
+        p.plans().polled(p.move("AA1", "Review"));
+
+        assertThat(runs(p)).as("runs again").isFalse();
+        assertThat(ends(p)).as("its ends").hasSize(1);
+    }
+
+    @Test
+    void aRejectedIssueKeepsNoPlanRunningAndAnOpenOneBesideItDoes() {
+        // Harm: an issue nobody can bring to review any more keeps the plan and its keys until the
+        // end time; or a plan ends over the open issue beside it.
+        final Planned p = new Planned();
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        final Board before = p.f.store.current;
+        final org.fuin.porelo.planner.store.Workflow flow = before.workflow();
+        final List<String> states = new java.util.ArrayList<>(flow.states());
+        states.add("Dropped");
+        p.f.store.current =
+                new Board(
+                        before.revision(),
+                        new org.fuin.porelo.planner.store.Workflow(
+                                        states,
+                                        flow.phases(),
+                                        List.of("Finished", "Dropped"),
+                                        List.of("Building", "Reading", "Review"))
+                                .marked(flow.working(), flow.review()),
+                        before.stories(),
+                        before.issues(),
+                        before.repositories());
+        started(p, "ST1", "AA1,AA2", false);
+
+        p.plans().polled(p.move("AA1", "Dropped"));
+        assertThat(runs(p)).as("runs while AA2 is open").isTrue();
+        p.plans().polled(p.move("AA2", "Finished"));
+
+        assertThat(ends(p).stream().map(PlanEvent::reason).toList())
+                .as("its end")
+                .containsExactly(PlanReasons.ENDED_REVIEWED);
+    }
+
+    @Test
+    void aPlanOfAnIssueOfNoStoryEndsByItsReviewAndNotWhileTheBoardLacksIt() {
+        // Harm: an issue of no story never ends its plan; or a board read that lacks an issue ends
+        // a plan for good whose work is not done.
+        final Planned p = new Planned();
+        final Board whole = p.f.store.current;
+        started(p, "AA1", "AA1", true);
+        p.f.store.current =
+                new Board(
+                        new Revision("lacking"),
+                        whole.workflow(),
+                        whole.stories(),
+                        List.of(),
+                        whole.repositories());
+        p.plans().polled(p.f.store.current);
+        assertThat(runs(p)).as("runs while the board lacks its issue").isTrue();
+
+        p.f.store.current = whole;
+        p.plans().polled(p.move("AA1", "Review"));
+
+        assertThat(ends(p).stream().map(PlanEvent::reason).toList())
+                .as("its end")
+                .containsExactly(PlanReasons.ENDED_REVIEWED);
+    }
+
+    /** Writes the start of plan-1 with the issues given, as a release does before its orders. */
+    private static void started(
+            final Planned p, final String story, final String issues, final boolean alone) {
+        final Map<String, String> change = new java.util.HashMap<>();
+        change.put("end", T0.plus(Duration.ofHours(12)).toString());
+        change.put("tokens", "1000");
+        change.put("story", story);
+        change.put("issues", issues);
+        change.put("run", "run-1");
+        if (alone) {
+            change.put(org.fuin.porelo.planner.core.plan.PlanFold.ALONE, "true");
+        }
+        p.record.commitPlan(
+                "plan-1",
+                revision ->
+                        p.codec.line(
+                                new PlanEvent(
+                                        revision,
+                                        T0,
+                                        EventKind.PLAN_STARTED,
+                                        Maker.PERSON,
+                                        PlanReasons.STARTED_WORK,
+                                        null,
+                                        "plan-1",
+                                        change)));
+        p.plans().started();
     }
 }

@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -430,11 +431,13 @@ final class PlanRecording implements WorkRun.Record {
             PlanReasons.given(maker, setup.makers().reason(before), PlanReasons.SAVED);
             final Map<String, Plan> current = new LinkedHashMap<>();
             final Set<String> unread = new TreeSet<>();
+            final Map<String, Instant> times = new LinkedHashMap<>();
             for (final String id : ids) {
                 // One damaged plan misses this write's events; the other plans keep theirs.
                 final @Nullable Plan plan;
                 try {
                     plan = plans(id).current(before);
+                    times.put(id, plans(id).now(plan, before));
                 } catch (final UnsupportedOperationException | WorkRefusal whole) {
                     throw whole;
                 } catch (final RuntimeException failed) {
@@ -446,9 +449,16 @@ final class PlanRecording implements WorkRun.Record {
                     current.put(id, plan);
                 }
             }
+            final Instant now = clock.instant();
             final Map<String, List<PlanEvent>> made =
                     new LinkedHashMap<>(
-                            writes.events(current, before, after, maker, clock.instant(), saved));
+                            writes.events(
+                                    current,
+                                    before,
+                                    after,
+                                    maker,
+                                    id -> times.getOrDefault(id, now),
+                                    saved));
             // A plan not read would be taken as one not started yet and started again.
             made.keySet().removeAll(unread);
             made.forEach(

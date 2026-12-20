@@ -40,11 +40,9 @@ public final class PlanReasons {
     public static final Reason ENDED_BY_PERSON =
             new Reason("ENDED_BY_PERSON", "The person ended the plan.");
 
-    /** Every group of the scope is built and none is offered, running or asking. */
-    public static final Reason ENDED_BUILT =
-            new Reason(
-                    "ENDED_BUILT",
-                    "Every group of the plan is built; none is offered, running or asking.");
+    /** Every issue of the scope stands in review or is closed. */
+    public static final Reason ENDED_REVIEWED =
+            new Reason("ENDED_REVIEWED", "Every issue of the plan stands in review or is closed.");
 
     /** The plan's end time passed. */
     public static final Reason ENDED_TIME = new Reason("ENDED_TIME", "The plan's end time passed.");

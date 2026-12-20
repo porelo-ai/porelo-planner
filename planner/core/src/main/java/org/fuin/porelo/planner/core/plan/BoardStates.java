@@ -3,6 +3,8 @@ package org.fuin.porelo.planner.core.plan;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.store.Board;
 
 /**
@@ -32,5 +34,32 @@ public final class BoardStates {
             }
         }
         return states;
+    }
+
+    /**
+     * Whether every issue of a plan's scope is done as the board shows it: it stands in review or
+     * later, or in any closed state, since nobody brings a rejected issue to review any more.
+     *
+     * @param plan the plan
+     * @param board the board, whose workflow marks the review state and the closed ones
+     * @param states the states the plan's items stand in, as {@link #of} reads them
+     * @return whether the plan's work is done; false for an issue without a state, since a read
+     *     that lacks it does not say that it is done, and for a plan of no issue
+     */
+    public static boolean reviewed(
+            final Plan plan, final Board board, final Map<String, String> states) {
+        final Optional<StoryState> rule = StoryState.of(board.workflow(), List.of());
+        final List<String> issues = plan.scope().ids();
+        return !issues.isEmpty()
+                && issues.stream()
+                        .allMatch(
+                                issue -> {
+                                    final String state = states.get(issue);
+                                    return state != null
+                                            && (board.workflow().closed().contains(state)
+                                                    || state.equals(board.workflow().review())
+                                                    || rule.filter(r -> r.reviewOrLater(state))
+                                                            .isPresent());
+                                });
     }
 }

@@ -38,6 +38,9 @@ its size and its minutes. A sub-issue built first as a step of its issue stands 
 | Short hatched mark | the issue has no time; its words say why: no estimate, or it waits for something open |
 | Red line | now |
 
+The plan ends when you end it, when all its issues stand in review or are closed, or at its end time, whichever comes
+first. Its tasks at work go on; nothing more of it starts.
+
 Pointing at a bar shows a short tip. Zoom widens the time; dragging the chart moves along it.
 
 ## You want to read an issue

@@ -266,7 +266,7 @@ class MockModeTest {
         assertThat(plans.get(3).get("checks").size()).as("a draft's open checks").isEqualTo(2);
         assertThat(plans.get(4).get("endedReason").get("code").asString())
                 .as("why the ended plan ended")
-                .isEqualTo("ENDED_BUILT");
+                .isEqualTo("ENDED_REVIEWED");
         assertThat(plans.get(4).has("tokensUsed")).as("its tokens").isTrue();
     }
 

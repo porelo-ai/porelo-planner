@@ -287,7 +287,7 @@ class PlanListHttpTest {
                         ended,
                         EventKind.PLAN_ENDED,
                         Maker.PERSON,
-                        PlanReasons.ENDED_BUILT,
+                        PlanReasons.ENDED_REVIEWED,
                         null,
                         "ended-two",
                         Map.of()));
@@ -367,7 +367,7 @@ class PlanListHttpTest {
                                 old.path("endedReason").path("code").asString()))
                 .as("the ended plan of the other project, when and why it ended")
                 .containsExactly(
-                        "two", "ENDED", started.toString(), ended.toString(), "ENDED_BUILT");
+                        "two", "ENDED", started.toString(), ended.toString(), "ENDED_REVIEWED");
         assertThat(old.path("timeUsed").asDouble()).as("ten of twelve hours").isBetween(0.83, 0.84);
         assertThat(old.has("tokensUsed"))
                 .as("unknown where the work record holds no run of the plan, never 0")

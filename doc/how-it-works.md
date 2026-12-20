@@ -308,11 +308,18 @@ baselines and forecasts are kept per story, and per issue of no story.
   lane of its own, named by the repository, so a project without owners places as before. An owner naming a
   repository the project does not hold, or a repository under two owners, is a load fault naming both, and the plan
   takes the built-in bounds.
-- **A plan ends** once every group of its scope is built and none is offered, running or asking; when the person ends it
-  (`POST /projects/{project}/plans/{plan}/end` with the revision seen); or when its end time passes. Running tasks run
-  on, and nothing more of the plan starts, neither a group not started nor a rework or a reading; such work joins a later
-  plan only by that plan's release, or is started from the board. The end also ends the plan's stock of keys; a story
-  that ends or is stopped before leaves the stock to the others.
+- **A plan ends** when the person ends it (`POST /projects/{project}/plans/{plan}/end` with the revision seen); once
+  every issue of its scope stands in the workflow's review state or later, or is closed, a rejected issue included, as
+  nobody brings that one to review any more; or when its end time passes. The second is judged on the board at each look
+  the plan takes at it, after a save and after a read of the tracker, so a move made on the tracker ends it too, and
+  never on the tasks: a plan whose tasks all ended runs on while an issue stands before review, so its reading and its
+  rework still start. An issue the board does not show keeps the plan running, since a read that lacks it does not say
+  that it is done. An ended plan never runs again, also when an issue leaves review, and no write takes a plan whose end
+  time passed as running, so a later end set then is refused. A clock that steps back starts none again: a time earlier
+  than the plan's last event, or than an end this run of the planner found passed, is never taken as now. Running tasks
+  run on, and nothing more of the plan starts, neither a group not started nor a rework or a reading; such work joins a
+  later plan only by that plan's release, or is started from the board. The end also ends the plan's stock of keys; a
+  story that ends or is stopped before leaves the stock to the others.
 - **A released plan holds its issues in the tracker's text field `Plan`**, which reads `<host id>/<plan id>`: the
   host id is the planner's own opaque id, made once and kept in its state folder. Before the release's PLAN_STARTED,
   the draft's mark is written on each of its issues that lacks it, through the store's field write and checked
@@ -326,8 +333,9 @@ baselines and forecasts are kept per story, and per issue of no story.
   NO_PLAN_FIELD, so it is not ready, and a release that still meets the missing field fails closed with
   MoveNotAllowed, whose reason names it, until the field is added to the board. A project kept in a local directory
   keeps no field `Plan`, so it releases no plan either, its drafts showing the same check; nor can its issues be
-  ordered as runs of no story. Once a plan ended - by the person, by its time, built, or as a draft deleted - the
-  planner clears the field on each issue of its scope that is not built, at the person's end and at each pass over
+  ordered as runs of no story. Once a plan ended - by the person, by its time, with every issue in review, or as a draft
+  deleted - the planner clears the field on each issue of its scope that is not built, at the person's end and at each
+  pass over
   the project's offers, looking up the ended plans' own issues only, and reading the board only while an ended plan
   is left that it has not cleared since it started; a built issue (in Review or later, or closed but not rejected)
   keeps the field, and a field that names another host or plan is never touched.

@@ -315,15 +315,15 @@ final class PlanMarks {
 
     /**
      * Clears the mark of this planner on each issue not built of each of its plans that ended: by
-     * the person, by its time, built, or as a draft deleted. The plans are read first, and the host
-     * id and the board only while an ended plan is left that this planner has not cleared since it
-     * started; only the ended plans' own issues are looked up on the board, never the whole board.
-     * An issue whose field names another host or another plan, an issue that is built, and the
-     * issues of a plan that still runs, is a draft or cannot be read keep their field. Nothing is
-     * written while no such mark stands. An ended plan is remembered as cleared once each of its
-     * issues was found on the board and none is left to clear, and is not looked at again. It never
-     * throws: a clear that failed, or a host id or a board that could not be read, is told, and the
-     * next call tries again.
+     * the person, by its time, by its issues' review, or as a draft deleted. The plans are read
+     * first, and the host id and the board only while an ended plan is left that this planner has
+     * not cleared since it started; only the ended plans' own issues are looked up on the board,
+     * never the whole board. An issue whose field names another host or another plan, an issue that
+     * is built, and the issues of a plan that still runs, is a draft or cannot be read keep their
+     * field. Nothing is written while no such mark stands. An ended plan is remembered as cleared
+     * once each of its issues was found on the board and none is left to clear, and is not looked
+     * at again. It never throws: a clear that failed, or a host id or a board that could not be
+     * read, is told, and the next call tries again.
      *
      * @param plans reads each plan of this planner's project as last computed, by its id, null for
      *     none; a read throws {@link PlanStore.Unavailable} when the plan's files cannot be read

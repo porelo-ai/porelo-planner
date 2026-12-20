@@ -180,9 +180,12 @@ void main() {
       ..._running(),
       'state': 'ENDED',
       'ended': '2026-12-17T09:00:00Z',
-      'endedReason': {'code': 'ENDED_BUILT', 'text': 'Every group of the plan is built.'},
+      'endedReason': {'code': 'ENDED_REVIEWED', 'text': 'Every issue of the plan stands in review or is closed.'},
     });
-    expect((ended.endedReason?.code, ended.endedReason?.text), ('ENDED_BUILT', 'Every group of the plan is built.'));
+    expect(
+      (ended.endedReason?.code, ended.endedReason?.text),
+      ('ENDED_REVIEWED', 'Every issue of the plan stands in review or is closed.'),
+    );
     final draft = PlanSummary.from({
       ..._running(),
       'state': 'DRAFT',
@@ -239,7 +242,7 @@ void main() {
         );
         expect(_text(tester, 'plans-line ccng-7'), 'porelo · 1 story · 7 issues, all built · ended today 01:02');
         expect(_text(tester, 'plans-share ccng-8-9'), '35 % of its time, 22 % of its tokens');
-        expect(_text(tester, 'plans-share ccng-7'), 'every issue built');
+        expect(_text(tester, 'plans-share ccng-7'), 'every issue in review');
         expect(find.byKey(const Key('plans-share telemetry-1')), findsNothing, reason: 'a draft has no share yet');
         expect(find.byKey(const Key('plans-needs ccng-8-9')), findsOneWidget);
         expect(find.byKey(const Key('plans-needs plan-04-06')), findsNothing);
@@ -779,7 +782,7 @@ List<Map<String, dynamic>> _plans(DateTime now) {
       'tokensUsed': 210000000,
       'needsYou': 0,
       'lanes': <Object>[],
-      'endedReason': {'code': 'ENDED_BUILT', 'text': 'every issue built'},
+      'endedReason': {'code': 'ENDED_REVIEWED', 'text': 'every issue in review'},
     },
   ];
 }

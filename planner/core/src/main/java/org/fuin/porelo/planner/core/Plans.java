@@ -36,8 +36,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * One plan of a project as its runs write it, kept in a journal of its own: read as last computed,
- * without waiting, and ended by the person. A plan whose end time passed reads as ended; its end is
- * written by the next write.
+ * without waiting, and ended by the person, or by the planner once a look at the board finds every
+ * issue of it in review. A plan whose end time passed reads as ended; its end is written by the
+ * next write.
  */
 public final class Plans {
 
@@ -45,6 +46,17 @@ public final class Plans {
     private final WorkRun.Record record;
     private final PlanSetup setup;
     private final Clock clock;
+
+    /**
+     * The end this plan was last found past: what follows that end, its keys and its marks gone, is
+     * not undone by a clock that steps back.
+     */
+    private volatile @Nullable Instant passed;
+
+    /** The plan's last event, so its time is read from the log once. */
+    private volatile @Nullable LastEvent lastEvent;
+
+    private record LastEvent(long revision, Instant at) {}
 
     /** The most bytes of the log's lines one read of it takes. */
     private static final int READ = 256 * 1024;
@@ -148,7 +160,7 @@ public final class Plans {
         if (!setup.installation().read().plansGoOn()) {
             return null;
         }
-        return current(record.latest(), clock.instant());
+        return standing();
     }
 
     /**
@@ -159,7 +171,7 @@ public final class Plans {
      * @throws PlanStore.Unavailable when the plan's files cannot be read
      */
     @Nullable Plan recorded() {
-        return current(record.latest(), clock.instant());
+        return standing();
     }
 
     /**
@@ -197,10 +209,71 @@ public final class Plans {
         return new Listed(plan, org.fuin.porelo.planner.core.plan.PlanList.ended(plan, events));
     }
 
+    /** The plan as it stands now. */
+    private @Nullable Plan standing() {
+        return current(record.latest(), clock.instant());
+    }
+
+    /**
+     * The time a write of the work record judges the plan by.
+     *
+     * @param plan the plan as the record holds it, or null for none
+     * @param work the work record
+     * @return the clock's time, or a later one the plan already knows
+     */
+    Instant now(final @Nullable Plan plan, final Snapshot work) {
+        return reached(plan, work, clock.instant());
+    }
+
+    /**
+     * The clock's time, or a later one the plan already knows: the end it was found past, else its
+     * last event's time, as a clock earlier than that is never taken as now.
+     */
+    private Instant reached(final @Nullable Plan plan, final Snapshot work, final Instant clocked) {
+        if (plan == null || !plan.running()) {
+            return clocked;
+        }
+        final Instant end = plan.bounds().end();
+        if (!clocked.isBefore(end)) {
+            passed = end;
+            return clocked;
+        }
+        final @Nullable Instant before = passed;
+        if (before != null && !before.isBefore(end)) {
+            return before;
+        }
+        final Instant last = lastEventAt(plan, work);
+        return last.isAfter(clocked) ? last : clocked;
+    }
+
+    /** When the plan's last event was made: one the record still carries, else the log's. */
+    private Instant lastEventAt(final Plan plan, final Snapshot work) {
+        final @Nullable LastEvent known = lastEvent;
+        if (known != null && known.revision() == plan.revision()) {
+            return known.at();
+        }
+        Instant at = Instant.MIN;
+        for (final PlanStore.Line line : work.planEvents().getOrDefault(id, List.of())) {
+            if (line.unnumbered() || line.revision() == plan.revision()) {
+                at = setup.codec().event(line.line()).at();
+            }
+        }
+        if (at.equals(Instant.MIN)) {
+            for (final PlanStore.Line line : record.plan(id).read(plan.revision(), 1).lines()) {
+                at = setup.codec().event(line.line()).at();
+            }
+        }
+        if (plan.revision() > 0) {
+            // Events not numbered yet share the revision 0, so they are read anew.
+            lastEvent = new LastEvent(plan.revision(), at);
+        }
+        return at;
+    }
+
     /** The plan over a snapshot of the work record; one whose end passed reads as ended. */
     private @Nullable Plan current(final Snapshot work, final Instant now) {
         final @Nullable Plan plan = current(work);
-        final @Nullable PlanEvent expired = PlanWrites.expired(plan, now);
+        final @Nullable PlanEvent expired = PlanWrites.expired(plan, reached(plan, work, now));
         if (plan == null || expired == null) {
             return plan;
         }
@@ -221,7 +294,7 @@ public final class Plans {
         record.commitPlan(
                 id,
                 revision -> {
-                    final Plan plan = current(record.latest());
+                    final Plan plan = standing();
                     if (plan == null || !plan.running()) {
                         throw WorkRefusal.noPlan(project, "The plan does not run.");
                     }
@@ -267,7 +340,7 @@ public final class Plans {
         record.commitPlan(
                 id,
                 revision -> {
-                    final Plan plan = current(record.latest());
+                    final Plan plan = standing();
                     if (plan == null || !plan.running()) {
                         throw WorkRefusal.noPlan(project, "The plan does not run.");
                     }
@@ -321,7 +394,7 @@ public final class Plans {
         record.commitPlan(
                 id,
                 revision -> {
-                    final @Nullable Plan plan = current(record.latest());
+                    final @Nullable Plan plan = standing();
                     if (seen == null) {
                         // A new draft's id is made for it, so a plan of that id is no draft.
                         if (plan != null) {
@@ -360,7 +433,7 @@ public final class Plans {
         record.commitPlan(
                 id,
                 revision -> {
-                    final @Nullable Plan plan = current(record.latest());
+                    final @Nullable Plan plan = standing();
                     if (plan == null || plan.state() != PlanState.DRAFT) {
                         throw notADraft(project);
                     }
@@ -412,7 +485,7 @@ public final class Plans {
         record.commitPlan(
                 id,
                 revision -> {
-                    final @Nullable Plan plan = current(record.latest());
+                    final @Nullable Plan plan = standing();
                     if (plan == null || plan.state() != PlanState.DRAFT) {
                         throw notADraft(project);
                     }
@@ -534,7 +607,7 @@ public final class Plans {
                 record.commitPlan(
                         id,
                         revision -> {
-                            final Plan plan = current(record.latest());
+                            final Plan plan = standing();
                             if (plan == null || !plan.running()) {
                                 throw WorkRefusal.noPlan(project, "The plan does not run.");
                             }
@@ -570,8 +643,10 @@ public final class Plans {
                 record.commitPlan(
                         id,
                         revision -> {
-                            final Plan current = current(record.latest());
-                            if (current == null || current.revision() != expected) {
+                            final Plan current = standing();
+                            if (current == null
+                                    || !current.running()
+                                    || current.revision() != expected) {
                                 throw new Superseded();
                             }
                             final PlanEvent numbered = event.withRevision(revision);
@@ -579,8 +654,9 @@ public final class Plans {
                             return setup.codec().line(numbered);
                         });
             } catch (final Superseded superseded) {
-                // A write of a run placed the groups since, under the inputs just set.
-                final Plan current = current(record.latest());
+                // A write of a run placed the groups since, under the inputs just set, or the plan
+                // ended.
+                final Plan current = standing();
                 return current == null ? plan : current;
             }
             plan = java.util.Objects.requireNonNull(after[0], "after");
@@ -751,7 +827,7 @@ public final class Plans {
                 record.commitPlan(
                         id,
                         revision -> {
-                            final @Nullable Plan plan = current(record.latest());
+                            final @Nullable Plan plan = standing();
                             final @Nullable PlanEvent event =
                                     plan == null || !plan.running()
                                             ? null
@@ -848,7 +924,7 @@ public final class Plans {
         }
     }
 
-    /** The plan changed between the inputs' event and a placement's. */
+    /** The plan changed since what a write rests on was read. */
     private static final class Superseded extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
@@ -1144,7 +1220,7 @@ public final class Plans {
                     record.commitPlan(
                             id,
                             revision -> {
-                                final @Nullable Plan current = current(record.latest());
+                                final @Nullable Plan current = standing();
                                 if (current == null
                                         || !current.running()
                                         || !java.util.Objects.equals(current.saves(), expected)
@@ -1243,7 +1319,7 @@ public final class Plans {
             return null;
         }
         // Not through plan(), which reads the installation again and may find the homeserver gone.
-        final @Nullable Plan plan = current(record.latest(), clock.instant());
+        final @Nullable Plan plan = standing();
         final boolean runs = plan != null && plan.running();
         // A start written meanwhile set the flag after this read; it is not overwritten.
         running.compareAndSet(looked, runs ? RUNS : NONE);
@@ -1254,7 +1330,8 @@ public final class Plans {
      * Compares the board with what is known once every ended save was read, and writes each other
      * move as a change of the plan alone: a story's that follows a save of its issue by that save's
      * maker, any other as made outside the planner. The board is known first, so a later look never
-     * tells the same move again. Without a first look before, the board is known alone.
+     * tells the same move again. Without a first look before, the board is known alone. A plan
+     * whose every issue then stands in review, or is closed, ends.
      *
      * @param read what the read of the ended saves left
      * @param board the board
@@ -1319,7 +1396,43 @@ public final class Plans {
         for (final PlanEvent event : events) {
             record.commitPlan(id, revision -> setup.codec().line(event.withRevision(revision)));
         }
+        // What a save still open moves is judged as it stood before it, as that save tells it.
+        if (BoardStates.reviewed(plan, board, shown)) {
+            reviewed(plan.scope());
+        }
         return true;
+    }
+
+    /**
+     * Ends the plan as its issues all stand in review, once: a plan that ended meanwhile, whose end
+     * time passed or whose scope changed since the look is left as it is.
+     */
+    private void reviewed(final Scope scope) {
+        try {
+            record.commitPlan(
+                    id,
+                    revision -> {
+                        final Instant now = clock.instant();
+                        final @Nullable Plan plan = current(record.latest(), now);
+                        if (plan == null || !plan.running() || !plan.scope().equals(scope)) {
+                            throw new Superseded();
+                        }
+                        return setup.codec()
+                                .line(
+                                        new PlanEvent(
+                                                revision,
+                                                now,
+                                                EventKind.PLAN_ENDED,
+                                                Maker.PLANNER,
+                                                PlanReasons.ENDED_REVIEWED,
+                                                null,
+                                                id,
+                                                java.util.Map.of()));
+                    });
+        } catch (final Superseded left) {
+            return;
+        }
+        running.set(NONE);
     }
 
     /**

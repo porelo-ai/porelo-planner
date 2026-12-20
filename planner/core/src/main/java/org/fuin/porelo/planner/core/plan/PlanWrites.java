@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -16,9 +17,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * The plan's events of one write of the work record, read from what the write changes: a Start that
  * makes a plan, each start, end, stop, gate wait, landing, attention and save of a run of the
- * plan's scope, the groups placed anew, and the plan's end by its time or because its work is
- * built. Every event is numbered 0; the record numbers it as it writes. Ids of runs, offers,
- * stories, issues and saves only; a task's container, machine or label is never copied.
+ * plan's scope, the groups placed anew, and the plan's end by its time. An end by its issues'
+ * review is judged on the board and written by {@link org.fuin.porelo.planner.core.Plans}. Every
+ * event is numbered 0; the record numbers it as it writes. Ids of runs, offers, stories, issues and
+ * saves only; a task's container, machine or label is never copied.
  */
 public final class PlanWrites {
 
@@ -46,7 +48,7 @@ public final class PlanWrites {
      * @param before the previous record
      * @param after the replacement record
      * @param maker the maker of the write
-     * @param now the time of the write
+     * @param now the time of the write as each plan takes it, by its id
      * @param saved whether the write records a save the store wrote
      * @return each plan's events in order
      */
@@ -55,7 +57,7 @@ public final class PlanWrites {
             final Snapshot before,
             final Snapshot after,
             final Maker maker,
-            final Instant now,
+            final Function<String, Instant> now,
             final boolean saved) {
         final java.util.Set<String> ids = new java.util.TreeSet<>(plans.keySet());
         after.runs()
@@ -70,7 +72,7 @@ public final class PlanWrites {
         final Map<String, List<PlanEvent>> events = new LinkedHashMap<>();
         for (final String id : ids) {
             final List<PlanEvent> made =
-                    events(id, plans.get(id), before, after, maker, now, saved);
+                    events(id, plans.get(id), before, after, maker, now.apply(id), saved);
             if (!made.isEmpty()) {
                 events.put(id, made);
             }
@@ -124,15 +126,6 @@ public final class PlanWrites {
             return out.events;
         }
         placed(out, after);
-        if (built(out.plan(), after)) {
-            out.add(
-                    EventKind.PLAN_ENDED,
-                    Maker.PLANNER,
-                    PlanReasons.ENDED_BUILT,
-                    null,
-                    out.id(),
-                    Map.of());
-        }
         return out.events;
     }
 
@@ -507,23 +500,10 @@ public final class PlanWrites {
     }
 
     /**
-     * Whether every group of a running plan's scope is built: each story's run holds no offer
-     * offered or at work, every other ended done, none voided alone, nothing asks, nothing is held
-     * back, no save is in flight and no work waits at a place.
+     * Whether a run's work is built: no offer offered or at work, every other ended done, none
+     * voided alone, nothing asks, nothing is held back, no save is in flight and no work waits at a
+     * place.
      */
-    private static boolean built(final Plan plan, final Snapshot after) {
-        if (!plan.running() || plan.scope().byRun().isEmpty()) {
-            return false;
-        }
-        for (final String story : plan.scope().byRun().keySet()) {
-            final Run run = after.runs().get(story);
-            if (run == null || !plan.id().equals(run.plan()) || !built(run)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     private static boolean built(final Run run) {
         if (run.stopped()
                 || run.halted()

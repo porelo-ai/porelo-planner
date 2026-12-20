@@ -630,7 +630,7 @@ class PlanTest {
                                                         end,
                                                         EventKind.PLAN_ENDED,
                                                         Maker.PLANNER,
-                                                        PlanReasons.ENDED_BUILT,
+                                                        PlanReasons.ENDED_REVIEWED,
                                                         null,
                                                         id,
                                                         Map.of()))))));
@@ -642,7 +642,7 @@ class PlanTest {
     }
 
     @Test
-    void aPlanEndsOnceEveryGroupOfItsScopeIsBuilt() {
+    void aPlanEndsOnceItsOwnRunBroughtEveryIssueToReview() {
         // Harm: a plan whose work is done runs on until its end time, holding its keys.
         final Planned p = new Planned();
         p.order("ST1");
@@ -659,7 +659,7 @@ class PlanTest {
         assertThat(p.plan().state())
                 .as("the state, of %s", p.run.work("ST1"))
                 .isEqualTo(PlanState.ENDED);
-        assertThat(p.plan().ended()).as("why").isEqualTo(PlanReasons.ENDED_BUILT);
+        assertThat(p.plan().ended()).as("why").isEqualTo(PlanReasons.ENDED_REVIEWED);
     }
 
     @Test

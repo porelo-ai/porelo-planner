@@ -150,8 +150,8 @@
       "started": "2025-12-31T19:30:00Z",
       "ended": "2026-01-01T05:40:00Z",
       "endedReason": {
-        "code": "ENDED_BUILT",
-        "text": "Every group of the plan is built; none is offered, running or asking."
+        "code": "ENDED_REVIEWED",
+        "text": "Every issue of the plan stands in review or is closed."
       },
       "timeUsed": 0.85,
       "tokensUsed": 210000000,

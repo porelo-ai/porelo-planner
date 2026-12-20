@@ -224,6 +224,65 @@ class PlanFeaturesTest {
         assertThat(starts()).as("its installation unread").isEmpty();
     }
 
+    /** How a plan ends. */
+    private enum End {
+        PERSON,
+        REVIEW,
+        TIME
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(End.class)
+    void theTaskAtWorkGoesOnAfterEachEndAndNoReadingOfItsWorkStarts(final End end) {
+        // Harm: a plan's end stops a task at work and loses it, or the plan starts a reading after
+        // the person's end of it.
+        final PlanReleases.Draft draft = draft();
+        final PlanReleases.Released released = release(draft, draft.plan().revision());
+        final String offer =
+                Objects.requireNonNull(released.orders().getFirst().order(), "the order")
+                        .tasks()
+                        .getFirst()
+                        .offer();
+        run.report("task", new Report(offer, Event.STARTED, "box", "workstation", null));
+        final Plans plan = plans(draft);
+
+        switch (end) {
+            case PERSON ->
+                    plan.end(Objects.requireNonNull(plan.plan(), "plan").revision(), "project");
+            case REVIEW -> {
+                final Board board = f.store.current;
+                f.store.current =
+                        new Board(
+                                new org.fuin.porelo.planner.store.Revision("by hand"),
+                                board.workflow(),
+                                board.stories(),
+                                board.issues().stream().map(i -> i.withState("Review")).toList(),
+                                board.repositories());
+                plan.polled(f.store.current);
+            }
+            case TIME -> time.set(released.plan().bounds().end());
+        }
+
+        assertThat(Objects.requireNonNull(plan.plan(), "plan").state())
+                .as("the plan")
+                .isEqualTo(PlanState.ENDED);
+        assertThat(run.active("ST1")).as("its task at work").isNotEmpty();
+        if (end != End.REVIEW) {
+            run.report(
+                    "task",
+                    new Report(
+                            offer,
+                            Event.ENDED,
+                            "box",
+                            "workstation",
+                            WorkRunSupport.ended("Built\nFindings: none")));
+            assertThat(Objects.requireNonNull(run.work("ST1")).offers())
+                    .as("its work asks for a reading")
+                    .anyMatch(each -> each.status().equals("OFFERED"));
+        }
+        assertThat(starts()).as("what starts").isEmpty();
+    }
+
     private List<org.fuin.porelo.planner.core.porelo.OfferStarts.Candidate> starts() {
         return org.fuin.porelo.planner.core.porelo.OfferStarts.waiting(
                         run.snapshot(),

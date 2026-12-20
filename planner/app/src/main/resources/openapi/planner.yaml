@@ -3088,7 +3088,10 @@ paths:
         its 80th percentile where that is measured, and the milestones reached. With `placements=true` it also names
         each group's placement, its lane, kind, order and reason, whether it starts now, and its forecast start and end
         where it has a time; a reader ignores a placement kind it does not know. A plan starts from the release of its
-        draft, and a Start on a story enters no plan and joins none. A read never waits for a recompute: it answers the
+        draft, and a Start on a story enters no plan and joins none. It ends when the person ends it
+        (ENDED_BY_PERSON), once the board shows every issue of its scope in review or later or closed
+        (ENDED_REVIEWED), or at its end time (ENDED_TIME); its running tasks go on, nothing more of it starts, and it
+        never runs again. A read never waits for a recompute: it answers the
         plan as last computed. The plan names no person and no account: a maker is a kind, and a task is named by its role and its
         offer. A plan id of no form answers InvalidName (400), and one the project does not hold NoPlan (404). The mock
         mode answers a fixed plan of agent lanes, its times counted from the read, under the id `mock-plan`. Without the
@@ -10689,7 +10692,9 @@ components:
             passed.
         endedReason:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
-          description: Why the plan ended, for an ended plan alone.
+          description: >-
+            Why the plan ended, for an ended plan alone: ENDED_BY_PERSON, the person ended it; ENDED_REVIEWED, every
+            issue of it stands in review or is closed; ENDED_TIME, its end time passed.
           allOf:
             - $ref: '#/components/schemas/PlanReason'
         timeUsed:
@@ -10796,7 +10801,9 @@ components:
             $ref: '#/components/schemas/PlanReason'
         ended:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
-          description: Why the plan ended, for an ended plan alone.
+          description: >-
+            Why the plan ended, for an ended plan alone: ENDED_BY_PERSON, the person ended it; ENDED_REVIEWED, every
+            issue of it stands in review or is closed; ENDED_TIME, its end time passed.
           allOf:
             - $ref: '#/components/schemas/PlanReason'
         stories:
