@@ -23,8 +23,8 @@ class ReadingCycleTest {
             new Read(List.of(new Finding(1, Severity.NOTE, null, null, "a word")));
 
     @Test
-    void everyReadingWithBlockingFindingsStopsForThePerson() {
-        // A rework started by itself would spend the person's agents without their word.
+    void everyReadingWithBlockingFindingsStopsForAChoice() {
+        // A count that went on to the rework would spend the person's agents outside a plan too.
         final Counted first = ReadingCycle.count(Rounds.start(2), BLOCKING);
         assertThat(first.next()).as("a reading left still stops").isEqualTo(Next.STOP);
         assertThat(first.rounds()).as("stopped at one of two").isEqualTo(new Rounds(1, 2, true));

@@ -357,7 +357,8 @@ public final class NextStep {
 
     /**
      * Retains the operator's rework words and settings while a parent waits for its children; a
-     * reading reaches this only by the operator's choice, so blocking findings rework at once.
+     * reading reaches this only once its rework or review was chosen, by the operator or a running
+     * plan, so blocking findings rework at once.
      */
     public static Result resume(
             final Board board,

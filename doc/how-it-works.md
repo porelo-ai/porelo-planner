@@ -320,6 +320,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   run on, and nothing more of the plan starts, neither a group not started nor a rework or a reading; such work joins a
   later plan only by that plan's release, or is started from the board. The end also ends the plan's stock of keys; a
   story that ends or is stopped before leaves the stock to the others.
+- **A blocking reading of a running plan leads to its rework by itself** while reading rounds are left, with the
+  findings and the Reworking rule's first mode and model, as the person's choice of a rework without words does. The
+  person is asked after the last round, when the findings cannot be read, and when no rework can follow. A run of no
+  plan, or of a plan that ended, asks the person at each blocking reading.
 - **A released plan holds its issues in the tracker's text field `Plan`**, which reads `<host id>/<plan id>`: the
   host id is the planner's own opaque id, made once and kept in its state folder. Before the release's PLAN_STARTED,
   the draft's mark is written on each of its issues that lacks it, through the store's field write and checked

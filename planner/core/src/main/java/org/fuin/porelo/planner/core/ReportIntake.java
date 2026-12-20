@@ -40,22 +40,31 @@ final class ReportIntake {
     private static final Set<String> BEFORE_WRITING = StoreException.BEFORE_WRITING;
 
     private final PlanningStore store;
+    private final ProjectRules rules;
     private final Record record;
     private final Clock clock;
     private final Set<String> waiting;
+
+    /** Whether the plan of an id is known to have ended. */
+    private final Predicate<String> planEnded;
+
     private final RunParts parts;
 
     ReportIntake(
             final RunParts parts,
             final PlanningStore store,
+            final ProjectRules rules,
             final Record record,
             final Clock clock,
-            final Set<String> waiting) {
+            final Set<String> waiting,
+            final Predicate<String> planEnded) {
         this.parts = parts;
         this.store = store;
+        this.rules = rules;
         this.record = record;
         this.clock = clock;
         this.waiting = waiting;
+        this.planEnded = planEnded;
     }
 
     /**
@@ -909,10 +918,29 @@ final class ReportIntake {
             }
         }
         draft.set(accepted);
+        if (reworksByItself(run, draft, accepted)) {
+            ReadingChoices.rework(
+                    snapshot, board, rules.current(), draft, run, accepted, following);
+        }
         writes = parts.saves.reconcile(board, draft, writes, following);
         draft.setFollowing(accepted.id(), following);
         draft.compact(accepted.id());
         return new Judged(recorded, draft, writes, accepted.id(), following);
+    }
+
+    /**
+     * Whether a reading's end leads to its rework without the person: it stopped for blocking
+     * findings with reading rounds left, in a run whose plan is not known to have ended.
+     */
+    private boolean reworksByItself(final Run run, final Draft draft, final Offer ended) {
+        final String plan = run.plan();
+        return plan != null
+                && ended.status().equals("ENDED")
+                && landedReader(ended)
+                && draft.progress(ended.binding().issues().getFirst())
+                        .reason()
+                        .equals("BLOCKING_FINDINGS")
+                && !planEnded.test(plan);
     }
 
     /**

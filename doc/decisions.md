@@ -572,6 +572,14 @@ one RUN_ORDERED of its own; together with the runs that name the plan they say w
 opening of the project orders each of those once. An issue of no story is ordered the same
 way, as a run of its own. The start of a task names no chat of the plan.
 
+## A running plan reworks a blocking reading by itself
+
+A person releases a plan to run without them, with the reading rounds they allow, so a reading with blocking findings
+leads to its rework without a question while rounds are left. Asking each time made a plan stand still at its first
+such reading until somebody came. The limit bounds what the plan spends alone: after the last round the person decides,
+as they do when the findings cannot be read, since nothing would guide the rework. Work outside a running plan has no
+release that allowed this, so there the person is asked at each blocking reading.
+
 ## A plan has one stock of keys, and it ends with the plan
 
 A person releases a plan once, so its keys are certified once: every run of a plan draws its tasks' keys from one stock,

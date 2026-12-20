@@ -205,7 +205,15 @@ public final class WorkRun implements RefusedEventResave {
                                                 recording == null
                                                         ? java.util.Set.of()
                                                         : recording.ended(plans)),
-                        p -> new ReportIntake(p, store, record, clock, waiting),
+                        p ->
+                                new ReportIntake(
+                                        p,
+                                        store,
+                                        rules,
+                                        record,
+                                        clock,
+                                        waiting,
+                                        id -> endedPlans(Set.of(id)).contains(id)),
                         p -> new ReadingPlaces(p, store, rules, record, told),
                         p -> new RunSaves(p, store, rules, record, told, queue));
         this.results = new StageResults(store, record, told, parts.saves, metrics);

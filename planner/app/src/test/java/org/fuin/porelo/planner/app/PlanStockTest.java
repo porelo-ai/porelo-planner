@@ -13,7 +13,6 @@ import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
-import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.Work;
@@ -174,16 +173,6 @@ class PlanStockTest {
         ends("Built.", true);
         starter.pass(PROJECT);
         ends("Findings:\n1. blocking | - | - | Preserve data", false);
-
-        projects.work(PROJECT)
-                .choose(
-                        "ST1",
-                        "AA1",
-                        1,
-                        ReadingCycle.Choice.REWORK,
-                        "",
-                        Basis.of(store.board()),
-                        null);
         starter.pass(PROJECT);
         ends("Built.", true);
         starter.pass(PROJECT);

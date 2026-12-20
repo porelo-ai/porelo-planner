@@ -5,8 +5,9 @@ import java.util.Objects;
 
 /**
  * Counts an issue's readings against its limit and decides where a reading leads: Review on a
- * reading without blocking findings, and on every reading with blocking findings a stop in Reading
- * under Needs you, where the operator chooses; the limit only names why the reading stopped.
+ * reading without blocking findings, and on every reading with blocking findings a stop in Reading,
+ * where one of the choices follows. The operator makes it under Needs you; a running plan chooses
+ * the rework by itself while readings are left.
  */
 public final class ReadingCycle {
 
@@ -73,7 +74,7 @@ public final class ReadingCycle {
         REWORK,
         /** One more reading of the issue as it stands. */
         READ,
-        /** Blocking findings: the issue stays in Reading, nobody at work, under Needs you. */
+        /** Blocking findings: the issue stays in Reading, nobody at work, until a choice. */
         STOP
     }
 
@@ -85,7 +86,7 @@ public final class ReadingCycle {
      */
     public record Counted(Rounds rounds, Next next) {}
 
-    /** The operator's choice for a stopped reading. */
+    /** The choice for a stopped reading. */
     public enum Choice {
         /** Review anyway, the findings going with the issue. */
         REVIEW_ANYWAY,

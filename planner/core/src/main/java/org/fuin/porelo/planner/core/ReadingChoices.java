@@ -21,7 +21,8 @@ import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The person's choice for a stopped reading: rework, one more reading, or review anyway. Its save
+ * The choice for a stopped reading: rework, one more reading, or review anyway. The person makes
+ * it; a running plan makes the rework's by itself while reading rounds are left. The person's save
  * and the offers it makes or defers are planned under the record's lock and landed after it, both
  * through the run's saves, which know nothing of it.
  */
@@ -160,126 +161,11 @@ final class ReadingChoices {
                                                     rework)
                                             : null;
                             final Draft draft = new Draft(run);
-                            draft.progress.put(
-                                    issueId,
-                                    new NextStep.Progress(
-                                            counted.rounds(),
-                                            previous.findings(),
-                                            false,
-                                            "NONE",
-                                            previous.answer()));
                             final List<String> following = new ArrayList<>();
-                            Writes writes = RunGuards.NOTHING;
-                            final String target =
-                                    switch (counted.next()) {
-                                        case REVIEW -> reading.binding().rule().done();
-                                        case READ -> reading.binding().state();
-                                        case REWORK -> reading.binding().rule().blocked();
-                                        default -> null;
-                                    };
-                            if (target == null) {
-                                draft.unavailable(
-                                        issueId,
-                                        draft.progress(issueId),
-                                        "the rule "
-                                                + reading.binding().state()
-                                                + " names no state for the choice "
-                                                + choice);
-                            } else {
-                                try {
-                                    if (counted.next() == ReadingCycle.Next.REVIEW) {
-                                        if (NextStep.waitsForChildren(board, work, issue, target)) {
-                                            draft.set(
-                                                    new Offer(
-                                                            reading.id(),
-                                                            reading.arguments(),
-                                                            reading.binding(),
-                                                            reading.status(),
-                                                            reading.task(),
-                                                            reading.containerId(),
-                                                            reading.machine(),
-                                                            reading.since(),
-                                                            reading.ended(),
-                                                            reading.fingerprint(),
-                                                            reading.following(),
-                                                            List.of(issueId),
-                                                            reading.refusal(),
-                                                            true,
-                                                            comment,
-                                                            null,
-                                                            null,
-                                                            reading.claim()));
-                                        } else {
-                                            writes =
-                                                    NextStep.writes(
-                                                            board, story, Map.of(issueId, target));
-                                        }
-                                    } else if (counted.next() == ReadingCycle.Next.REWORK
-                                            && NextStep.waitsForChildren(
-                                                    board, work, issue, target)) {
-                                        draft.set(
-                                                new Offer(
-                                                        reading.id(),
-                                                        reading.arguments(),
-                                                        reading.binding(),
-                                                        reading.status(),
-                                                        reading.task(),
-                                                        reading.containerId(),
-                                                        reading.machine(),
-                                                        reading.since(),
-                                                        reading.ended(),
-                                                        reading.fingerprint(),
-                                                        reading.following(),
-                                                        List.of(issueId),
-                                                        reading.refusal(),
-                                                        false,
-                                                        comment,
-                                                        settings,
-                                                        null,
-                                                        reading.claim()));
-                                    } else {
-                                        final WorkRule rule =
-                                                WorkRules.check(board.workflow(), work)
-                                                        .rules()
-                                                        .get(target);
-                                        if (rule == null
-                                                || counted.next() != ReadingCycle.Next.READ
-                                                        && !rule.from().contains(issue.state())) {
-                                            throw WorkRefusal.invalidSettings();
-                                        }
-                                        final Offer next =
-                                                RunSaves.offer(
-                                                        NextStep.task(
-                                                                board,
-                                                                story,
-                                                                issue,
-                                                                target,
-                                                                rule,
-                                                                settings,
-                                                                run.comment(),
-                                                                NextStep.findingText(
-                                                                                previous.findings())
-                                                                        + (comment.isEmpty()
-                                                                                ? ""
-                                                                                : "\n" + comment),
-                                                                RunSaves.lastBuild(run, issueId)),
-                                                        story);
-                                        draft.offers.add(next);
-                                        following.add(next.id());
-                                    }
-                                } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
-                                    // Nothing was offered, so the reading still waits for a choice.
-                                    draft.unavailable(
-                                            issueId,
-                                            previous,
-                                            "the choice "
-                                                    + choice
-                                                    + " toward "
-                                                    + target
-                                                    + " cannot be offered: "
-                                                    + NextStep.said(cannotBuild));
-                                }
-                            }
+                            Writes writes =
+                                    follow(
+                                            board, work, draft, run, reading, issue, counted,
+                                            choice, comment, settings, following);
                             writes = saves.reconcile(board, draft, writes, following);
                             final Set<String> targets = new java.util.TreeSet<>(writes.targets());
                             targets.add(issueId);
@@ -297,6 +183,180 @@ final class ReadingChoices {
                                     following);
                         });
         return saves.answer(saves.landed(chosen.planned()), chosen.following());
+    }
+
+    /**
+     * Takes a stopped reading where its choice leads: the stop is cleared and the next task
+     * offered, kept for later while the issue waits for its children, or the issue moved on. A task
+     * that cannot be offered leaves the stop, so the reading still waits for a choice.
+     *
+     * @return the writes of the issue moved on, or none
+     */
+    private static Writes follow(
+            final Board board,
+            final Work work,
+            final Draft draft,
+            final Run run,
+            final Offer reading,
+            final Issue issue,
+            final ReadingCycle.Counted counted,
+            final ReadingCycle.Choice choice,
+            final String comment,
+            final NextStep.@Nullable Settings settings,
+            final List<String> following) {
+        final String story = run.story();
+        final String issueId = issue.id();
+        final NextStep.Progress previous = draft.progress(issueId);
+        draft.progress.put(
+                issueId,
+                new NextStep.Progress(
+                        counted.rounds(), previous.findings(), false, "NONE", previous.answer()));
+        Writes writes = RunGuards.NOTHING;
+        final String target =
+                switch (counted.next()) {
+                    case REVIEW -> reading.binding().rule().done();
+                    case READ -> reading.binding().state();
+                    case REWORK -> reading.binding().rule().blocked();
+                    default -> null;
+                };
+        if (target == null) {
+            draft.unavailable(
+                    issueId,
+                    draft.progress(issueId),
+                    "the rule "
+                            + reading.binding().state()
+                            + " names no state for the choice "
+                            + choice);
+        } else {
+            try {
+                if (counted.next() == ReadingCycle.Next.REVIEW) {
+                    if (NextStep.waitsForChildren(board, work, issue, target)) {
+                        draft.set(
+                                new Offer(
+                                        reading.id(),
+                                        reading.arguments(),
+                                        reading.binding(),
+                                        reading.status(),
+                                        reading.task(),
+                                        reading.containerId(),
+                                        reading.machine(),
+                                        reading.since(),
+                                        reading.ended(),
+                                        reading.fingerprint(),
+                                        reading.following(),
+                                        List.of(issueId),
+                                        reading.refusal(),
+                                        true,
+                                        comment,
+                                        null,
+                                        null,
+                                        reading.claim()));
+                    } else {
+                        writes = NextStep.writes(board, story, Map.of(issueId, target));
+                    }
+                } else if (counted.next() == ReadingCycle.Next.REWORK
+                        && NextStep.waitsForChildren(board, work, issue, target)) {
+                    draft.set(
+                            new Offer(
+                                    reading.id(),
+                                    reading.arguments(),
+                                    reading.binding(),
+                                    reading.status(),
+                                    reading.task(),
+                                    reading.containerId(),
+                                    reading.machine(),
+                                    reading.since(),
+                                    reading.ended(),
+                                    reading.fingerprint(),
+                                    reading.following(),
+                                    List.of(issueId),
+                                    reading.refusal(),
+                                    false,
+                                    comment,
+                                    settings,
+                                    null,
+                                    reading.claim()));
+                } else {
+                    final WorkRule rule =
+                            WorkRules.check(board.workflow(), work).rules().get(target);
+                    if (rule == null
+                            || counted.next() != ReadingCycle.Next.READ
+                                    && !rule.from().contains(issue.state())) {
+                        throw WorkRefusal.invalidSettings();
+                    }
+                    final Offer next =
+                            RunSaves.offer(
+                                    NextStep.task(
+                                            board,
+                                            story,
+                                            issue,
+                                            target,
+                                            rule,
+                                            settings,
+                                            run.comment(),
+                                            NextStep.findingText(previous.findings())
+                                                    + (comment.isEmpty() ? "" : "\n" + comment),
+                                            RunSaves.lastBuild(run, issueId)),
+                                    story);
+                    draft.offers.add(next);
+                    following.add(next.id());
+                }
+            } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
+                // Nothing was offered, so the reading still waits for a choice.
+                draft.unavailable(
+                        issueId,
+                        previous,
+                        "the choice "
+                                + choice
+                                + " toward "
+                                + target
+                                + " cannot be offered: "
+                                + NextStep.said(cannotBuild));
+            }
+        }
+        return writes;
+    }
+
+    /**
+     * Sends a reading of a running plan that just stopped for its blocking findings to the rework,
+     * as the person's choice without words does. The stop stands where that choice would be
+     * refused: a rule that names no state for a rework, an issue a person works, and one the run of
+     * another story goes on with.
+     *
+     * @param snapshot the record as read
+     * @param board the board
+     * @param work the project's work rules
+     * @param draft the run with the reading's end taken
+     * @param run the run before that end
+     * @param reading the ended reading
+     * @param following takes the id of the rework offered
+     */
+    static void rework(
+            final Snapshot snapshot,
+            final Board board,
+            final Work work,
+            final Draft draft,
+            final Run run,
+            final Offer reading,
+            final List<String> following) {
+        final String id = reading.binding().issues().getFirst();
+        final Issue issue = board.issue(id).orElseThrow();
+        if (reading.binding().rule().blocked() == null
+                || issue.worker() == Worker.MANUAL
+                || RunGuards.elsewhere(snapshot, run.story(), id).isPresent()) {
+            return;
+        }
+        final NextStep.Progress stopped = draft.progress(id);
+        final ReadingCycle.Choice choice = ReadingCycle.Choice.REWORK;
+        final ReadingCycle.Counted counted =
+                ReadingCycle.choose(
+                        stopped.rounds(),
+                        stopped.rounds().rounds(),
+                        choice,
+                        "",
+                        stopped.findings(),
+                        stopped.unreadable());
+        follow(board, work, draft, run, reading, issue, counted, choice, "", null, following);
     }
 
     /**

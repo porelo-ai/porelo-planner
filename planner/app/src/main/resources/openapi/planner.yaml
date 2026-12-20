@@ -8907,7 +8907,10 @@ components:
           type: string
           enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: >-
-            Why the person must act, the reason the run reported; NONE when needsYou is false. INVALID_FINDINGS says a
+            Why the person must act, the reason the run reported; NONE when needsYou is false. BLOCKING_FINDINGS says a
+            reading found what blocks the issue in a run of no running plan, or where no rework may follow; in a running
+            plan the rework follows by itself while readings are left. ROUND_LIMIT says the last reading granted found
+            it. INVALID_FINDINGS says a
             reader's findings could not be read: its reading stops, readingStopped true, for Read again or Review anyway.
             FAILED and BLOCKED of a reader stop its reading the same way. PLACE_CHANGED says what was read where the
             issue's work waits, or another author's end, named another task or place than the one the run keeps: the
@@ -9518,7 +9521,10 @@ components:
             Why the issue needs attention, NONE if it does not; MANUAL says a person now works it by hand, so no further
             task of the run takes it, no role is bound to it and it needs nobody's attention; it is shown as the
             person's. BLOCKING_FINDINGS and ROUND_LIMIT both stop a
-            reading with blocking findings, readingStopped true: below the readings granted and at them.
+            reading with blocking findings, readingStopped true: below the readings granted and at them. In a run of a
+            running plan a reading below them leads to its rework by itself and asks nobody, so BLOCKING_FINDINGS
+            stands there only where no rework may follow, such as at an issue a person works by hand; a rework that
+            cannot be offered leaves the reading stopped with NEXT_STEP_UNAVAILABLE.
             INVALID_FINDINGS stops a reading whose findings could not be read, readingStopped true, with a round
             counted, roundsMost raised by one without using up the limit, and no findings kept: the person has the same
             build read again or takes it to Review; an issue moved meanwhile gets NEXT_STEP_UNAVAILABLE without a stop,
