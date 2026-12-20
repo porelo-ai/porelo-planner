@@ -40,7 +40,7 @@ const plannerServiceStartWords =
     'the planner among them, then start with the machine and keep running while nobody is signed in.\n\n'
     'A Porelo-Vault unlocked without --for then stays open until it is locked with porelo vault lock or the machine '
     'restarts, also while nobody is signed in. This window\'s own unlock opens it without --for.\n\n'
-    'To stop it again: systemctl --user disable --now porelo-planner, then loginctl disable-linger.';
+    'To stop it again: systemctl --user disable --now porelo-planner, then loginctl disable-linger "\$(id -un)".';
 
 /// What the planning place says while the window looks for the planner or waits for the one it started.
 const plannerLookedFor = 'Looking for porelo-planner…';
