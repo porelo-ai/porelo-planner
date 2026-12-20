@@ -20,7 +20,7 @@ import org.fuin.porelo.planner.store.Story;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The tasks the window may start, computed without changing the board or recording a run, with the
+ * The tasks the planner may start, computed without changing the board or recording a run, with the
  * repositories as accepted: the person's choices, and where each choice came from as the rule says.
  */
 public record WorkOrder(
@@ -51,7 +51,7 @@ public record WorkOrder(
      * @param prompt its order
      * @param readLanded the Porelo tasks whose forwarded work it reads
      * @param basis where the rule's choice of agent, model and effort came from, empty when unknown
-     * @param used the effort the window said the task starts with, null while nobody said
+     * @param used the effort the task was said to start with, null while nobody said
      * @param result the plain name of the file a stage's task hands back instead of pushing, or
      *     null for work that pushes
      * @param given the files the task is given to read, each issue's text as the store holds it;
@@ -273,7 +273,7 @@ public record WorkOrder(
          * @param prompt its order
          * @param readLanded the Porelo tasks whose forwarded work it reads
          * @param basis where the rule's choice came from, empty when unknown
-         * @param used the effort the window said the task starts with, null while nobody said
+         * @param used the effort the task was said to start with, null while nobody said
          * @param result the file a stage's task hands back, or null for work that pushes
          * @param given the files the task is given to read
          * @param parameters the parameters Start is handed by name, empty for none
@@ -825,7 +825,7 @@ public record WorkOrder(
         return checked;
     }
 
-    /** An effort is a plain name or none, since it reaches the window's Start. */
+    /** An effort is a plain name or none, since it reaches the planner's Start. */
     private static @Nullable String effort(
             final Story story, final String to, final @Nullable String effort) {
         if (effort != null && !WorkRule.sound(effort)) {

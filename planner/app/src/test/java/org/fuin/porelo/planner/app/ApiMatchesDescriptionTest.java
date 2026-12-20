@@ -508,7 +508,7 @@ class ApiMatchesDescriptionTest {
 
     @Test
     void aStartOrderNamesNoMemberForAPartThePlannerNeverHandsOnAndTakesNoOther() {
-        // Harm: a member the window would hand Start unread, such as credentials, a clearance or
+        // Harm: a member that would be handed to Start unread, such as credentials, a clearance or
         // an upstream, or a role word Start no longer takes, reaches Porelo with the order.
         final JsonNode order = description.at("/components/schemas/PlanningStartTask");
         final Set<String> members = new TreeSet<>();

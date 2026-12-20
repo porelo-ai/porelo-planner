@@ -296,7 +296,7 @@ class IdeaDiscussionTest {
 
     @Test
     void aBriefOverItsBoundIsRefused() {
-        // Start takes at most 64 KiB of brief; a longer one would fail in the window instead.
+        // Start takes at most 64 KiB of brief; a longer one would fail there instead.
         final Board board = WorkProposalTest.board();
         final List<ProjectRepository> many = new ArrayList<>(board.repositories());
         for (int i = 0; i < 700; i++) {

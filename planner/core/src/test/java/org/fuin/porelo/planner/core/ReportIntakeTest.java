@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Taking what the window reports of its tasks. */
+/** Taking what is reported of the planner's tasks. */
 class ReportIntakeTest extends WorkRunSupport {
 
     @Test
@@ -1389,7 +1389,7 @@ class ReportIntakeTest extends WorkRunSupport {
 
     @Test
     void anUnstartedReaderFromAnOlderRecordIsServedNamingTheBuildItReads() {
-        // A reader served without the tasks it reads is refused by the window and never starts,
+        // A reader served without the tasks it reads is refused and never starts,
         // or starts without the build's work.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
@@ -1911,8 +1911,8 @@ class ReportIntakeTest extends WorkRunSupport {
 
     @Test
     void aStopOfATaskWhoseEndIsRecordedIsAnsweredWithWhatStands() {
-        // Harm: the window's stop of an ended task's container is refused as a conflict, which the
-        // window shows in red under the board head although the board is right.
+        // Harm: a reported stop of an ended task's container is refused as a conflict although the
+        // board is right.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
         f.start(build);
@@ -2036,8 +2036,8 @@ class ReportIntakeTest extends WorkRunSupport {
 
     @Test
     void aStopWhileTheEndsSaveWasRefusedBeforeWritingDoesNotHideTheRetry() {
-        // Harm: the stop is answered as if the end were saved, so the window stops resending the
-        // end whose save is still due, and the board never takes it.
+        // Harm: the stop is answered as if the end were saved, so nobody reports the
+        // end again whose save is still due, and the board never takes it.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
         f.start(build);
@@ -2070,7 +2070,7 @@ class ReportIntakeTest extends WorkRunSupport {
     @Test
     void aStopAfterAnEndRefusedAfterWritingIsAnsweredAsTheEndsResend() {
         // Harm: the stop of a task whose end the store may have written part of is refused as a
-        // conflict, so the window is told the stop contradicts the task instead of the end's
+        // conflict, so the answer says the stop contradicts the task instead of the end's
         // kept refusal.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();

@@ -52,7 +52,7 @@ const plannerWaitsForLimits =
     'Planning waits until this computer\'s Porelo gives its limits and the person\'s settings, which the planner '
     'follows; its machine\'s details say why they are not given.';
 
-/// Reports a change of a task the window started, through the offer it keeps for it.
+/// Reports a change of a task started for an offer.
 typedef PlanningReport = Future<void> Function(
   String project,
   String task,

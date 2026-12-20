@@ -52,7 +52,7 @@ List<Map<String, dynamic>> _records(Object? value) {
   return value.cast<Map<String, dynamic>>();
 }
 
-// An effort reaches the window's Start as a name: one line, no control or separator character, as the planner checks.
+// An effort reaches the planner's Start as a name: one line, no control or separator character, as the planner checks.
 final _unsound = RegExp(r'[\u0000-\u001F\u007F-\u009F\u2028\u2029]');
 
 /// The effort a record names: absent or null for none, else a sound name.
@@ -680,7 +680,7 @@ class PlanningTaskOrder {
       _invalid('Work sent back to its own place names the task it runs again.');
     }
     final ownTask = _onlyTrue(map, 'ownTask');
-    // A name of the window's own choosing and the name of a task run again exclude each other.
+    // A task name of its own and the name of a task run again exclude each other.
     if (ownTask && task != null) _invalid('A task run again is asked under its own name.');
     // A task at another task's work reads it at that task's place, under a name of its own, never its own work under
     // that task's name.
@@ -890,7 +890,7 @@ class _Expected {
       (role == null ? order.role!.pushesWork : role == order.role) &&
       agent == order.agent &&
       model == order.model &&
-      // The effort the person confirmed, none included, is the one the window may start.
+      // The effort the person confirmed, none included, is the one the planner may start.
       effort == order.effort &&
       mode == order.mode;
 }

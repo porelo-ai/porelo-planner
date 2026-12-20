@@ -31,8 +31,8 @@ import org.fuin.porelo.planner.store.Writes;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Takes what the window reports of its tasks: each report is kept once, replayed when sent again,
- * and settled on the run.
+ * Takes what is reported of the planner's tasks: each report is kept once, replayed when sent
+ * again, and settled on the run.
  */
 final class ReportIntake {
 

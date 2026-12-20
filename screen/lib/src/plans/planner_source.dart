@@ -178,7 +178,7 @@ class NoPlanner implements PlannerSource {
       throw const PlanningUnsupported('This project has no planner that keeps runs and plans.');
 }
 
-/// How a task the window started for a story changed.
+/// How a task the planner started for a story changed.
 enum PlanningTaskEvent {
   /// The task started.
   started,
@@ -192,7 +192,7 @@ enum PlanningTaskEvent {
   /// The work of a task that ended while it still waited at Porelo's gate has landed.
   landed,
 
-  /// Porelo refused the window's Start of the offered task, so no task started and no container exists.
+  /// Porelo refused the planner's Start of the offered task, so no task started and no container exists.
   refused,
 }
 

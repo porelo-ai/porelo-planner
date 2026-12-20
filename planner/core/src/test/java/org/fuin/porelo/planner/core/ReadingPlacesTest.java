@@ -2752,7 +2752,7 @@ class ReadingPlacesTest extends WorkRunSupport {
 
     @Test
     void aResentFirstEndLeavesARunStartedByHandAtWork() {
-        // Harm: the window resends the author's first end while the person's own run works, and
+        // Harm: the author's first end is reported again while the person's own run works, and
         // the issue reads as nobody at work while its agent still reworks.
         final Fixture f = new Fixture();
         noReading(f);
@@ -3346,7 +3346,7 @@ class ReadingPlacesTest extends WorkRunSupport {
 
     @Test
     void aFreedIssueOfAnotherRepositoryIsListedInANewEntryInTheRunsMode() {
-        // Harm: the window drops a freed issue whose repository the run did not list, or builds it
+        // Harm: the planner drops a freed issue whose repository the run did not list, or builds it
         // in another mode than the run's.
         final Fixture f = heldBack();
         final WorkRule building = NextStepTest.rule("Building");

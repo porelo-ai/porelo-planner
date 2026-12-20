@@ -496,7 +496,7 @@ class StoryWorkHttpTest {
     @Test
     void aHarmTasksRuleEffortIsProposedAndStartedAndAChangedOneReachesStartInstead()
             throws Exception {
-        // The window starting another effort than the rule set or the person chose.
+        // The planner starting another effort than the rule set or the person chose.
         harm();
         final JsonNode proposal = json(call(BASE + "/proposal", "{\"to\":\"Building\"}"), 200);
         assertThat(proposal.at("/repositories/0/main/effort").asString())
@@ -598,7 +598,7 @@ class StoryWorkHttpTest {
 
     @Test
     void anEffortThatIsNoStringOrNoSoundNameIsRefusedAndStartsNothing() throws Exception {
-        // A name reaching the window's Start unchecked.
+        // A name reaching the planner's Start unchecked.
         harm();
         for (final String effort :
                 List.of(

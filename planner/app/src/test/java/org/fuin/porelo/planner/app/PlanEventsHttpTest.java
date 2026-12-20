@@ -873,8 +873,8 @@ class PlanEventsHttpTest {
     }
 
     /**
-     * Starts a story's work through the window's Start, then orders it into a plan of its own, as
-     * the release of the plan's draft does.
+     * Starts a story's work through its Start, then orders it into a plan of its own, as the
+     * release of the plan's draft does.
      */
     private void released(final String story) throws Exception {
         json(call(start(story)), 200);

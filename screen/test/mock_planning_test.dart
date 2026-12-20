@@ -557,8 +557,8 @@ void main() {
     ), reason: 'the same name on an offer at no kept place');
   });
 
-  // Harm: the stand-in serves an author's rework as a new task, so the window's tests never hand Start the task it
-  // runs again.
+  // Harm: the stand-in serves an author's rework as a new task, so the window's tests never see an order for the
+  // task it runs again.
   test('a rework order names the task it runs again, at the gate push and at its own pull request', () async {
     final (:source, :story, :offer, refuse: _, orderAgain: _) = await ordered();
     final issue = offer.issues.first;
@@ -578,7 +578,7 @@ void main() {
   });
 
   // Harm: the stand-in serves a reading at another task's work or a held-back build under a task's own name, so the
-  // window's tests never ask Start for a name of the window's choosing.
+  // window's tests never see an order for a task name of its own.
   test('a reading at another task\'s work and a held-back build are asked under a name of the window\'s own', () async {
     final (:source, :story, :offer, refuse: _, orderAgain: _) = await ordered();
     final issue = offer.issues.first;

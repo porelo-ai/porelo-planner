@@ -166,7 +166,7 @@ class TaskHeldsTest {
 
     @Test
     void aRecordNamingTheContainerTheWindowReportedCountsForTheTaskItStarted() {
-        // Harm: Porelo names a record by the task's container, the window reports the task by its
+        // Harm: Porelo names a record by the task's container, the report names the task by its
         // name and container; matched by name alone, no count ever reaches the task's card.
         final TaskHelds helds = new TaskHelds();
 

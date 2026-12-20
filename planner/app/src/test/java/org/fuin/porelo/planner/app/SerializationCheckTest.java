@@ -350,8 +350,8 @@ class SerializationCheckTest {
     @Test
     void theWorkRecordReadBackHoldsAReworkAReadOfferedAtItsPlaceAndItsStart() throws Exception {
         // Harm: a native image that cannot read back the author's role and place of a rework a
-        // read offered, or which offers a read made, so a planner after a restart offers the
-        // window no start of it, or starts the author at a push of its own.
+        // read offered, or which offers a read made, so a planner after a restart never
+        // starts it, or starts the author at a push of its own.
         final Object sample = SerializationCheck.sample(WorkRecord.Document.class);
         final WorkRecord.Document record =
                 WorkRecord.JSON.readValue(
@@ -388,7 +388,7 @@ class SerializationCheckTest {
                 .doesNotContain(SerializationCheck.REWORK);
         final var work = WorkAnswers.knownWork(run, issue -> false);
         assertThat(work.starts())
-                .as("the window's starts of the rework and the reading")
+                .as("the planner's starts of the rework and the reading")
                 .extracting(
                         start -> start.offer(), start -> start.role().name(), start -> start.task())
                 .containsExactly(

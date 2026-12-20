@@ -1161,8 +1161,8 @@ class WorkOrderTest {
 
     @Test
     void theEffortAPersonChoseIsTheOneTheMainStartsWithAndNoneIsNone() {
-        // The window starting another effort than the person chose, or the rule's where the
-        // window said it starts none.
+        // The planner starting another effort than the person chose, or the rule's where the
+        // person chose none.
         final Board board = harmBoard();
         final List<WorkProposal.Repository> proposed =
                 WorkProposal.propose(board, harmRules(), "ST1", "Building").repositories();
@@ -1204,7 +1204,7 @@ class WorkOrderTest {
 
     @Test
     void anEffortThatIsNoSoundNameIsRefusedBeforeAnyTask() {
-        // A name reaching the window's Start unchecked.
+        // A name reaching the planner's Start unchecked.
         final Board board = harmBoard();
         final List<WorkProposal.Repository> proposed =
                 WorkProposal.propose(board, harmRules(), "ST1", "Building").repositories();

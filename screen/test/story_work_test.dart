@@ -95,7 +95,7 @@ void main() {
     expect(selected['model'], 'chosen-model');
   });
 
-  // Harm: the rule's effort dropped, or the person's replaced, before the window's Start.
+  // Harm: the rule's effort dropped, or the person's replaced, before the order is sent.
   test('the rule\'s effort is proposed selected and a changed one is the one sent', () async {
     final repo = work.proposal!.repositories.first;
     expect(work.repositories[repo.repository]!.effort, repo.main.effort, reason: 'the rule\'s effort is selected');

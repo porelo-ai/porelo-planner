@@ -177,7 +177,7 @@ class PlanHttpTest {
 
     @Test
     void aStartOnAStoryMakesNoPlanAndJoinsNone() throws Exception {
-        // Harm: the window's Start makes a plan or joins one, so its tasks wait on a plan's lanes
+        // Harm: a Start on a story makes a plan or joins one, so its tasks wait on a plan's lanes
         // and limits the person never released.
         json(start("ST1"), 200);
 
@@ -856,8 +856,8 @@ class PlanHttpTest {
     }
 
     /**
-     * Starts a story's work through the window's Start, then orders it into a plan of its own, as
-     * the release of the plan's draft does.
+     * Starts a story's work through its Start, then orders it into a plan of its own, as the
+     * release of the plan's draft does.
      */
     private MockHttpServletResponse start(final String story) throws Exception {
         final MockHttpServletResponse started = startWork(story);
@@ -893,7 +893,7 @@ class PlanHttpTest {
         return started;
     }
 
-    /** Starts a story's work through the window's Start alone. */
+    /** Starts a story's work through its Start alone. */
     private MockHttpServletResponse startWork(final String story) throws Exception {
         return mvc.perform(
                         post("/projects/project/stories/" + story + "/work")

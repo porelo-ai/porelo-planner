@@ -106,7 +106,7 @@ The checks of stories and issues belong to the store that keeps them; a store ke
 tool does. Recording an issue's stages belongs to the
 store too. The velocity does not: `core` computes it from Porelo's own record of each task over the issues the store
 answers, so every store has it alike. Every repository's issues are checked against the project's one workflow. The planner reads no issue
-prefixes from `project.yml`: a tracker names an issue by its own reference, and the window hands a task its issues
+prefixes from `project.yml`: a tracker names an issue by its own reference, and the planner hands a task its issues
 and phase as parameters of Start.
 
 ## The planning screen is a building block of the window
@@ -120,10 +120,11 @@ text of another version opens the board, so a saved place never stops a start.
 The screen keeps its own structured place, boards and start steps; only its edge speaks the contract. A vault unlock
 and a forge token are asked of the window for this computer's planner alone, since the vault asked is this computer's.
 
-The block starts the planned tasks through the window's general task functions and keeps in the window's store what it
-handed to Start. An offer is on disk before Start is asked, and a store that does not keep it, or whose kept starts
-cannot be read, refuses the start: an offer started twice is two agents on one piece of work. A start that got no
-answer stays pending; its task is found by the offer, its key, and never started again in that window.
+The block starts no task: it orders the work from the planner, which starts and follows the tasks itself. Through the
+window it opens a task for the person and has the keys certified that the planner's starts draw. A run's offer is in the
+planner's work record before Start is asked: an offer started twice is two agents on one piece of work. The task of a
+start that got no answer is found by the offer, its key, and never made twice; where Porelo knows no such task after a
+restart of the planner, the person is asked.
 
 Its rows in Needs you are whole panels of the block, since the window cannot tell when one is over: a row stays as last
 read while its board is gone, not live or not read whole, and ends only on a whole board that no longer says it. What

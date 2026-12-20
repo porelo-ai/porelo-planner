@@ -149,7 +149,7 @@ public class PoreloConfiguration {
      *
      * @param calls the calls to porelod
      * @param projects the projects the planner plans
-     * @param work takes each event of a task as the window's report was
+     * @param work takes each event of a task as a report
      * @param limits the factors
      * @return the follower
      */

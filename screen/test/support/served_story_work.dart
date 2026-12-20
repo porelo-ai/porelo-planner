@@ -192,7 +192,7 @@ Map<String, dynamic> servedReadingWork({bool stopped = true, int round = 2}) => 
   ],
 };
 
-/// The runtime record the planner returns after the window reports a confirmed start.
+/// The runtime record the planner returns after a confirmed start is reported.
 Map<String, dynamic> servedRunTask({String task = 'main-task', bool active = true, Map<String, dynamic>? ended}) => {
   'task': task,
   'containerId': 'container-$task',

@@ -1079,9 +1079,9 @@ class WorkRecordTest {
 
     @Test
     void theOffersAReadOfAPlaceMadeAreReadBackAndARecordWithoutThemOpens() throws Exception {
-        // Harm: after a restart the planner no longer knows which offer a read made, so the
-        // window never starts the author's rework; an upgrade makes an older record unreadable;
-        // or a record changed on disk names an offer no read made, which the window then starts.
+        // Harm: after a restart the planner no longer knows which offer a read made, so it
+        // never starts the author's rework; an upgrade makes an older record unreadable;
+        // or a record changed on disk names an offer no read made, which the planner then starts.
         writePlaceRecord();
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
@@ -1134,7 +1134,7 @@ class WorkRecordTest {
             throws Exception {
         // Harm: after a restart a held issue is never freed, or its offer is lost, so it never
         // starts; an older record no longer opens; or a record changed on disk names an offer of
-        // another shape, which the window then starts without the person.
+        // another shape, which the planner then starts without the person.
         writePlaceRecord();
         final Path file = directory.resolve("porelo-planner/project/work.json");
         final JsonMapper json = JsonMapper.builder().build();
@@ -1273,7 +1273,7 @@ class WorkRecordTest {
             final Run read = run(records);
             assertThat(read.placeOffers()).as("the rework read back").containsExactly(rework);
             assertThat(WorkRun.placeStarts(read))
-                    .as("the window is given it again")
+                    .as("the planner is given it again")
                     .extracting(Offered::offer)
                     .containsExactly(rework);
             assertThat(read.offers().getLast().arguments().place())
@@ -1327,7 +1327,7 @@ class WorkRecordTest {
                     .as("the reviewed head read back")
                     .isEqualTo(head);
             assertThat(WorkRun.placeStarts(read))
-                    .as("the window is given it again")
+                    .as("the planner is given it again")
                     .extracting(Offered::offer)
                     .containsExactly(reviewer);
 

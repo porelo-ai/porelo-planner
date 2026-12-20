@@ -623,7 +623,7 @@ class EventsStreamTest {
 
     @Test
     void workRulesEditedAloneReachTheWindowByTheWorkAndLeaveTheBoardAlone() throws Exception {
-        // Harm: an edit of the work rules leaves the window starting work by the rules from
+        // Harm: an edit of the work rules leaves the window ordering work by the rules from
         // before, or makes the tracker tell a board in which nothing changed.
         final AtomicReference<org.fuin.porelo.planner.store.Board> current =
                 new AtomicReference<>(oneIssue("r1", "Ready"));

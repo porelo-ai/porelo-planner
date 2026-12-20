@@ -1542,7 +1542,7 @@ class WorkRunHttpTest {
         return event(offer, event, answer, List.of(LANDING));
     }
 
-    /** A report as the window sends it; an end names where its work landed, if it has. */
+    /** A report as a client sends it; an end names where its work landed, if it has. */
     private static String event(
             final String offer,
             final String event,

@@ -7,9 +7,9 @@ import java.util.Map;
 import java.util.regex.Pattern;
 
 /**
- * The parameters a task is started with, as the window hands them to Porelo's Start: every value of
- * a name in a list, a one-value parameter a list of one. Only the two names the planner orders are
- * allowed, so a value never reaches Start under a name its project file does not declare.
+ * The parameters a task is started with, as the planner hands them to Porelo's Start: every value
+ * of a name in a list, a one-value parameter a list of one. Only the two names the planner orders
+ * are allowed, so a value never reaches Start under a name its project file does not declare.
  */
 public final class StartParameters {
 

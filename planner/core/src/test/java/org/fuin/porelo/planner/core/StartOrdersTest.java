@@ -241,7 +241,7 @@ class StartOrdersTest extends WorkRunSupport {
 
     @Test
     void anOrderedTaskIsOfferedWithItsRisksEffort() {
-        // An effort dropped where the run saves the window's order would start work that can do
+        // An effort dropped where the run saves the person's order would start work that can do
         // harm without the care the rule names.
         final Fixture f = new Fixture();
         final WorkRule building = NextStepTest.rule("Building");

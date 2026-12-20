@@ -8,9 +8,9 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Judges how a task the window started ended: a building task's success, a reader's findings, or an
- * end the operator must look at. An agent writes the answer, so nothing in it decides more than its
- * findings, and an answer that does not hold exactly one well-formed block counts no reading.
+ * Judges how a task the planner started ended: a building task's success, a reader's findings, or
+ * an end the operator must look at. An agent writes the answer, so nothing in it decides more than
+ * its findings, and an answer that does not hold exactly one well-formed block counts no reading.
  */
 public final class WorkEnds {
 
@@ -105,7 +105,7 @@ public final class WorkEnds {
         FAILED,
         /** The task declared its work blocked. */
         BLOCKED,
-        /** The window stopped the task. */
+        /** The task was stopped. */
         STOPPED,
         /** A reader's answer held no single well-formed findings block. */
         INVALID_FINDINGS

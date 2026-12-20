@@ -1,15 +1,15 @@
 package org.fuin.porelo.planner.core.work;
 
-/** The window's lifecycle reports. */
+/** The lifecycle reports of a task the planner started. */
 public enum Event {
-    /** The window successfully started the offered task. */
+    /** The planner started the offered task. */
     STARTED,
     /** Porelo supplied the agent's end record. */
     ENDED,
-    /** The window stopped the bound task. */
+    /** The bound task was stopped. */
     STOPPED,
     /** A build's work left the gate after its end, where Porelo reports it landed. */
     LANDED,
-    /** Porelo refused the window's Start of the offered task, so no task was started. */
+    /** Porelo refused the planner's Start of the offered task, so no task was started. */
     REFUSED
 }

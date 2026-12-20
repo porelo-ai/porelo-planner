@@ -199,7 +199,7 @@ class BoardReadsTest {
 
     @Test
     void theWorkflowGivesEachStateItsKindAndNoWorkRule() throws Exception {
-        // A closed state shown as working would let the window start work on a finished story.
+        // A closed state shown as working would let the window order work on a finished story.
         given();
         mvc.perform(get("/projects/alpha/workflow"))
                 .andExpect(status().isOk())
