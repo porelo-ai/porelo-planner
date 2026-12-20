@@ -223,9 +223,16 @@ class AdapterTrackerHttpTest {
         return projects.tracker().held("alpha").groups().size();
     }
 
+    /** The log lines so far, copied under the appender's own lock, as other threads still log. */
+    private List<ILoggingEvent> logged() {
+        synchronized (lines) {
+            return List.copyOf(lines.list);
+        }
+    }
+
     private void assertTokenNowhere(final String... answers) {
         assertThat(String.join("\n", answers)).as("the answers").doesNotContain(TOKEN);
-        assertThat(lines.list)
+        assertThat(logged())
                 .as("the log lines")
                 .noneMatch(line -> line.getFormattedMessage().contains(TOKEN));
         assertThat(lent)
@@ -323,7 +330,7 @@ class AdapterTrackerHttpTest {
                 .as(
                         "the save: %s %s",
                         held,
-                        lines.list.stream()
+                        logged().stream()
                                 .map(l -> l.getLevel() + " " + l.getFormattedMessage())
                                 .toList())
                 .isEqualTo("HELD");
