@@ -1253,6 +1253,120 @@ class PlanEventsTest {
         assertThat(p.plans().startedOffers()).as("carried by the work record").contains(offer);
     }
 
+    /** The record with the offers of ST1's run at work in the task given. */
+    private static Snapshot inTask(final Snapshot snapshot, final String task) {
+        final org.fuin.porelo.planner.core.work.Run run =
+                Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+        final Draft draft = new Draft(run);
+        draft.offers.replaceAll(
+                offer ->
+                        new org.fuin.porelo.planner.core.work.Offer(
+                                offer.id(),
+                                offer.arguments(),
+                                offer.binding(),
+                                "STARTED",
+                                task,
+                                "box",
+                                "workstation",
+                                T0.toString(),
+                                null,
+                                offer.fingerprint(),
+                                offer.following(),
+                                offer.deferred(),
+                                offer.refusal()));
+        final Map<String, org.fuin.porelo.planner.core.work.Run> runs =
+                new java.util.LinkedHashMap<>(snapshot.runs());
+        runs.put("ST1", draft.freeze());
+        return snapshot.withRuns(snapshot.generation() + 1, runs);
+    }
+
+    private static void writes(
+            final Planned p, final java.util.function.UnaryOperator<Snapshot> change) {
+        p.recording.locked(
+                session -> {
+                    session.write(change.apply(session.read()));
+                    return true;
+                });
+    }
+
+    /** The record with a run of another story, of no plan, whose ended offer made build-0. */
+    private static Snapshot withARunInBuild0(final Snapshot snapshot) {
+        final org.fuin.porelo.planner.core.work.Run run =
+                Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+        final org.fuin.porelo.planner.core.work.Offer like = run.offers().getFirst();
+        final Draft draft = new Draft(WorkRunSupport.otherStory(run, "ST2", null));
+        draft.offers.add(
+                new org.fuin.porelo.planner.core.work.Offer(
+                        "11111111-2222-4333-8444-555555555555",
+                        like.arguments(),
+                        like.binding(),
+                        "ENDED",
+                        "build-0",
+                        "box",
+                        "workstation",
+                        T0.toString(),
+                        WorkRunSupport.ended("Built"),
+                        "",
+                        List.of(),
+                        List.of(),
+                        null));
+        final Map<String, org.fuin.porelo.planner.core.work.Run> runs =
+                new java.util.LinkedHashMap<>(snapshot.runs());
+        runs.put("ST2", draft.freeze());
+        return snapshot.withRuns(snapshot.generation() + 1, runs);
+    }
+
+    /** The last build of AA1, made in the task given by an offer no run holds any more. */
+    private static Snapshot builtIn(final Snapshot snapshot, final String task) {
+        return snapshot.withBuilds(
+                Map.of(
+                        "AA1",
+                        new org.fuin.porelo.planner.core.work.IssueBuild(
+                                "11111111-2222-4333-8444-555555555555",
+                                task,
+                                "alpha",
+                                List.of(),
+                                null,
+                                false)));
+    }
+
+    @Test
+    void aStartInTheTaskOfAnEarlierRunIsNamedByThatTaskThatHoldsItsRecord() {
+        // Harm: the plan starts nothing more once its run is replaced, as Porelo keeps no record
+        // by the key of a start that went on in a task an earlier plan made.
+        final Planned kept = new Planned();
+        kept.order();
+        writes(kept, snapshot -> builtIn(snapshot, "build-0"));
+        writes(kept, snapshot -> inTask(snapshot, "build-0"));
+
+        assertThat(kept.plans().startedOffers())
+                .as("the earlier run is gone, its build kept")
+                .containsExactly("build-0");
+
+        final Planned beside = new Planned();
+        beside.order();
+        writes(beside, PlanEventsTest::withARunInBuild0);
+        writes(beside, snapshot -> inTask(snapshot, "build-0"));
+
+        assertThat(beside.plans().startedOffers())
+                .as("the task's first offer stands in another run")
+                .containsExactly("build-0");
+    }
+
+    @Test
+    void aStartThatMadeANewTaskCountsByItsOwnRecordThoughItsIssueWasBuiltBefore() {
+        // Harm: the tokens of the new task are left out of the plan's sum once its run is replaced.
+        final Planned p = new Planned();
+        p.order();
+        final String offer =
+                Objects.requireNonNull(p.run.work("ST1"), "run").offers().getFirst().id();
+        writes(p, snapshot -> builtIn(snapshot, "build-0"));
+
+        writes(p, snapshot -> inTask(snapshot, "build-1"));
+
+        assertThat(p.plans().startedOffers()).containsExactly(offer);
+    }
+
     /** The ends the plan's log keeps. */
     private static List<PlanEvent> ends(final Planned p) {
         return p.plans().kept().stream()

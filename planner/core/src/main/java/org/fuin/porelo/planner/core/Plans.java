@@ -1596,19 +1596,27 @@ public final class Plans {
         }
     }
 
-    /** Whether an event is the start of a task of its own, with a record by its offer's key. */
-    private static boolean ownStart(final PlanEvent event) {
-        return event.kind() == EventKind.TASK_STARTED
-                && !"true".equals(event.change().get(PlanFold.AGAIN));
+    /**
+     * What names the record of the task an event started: its offer, or, for a start that went on
+     * in a task that stood already, that task's name. Null for an event that starts nothing.
+     */
+    private static @Nullable String startOf(final PlanEvent event) {
+        if (event.kind() != EventKind.TASK_STARTED) {
+            return null;
+        }
+        return "true".equals(event.change().get(PlanFold.AGAIN))
+                ? event.change().get(PlanFold.TASK)
+                : event.subject();
     }
 
     /**
      * The offers of the plan its log names as started, those of a run a later order replaced among
-     * them, and those whose start the work record still carries for the log, but for one that went
-     * on in a task that stood already. Each event is read once while the planner runs.
+     * them, and those whose start the work record still carries for the log. One that went on in a
+     * task that stood already is named by that task instead, whose one record names the offer it
+     * was made for. Each event is read once while the planner runs.
      *
-     * @return the offers' ids, or null where the log dropped events since the plan's start before
-     *     they were read, so that an offer may be missing
+     * @return the offers' ids and those tasks' names, or null where the log dropped events since
+     *     the plan's start before they were read, so that an offer may be missing
      * @throws PlanStore.Unavailable when the plan's log cannot be read
      */
     public java.util.@Nullable Set<String> startedOffers() {
@@ -1620,11 +1628,12 @@ public final class Plans {
                 try {
                     final EventPage page = page(startedFrom, Integer.MAX_VALUE, event -> 0);
                     for (final PlanEvent event : page.events()) {
+                        final String start = startOf(event);
                         if (event.kind() == EventKind.PLAN_STARTED) {
                             // What was dropped before it was the draft's, which starts nothing.
                             startedWhole = true;
-                        } else if (ownStart(event)) {
-                            startedOffers.add(event.subject());
+                        } else if (start != null) {
+                            startedOffers.add(start);
                         }
                         startedFrom = event.revision() + 1;
                     }
@@ -1635,9 +1644,9 @@ public final class Plans {
                         final java.util.Set<String> started =
                                 new java.util.HashSet<>(startedOffers);
                         for (final PlanStore.Line line : carried) {
-                            final PlanEvent event = setup.codec().event(line.line());
-                            if (ownStart(event)) {
-                                started.add(event.subject());
+                            final String start = startOf(setup.codec().event(line.line()));
+                            if (start != null) {
+                                started.add(start);
                             }
                         }
                         return started;

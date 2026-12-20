@@ -855,7 +855,14 @@ final class ReadingPlaces {
             return new PlaceStep(
                     PlaceOutcome.PLACE_CHANGED, RunSaves.written(session, snapshot, draft));
         }
-        if (nothingNew(snapshot, board, work, issue, left, bound, given)) {
+        final String landedBefore = landedBefore(snapshot, board, work, issue, left, bound, given);
+        if (landedBefore != null) {
+            final List<NextStep.Landing> unread = unread(run, bound, issue, landedBefore);
+            if (!unread.isEmpty()
+                    && (!progress.needsYou()
+                            || progress.reason().equals(WorkRun.PLACE_UNREADABLE))) {
+                return readLanded(session, snapshot, run, issue, bound, unread);
+            }
             if (progress.needsYou()) {
                 return new PlaceStep(PlaceOutcome.UNCHANGED, null);
             }
@@ -1643,10 +1650,11 @@ final class ReadingPlaces {
     }
 
     /**
-     * Whether a rework ended done without a push of its own while its issue waits for a reader of
-     * one: the gate still answers with the approval of a commit the task landed before.
+     * The commit the gate still answers as approved while an issue waits for a reader of its ended
+     * rework, where the task is known to have landed it before that end: no landing of the rework
+     * will come. Null for any other read.
      */
-    private static boolean nothingNew(
+    private static @Nullable String landedBefore(
             final Snapshot snapshot,
             final Board board,
             final Work work,
@@ -1667,16 +1675,101 @@ final class ReadingPlaces {
                 || !gate.complete()
                 || ended == null
                 || !ended.landed().isEmpty()) {
-            return false;
+            return null;
         }
         final WorkRule next =
                 board.issue(issue)
                         .map(i -> WorkRules.check(board.workflow(), work).rules().get(i.state()))
                         .orElse(null);
         return next != null
-                && next.role().reads()
-                && !next.role().readsAnothersWork()
-                && IssueBuilds.landed(snapshot, kept.task()).contains(gate.mergedCommit());
+                        && next.role().reads()
+                        && !next.role().readsAnothersWork()
+                        && IssueBuilds.landed(snapshot, kept.task()).contains(gate.mergedCommit())
+                ? gate.mergedCommit()
+                : null;
+    }
+
+    /**
+     * Where a commit landed that no reader of the issue was started for: it was approved while a
+     * rework waited or ran, so its landing, kept with an offer before the rework, brought none.
+     * Nobody can tell whether that rework or the run before it pushed the commit, and it does not
+     * matter, since nobody read it.
+     *
+     * @return the landings; empty where the rework did not end done, where a reader followed that
+     *     landing, or where the run no longer tells, as for a build carried from an earlier run
+     */
+    private static List<NextStep.Landing> unread(
+            final Run run, final Offer bound, final String issue, final String commit) {
+        final List<Offer> holders =
+                run.offers().stream()
+                        .filter(
+                                o ->
+                                        o.status().equals("ENDED")
+                                                && Objects.equals(o.task(), bound.task())
+                                                && o.ended() != null
+                                                && o.ended().landed().stream()
+                                                        .anyMatch(l -> l.commit().equals(commit)))
+                        .toList();
+        return !IssueBuilds.built(bound)
+                        || holders.isEmpty()
+                        || holders.stream().anyMatch(holder -> readerFollowed(run, holder, issue))
+                ? List.of()
+                : Objects.requireNonNull(holders.getLast().ended()).landed();
+    }
+
+    /** Whether a reader of the issue that follows an offer started, or is no longer told of. */
+    private static boolean readerFollowed(final Run run, final Offer build, final String issue) {
+        return build.following().stream()
+                .anyMatch(
+                        id ->
+                                run.offers().stream()
+                                        .filter(o -> o.id().equals(id))
+                                        .findFirst()
+                                        .map(
+                                                o ->
+                                                        o.binding().reading()
+                                                                && o.task() != null
+                                                                && o.binding()
+                                                                        .issues()
+                                                                        .contains(issue))
+                                        .orElse(true));
+    }
+
+    /**
+     * Takes work that landed before the ended rework's end as that rework's landing, which offers
+     * its one reader. An ask that the place could not be read ends with this complete read.
+     */
+    private PlaceStep readLanded(
+            final Session session,
+            final Snapshot snapshot,
+            final Run run,
+            final String issue,
+            final Offer bound,
+            final List<NextStep.Landing> landed) {
+        final Draft draft = new Draft(run);
+        final NextStep.Progress asked = draft.progress(issue);
+        if (asked.needsYou()) {
+            draft.progress.put(
+                    issue,
+                    new NextStep.Progress(
+                            asked.rounds(), asked.findings(), false, "NONE", asked.answer()));
+            RunSaves.written(session, snapshot, draft);
+        }
+        final ReportIntake.Step step =
+                landedStep(
+                        session,
+                        Objects.requireNonNull(bound.task(), "a build's task"),
+                        new Report(
+                                bound.id(),
+                                Event.LANDED,
+                                Objects.requireNonNull(bound.containerId(), "a build's container"),
+                                Objects.requireNonNullElse(bound.machine(), ""),
+                                null,
+                                landed));
+        final boolean offered =
+                step instanceof ReportIntake.Answered answered
+                        && !answered.answer().tasks().isEmpty();
+        return new PlaceStep(offered ? PlaceOutcome.READING_OFFERED : PlaceOutcome.NEEDS_YOU, null);
     }
 
     /**

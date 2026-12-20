@@ -29,7 +29,8 @@ public final class PlanList {
      * @param plan the plan
      * @param runs the runs the work record holds, by their key: a story, or an issue of no story
      * @param started the offers of the plan its log names as started, those of a run a later order
-     *     replaced among them, or null where its log does not tell them all
+     *     replaced among them, and the names of the standing tasks they went on in, or null where
+     *     its log does not tell them all
      * @param records the task records, of the plan's time at least
      * @return the sum; null where it would be short: while the work record holds no run of the
      *     plan, while a run of the plan's scope is held by a run of another plan that replaced it,
@@ -60,13 +61,14 @@ public final class PlanList {
 
     /**
      * The records of a plan's tasks: those whose caller's key names a work offer or a read of a
-     * kept place of a run of the plan, or an offer its log names as started. A task a run carries
-     * void is of the run it replaced, maybe another plan's, so the log alone tells whether it
-     * counts.
+     * kept place of a run of the plan, or an offer its log names as started, and those of the
+     * standing tasks its log names. A task a run carries void is of the run it replaced, maybe
+     * another plan's, so the log alone tells whether it counts.
      *
      * @param plan the plan
      * @param runs the runs the work record holds
-     * @param started the offers of the plan its log names as started
+     * @param started the offers of the plan its log names as started, and the names of the standing
+     *     tasks they went on in
      * @param records the task records
      * @return the records; null where an offer of the plan started a task no record names, pruned
      *     or never keyed
@@ -94,6 +96,14 @@ public final class PlanList {
         }
         final List<TaskRecord> own = new ArrayList<>(named(offers, records));
         own.forEach(record -> missing.remove(record.callerKey()));
+        for (final TaskRecord record : records) {
+            if (started.contains(record.name())) {
+                missing.remove(record.name());
+                if (!own.contains(record)) {
+                    own.add(record);
+                }
+            }
+        }
         // A task that ran again for a rework keeps its one record under the key of its first start,
         // and that record's tokens are those of all its runs.
         for (final Run run : runs.values()) {

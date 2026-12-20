@@ -56,8 +56,9 @@ for, and how to install it, are on the [overview](index.md).
   - Issues built by different tasks are offered apart, and two reworks of one task run one after the other. What the
     task landed before, in any earlier run of it, is never taken for the rework's landing.
     A push approved while a rework for its points waits or runs keeps its landing and gets no reader: the rework's
-    landing brings the one that reads both. Once that landed, the build before it waits for no landing of its own. A
-    rework that ends with nothing pushed asks the person, since no landing will come to read.
+    landing brings the one that reads both. Once that landed, the build before it waits for no landing of its own.
+    Where the gate holds nothing newer once the rework ended, the kept landing is read then, whichever run pushed it. A
+    rework that ends with nothing pushed over work a reader had already asks the person, since nothing is left to read.
   - A build counts for work in its own repository alone; an issue worked in another one starts there as a new task.
   - A rework for the points open at a place moves its issue to the working state with its start, as any other offer
     does, so one that cannot go on leaves the issue where its work waits.
@@ -589,8 +590,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   this run of the planner read them; for a model's bound, also a task of no named model) counts as reached, and is asked
   for again every few seconds until it is known, with no offer waiting too. A kind of token the agent's format does not
   report is no missing one, and reasoning is counted within the output. A task of a run that a later order replaced
-  still counts, as the plan's log, or the work record while it still carries the event, names its start. A task that a
-  run carries over from a run of another plan, or of none, counts neither as this plan's nor as one without a record.
+  still counts, as the plan's log, or the work record while it still carries the event, names its start; a rework that
+  went on in a task of an earlier run or plan is named there by that task, whose one record holds the tokens of all its
+  runs. A task that a run carries over from a run of another plan, or of none, counts neither as this plan's nor as one
+  without a record.
   Each offer held back names PLAN_USAGE_REACHED, the plan takes the reason with one USAGE_REACHED event that names the
   bound, and `getProjectWork` answers one item of the plan in `plansOverBound` with each bound reached and the tokens
   used, which counts among what asks the person. Raising the bound with `setPlanInputs` lets the plan go on at the next

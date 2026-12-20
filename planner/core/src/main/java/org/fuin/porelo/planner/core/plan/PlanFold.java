@@ -34,6 +34,9 @@ public final class PlanFold {
      */
     public static final String AGAIN = "again";
 
+    /** The member of a start that went on in a standing task that names that task. */
+    public static final String TASK = "task";
+
     /** The member of a placement that names the repository whose task works it. */
     public static final String REPOSITORY = "repository";
 

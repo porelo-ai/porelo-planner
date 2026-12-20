@@ -1044,6 +1044,103 @@ class ReworkPlacesTest extends WorkRunSupport {
                 .isEqualTo(WorkRun.PlaceOutcome.UNCHANGED);
     }
 
+    /** The gate's answer once the person approved the push of the commit given. */
+    private static PlaceRead approved(final Planner p, final String commit) {
+        return new PlaceRead.Forwarded(
+                RunPlace.gate(null, "task"),
+                "task",
+                new ReviewOpen(
+                        commit,
+                        ReviewOpen.Decision.APPROVED,
+                        commit,
+                        "porelo/task",
+                        p.now,
+                        List.of(),
+                        0,
+                        0,
+                        true,
+                        null,
+                        "approved " + commit),
+                null);
+    }
+
+    /** A rework whose push was approved and landed before it ended, which counts for its build. */
+    private static Planner approvedWhileReworked() {
+        final Planner p = pointAtTheWaitingPush();
+        final Offer build = p.work().offers().getFirst();
+        final Offer rework = p.offered();
+        p.started("task", rework);
+        p.run.report("task", lands(build, SECOND));
+        unpushedEnd(p, rework, "Reworked");
+        return p;
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aReworksPushApprovedWhileItStillRanIsReadOnceItEnded(final boolean restarted) {
+        // Harm: the person approved the rework's work and is asked all the same, as nothing new to
+        // read, and no reader ever sees that work.
+        final Planner p = approvedWhileReworked();
+        if (restarted) {
+            p.restarts();
+        }
+
+        final WorkRun.PlaceOutcome outcome = p.run.placeRead("ST1", "AA1", approved(p, SECOND));
+
+        assertThat(p.issue("AA1").needsYou()).as("the person is asked").isFalse();
+        assertThat(outcome).isEqualTo(WorkRun.PlaceOutcome.READING_OFFERED);
+        assertThat(p.offered().binding().reading()).as("a reader waits").isTrue();
+        assertThat(p.offered().arguments().prompt()).as("what it reads").contains(SECOND);
+        assertThat(state(p, "AA1")).as("not in Review before it is read").isEqualTo("Reading");
+        assertThat(p.run.placeRead("ST1", "AA1", approved(p, SECOND)))
+                .as("read by one reader")
+                .isEqualTo(WorkRun.PlaceOutcome.UNCHANGED);
+        assertThat(readers(p)).hasSize(1);
+    }
+
+    @Test
+    void thatWorkIsReadTooOnceAGateThatCouldNotBeReadAnswersAgain() {
+        // Harm: Porelo does not answer one poll, the person is asked, and the ask stays and holds
+        // the reading of the approved work for good.
+        final Planner p = approvedWhileReworked();
+        p.run.placeRead(
+                "ST1",
+                "AA1",
+                new PlaceRead.Unread(RunPlace.gate(null, "task"), "task", "no daemon"));
+        assertThat(p.issue("AA1").reason()).isEqualTo(WorkRun.PLACE_UNREADABLE);
+
+        assertThat(p.run.placeRead("ST1", "AA1", approved(p, SECOND)))
+                .isEqualTo(WorkRun.PlaceOutcome.READING_OFFERED);
+        assertThat(p.issue("AA1").needsYou()).as("the person is asked").isFalse();
+        assertThat(p.offered().arguments().prompt()).contains(SECOND);
+    }
+
+    @Test
+    void aReworkThatPushedNothingAfterThatReadingAsksThePerson() {
+        // Harm: the same landed work is read again after every rework without a push, and its
+        // findings lead to the next one without end.
+        final Planner p = approvedWhileReworked();
+        p.run.placeRead("ST1", "AA1", approved(p, SECOND));
+        final Offer reader = p.offered();
+        p.started("reader", reader);
+        unpushedReading(p, reader);
+        chooses(p, "AA1");
+        final Offer again = p.offered();
+        p.pass();
+        p.started("task", again);
+        unpushedEnd(p, again, "Nothing to change");
+
+        assertThat(p.run.placeRead("ST1", "AA1", approved(p, SECOND)))
+                .isEqualTo(WorkRun.PlaceOutcome.NEEDS_YOU);
+        assertThat(readers(p)).as("no second reader of the same work").hasSize(1);
+    }
+
+    private static void unpushedReading(final Planner p, final Offer reader) {
+        p.run.report(
+                "reader",
+                new Report(reader.id(), Event.ENDED, "box", "workstation", unlanded(BLOCKING)));
+    }
+
     @Test
     void aReworkWhoseOwnPushIsApprovedWaitsForItsLanding() {
         // Harm: the person is asked about a rework whose work lands a moment later.

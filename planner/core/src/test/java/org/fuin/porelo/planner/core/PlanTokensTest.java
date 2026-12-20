@@ -130,6 +130,32 @@ class PlanTokensTest {
     }
 
     @Test
+    void aTaskOfAnEarlierPlanThisOneWentOnInCountsByItsNameOnceItsRunWasReplaced() {
+        // Harm: the plan starts nothing more after its story is ordered anew, as no record names
+        // the rework's offer; or its sum falls and it spends its bound a second time.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+        final Map<String, Run> runs = Map.of("ST1", in(run, "plan-1"));
+        final TaskRecord own = record("build-1", offer, 1_200L);
+        final TaskRecord stood = record("build-0", "another-plans", 800L);
+
+        assertThat(PlanList.tokensUsed(plan("ST1"), runs, Set.of("build-0"), List.of(own, stood)))
+                .as("the standing task's one record beside its own")
+                .isEqualTo(2_000L);
+        assertThat(
+                        PlanList.tokensUsed(
+                                plan("ST1"),
+                                runs,
+                                Set.of("another-plans", "build-0"),
+                                List.of(own, stood)))
+                .as("counted once, though the log names its first start too")
+                .isEqualTo(2_000L);
+        assertThat(PlanList.tokensUsed(plan("ST1"), runs, Set.of("build-0"), List.of(own)))
+                .as("unknown without its record, never fewer")
+                .isNull();
+    }
+
+    @Test
     void aTaskCarriedVoidFromAnotherPlansRunIsNoneOfThisPlans() {
         // Harm: a new plan is charged with what the plan before it spent, or starts nothing at all,
         // as a task that ended before it has no record of its time.

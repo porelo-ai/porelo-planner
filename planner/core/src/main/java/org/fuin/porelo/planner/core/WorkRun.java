@@ -753,7 +753,10 @@ public final class WorkRun implements RefusedEventResave {
         REWORK,
         /** The issue now asks the person, for a reason the read gave, and nothing moved. */
         NEEDS_YOU,
-        /** A new head stands at the place: a task that reads it is offered there, nothing moved. */
+        /**
+         * A new head stands at the place, or work landed there that no reader read: a task that
+         * reads it is offered, nothing moved.
+         */
         READING_OFFERED,
         /** The work is done at the place: its issue moved on to Review. */
         DONE

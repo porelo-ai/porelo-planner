@@ -120,7 +120,13 @@ public final class PlanWrites {
                 continue;
             }
             final Run was = before.runs().get(story);
-            changed(out, was != null && was.id().equals(run.id()) ? was : null, run, maker);
+            changed(
+                    out,
+                    was != null && was.id().equals(run.id()) ? was : null,
+                    run,
+                    maker,
+                    before,
+                    after);
         }
         if (!out.running()) {
             return out.events;
@@ -198,9 +204,30 @@ public final class PlanWrites {
                 change);
     }
 
+    /**
+     * Whether a task an offer started in was made by another offer: one of any run, of another plan
+     * too, or the last build of an issue whose run was replaced. A build this very write moved to
+     * the offer's new task is none.
+     */
+    private static boolean stoodAlready(
+            final Snapshot before, final Snapshot after, final String offer, final String task) {
+        return before.builds().values().stream()
+                        .anyMatch(
+                                build -> !build.offer().equals(offer) && build.task().equals(task))
+                || java.util.stream.Stream.of(before, after)
+                        .flatMap(snapshot -> snapshot.runs().values().stream())
+                        .flatMap(run -> run.offers().stream())
+                        .anyMatch(other -> !other.id().equals(offer) && task.equals(other.task()));
+    }
+
     /** What changed in a run of the scope: its offers, places, attentions and save. */
     private static void changed(
-            final Events out, final @Nullable Run was, final Run run, final Maker maker) {
+            final Events out,
+            final @Nullable Run was,
+            final Run run,
+            final Maker maker,
+            final Snapshot earlier,
+            final Snapshot written) {
         final Map<String, Offer> before = new HashMap<>();
         if (was != null) {
             was.offers().forEach(offer -> before.put(offer.id(), offer));
@@ -216,14 +243,12 @@ public final class PlanWrites {
             if (!status.equals(offer.status())) {
                 switch (offer.status()) {
                     case STARTED -> {
-                        if (run.offers().stream()
-                                .anyMatch(
-                                        other ->
-                                                !other.id().equals(offer.id())
-                                                        && other.task() != null
-                                                        && other.task().equals(offer.task()))) {
-                            // It has no record of its own, so nobody looks for one.
+                        final @Nullable String task = offer.task();
+                        if (task != null && stoodAlready(earlier, written, offer.id(), task)) {
+                            // It has no record of its own: the task's one record is looked for by
+                            // the task's name, as its first offer may be in no run of the plan.
                             change.put(PlanFold.AGAIN, "true");
+                            change.put(PlanFold.TASK, task);
                         }
                         out.add(
                                 EventKind.TASK_STARTED,

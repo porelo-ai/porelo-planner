@@ -1,0 +1,2 @@
+title: A rework's push approved while the rework still runs is read once it ends, and a plan that reworks an issue in the task of an earlier run keeps its count of tokens and goes on when the story is ordered anew.
+type: fixed
