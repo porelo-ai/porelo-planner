@@ -2,8 +2,10 @@ package org.fuin.porelo.planner.app.porelo;
 
 import java.time.Duration;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.jspecify.annotations.Nullable;
@@ -28,8 +30,16 @@ final class ListedTasks {
 
     private final Map<String, Row> byKey;
 
-    private ListedTasks(final Map<String, Row> byKey) {
+    private final Set<String> names;
+
+    private ListedTasks(final Map<String, Row> byKey, final Set<String> names) {
         this.byKey = byKey;
+        this.names = names;
+    }
+
+    /** The names of the project's tasks, as Start takes them. */
+    Set<String> names() {
+        return names;
     }
 
     /**
@@ -46,9 +56,13 @@ final class ListedTasks {
             throw new TaskRecords.Unanswered("porelod's List names no tasks");
         }
         final Map<String, Row> byKey = new HashMap<>();
+        final Set<String> names = new HashSet<>();
         for (final Object task : tasks) {
             if (!(task instanceof Map<?, ?> row) || !(row.get("name") instanceof String name)) {
                 throw new TaskRecords.Unanswered("porelod's List holds a task without its name");
+            }
+            if (project.equals(row.get("project")) && row.get("task") instanceof String named) {
+                names.add(named);
             }
             if (!project.equals(row.get("project"))
                     || !(row.get("callerKey") instanceof String key)
@@ -57,7 +71,7 @@ final class ListedTasks {
             }
             byKey.put(key, new Row(name, Boolean.TRUE.equals(row.get("running"))));
         }
-        return new ListedTasks(byKey);
+        return new ListedTasks(byKey, names);
     }
 
     @Nullable Row byKey(final String key) {

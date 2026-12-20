@@ -1000,6 +1000,32 @@ final class WritePaths {
                         }));
         all.add(
                 path(
+                        "the place watch, the address of a build's pull request",
+                        "",
+                        "BuildStarts.addressed",
+                        (rig, n) -> {
+                            final String offer = started(rig, "Building", n);
+                            report(rig, "build", event(offer, "ENDED", "Built"));
+                            return () -> {
+                                rig.work().addressed("build", "https://forge.example/shop/pulls/7");
+                                for (final String id : rig.issuesOf(storyOf(n))) {
+                                    if (rig.work().snapshot().builds().get(id).pullRequest()
+                                            == null) {
+                                        throw new AssertionError(id + " keeps no address");
+                                    }
+                                }
+                            };
+                        }));
+        all.add(
+                new Entry(
+                        "where the author of a built issue starts",
+                        Set.of(),
+                        Set.of("BuildStarts.decided", "BuildStarts.ends"),
+                        null,
+                        "It writes the work record alone, after Porelo was asked with no lock"
+                                + " held."));
+        all.add(
+                path(
                         "the place watch, an issue freed",
                         "",
                         "ReadingPlaces.freed",

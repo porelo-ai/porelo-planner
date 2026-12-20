@@ -597,6 +597,13 @@ class WorkServiceTest {
 
     private TaskFollower followerOver(
             final WorkService through, final org.fuin.porelo.planner.core.TaskRecords reading) {
+        return followerOver(through, reading, Duration.ofMillis(20));
+    }
+
+    private TaskFollower followerOver(
+            final WorkService through,
+            final org.fuin.porelo.planner.core.TaskRecords reading,
+            final Duration pause) {
         return new TaskFollower(
                 projects,
                 through,
@@ -605,7 +612,7 @@ class WorkServiceTest {
                         new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
                         PlanRequests::resultFromBytes,
                         through::takeStageResult),
-                Duration.ofMillis(20));
+                pause);
     }
 
     private static org.fuin.porelo.planner.core.TaskRecord recordOf(
@@ -794,6 +801,151 @@ class WorkServiceTest {
     }
 
     @Test
+    void theFailedReworkOfATaskSettlesNothingOfTheWorkItsBuildLeftAtTheGate() throws Exception {
+        // Harm: the build's push waits at the gate, yet its work is taken as never landing since a
+        // later run of its task failed, so its approval is never seen.
+        final String build = offer();
+        service.taskEvent("project", "build", started(build));
+        service.taskEvent("project", "build", ended(build, "Built", false));
+        final Instant now = Instant.now();
+        assertThat(
+                        projects.work("project")
+                                .placeRead(
+                                        "ST1",
+                                        "AA1",
+                                        new org.fuin.porelo.planner.core.PlaceRead.Opened(
+                                                org.fuin.porelo.planner.core.RunPlace.gate(
+                                                        null, "build"),
+                                                "build",
+                                                new org.fuin.porelo.planner.core.ReviewOpen(
+                                                        "a".repeat(40),
+                                                        org.fuin.porelo.planner.core.ReviewOpen
+                                                                .Decision.OPEN,
+                                                        null,
+                                                        null,
+                                                        now,
+                                                        List.of(
+                                                                new org.fuin.porelo.planner.core
+                                                                        .ReviewOpen.Point(
+                                                                        "t1", null, null, "owner",
+                                                                        now)),
+                                                        0,
+                                                        0,
+                                                        true,
+                                                        null,
+                                                        "v1"))))
+                .isEqualTo(org.fuin.porelo.planner.core.WorkRun.PlaceOutcome.REWORK);
+        final String rework =
+                projects.work("project").snapshot().runs().get("ST1").offers().getLast().id();
+        service.taskEvent("project", "build", started(rework));
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(
+                                    new org.fuin.porelo.planner.core.TaskRecord(
+                                            "box-" + build,
+                                            "build",
+                                            "project",
+                                            null,
+                                            List.of(),
+                                            now.minusSeconds(120),
+                                            now.plusSeconds(60),
+                                            org.fuin.porelo.planner.core.TaskRecord.End.FAILED,
+                                            List.of(),
+                                            build));
+                        });
+
+        follower.changed("project");
+        until(() -> looks.get() > 0 && follower.idle());
+        follower.close();
+
+        assertThat(projects.work("project").snapshot().runs().get("ST1").offers())
+                .filteredOn(offer -> offer.id().equals(build))
+                .singleElement()
+                .satisfies(
+                        offer ->
+                                assertThat(offer.ended().neverLands())
+                                        .as("its push may still land")
+                                        .isNull());
+    }
+
+    @Test
+    void aBuildWhoseReworkLandedWaitsForNoLandingOfItsOwn() throws Exception {
+        // Harm: the build stays waiting to land until its run is over, so the run's keys are never
+        // ended and each change reads Porelo's records back to its start.
+        final String build = offer();
+        service.taskEvent("project", "build", started(build));
+        service.taskEvent("project", "build", ended(build, "Built", false));
+        final Instant now = Instant.now();
+        assertThat(
+                        projects.work("project")
+                                .placeRead(
+                                        "ST1",
+                                        "AA1",
+                                        new org.fuin.porelo.planner.core.PlaceRead.Opened(
+                                                org.fuin.porelo.planner.core.RunPlace.gate(
+                                                        null, "build"),
+                                                "build",
+                                                new org.fuin.porelo.planner.core.ReviewOpen(
+                                                        "a".repeat(40),
+                                                        org.fuin.porelo.planner.core.ReviewOpen
+                                                                .Decision.OPEN,
+                                                        null,
+                                                        null,
+                                                        now,
+                                                        List.of(
+                                                                new org.fuin.porelo.planner.core
+                                                                        .ReviewOpen.Point(
+                                                                        "t1", null, null, "owner",
+                                                                        now)),
+                                                        0,
+                                                        0,
+                                                        true,
+                                                        null,
+                                                        "v1"))))
+                .isEqualTo(org.fuin.porelo.planner.core.WorkRun.PlaceOutcome.REWORK);
+        final String rework =
+                projects.work("project").snapshot().runs().get("ST1").offers().getLast().id();
+        service.taskEvent("project", "build", started(rework));
+        service.taskEvent("project", "build", ended(rework, "Reworked", true));
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            looks.incrementAndGet();
+                            return List.of(
+                                    new org.fuin.porelo.planner.core.TaskRecord(
+                                            "box-" + build,
+                                            "build",
+                                            "project",
+                                            null,
+                                            List.of(),
+                                            now.minusSeconds(120),
+                                            now.plusSeconds(60),
+                                            org.fuin.porelo.planner.core.TaskRecord.End.DONE,
+                                            List.of(),
+                                            build));
+                        });
+
+        follower.changed("project");
+        until(() -> looks.get() > 0 && follower.idle());
+        follower.close();
+
+        assertThat(projects.work("project").snapshot().runs().get("ST1").offers())
+                .filteredOn(offer -> offer.id().equals(build))
+                .singleElement()
+                .satisfies(
+                        offer ->
+                                assertThat(offer.ended().neverLands())
+                                        .as("its rework carries its work")
+                                        .isEqualTo("A later run of its task landed its work."));
+    }
+
+    @Test
     void aSettledOffersReasonSurvivesARestartWithNoSecondSettleAndNoReadBackForIt()
             throws Exception {
         // Harm: a restarted planner reads Porelo's records back for an offer whose work never
@@ -917,6 +1069,33 @@ class WorkServiceTest {
         until(() -> statusOf(offer).equals("ENDED"));
         follower.close();
         assertThat(looks.get()).as("read again without a second change").isGreaterThan(1);
+    }
+
+    @Test
+    void aChangeEndsThePauseAfterALookThatCouldNotBeRead() throws Exception {
+        // Harm: one read that failed lets the planner look at its tasks only minutes later, though
+        // Porelo told it of each change.
+        final String offer = offer();
+        final Instant began = Instant.now().minusSeconds(60);
+        final AtomicInteger looks = new AtomicInteger();
+        final TaskFollower follower =
+                followerOver(
+                        service,
+                        (project, since) -> {
+                            if (looks.getAndIncrement() == 0) {
+                                throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
+                                        "echo marker");
+                            }
+                            return List.of(recordOf(offer, began, began.plusSeconds(30)));
+                        },
+                        Duration.ofHours(1));
+        follower.changed("project");
+        until(() -> looks.get() == 1 && follower.idle());
+
+        follower.changed("project");
+
+        until(() -> statusOf(offer).equals("ENDED"));
+        follower.close();
     }
 
     @Test

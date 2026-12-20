@@ -31,6 +31,19 @@ public final class StartsOverCalls implements PoreloStarts {
     /** The origin Porelo records for a parameter the planner gave. */
     private static final String ORIGIN = "planner";
 
+    /** The reasons of a start that only the locked Porelo-Vault keeps back. */
+    private static final Set<String> NEED_VAULT = Set.of("vault_needed", "vault_locked");
+
+    /**
+     * The reasons that pass by themselves for a task that stands: its run goes on, as one of a
+     * start whose answer was lost does, or its last one ended just now. It is looked for and
+     * started again later.
+     */
+    private static final Set<String> PASSING = Set.of("task_running", "last_run_just_ended");
+
+    /** The reason of a start kept back while starts are held. */
+    private static final String HELD = "starts_held";
+
     private final PoreloCalls calls;
 
     /** Which agents take no model, asked before each start. */
@@ -104,10 +117,22 @@ public final class StartsOverCalls implements PoreloStarts {
             // Whether the task started is found by its key.
             return new Outcome.NoAnswer();
         }
-        if (container.get() != null) {
+        // A refused start of a task that stands names its container beside the reason; an agent
+        // that ran and failed names no reason.
+        final boolean refusedAgain = offer.rerun() != null && reason.get() != null;
+        if (refusedAgain && PASSING.contains(reason.get())) {
+            return new Outcome.NoAnswer();
+        }
+        if (refusedAgain && HELD.equals(reason.get())) {
+            return new Outcome.Refused(new Refusal.StartsHeld(List.of()));
+        }
+        if (container.get() != null && !refusedAgain) {
             return new Outcome.Started(container.get());
         }
         if (exitCode.get() instanceof Number code && code.intValue() != 0) {
+            if (reason.get() != null && NEED_VAULT.contains(reason.get())) {
+                return new Outcome.Refused(new Refusal.VaultLocked());
+            }
             final List<Parameter> named = new ArrayList<>();
             named.add(new Parameter("exitCode", String.valueOf(code)));
             if (reason.get() != null) {
@@ -166,10 +191,14 @@ public final class StartsOverCalls implements PoreloStarts {
             p.put("repository", task.repository());
         }
         p.put("agent", task.agent());
-        if (!task.model().isBlank()) {
+        // A task that stands keeps its model, effort, files, values and the work it reads, and
+        // Porelo refuses others. Its rights are named still: changed in the rules, they are
+        // refused.
+        final boolean made = offer.rerun() != null;
+        if (!made && !task.model().isBlank()) {
             p.put("model", task.model());
         }
-        if (task.effort() != null && !task.effort().isBlank()) {
+        if (!made && task.effort() != null && !task.effort().isBlank()) {
             p.put("effort", task.effort());
         }
         p.put("mode", task.mode());
@@ -194,16 +223,18 @@ public final class StartsOverCalls implements PoreloStarts {
                 p.put("noGate", true);
             }
         }
-        p.put("readLanded", task.readLanded());
+        if (!made) {
+            p.put("readLanded", task.readLanded());
+        }
         if (task.result() != null) {
             p.put("result", task.result());
         }
-        if (!task.given().isEmpty()) {
+        if (!made && !task.given().isEmpty()) {
             final Map<String, Object> given = new LinkedHashMap<>();
             task.given().forEach(file -> given.put(file.name(), file.text()));
             p.put("given", given);
         }
-        if (!task.parameters().isEmpty()) {
+        if (!made && !task.parameters().isEmpty()) {
             final Map<String, Object> values = new LinkedHashMap<>();
             task.parameters()
                     .forEach(

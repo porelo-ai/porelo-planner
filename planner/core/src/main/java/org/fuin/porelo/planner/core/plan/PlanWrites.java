@@ -213,14 +213,24 @@ public final class PlanWrites {
             change.put("role", offer.binding().role().name());
             if (!status.equals(offer.status())) {
                 switch (offer.status()) {
-                    case STARTED ->
-                            out.add(
-                                    EventKind.TASK_STARTED,
-                                    maker,
-                                    PlanReasons.TASK_STARTED,
-                                    null,
-                                    offer.id(),
-                                    change);
+                    case STARTED -> {
+                        if (run.offers().stream()
+                                .anyMatch(
+                                        other ->
+                                                !other.id().equals(offer.id())
+                                                        && other.task() != null
+                                                        && other.task().equals(offer.task()))) {
+                            // It has no record of its own, so nobody looks for one.
+                            change.put(PlanFold.AGAIN, "true");
+                        }
+                        out.add(
+                                EventKind.TASK_STARTED,
+                                maker,
+                                PlanReasons.TASK_STARTED,
+                                null,
+                                offer.id(),
+                                change);
+                    }
                     case ENDED -> {
                         final org.fuin.porelo.planner.core.work.@Nullable Ended ended =
                                 offer.ended();

@@ -23,6 +23,8 @@ import org.jspecify.annotations.Nullable;
  * @param complete false when part of the answer could not be read
  * @param reason why the answer is incomplete, null when it is complete
  * @param version a digest of the answer: equal versions are equal answers
+ * @param pullRequest the address of the pull request the answer is about, or null where it is about
+ *     none or Porelo names none
  */
 public record ReviewOpen(
         @Nullable String head,
@@ -35,7 +37,36 @@ public record ReviewOpen(
         int held,
         boolean complete,
         @Nullable String reason,
-        String version) {
+        String version,
+        @Nullable String pullRequest) {
+
+    /** An answer that names no pull request. */
+    public ReviewOpen(
+            final @Nullable String head,
+            final Decision decision,
+            final @Nullable String mergedCommit,
+            final @Nullable String mergedHead,
+            final @Nullable Instant decisionSince,
+            final List<Point> points,
+            final int findings,
+            final int held,
+            final boolean complete,
+            final @Nullable String reason,
+            final String version) {
+        this(
+                head,
+                decision,
+                mergedCommit,
+                mergedHead,
+                decisionSince,
+                points,
+                findings,
+                held,
+                complete,
+                reason,
+                version,
+                null);
+    }
 
     private static final Pattern COMMIT = Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
@@ -140,6 +171,10 @@ public record ReviewOpen(
         }
         if (version.isBlank()) {
             throw new IllegalArgumentException("An answer has no version");
+        }
+        if (pullRequest != null) {
+            // Refuses what no pull request's address is.
+            new RunPlace(null, pullRequest, null);
         }
     }
 }

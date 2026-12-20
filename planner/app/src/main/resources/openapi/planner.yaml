@@ -8529,10 +8529,11 @@ components:
           type: string
           minLength: 9
           maxLength: 2048
-          pattern: '^https://[!-~]+$'
+          pattern: '^https?://[!-~]+$'
           description: >-
-            A pull request at the forge by its https address, such as https://github.com/owner/repo/pull/12: ASCII only,
-            with a host and without user info, query or fragment; Porelo judges at Start which forge the host names.
+            A pull request at the forge by its address, such as https://github.com/owner/repo/pull/12, or http at a
+            machine's own forge: ASCII only, with a host and without user info, query or fragment; Porelo judges at
+            Start which forge the host names.
         ownPullRequest:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: boolean
@@ -9417,7 +9418,9 @@ components:
             to answer the points open at the gate push its work waits at, with the role that built the work and that
             push as its place, started under that push's name; an author sent back to answer the points open at its
             task's own pull request, once Porelo forwarded the gate push there, with the same role and place
-            ownPullRequest, started under the same task's name; or, where the reading rule names a role that reads
+            ownPullRequest, started under the same task's name; or an author of an issue that was built before, started
+            again in the task of that build, with the place ownPullRequest, while its pull request is open, and as a
+            new task with no place once it is merged, which is asked right before the Start; or, where the reading rule names a role that reads
             another task's work, a task of that role at a new head at the place the work waits at, with that place,
             started under a task name of its own, never the name of the task whose work it reads; or the building
             work of an issue the run's Start held back by a blocker or a wait not done, once each of them stands in
@@ -9534,7 +9537,11 @@ components:
             raised by one without using up the limit, and no findings kept.
             PLACE_CHANGED says what was read where the issue's work waits, or another author's end, named another task
             or place than the run keeps, or that Porelo refused to start the issue's rework at its kept place as
-            NotTheTasksPush; the kept place stands and nothing moved.
+            NotTheTasksPush; the kept place stands and nothing moved. It also says that a rework waits, its offer
+            still offered, as the pull request of the issue's last build is open but holds a commit of somebody else, or
+            the task that built it is gone: no new task starts beside an open pull request, and the rework goes on once
+            it is merged or closed. PLACE_UNREADABLE says the same of a rework while nobody could read what became of
+            that pull request, which is asked again.
             START_REFUSED says Porelo refused to start the issue's offered task, with `startRefusal` naming why; the
             offer stays offered, and each issue the planner moved to its working state for that Start goes back to the
             state it came from, in a write checked against the versions read just before, tried again while the
@@ -9586,7 +9593,11 @@ components:
             reason being START_REFUSED, or PLACE_CHANGED for a rework refused as NotTheTasksPush; with STOP_HELD it is
             the stop Porelo refused, named HoldsWork, with no parameters; with NEXT_STEP_UNAVAILABLE it is, named
             NotStartedByPlanner, why the planner did not make the issue's last start, as its story, an issue or a
-            blocker changed since it was pressed, and absent where that reason has another cause. A
+            blocker changed since it was pressed, and absent where that reason has another cause. Its parameter
+            `pullRequest` says that the start was not made for what became of the pull request of the issue's last
+            build: CLOSED for one closed unmerged, UNKNOWN where nobody can tell, OTHER_CHOICE where the rework asks
+            for a mode, agent, model or effort the task of that build cannot change to. The person's next Start of the issue
+            passes over it and begins as a new task from the default branch. A
             StartRuleBroken names its `rule` and `detail` in the refusal's parameters as Porelo gave them, and a
             RightsChanged names nothing.
     Finding:

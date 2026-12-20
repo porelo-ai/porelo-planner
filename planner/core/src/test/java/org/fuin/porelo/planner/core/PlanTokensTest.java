@@ -50,6 +50,48 @@ class PlanTokensTest {
     }
 
     @Test
+    void aTaskThatRanAgainForAReworkIsCountedOnceUnderItsOneRecord() {
+        // Harm: the plan stops for good after its first rework, as the tokens count as unknown, or
+        // the task's tokens count twice.
+        final Run run = started();
+        final org.fuin.porelo.planner.core.work.Offer build = run.offers().getFirst();
+        final org.fuin.porelo.planner.core.work.Offer rework =
+                new org.fuin.porelo.planner.core.work.Offer(
+                        "11111111-2222-4333-8444-555555555555",
+                        build.arguments().again(RunPlace.own()),
+                        build.binding(),
+                        build.status(),
+                        build.task(),
+                        build.containerId(),
+                        build.machine(),
+                        build.since(),
+                        build.ended(),
+                        build.fingerprint(),
+                        build.following(),
+                        build.deferred(),
+                        build.refusal(),
+                        build.reviewAnyway(),
+                        build.reworkComment(),
+                        build.rework(),
+                        build.startRefusal(),
+                        build.claim(),
+                        build.judged());
+        final Map<String, Run> runs = Map.of("ST1", with(run, "plan-1", List.of(build, rework)));
+
+        assertThat(
+                        PlanList.tokensUsed(
+                                plan("ST1"),
+                                runs,
+                                Set.of(build.id(), rework.id()),
+                                List.of(record("build-1", build.id(), 1_200L))))
+                .as("one record for both runs")
+                .isEqualTo(1_200L);
+        assertThat(PlanList.tokensUsed(plan("ST1"), runs, Set.of(), List.of()))
+                .as("without its record still unknown")
+                .isNull();
+    }
+
+    @Test
     void aStoryOfThePlanWhoseRunAnotherPlanReplacedMakesTheTokensUnknown() {
         // Harm: a plan of two stories, one since run again in another plan, is shown with the
         // tokens of its other story alone.

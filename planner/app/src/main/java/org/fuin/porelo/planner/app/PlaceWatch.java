@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.IssuePlace;
+import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlaceRead;
 import org.fuin.porelo.planner.core.PlaceReviews;
 import org.fuin.porelo.planner.core.ReviewOpen;
@@ -113,6 +114,33 @@ public final class PlaceWatch implements AutoCloseable {
         }
 
         /**
+         * The tasks whose landed work waits at a pull request whose address is not known yet.
+         *
+         * @return the tasks' names
+         */
+        default java.util.Set<String> unaddressed() {
+            return java.util.Set.of();
+        }
+
+        /**
+         * What landed of a task's work, as the last builds of its issues keep it.
+         *
+         * @param task the task's name
+         * @return the landings
+         */
+        default Set<NextStep.Landing> landings(final String task) {
+            return Set.of();
+        }
+
+        /**
+         * Keeps the address of the pull request that holds a task's work.
+         *
+         * @param task the task's name
+         * @param address the pull request's address
+         */
+        default void addressed(final String task, final String address) {}
+
+        /**
          * A project's work as the watch reads it.
          *
          * @param work the work
@@ -150,6 +178,24 @@ public final class PlaceWatch implements AutoCloseable {
                 public java.util.Set<String> giveBack() {
                     return work.giveBack();
                 }
+
+                @Override
+                public java.util.Set<String> unaddressed() {
+                    return work.unaddressed();
+                }
+
+                @Override
+                public Set<NextStep.Landing> landings(final String task) {
+                    return work.snapshot().builds().values().stream()
+                            .filter(build -> build.task().equals(task))
+                            .flatMap(build -> build.landed().stream())
+                            .collect(java.util.stream.Collectors.toUnmodifiableSet());
+                }
+
+                @Override
+                public void addressed(final String task, final String address) {
+                    work.addressed(task, address);
+                }
             };
         }
     }
@@ -171,6 +217,13 @@ public final class PlaceWatch implements AutoCloseable {
     private final Map<String, ScheduledFuture<?>> polls = new HashMap<>();
 
     private final Map<String, Reading> reading = new HashMap<>();
+
+    /** The tasks, by project, whose pull request Porelo answers without an address. */
+    private final Set<String> unnamed = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** What had landed of each task, by project, when Porelo knew no pull request of it. */
+    private final Map<String, Set<NextStep.Landing>> without =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Whether the watch was closed, after which it reads nothing more. */
     private volatile boolean closed;
@@ -373,6 +426,7 @@ public final class PlaceWatch implements AutoCloseable {
         // What an offer took that ended unstarted goes back first, at every read, so a give-back
         // the store refused before writing is tried again at the next.
         left |= givenBack(project, work);
+        addressed(project, work);
         final List<Waits> waiting = work.waiting();
         final List<Started> counted =
                 work.started().stream().filter(t -> helds.due(project, t)).toList();
@@ -474,6 +528,63 @@ public final class PlaceWatch implements AutoCloseable {
                     LogText.of(project),
                     logged(e));
             return true;
+        }
+    }
+
+    /**
+     * Learns the address of each open pull request that holds an issue's last build, by which it is
+     * found once it is merged or closed. Porelo that names none, or knows no such forge, is not
+     * asked again for that task, and one that knows no pull request of it only after another
+     * landing of the task; any other failure is logged and tried at the next read. What is known of
+     * a task goes once none of its issues waits for an address.
+     */
+    private void addressed(final String project, final Places work) {
+        final PlaceReviews asked = reviews;
+        if (asked == null) {
+            return;
+        }
+        try {
+            final Set<String> tasks = work.unaddressed();
+            final java.util.function.Predicate<String> done =
+                    key ->
+                            key.startsWith(project + "/")
+                                    && !tasks.contains(key.substring(project.length() + 1));
+            unnamed.removeIf(done);
+            without.keySet().removeIf(done);
+            for (final String task : tasks) {
+                final String key = project + "/" + task;
+                final Set<NextStep.Landing> landed = work.landings(task);
+                if (unnamed.contains(key) || landed.equals(without.get(key))) {
+                    continue;
+                }
+                try {
+                    final ReviewOpen answer = asked.open(project, RunPlace.own(), task);
+                    final String address = answer.pullRequest();
+                    if (address != null) {
+                        work.addressed(task, address);
+                    } else if (answer.complete()) {
+                        unnamed.add(key);
+                    }
+                } catch (final TaskRecords.Unanswered none) {
+                    final String refusal =
+                            none instanceof PlaceReviews.Refused refused ? refused.refusal() : "";
+                    if (refusal.equals("UnknownForge")) {
+                        unnamed.add(key);
+                    } else if (refusal.equals("NoPullRequest")) {
+                        without.put(key, landed);
+                    }
+                    LOG.debug(
+                            "Porelo named no pull request of task {} of project {}: {}",
+                            LogText.of(task),
+                            LogText.of(project),
+                            logged(none));
+                }
+            }
+        } catch (final RuntimeException e) {
+            LOG.warn(
+                    "Keeping where the work of project {} is open failed: {}",
+                    LogText.of(project),
+                    logged(e));
         }
     }
 

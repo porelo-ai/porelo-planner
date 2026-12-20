@@ -580,6 +580,20 @@ such reading until somebody came. The limit bounds what the plan spends alone: a
 as they do when the findings cannot be read, since nothing would guide the rework. Work outside a running plan has no
 release that allowed this, so there the person is asked at each blocking reading.
 
+## A rework is decided by the issue's pull request, not by the task
+
+An issue sent back after its build goes on in the task that built it while that task's pull request is open, and starts
+as a new task from the default branch once it is merged. A new task beside an open pull request opened a second one for
+the same issue, from a default branch that lacks the work to correct; the same task after the merge would push to a
+branch nobody merges again. What decides is Porelo's answer right before the Start, not what the planner read earlier,
+since a pull request may be merged between the two, so no answer is kept.
+
+The last build is kept for the issue and outside its run, as a run is replaced by the next order and its places are
+cleared when the issue reaches Review, which is where a person sends it back from. Where the pull request was closed
+unmerged, or nobody can tell what became of it, a new start could repeat work or throw it away, so the person decides by
+starting it; while it is open and the task cannot go on there, nothing starts, since no second pull request may stand
+beside it.
+
 ## A plan has one stock of keys, and it ends with the plan
 
 A person releases a plan once, so its keys are certified once: every run of a plan draws its tasks' keys from one stock,

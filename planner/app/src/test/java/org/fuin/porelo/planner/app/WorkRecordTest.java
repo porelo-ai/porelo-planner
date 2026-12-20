@@ -36,6 +36,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
@@ -1075,6 +1076,60 @@ class WorkRecordTest {
             records.forget("project");
             assertThat(run(records).places()).as("an older record keeps no place").isEmpty();
         }
+    }
+
+    @Test
+    void anIssuesLastBuildIsReadBackAndARecordWithoutBuildsOpens() throws Exception {
+        // Harm: after a restart the planner no longer knows which task built an issue, so its
+        // rework opens a second pull request beside the open one; or an upgrade makes a record
+        // written before builds were kept unreadable.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final IssueBuild build =
+                new IssueBuild(
+                        "00000000-0000-0000-0000-000000000002",
+                        "task",
+                        "alpha",
+                        List.of(
+                                new NextStep.Landing(
+                                        "feature/cart",
+                                        "refs/porelo/landed/task/feature/cart",
+                                        "origin/landed/task/feature/cart",
+                                        "0123456789abcdef0123456789abcdef01234567")),
+                        "https://github.com/example/store/pull/7",
+                        true);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final WorkRun.Record record =
+                    records.open("project", "https://example.org/store.git", null);
+            record.locked(
+                    session -> {
+                        final Snapshot now = session.read();
+                        session.write(
+                                now.withBuilds(Map.of("AA1", build))
+                                        .withGeneration(now.generation() + 1));
+                        return null;
+                    });
+            records.forget("project");
+            assertThat(builds(records)).as("read back as written").isEqualTo(Map.of("AA1", build));
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var kept = (ObjectNode) document.path("builds").path("AA1");
+            kept.put("pullRequest", "ftp://example.org/pull/7");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThatThrownBy(() -> builds(records))
+                    .as("an address no pull request has is refused")
+                    .isInstanceOf(WorkRefusal.class);
+            document.remove("builds");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(builds(records)).as("an older record keeps none").isEmpty();
+        }
+    }
+
+    private static Map<String, IssueBuild> builds(final WorkRecord records) {
+        return records.open("project", "https://example.org/store.git", null).latest().builds();
     }
 
     @Test

@@ -147,6 +147,77 @@ class PlaceWatchTest {
     }
 
     @Test
+    void theAddressOfAnOpenPullRequestIsKeptAndAPoreloThatNamesNoneIsNotAskedAgain() {
+        // Harm: once the pull request is merged nobody can find it, so every rework asks the
+        // person; or a Porelo that names no address is asked at each read for ever.
+        final Fake work = new Fake(WorkRun.PlaceOutcome.UNCHANGED);
+        work.waits.clear();
+        work.unaddressed.addAll(List.of("later", "named", "nameless"));
+        final List<String> asked = new ArrayList<>();
+        final PlaceWatch watch =
+                new PlaceWatch(
+                        p -> work,
+                        (project, from) -> List.of(),
+                        (project, place, task) -> {
+                            asked.add(place + " " + task);
+                            if ("later".equals(task)) {
+                                throw new org.fuin.porelo.planner.core.PlaceReviews.Refused(
+                                        "NoPullRequest", null);
+                            }
+                            final ReviewOpen open = answer();
+                            return "named".equals(task)
+                                    ? new ReviewOpen(
+                                            open.head(),
+                                            open.decision(),
+                                            null,
+                                            null,
+                                            open.decisionSince(),
+                                            open.points(),
+                                            open.findings(),
+                                            open.held(),
+                                            true,
+                                            null,
+                                            open.version(),
+                                            "https://forge.example/shop/pulls/7")
+                                    : open;
+                        },
+                        saved::add,
+                        helds,
+                        scheduler,
+                        Duration.ofMinutes(1));
+
+        watch.readAll("project");
+        watch.readAll("project");
+
+        assertThat(work.addresses)
+                .as("the address Porelo named")
+                .isEqualTo(java.util.Map.of("named", "https://forge.example/shop/pulls/7"));
+        assertThat(asked)
+                .as("each is asked once")
+                .containsExactlyInAnyOrder(
+                        RunPlace.own() + " later",
+                        RunPlace.own() + " named",
+                        RunPlace.own() + " nameless");
+
+        asked.clear();
+        work.landings.put("later", java.util.Set.of(landing()));
+        watch.readAll("project");
+        watch.readAll("project");
+        assertThat(asked)
+                .as("another landing of it may have opened one")
+                .containsExactly(RunPlace.own() + " later");
+
+        asked.clear();
+        work.unaddressed.clear();
+        watch.readAll("project");
+        work.unaddressed.addAll(List.of("later", "nameless"));
+        watch.readAll("project");
+        assertThat(asked)
+                .as("one that was done meanwhile is forgotten, so it is asked about anew")
+                .containsExactlyInAnyOrder(RunPlace.own() + " later", RunPlace.own() + " nameless");
+    }
+
+    @Test
     void aStopWhosePlaceWasLeftEndsAndTellsTheWindowsEvenWithNothingWaiting() {
         // Harm: the person's question about an unreadable place stands on the board after the
         // issue moved on, because nothing of the project waits any more to be read.
@@ -902,6 +973,14 @@ class PlaceWatchTest {
         assertThat(watch.quiet()).as("quiet again once it ended").isTrue();
     }
 
+    private static org.fuin.porelo.planner.core.NextStep.Landing landing() {
+        return new org.fuin.porelo.planner.core.NextStep.Landing(
+                "feature/cart",
+                "refs/landed/later/feature/cart",
+                "origin/landed/later/feature/cart",
+                "0123456789abcdef0123456789abcdef01234567");
+    }
+
     /** A project's work answering every read with one outcome, one issue waiting at the gate. */
     private static final class Fake implements PlaceWatch.Places {
         final List<Waits> waits = new ArrayList<>(List.of(waits("AA1")));
@@ -928,6 +1007,32 @@ class PlaceWatchTest {
             final java.util.Set<String> ended = left;
             left = java.util.Set.of();
             return ended;
+        }
+
+        /** The tasks whose pull request's address is not known, and those learned. */
+        final java.util.Set<String> unaddressed = new java.util.TreeSet<>();
+
+        final java.util.Map<String, String> addresses = new java.util.TreeMap<>();
+
+        /** What landed of each task, by its name. */
+        final java.util.Map<String, java.util.Set<org.fuin.porelo.planner.core.NextStep.Landing>>
+                landings = new java.util.TreeMap<>();
+
+        @Override
+        public java.util.Set<org.fuin.porelo.planner.core.NextStep.Landing> landings(
+                final String task) {
+            return landings.getOrDefault(task, java.util.Set.of());
+        }
+
+        @Override
+        public java.util.Set<String> unaddressed() {
+            return java.util.Set.copyOf(unaddressed);
+        }
+
+        @Override
+        public void addressed(final String task, final String address) {
+            addresses.put(task, address);
+            unaddressed.remove(task);
         }
 
         /** The stories whose runs the next call offers freed work in. */

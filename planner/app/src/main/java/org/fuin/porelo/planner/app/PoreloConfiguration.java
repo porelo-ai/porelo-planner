@@ -1,9 +1,11 @@
 package org.fuin.porelo.planner.app;
 
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
@@ -11,6 +13,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
+import org.fuin.porelo.planner.app.porelo.PoreloLiveTasks;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLook;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskLookup;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
@@ -19,10 +22,13 @@ import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsOverCalls;
 import org.fuin.porelo.planner.core.RestartWatch;
 import org.fuin.porelo.planner.core.ResultTaking;
+import org.fuin.porelo.planner.core.ReworkPlaces;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.TaskRuns;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -201,18 +207,35 @@ public class PoreloConfiguration {
             final ObjectProvider<MockMode> mode,
             final PlanListService.Records records) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        final Duration keyWait =
+                factors.polling(StoreConfiguration.positive("planner.poll-interval", pollInterval));
+        // The mock mode reaches no Porelo, so its offers start as they stand.
+        final Function<String, StartPlaces> places =
+                project ->
+                        mode.getIfAvailable() != null
+                                ? StartPlaces.NONE
+                                : new ToldPlaces(
+                                        new ReworkPlaces(
+                                                project,
+                                                () -> projects.work(project),
+                                                new PoreloReviewOpen(calls),
+                                                new PoreloLiveTasks(calls),
+                                                Clock.systemUTC(),
+                                                keyWait),
+                                        () -> projects.work(project).snapshot().generation(),
+                                        () -> changes.saved(project));
         final OfferStarter starter =
                 new OfferStarter(
                         projects,
                         work,
                         new StartsOverCalls(calls),
-                        new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
+                        lookup(calls, projects, factors),
                         work.stockEnds(),
                         new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),
-                        factors.polling(
-                                StoreConfiguration.positive("planner.poll-interval", pollInterval)),
+                        keyWait,
                         () -> recordsRead(watch, mode),
-                        records);
+                        records,
+                        places);
         // Every save that can add offers is taken by the runs first, a task's event too.
         projects.onReacted(starter::changed);
         work.handingOver(starter);
@@ -242,15 +265,27 @@ public class PoreloConfiguration {
      * The stop of the tasks a run started, by the key their offers started them with.
      *
      * @param calls the calls to porelod
+     * @param projects the projects the planner plans
      * @param limits the factors
      * @return the stop
      */
     @Bean
-    RunStops runStops(final PoreloCalls calls, final ObjectProvider<LimitFactors> limits) {
+    RunStops runStops(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return new RunStops(
-                new PoreloTaskLookup(calls, new PoreloTaskRecords(calls, factors)),
-                new PoreloTaskStops(calls));
+        return new RunStops(lookup(calls, projects, factors), new PoreloTaskStops(calls));
+    }
+
+    /** Finds the task of an offer, one that stands already and runs again for it too. */
+    private static PoreloTaskLookup lookup(
+            final PoreloCalls calls, final Projects projects, final LimitFactors factors) {
+        return new PoreloTaskLookup(
+                calls,
+                new TaskRuns(
+                        new PoreloTaskRecords(calls, factors),
+                        project -> projects.work(project).snapshot()));
     }
 
     /**

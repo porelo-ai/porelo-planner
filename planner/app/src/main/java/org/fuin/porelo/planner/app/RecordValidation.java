@@ -71,6 +71,8 @@ final class RecordValidation {
                             Ids.story(story);
                             issues.keySet().forEach(Ids::issue);
                         });
+        // The build itself refuses what no build holds.
+        doc.builds().keySet().forEach(Ids::issue);
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(

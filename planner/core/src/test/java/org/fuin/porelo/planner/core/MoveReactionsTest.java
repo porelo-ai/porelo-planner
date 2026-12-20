@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
@@ -550,6 +551,69 @@ class MoveReactionsTest extends WorkRunSupport {
         f.run.looked(gone);
 
         assertThat(f.run.work("ST1")).as("after two reads in a row").isNull();
+    }
+
+    @Test
+    void theLastBuildOfAnIssueGoneFromTheBoardGoesOnceTwoReadsInARowLackTheIssue() {
+        // Harm: the record keeps the build of every issue that ever was until it is full and takes
+        // no save any more; or one bad read forgets where an issue's open work is.
+        final Fixture f = new Fixture();
+        f.order();
+        final Board whole = NextStepTest.board("Finished", "Backlog");
+        f.store.current = whole;
+        f.record.value = f.record.value.withBuilds(Map.of("AA1", build(), "AA9", build()));
+        final Board faulty = without(whole, "ST9", List.of("alpha was not read"));
+
+        f.run.looked(whole);
+        f.run.looked(null);
+        f.run.looked(faulty);
+        f.run.looked(whole);
+        assertThat(f.record.value.builds()).as("no two whole reads in a row").containsKey("AA9");
+
+        f.run.looked(whole);
+        assertThat(f.record.value.builds())
+                .as("the closed issue still on the board keeps its build")
+                .containsOnlyKeys("AA1");
+        assertThat(f.run.work("ST1")).as("the run stands").isNotNull();
+    }
+
+    @Test
+    void aBuildGoesWithItsIssueInARecordThatHoldsNoRunAndAnIssueSeenAgainKeepsIts() {
+        // Harm: builds are kept for ever in a project whose runs all ended; or an issue that came
+        // back since the reads loses its build.
+        final Fixture f = new Fixture();
+        final Board whole = f.store.current;
+        final Board none = withoutIssues(whole);
+        f.record.value = f.record.value.withBuilds(Map.of("AA1", build()));
+        assertThat(f.record.value.runs()).isEmpty();
+
+        f.run.looked(none);
+        f.run.looked(none);
+        assertThat(f.record.value.builds()).as("on the board held now").containsKey("AA1");
+
+        f.store.current = none;
+        f.run.looked(none);
+        assertThat(f.record.value.builds()).isEmpty();
+    }
+
+    private static IssueBuild build() {
+        return new IssueBuild(
+                "00000000-0000-0000-0000-000000000001",
+                "task",
+                "alpha",
+                List.of(landing("feature/cart")),
+                null,
+                false);
+    }
+
+    private static Board withoutIssues(final Board board) {
+        return new Board(
+                board.revision(),
+                board.workflow(),
+                List.of(),
+                List.of(),
+                board.repositories(),
+                List.of());
     }
 
     @Test

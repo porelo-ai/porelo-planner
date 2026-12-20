@@ -431,7 +431,10 @@ public class WorkService {
             return new TaskEventReply(
                     answer.revision(),
                     WorkAnswers.knownWork(answer.board(), answer.work(), beside(project)),
-                    WorkAnswers.starts(answer.tasks(), answer.work().places()));
+                    WorkAnswers.starts(
+                            answer.tasks(),
+                            answer.work().places(),
+                            projects.work(project).snapshot().builds()));
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
         } finally {
@@ -1094,7 +1097,10 @@ public class WorkService {
                             MinutesLeft.of(answer.board())),
                     WorkAnswers.knownWork(answer.board(), answer.work(), beside(project)),
                     answer.revision(),
-                    WorkAnswers.starts(answer.tasks(), answer.work().places()));
+                    WorkAnswers.starts(
+                            answer.tasks(),
+                            answer.work().places(),
+                            projects.work(project).snapshot().builds()));
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
         } finally {

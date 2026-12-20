@@ -40,6 +40,12 @@ public final class OfferStarts {
      */
     public static final String START_UNKNOWN = "StartUnknown";
 
+    /** Porelo's refusal of a start at a pull request whose head is not the task's push. */
+    private static final String ANOTHERS = "NotTheTasksPush";
+
+    /** Porelo's refusal of a start at the task's own pull request where none is open. */
+    private static final String NONE_OPEN = "NoPullRequest";
+
     /**
      * An offer that waits to be started.
      *
@@ -162,7 +168,7 @@ public final class OfferStarts {
                         candidates.add(
                                 new Candidate(
                                         offered,
-                                        offered.rerun(run.places()),
+                                        offered.rerun(run.places(), snapshot.builds()),
                                         run.id(),
                                         false,
                                         agents.contains(agent)
@@ -296,10 +302,11 @@ public final class OfferStarts {
     private final List<String> problems = new ArrayList<>();
     private final @Nullable Placing placing;
     private final OfferTakes takes;
+    private final StartPlaces places;
     // Read by the board's answer while a pass decides anew.
     private final Map<String, PlacedOffers.Decision> placed =
             new java.util.concurrent.ConcurrentHashMap<>();
-    private final Set<List<String>> inFlight = new HashSet<>();
+    private final Map<List<String>, Candidate> inFlight = new HashMap<>();
     // The offers whose Start this life of the planner sent after their take.
     private final Set<List<String>> sentHere = new HashSet<>();
     // Since when a taken offer's Start waits on Porelo, and those owed back after that wait.
@@ -379,6 +386,47 @@ public final class OfferStarts {
             final KeyAsk keyAsk,
             final @Nullable Placing placing,
             final OfferTakes takes) {
+        this(
+                starts,
+                lookup,
+                refusals,
+                machine,
+                stockEnds,
+                holds,
+                keyAsk,
+                placing,
+                takes,
+                StartPlaces.NONE);
+    }
+
+    /**
+     * A starter that decides before each Start whether an issue's work goes on in the task that
+     * built it last.
+     *
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param refusals takes the report of each refused start
+     * @param machine the machine the planner and its tasks run on
+     * @param stockEnds ends the stock of a press once its start was answered
+     * @param holds what Porelo says keeps the starts back, read at each pass
+     * @param keyAsk how an offer that finds no certified key asks the person
+     * @param placing decides from the running plan's placements which offers start now, or null
+     *     where every offer starts as it waits
+     * @param takes takes an offer's issues on the board and keeps its Start sent in the record
+     * @param places decides where an offer starts
+     */
+    public OfferStarts(
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final Consumer<Report> refusals,
+            final String machine,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final KeyAsk keyAsk,
+            final @Nullable Placing placing,
+            final OfferTakes takes,
+            final StartPlaces places) {
+        this.places = places;
         this.takes = takes;
         this.placing = placing;
         this.keyAsk = keyAsk;
@@ -667,12 +715,13 @@ public final class OfferStarts {
             }
         }
         final Set<String> flying = new HashSet<>();
-        inFlight.forEach(
-                key -> {
-                    if (key.get(0).equals(project)) {
-                        flying.add(key.get(1));
-                    }
-                });
+        inFlight.keySet()
+                .forEach(
+                        key -> {
+                            if (key.get(0).equals(project)) {
+                                flying.add(key.get(1));
+                            }
+                        });
         final PlacedOffers.@Nullable Decision decision = plan.decide(open, flying, read);
         if (decision == null) {
             placed.remove(project);
@@ -690,13 +739,14 @@ public final class OfferStarts {
 
     private boolean handle(
             final String project,
-            final Candidate candidate,
+            final Candidate waiting,
             final boolean held,
             final boolean grouped,
             final boolean lookedUp,
             final StartResult.WaitsOn on,
             final Predicate<Candidate> wanted,
             final Predicate<String> ended) {
+        Candidate candidate = waiting;
         final List<String> key = List.of(project, key(candidate));
         runOf.put(key, candidate.run());
         final Not not = notOurs(candidate);
@@ -729,7 +779,7 @@ public final class OfferStarts {
         if (held || holds.read().blocksStarts() || grouped && laterKept(candidate)) {
             // A hold keeps every offer, a pressed one too: nothing is moved, asked or shown. A
             // Start in flight keeps its own answer, which may still be a task.
-            if (!inFlight.contains(key)) {
+            if (!inFlight.containsKey(key)) {
                 results.put(key, new StartResult.Waiting(on));
             }
             keyless.remove(key);
@@ -749,6 +799,46 @@ public final class OfferStarts {
             waitForKey(project, candidate, waits);
             return false;
         }
+        // Asked before the take, so an offer that does not start moves nothing; one whose Start was
+        // called and not answered goes out again exactly as it was sent. Asking Porelo takes its
+        // time,
+        // so the pass lets the monitor go.
+        final Candidate sent = inFlight.get(key);
+        if (sent == null) {
+            switch (outside(() -> places.at(waiting))) {
+                case StartPlaces.At.Here here -> candidate = here.candidate();
+                case StartPlaces.At.Later later -> {
+                    results.put(key, new StartResult.Starting());
+                    return false;
+                }
+                case StartPlaces.At.Never never -> {
+                    return lost(project, candidate, never.why());
+                }
+            }
+        } else {
+            candidate =
+                    new Candidate(
+                            sent.offered(),
+                            sent.rerun(),
+                            waiting.run(),
+                            waiting.pressed(),
+                            waiting.barred(),
+                            waiting.plan());
+        }
+        try {
+            return taken(project, candidate, ended);
+        } finally {
+            // Only a Start that made a task, or may yet, holds another offer of that task back.
+            if (!inFlight.containsKey(key) && !(results.get(key) instanceof StartResult.Started)) {
+                places.notStarted(key(candidate));
+            }
+        }
+    }
+
+    /** Takes a candidate's issues on the board and starts it; whether it is settled. */
+    private boolean taken(
+            final String project, final Candidate candidate, final Predicate<String> ended) {
+        final List<String> key = List.of(project, key(candidate));
         // Right before Start: the take writes to the store, so the pass lets the monitor go.
         final OfferTakes.Take take = outside(() -> takes.take(project, key(candidate)));
         return switch (take) {
@@ -941,12 +1031,29 @@ public final class OfferStarts {
         return unpressed == null ? null : new Not(unpressed, false);
     }
 
+    /** Whether an offer goes on at its task's own pull request, as decided before its Start. */
+    private boolean atOwn(final Candidate candidate) {
+        final org.fuin.porelo.planner.core.RunPlace place = candidate.offered().task().place();
+        return places != StartPlaces.NONE
+                && candidate.rerun() != null
+                && place != null
+                && place.ownPullRequest() != null;
+    }
+
     /**
      * Starts one offer; answers whether it is settled, false where it must be asked again. A taken
      * offer that Porelo keeps waiting longer than one polling period owes its take back, once.
      */
     private boolean startOne(final String project, final Candidate candidate, final boolean taken) {
         final String purpose = purpose(candidate);
+        if (candidate.rerun() != null
+                && inFlight.containsKey(List.of(project, key(candidate)))
+                && !(lookup.byCallerKey(project, key(candidate))
+                        instanceof TaskLookup.Found.NotFound)) {
+            // Its Start was not answered and began a run, or nobody can tell: Porelo knows no key
+            // of it to refuse the same Start by.
+            return restarted(project, candidate);
+        }
         final PoreloStarts.Outcome outcome =
                 starts.start(
                         new PoreloStarts.Offer(
@@ -955,10 +1062,29 @@ public final class OfferStarts {
                                 candidate.rerun(),
                                 RUN_MINUTES,
                                 true,
-                                purpose));
+                                // A key of a stock names a new task; one that stands has its own.
+                                candidate.rerun() != null ? null : purpose));
         final List<String> key = List.of(project, key(candidate));
         if (outcome instanceof PoreloStarts.Outcome.Refused refused
                 && refused.refusal() instanceof PoreloStarts.Refusal.Other other) {
+            final boolean gone = other.name().equals(NONE_OPEN);
+            if (atOwn(candidate) && (gone || other.name().equals(ANOTHERS))) {
+                // Its pull request may be merged or closed, so the refusal is not the end.
+                outside(
+                        () -> {
+                            takes.unsent(project, key(candidate));
+                            if (gone) {
+                                places.gone(key(candidate));
+                            } else {
+                                places.anothers(key(candidate));
+                            }
+                            return true;
+                        });
+                inFlight.remove(key);
+                takenWaits.remove(key);
+                results.put(key, new StartResult.Starting());
+                return false;
+            }
             final Map<String, String> parameters = new LinkedHashMap<>();
             other.parameters().forEach(p -> parameters.put(p.name(), p.value()));
             final boolean told =
@@ -1000,7 +1126,7 @@ public final class OfferStarts {
         }
         // Unanswered, the Start may still make its task, so no placement takes the offer back.
         if (result instanceof StartResult.Starting) {
-            inFlight.add(key);
+            inFlight.put(key, candidate);
         } else {
             inFlight.remove(key);
         }

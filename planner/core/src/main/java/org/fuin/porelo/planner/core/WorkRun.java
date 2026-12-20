@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
@@ -39,6 +40,7 @@ public final class WorkRun implements RefusedEventResave {
     private final @Nullable PlanRecording recording;
     private final @Nullable PlanMarks marks;
     private final StartTakes takes;
+    private final BuildStarts buildStarts;
     private final PlanReleases releases;
     private final ProjectRules rules;
 
@@ -229,6 +231,7 @@ public final class WorkRun implements RefusedEventResave {
                         queue,
                         recording == null ? null : recording::host,
                         parts.saves::tell);
+        this.buildStarts = new BuildStarts(record, parts.saves::tell, store::board);
         this.releases =
                 new PlanReleases(
                         store,
@@ -1122,6 +1125,58 @@ public final class WorkRun implements RefusedEventResave {
      */
     public org.fuin.porelo.planner.core.porelo.OfferTakes.Take take(final String offer) {
         return takes.take(offer);
+    }
+
+    /**
+     * The commits the task of an offer is known to have landed its work as, by any run of it. An
+     * offer no task is bound to yet can only go on in the task that built its issues.
+     *
+     * @param snapshot the record
+     * @param offer the offer
+     * @return the commits
+     */
+    public static Set<String> landed(final Snapshot snapshot, final Offer offer) {
+        final String bound = offer.task();
+        if (bound != null) {
+            return IssueBuilds.landed(snapshot, bound);
+        }
+        final Set<String> commits = new java.util.HashSet<>();
+        for (final String issue : offer.binding().issues()) {
+            final IssueBuild build = IssueBuilds.of(snapshot, issue);
+            if (build != null) {
+                commits.addAll(IssueBuilds.landed(snapshot, build.task()));
+            }
+        }
+        return commits;
+    }
+
+    /**
+     * The tasks whose landed work waits at a pull request whose address is not known yet.
+     *
+     * @return the tasks' names
+     */
+    public Set<String> unaddressed() {
+        return buildStarts.unaddressed();
+    }
+
+    /**
+     * Keeps the address of the pull request that holds a task's work, by which it is found once it
+     * is no longer open.
+     *
+     * @param task the task's name
+     * @param address the pull request's address
+     */
+    public void addressed(final String task, final String address) {
+        buildStarts.addressed(task, address);
+    }
+
+    /**
+     * Where an author's offer starts whose issue was built before.
+     *
+     * @return the record's part of that decision
+     */
+    BuildStarts buildStarts() {
+        return buildStarts;
     }
 
     /**

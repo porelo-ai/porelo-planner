@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
@@ -22,6 +23,7 @@ import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanGroups;
 import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
@@ -65,6 +67,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     private final StartsHolds holds;
 
     private final String machine;
+
+    private final Function<String, StartPlaces> places;
 
     private final Map<String, OfferStarts> rules = new HashMap<>();
 
@@ -127,6 +131,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
      * @param recordsRead whether the planner has had porelod's first answer to its read of the
      *     account's task records; a running plan starts nothing before
      * @param records Porelo's task records, read once at each pass over a project whose plans run
+     * @param places makes what decides where a project's offers start, by the project's name
      */
     OfferStarter(
             final WorkProjects projects,
@@ -137,7 +142,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final StartsHolds holds,
             final Duration keyWait,
             final BooleanSupplier recordsRead,
-            final PlanListService.Records records) {
+            final PlanListService.Records records,
+            final Function<String, StartPlaces> places) {
         this(
                 projects,
                 service,
@@ -149,7 +155,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 FIRST_PASS,
                 RETRY,
                 recordsRead,
-                records);
+                records,
+                places);
     }
 
     /**
@@ -219,6 +226,53 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             final Duration retry,
             final BooleanSupplier recordsRead,
             final PlanListService.Records records) {
+        this(
+                projects,
+                service,
+                starts,
+                lookup,
+                stockEnds,
+                holds,
+                keyWait,
+                firstPass,
+                retry,
+                recordsRead,
+                records,
+                project -> StartPlaces.NONE);
+    }
+
+    /**
+     * A starter that decides before each Start whether an issue's work goes on in the task that
+     * built it last.
+     *
+     * @param projects the projects the planner plans
+     * @param service takes the report of a refused start
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param stockEnds ends the stocks of runs that are over
+     * @param holds what Porelo says keeps the starts back
+     * @param keyWait how long an offer waits for a certified key before its issues ask the person
+     * @param firstPass how long an order's answer waits for the first pass over its offers
+     * @param retry how long an offer Porelo holds back waits before it is asked again
+     * @param recordsRead whether the planner has had porelod's first answer to its read of the
+     *     account's task records; a running plan starts nothing before
+     * @param records Porelo's task records, read once at each pass over a project whose plans run
+     * @param places makes what decides where a project's offers start, by the project's name
+     */
+    OfferStarter(
+            final WorkProjects projects,
+            final WorkService service,
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final Duration keyWait,
+            final Duration firstPass,
+            final Duration retry,
+            final BooleanSupplier recordsRead,
+            final PlanListService.Records records,
+            final Function<String, StartPlaces> places) {
+        this.places = places;
         this.recordsRead = recordsRead;
         this.records = records;
         this.holds = holds;
@@ -584,7 +638,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                     new OfferStarts.KeyAsk(
                                             keyWait, Clock.systemUTC(), service::asksForKey),
                                     placings.computeIfAbsent(name, this::placing),
-                                    takes(name)));
+                                    takes(name),
+                                    places.apply(name)));
         }
     }
 

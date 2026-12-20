@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Marking;
 import org.fuin.porelo.planner.core.work.MovesRead;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -245,7 +246,8 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, ReportTaking.Mark> reports,
             Map<String, List<PlanStore.Line>> planEvents,
             Map<String, Marking> markings,
-            MovesRead moves) {}
+            MovesRead moves,
+            Map<String, IssueBuild> builds) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";
@@ -1130,7 +1132,7 @@ public final class WorkRecord implements AutoCloseable {
                             new TaskEventReply(
                                     "",
                                     WorkAnswers.knownWork(run, issue -> false),
-                                    WorkAnswers.starts(offers, run.places()));
+                                    WorkAnswers.starts(offers, run.places(), snapshot.builds()));
                     // Revision changes and cancellation must fit beside the work answer.
                     if (JSON.writeValueAsBytes(answer).length + END_RESERVE > MOST_RECORD) {
                         throw WorkRefusal.recordUnavailable(project, "The work record is full.");
@@ -1172,7 +1174,7 @@ public final class WorkRecord implements AutoCloseable {
                                     WorkAnswers.knownWork(
                                             run, each -> WorkAnswers.manual(board, each)),
                                     board.revision().value(),
-                                    WorkAnswers.starts(offers, run.places()));
+                                    WorkAnswers.starts(offers, run.places(), snapshot.builds()));
                     if (JSON.writeValueAsBytes(answer).length + 65536 > MOST_RECORD) {
                         throw WorkRefusal.recordUnavailable(project, "The work record is full.");
                     }
@@ -1269,7 +1271,8 @@ public final class WorkRecord implements AutoCloseable {
                     laid(seen.reports(), now.reports(), written.reports(), false),
                     written.planEvents(),
                     laid(seen.markings(), now.markings(), written.markings(), false),
-                    MovesRead.merged(now.moves(), seen.moves(), written.moves()));
+                    MovesRead.merged(now.moves(), seen.moves(), written.moves()),
+                    laid(seen.builds(), now.builds(), written.builds(), false));
         }
 
         /**

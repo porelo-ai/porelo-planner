@@ -58,7 +58,11 @@ public final class PoreloTaskLookup implements TaskLookup {
             return new Found.Task(
                     record.task(), record.endedAt() == null ? State.RUNNING : State.ENDED);
         }
-        return row == null ? new Found.NotFound() : new Found.Task(row.name(), State.RUNNING);
+        // The list keeps the key of a task's first start; a record of it by another key says that
+        // the task runs for another offer since, so nothing of this one is left to stop.
+        return row == null || kept.stream().anyMatch(r -> row.name().equals(r.task()))
+                ? new Found.NotFound()
+                : new Found.Task(row.name(), State.RUNNING);
     }
 
     @Override

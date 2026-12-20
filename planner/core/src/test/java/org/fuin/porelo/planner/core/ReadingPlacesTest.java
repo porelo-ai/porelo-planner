@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
@@ -455,7 +456,14 @@ class ReadingPlacesTest extends WorkRunSupport {
                         record("box", Role.Workspace.OWN, repository, null),
                         record("box", null, null, RunPlace.gate(repository, "task")),
                         record("box", Role.Workspace.OWN, "walk", null),
-                        record("box", Role.Workspace.OWN, "walk", RunPlace.gate("walk", "task")))) {
+                        record("box", Role.Workspace.OWN, "walk", RunPlace.gate("walk", "task")),
+                        // A rework at its own pull request, whose next push waits at the gate.
+                        record("box", Role.Workspace.OWN, "walk", RunPlace.own()),
+                        record(
+                                "box",
+                                Role.Workspace.OWN,
+                                "walk",
+                                new RunPlace(null, "https://forge.example/alpha/pulls/7", null)))) {
             assertThat(f.run.placeRead("ST1", "AA1", new PlaceRead.Recorded(same)))
                     .as("a matching record: " + same)
                     .isEqualTo(WorkRun.PlaceOutcome.UNCHANGED);
@@ -655,11 +663,17 @@ class ReadingPlacesTest extends WorkRunSupport {
                 .as("points open with nothing held and no run bound")
                 .isEqualTo(WorkRun.PlaceOutcome.REWORK);
 
+        final Offer rework = f.run.work("ST1").offers().getLast();
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue stands where its work waits until the rework starts")
+                .isEqualTo("Reading");
+        assertThat(f.run.take(rework.id()))
+                .as("its start takes the issue")
+                .isInstanceOf(OfferTakes.Take.Taken.class);
         assertThat(f.store.board().issue("AA1").orElseThrow().state())
                 .as("the issue went back to the reading rule's rework")
                 .isEqualTo("Reworking");
         assertThat(f.store.saves).as("one save moved it").isEqualTo(saves + 1);
-        final Offer rework = f.run.work("ST1").offers().getLast();
         assertThat(
                         List.of(
                                 rework.status(),
@@ -1112,26 +1126,27 @@ class ReadingPlacesTest extends WorkRunSupport {
     }
 
     @Test
-    void aReworkWhoseSaveIsRefusedBeforeWritingLeavesTheRunAsItStoodForTheNextRead() {
-        // Harm: a refused move leaves an offered rework of an issue that never moved, or a half
-        // rework no later read repairs.
+    void aReworkWhoseTakeIsRefusedBeforeWritingWaitsForTheNextTake() {
+        // Harm: a refused move starts a rework of an issue that never moved, or ends the offer so
+        // no later pass starts it.
         final Fixture f = new Fixture();
         waiting(f);
-        final Run before = f.run.work("ST1");
+        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
+        final Offer rework = f.run.work("ST1").offers().getLast();
         f.store.failure = new StoreException.Changed(List.of("AA1"));
-        assertThatThrownBy(
-                        () ->
-                                f.run.placeRead(
-                                        "ST1",
-                                        "AA1",
-                                        atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
-                .as("the store's refusal is said")
-                .isInstanceOf(StoreException.Changed.class);
-        assertThat(f.run.work("ST1").offers()).as("no rework offered").isEqualTo(before.offers());
+
+        assertThat(f.run.take(rework.id()))
+                .as("the take waits")
+                .isInstanceOf(OfferTakes.Take.Later.class);
+
+        assertThat(f.run.work("ST1").offers().getLast()).as("the offer stands").isEqualTo(rework);
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("the issue did not move")
+                .isEqualTo("Reading");
         f.store.failure = null;
-        assertThat(f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
-                .as("the next read reworks")
-                .isEqualTo(WorkRun.PlaceOutcome.REWORK);
+        assertThat(f.run.take(rework.id()))
+                .as("the next take moves it")
+                .isInstanceOf(OfferTakes.Take.Taken.class);
     }
 
     @Test
@@ -1306,7 +1321,7 @@ class ReadingPlacesTest extends WorkRunSupport {
     }
 
     @Test
-    void aReworkWhoseSaveHaltsTheRunChangesNoOfferThatEnded() {
+    void aReworkWhoseTakeHaltsTheRunChangesNoOfferThatEnded() {
         // Harm: a halted rework wipes what the author's accepted end follows and puts the
         // rework's refusal on that end, so its replay answers another reply than it had.
         final Fixture f = new Fixture();
@@ -1316,14 +1331,11 @@ class ReadingPlacesTest extends WorkRunSupport {
                         .filter(o -> o.id().equals(build.offer()))
                         .findFirst()
                         .orElseThrow();
+        f.run.placeRead("ST1", "AA1", atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0)));
+        final String rework = f.run.work("ST1").offers().getLast().id();
         f.store.failure = new StoreException.Unreachable("alpha", "timed out");
-        assertThatThrownBy(
-                        () ->
-                                f.run.placeRead(
-                                        "ST1",
-                                        "AA1",
-                                        atTask(answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
-                .as("the save failed")
+        assertThatThrownBy(() -> f.run.take(rework))
+                .as("the take failed")
                 .isInstanceOf(StoreException.Unreachable.class);
         f.store.failure = null;
         final Run run = f.run.work("ST1");
@@ -2218,6 +2230,9 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 rework.binding().state()))
                 .as("its author sent back to the own pull request, by the rule that built it")
                 .containsExactly(true, RunPlace.own(), "Building");
+        assertThat(f.run.take(rework.id()))
+                .as("its start takes the issue")
+                .isInstanceOf(OfferTakes.Take.Taken.class);
         assertThat(f.store.board().issue("AA1").orElseThrow().state()).isEqualTo("Building");
     }
 
@@ -2501,6 +2516,9 @@ class ReadingPlacesTest extends WorkRunSupport {
         assertThat(run.offers().getLast().binding().state())
                 .as("the rework the state names is offered")
                 .isEqualTo("Reworking");
+        assertThat(f.run.take(run.offers().getLast().id()))
+                .as("its start takes the issue")
+                .isInstanceOf(OfferTakes.Take.Taken.class);
         assertThat(f.store.board().issue("AA1").orElseThrow().state()).isEqualTo("Reworking");
     }
 

@@ -28,6 +28,12 @@ public final class PlanFold {
      */
     public static final String ALONE = "alone";
 
+    /**
+     * The key of a task's start whose value {@code true} says the offer went on in a task that
+     * stood already, whose one record names the offer it was made for.
+     */
+    public static final String AGAIN = "again";
+
     /** The member of a placement that names the repository whose task works it. */
     public static final String REPOSITORY = "repository";
 

@@ -28,7 +28,7 @@ class PoreloContractTest {
         "type ToolCall,task tool kind start startFrom end endFrom command background subAgent",
         "type ParameterValue,values origin",
         "type TaskReport,seq kind text at",
-        "type Task,name project landed ended reports held recordUpdatedAt",
+        "type Task,name task project landed ended reports held recordUpdatedAt",
         "error SignatureRefused,reason detail",
         "error ServiceNotSigned,service",
         "error CheckImpossible,detail",

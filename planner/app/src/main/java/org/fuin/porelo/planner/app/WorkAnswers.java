@@ -46,6 +46,7 @@ import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
@@ -192,7 +193,7 @@ public final class WorkAnswers {
                         .toList();
         final List<Offered> later =
                 order.tasks().stream().filter(offer -> waiting.containsKey(offer.offer())).toList();
-        final List<PlanningStartTask> laterTasks = starts(later, Map.of());
+        final List<PlanningStartTask> laterTasks = starts(later, Map.of(), Map.of());
         final List<HeldGroup> held = new java.util.ArrayList<>();
         for (int at = 0; at < later.size(); at++) {
             held.add(
@@ -202,7 +203,7 @@ public final class WorkAnswers {
         }
         return new StoryWorkOrder(
                 order.revision(),
-                starts(now, Map.of()),
+                starts(now, Map.of(), Map.of()),
                 held.isEmpty() ? null : held,
                 now.stream()
                         .map(
@@ -314,12 +315,15 @@ public final class WorkAnswers {
      *
      * @param tasks the offers
      * @param places the run's kept places, by issue, which name the task a rework runs again
+     * @param builds the last build of each issue, by issue, which names it where no place is kept
      * @return their start orders
      * @throws IllegalStateException for an offer Start must not be handed: one at another task's
      *     work without a place, a rework whose kept place is not known, or one without a role
      */
     static List<PlanningStartTask> starts(
-            final List<Offered> tasks, final Map<String, IssuePlace> places) {
+            final List<Offered> tasks,
+            final Map<String, IssuePlace> places,
+            final Map<String, IssueBuild> builds) {
         final @Nullable String terminal =
                 tasks.stream()
                         .filter(offer -> opensTerminal(offer.task()))
@@ -327,7 +331,7 @@ public final class WorkAnswers {
                         .findFirst()
                         .orElse(null);
         return tasks.stream()
-                .map(offer -> start(offer, places, offer.offer().equals(terminal)))
+                .map(offer -> start(offer, places, builds, offer.offer().equals(terminal)))
                 .toList();
     }
 
@@ -341,7 +345,10 @@ public final class WorkAnswers {
     }
 
     private static PlanningStartTask start(
-            final Offered offer, final Map<String, IssuePlace> places, final boolean terminal) {
+            final Offered offer,
+            final Map<String, IssuePlace> places,
+            final Map<String, IssueBuild> builds,
+            final boolean terminal) {
         final WorkOrder.Task task = offer.task();
         final Role role = task.role();
         if (role == null) {
@@ -361,7 +368,7 @@ public final class WorkAnswers {
                 task.issues(),
                 PlanningStartTask.KindEnum.WORK,
                 role(role),
-                offer.rerun(places),
+                offer.rerun(places, builds),
                 ownTask(task),
                 terminal ? true : null,
                 task.agent(),
@@ -593,7 +600,7 @@ public final class WorkAnswers {
                                             person ? null : startRefusal(run, entry.getKey(), p));
                                 })
                         .toList(),
-                starts(starts, run.places()),
+                starts(starts, run.places(), Map.of()),
                 null);
     }
 

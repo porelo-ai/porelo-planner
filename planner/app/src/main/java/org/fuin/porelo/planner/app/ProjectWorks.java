@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Run;
@@ -87,7 +88,8 @@ final class ProjectWorks {
                             if (shared != null) {
                                 planned.merge(shared, wanted, Integer::sum);
                             }
-                            final List<HeldGroup> waiting = heldGroups(run, placed);
+                            final List<HeldGroup> waiting =
+                                    heldGroups(run, placed, snapshot.builds());
                             // A run that waits for keys or for its placement is listed though none
                             // of its tasks started.
                             if (!tasks.isEmpty()
@@ -159,7 +161,9 @@ final class ProjectWorks {
 
     /** The groups of a run the plan holds back, each with its offer as Start would take it. */
     private static List<HeldGroup> heldGroups(
-            final Run run, final PlacedOffers.@Nullable Decision placed) {
+            final Run run,
+            final PlacedOffers.@Nullable Decision placed,
+            final Map<String, IssueBuild> builds) {
         if (placed == null || run.stopped() || run.halted()) {
             return List.of();
         }
@@ -173,7 +177,7 @@ final class ProjectWorks {
                 }
             }
         }
-        final List<PlanningStartTask> tasks = WorkAnswers.starts(offers, run.places());
+        final List<PlanningStartTask> tasks = WorkAnswers.starts(offers, run.places(), builds);
         final List<HeldGroup> answer = new ArrayList<>();
         for (int at = 0; at < groups.size(); at++) {
             answer.add(WorkAnswers.heldGroup(groups.get(at), tasks.get(at)));

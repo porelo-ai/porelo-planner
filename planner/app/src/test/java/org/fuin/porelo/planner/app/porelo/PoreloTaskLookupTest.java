@@ -77,6 +77,20 @@ class PoreloTaskLookupTest {
                 .isEqualTo(new Found.Task("t1", State.RUNNING));
     }
 
+    // Harm: stopping the story of a task's first run ends the run it makes for another story since,
+    // or is asked again without end.
+    @Test
+    void aTaskThatRunsForAnotherOfferSinceIsOverForTheOneOfItsFirstRun() {
+        assertThat(
+                        new PoreloTaskLookup(
+                                        listing(true),
+                                        (project, since) ->
+                                                List.of(record(false).withCallerKey("another")))
+                                .byCallerKey("example", KEY))
+                .as("nothing of the first run is left to stop")
+                .isInstanceOf(Found.NotFound.class);
+    }
+
     // Harm: a task removed from the list is lost, so its key looks free and a second task starts.
     @Test
     void aRemovedTasksRecordStillNamesIt() {

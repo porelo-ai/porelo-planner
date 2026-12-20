@@ -19,6 +19,46 @@ for, and how to install it, are on the [overview](index.md).
   plans beside them. No save, move or read asks whether a task works; the runs read what was saved and answer it
   afterwards. A work record that cannot be read or is held by another process keeps the runs and plans away, with the
   reason, and is tried again; the board goes on.
+- **A rework goes on where the issue was built**: the planner keeps each issue's last build, its task, repository,
+  landed branch and commits and the address of its pull request, for the issue and not for a run, so a new order, a new
+  plan, a reading, a move to Review or a restart loses none of it; the build goes once two complete reads of the
+  tracker in a row lack the issue. Right before an author's offer of a built issue is
+  sent to Start it asks Porelo what became of that pull request, first by the task, then by the kept address, with no
+  lock held.
+  - Open: the same task starts again at its own pull request, on its own branch, whatever the branch is called.
+  - None known while the task stands, as after an approval that only pushed its branch: the same task starts again with
+    no place, which Porelo takes as its own work. With the task gone the person is asked.
+  - A task that starts again, at a push that waits at the gate too, keeps its first key, its one record, its agent,
+    model and effort, its values, its given files and the work it reads. Its Start names none of them but the agent.
+    The planner takes a run of it as the rework's once the Start was sent and the run goes on or ended after the end
+    of the run before.
+  - Where the person picked for the rework what its task cannot change to - another agent, model or effort, or to
+    attend it - nothing starts: the issue asks them and says what they picked. Their next Start begins a new task from
+    the default branch with that choice, without the work already built; the old task, its pull request and its work
+    stay until somebody removes them. A choice left as the dialog or the order proposed it is no such pick, and the
+    task goes on with its own.
+  - Merged: a new task starts from the default branch, which holds the work.
+  - Closed unmerged, or nobody can tell: nothing starts and the person is asked; their next Start begins anew from the
+    default branch.
+  - Open with somebody else's commit on its branch, or the task gone: nothing starts and the person is told; it goes
+    on once the pull request is merged or closed.
+  - No whole answer: the offer waits with the reason shown and is asked for again.
+  - Issues built by different tasks are offered apart, and two reworks of one task run one after the other. What the
+    task landed before, in any earlier run of it, is never taken for the rework's landing.
+    A push approved while a rework for its points waits or runs keeps its landing and gets no reader: the rework's
+    landing brings the one that reads both. Once that landed, the build before it waits for no landing of its own. A
+    rework that ends with nothing pushed asks the person, since no landing will come to read.
+  - A build counts for work in its own repository alone; an issue worked in another one starts there as a new task.
+  - A rework for the points open at a place moves its issue to the working state with its start, as any other offer
+    does, so one that cannot go on leaves the issue where its work waits.
+  - The points a person opens at a push that waits at the gate reach the author only as that push is rejected: the
+    rework's order names the place and the commit they are at, not their text. Points opened at such a push after its
+    task went on at its pull request are refused by Porelo for a rework there, and the person is asked.
+  - The address is learned while the pull request is open, where Porelo names it. Where Porelo knows no pull request of
+    the task, the planner asks again for the address only after another landing of that task and at its own start.
+  - A pull request opened and merged between two of those questions stays unknown, since Porelo names only an open one.
+    The rework then goes on in its task, on the branch already merged: no work is lost, and what it adds needs a pull
+    request of its own.
 - **It answers the open issues that are no items of a GitHub-tracked project**, as one made by hand on GitHub is, in
   the board's `unlisted`, which the window shows apart from the board; the local directory store and the mock mode
   answer it empty.

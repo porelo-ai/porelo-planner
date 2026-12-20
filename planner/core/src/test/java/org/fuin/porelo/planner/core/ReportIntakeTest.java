@@ -1351,43 +1351,6 @@ class ReportIntakeTest extends WorkRunSupport {
     }
 
     @Test
-    void aLandingOfAParentBuildFromAnOlderRecordWhoseReaderCameWithItsChildsEndIsRefused() {
-        // An older record keeps no landing; a landing of a parent already being read would offer
-        // the parent's work a second reader.
-        final Fixture f = new Fixture();
-        f.store.current = NextStepTest.board("Backlog", "Backlog");
-        assertThat(f.readers()).as("the parent's reader came with its child's end").hasSize(2);
-        f.record.value = withoutLandings(f.record.value);
-        final Offer main =
-                f.record.value.runs().get("ST1").offers().stream()
-                        .filter(o -> o.binding().lead())
-                        .findFirst()
-                        .orElseThrow();
-        final var snapshot = f.record.value;
-        assertThatThrownBy(
-                        () ->
-                                f.run.report(
-                                        "task",
-                                        new Report(
-                                                main.id(),
-                                                Event.LANDED,
-                                                "box",
-                                                "workstation",
-                                                null,
-                                                List.of(landing("work/built")))))
-                .as("a reader of the parent's issue already followed the build")
-                .isInstanceOf(WorkRefusal.class)
-                .satisfies(
-                        refused ->
-                                assertThat(conflictOf(refused))
-                                        .as("a build already read is a conflict")
-                                        .isEqualTo("TaskEventConflict"));
-        assertThat(f.record.value)
-                .as("the refused landing offers no second reader")
-                .isEqualTo(snapshot);
-    }
-
-    @Test
     void anUnstartedReaderFromAnOlderRecordIsServedNamingTheBuildItReads() {
         // A reader served without the tasks it reads is refused and never starts,
         // or starts without the build's work.

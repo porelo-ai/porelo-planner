@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -25,6 +26,10 @@ class StartsOverCallsTest {
     private static final class Stream implements PoreloCalls {
         final List<Map<String, Object>> asked = new ArrayList<>();
         List<Map<String, Object>> replies = List.of();
+
+        /** The tasks that answer Start, or null where the replies are scripted. */
+        @Nullable StandingTasks tasks;
+
         RuntimeException failure;
         Map<String, Object> agents =
                 Map.of("agents", List.of(Map.of("name", "claude", "modelFlag", "--model")));
@@ -49,6 +54,10 @@ class StartsOverCallsTest {
             asked.add(parameters);
             if (failure != null) {
                 throw failure;
+            }
+            if (tasks != null) {
+                reply.test(tasks.start(parameters));
+                return;
             }
             for (final Map<String, Object> each : replies) {
                 if (!reply.test(each)) {
@@ -611,5 +620,145 @@ class StartsOverCallsTest {
         assertThat(calls.asked.get(0))
                 .as("only an absent or blank flag says the agent takes no model")
                 .containsEntry("model", "opus");
+    }
+
+    private static PoreloStarts.Offer withFileAndValue(final @Nullable String rerun) {
+        final PoreloStarts.Offer plain = offer(null);
+        final WorkOrder.Task task = plain.order();
+        return new PoreloStarts.Offer(
+                plain.project(),
+                new Offered(
+                        plain.callerKey(),
+                        new WorkOrder.Task(
+                                task.repository(),
+                                task.issues(),
+                                task.role(),
+                                task.agent(),
+                                task.model(),
+                                task.effort(),
+                                task.mode(),
+                                task.prompt(),
+                                task.readLanded(),
+                                task.basis(),
+                                null,
+                                null,
+                                List.of(new WorkOrder.Given("repo-1.md", "the design")),
+                                Map.of(
+                                        "ISSUE",
+                                        List.of("example-org/repo#1"),
+                                        "PHASE",
+                                        List.of("Rework")),
+                                false,
+                                false,
+                                null)),
+                rerun,
+                plain.runMinutes(),
+                plain.more(),
+                null);
+    }
+
+    // Harm: Porelo refuses a rework in a task that stands, since a start of it names a model, an
+    // effort, files, values or work to read, which it keeps as they were made.
+    @Test
+    void aStartOfATaskThatStandsNamesNothingItKeeps() {
+        final Stream calls = new Stream();
+        new StartsOverCalls(calls).start(withFileAndValue("repo-1"));
+        new StartsOverCalls(calls).start(withFileAndValue(null));
+
+        assertThat(calls.asked.get(0))
+                .containsEntry("task", "repo-1")
+                .containsEntry("prompt", "build it")
+                .as("rights changed in the rules are refused, not passed over")
+                .containsKey("rights")
+                .doesNotContainKeys("model", "effort", "given", "parameters", "readLanded");
+        assertThat(calls.asked.get(1))
+                .as("a new task gets them all")
+                .containsKeys("model", "effort", "given", "parameters", "readLanded");
+    }
+
+    private static PoreloStarts.Outcome again(final int exitCode, final @Nullable String reason) {
+        final Stream calls = new Stream();
+        final Map<String, Object> last = new java.util.LinkedHashMap<>();
+        last.put("container", "repo-1");
+        last.put("exitCode", exitCode);
+        if (reason != null) {
+            last.put("reason", reason);
+        }
+        calls.replies = List.of(last);
+        return new StartsOverCalls(calls).start(withFileAndValue("repo-1"));
+    }
+
+    // Harm: a refused rework is shown as started, so its issue waits for a run that never began.
+    @Test
+    void aRefusedStartOfATaskThatStandsIsNoStartThoughItNamesItsContainer() {
+        assertThat(again(64, "task_kept_as_made"))
+                .isInstanceOf(PoreloStarts.Outcome.Refused.class)
+                .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
+                .isInstanceOf(PoreloStarts.Refusal.Other.class);
+        assertThat(again(69, "vault_locked"))
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
+        assertThat(List.of(again(65, "task_running"), again(75, "last_run_just_ended")))
+                .as("these pass by themselves")
+                .containsOnly(new PoreloStarts.Outcome.NoAnswer());
+        assertThat(again(65, "starts_held"))
+                .as("a hold waits as one of a new task does")
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.StartsHeld(List.of())));
+        assertThat(again(1, null))
+                .as("its agent ran and failed")
+                .isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+    }
+
+    // Harm: Porelo refuses every rework in a task that stands, since a start of it names files or
+    // values, which it keeps as they were made.
+    @Test
+    void aStartOfATaskThatStandsNamesNoFilesAndNoValues() {
+        final Stream calls = new Stream();
+        final StandingTasks tasks = new StandingTasks("repo-1", () -> null);
+        calls.tasks = tasks;
+        new StartsOverCalls(calls).start(withFileAndValue(null));
+        tasks.ends("repo-1", "Built");
+
+        new StartsOverCalls(calls).start(withFileAndValue("repo-1"));
+
+        assertThat(calls.asked.get(0))
+                .as("a new task gets both")
+                .containsKeys("given", "parameters");
+        assertThat(calls.asked.get(1))
+                .containsEntry("task", "repo-1")
+                .containsEntry("prompt", "build it");
+        assertThat(tasks.runs("repo-1")).as("Porelo runs the task again").isEqualTo(2);
+    }
+
+    // Harm: an issue is shown at work and waits for ever for a run Porelo refused to begin.
+    @Test
+    void aStartPoreloRefusesOfATaskThatStandsIsNotReadAsStartedThoughItNamesTheContainer() {
+        final Stream calls = new Stream();
+        final StandingTasks tasks = new StandingTasks("repo-1", () -> null);
+        calls.tasks = tasks;
+        new StartsOverCalls(calls).start(withFileAndValue(null));
+
+        assertThat(new StartsOverCalls(calls).start(withFileAndValue("repo-1")))
+                .as("while its run goes on")
+                .isNotInstanceOf(PoreloStarts.Outcome.Started.class);
+
+        tasks.ends("repo-1", "Built");
+        tasks.stopsAndItsCertificateEnds("repo-1");
+        assertThat(new StartsOverCalls(calls).start(withFileAndValue("repo-1")))
+                .as("once its certificate ended")
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Outcome.Refused.class,
+                        refused ->
+                                assertThat(refused.refusal())
+                                        .isInstanceOfSatisfying(
+                                                PoreloStarts.Refusal.Other.class,
+                                                other ->
+                                                        assertThat(other.parameters())
+                                                                .contains(
+                                                                        new PoreloStarts.Parameter(
+                                                                                "reason",
+                                                                                "certification_refused"))));
     }
 }

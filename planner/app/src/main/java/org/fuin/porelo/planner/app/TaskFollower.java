@@ -13,9 +13,12 @@ import org.fuin.porelo.planner.core.NeverLands;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.TaskFollow;
 import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.TaskRuns;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -165,7 +168,9 @@ final class TaskFollower implements AutoCloseable {
                 return;
             }
             if (!running.add(project)) {
+                // A pass that waits after something did not go through goes on at once.
                 again.add(project);
+                notifyAll();
                 return;
             }
         }
@@ -201,6 +206,8 @@ final class TaskFollower implements AutoCloseable {
                     if (more && !changed) {
                         try {
                             wait(retry.toMillis() * Math.max(1, 1L << (waited - 1)));
+                            // The pass that follows sees what woke it.
+                            again.remove(project);
                         } catch (final InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             return;
@@ -254,8 +261,12 @@ final class TaskFollower implements AutoCloseable {
                     LogText.of(unread.why()));
             return true;
         }
-        settle(project, waitingOn, ((TaskFollow.Seen) seen).records(), since);
-        for (final TaskRecord record : ((TaskFollow.Seen) seen).records()) {
+        final List<TaskRecord> records = ((TaskFollow.Seen) seen).records();
+        // A rework in a task that stands has no record of its own: the task's names its first
+        // start.
+        final Snapshot now = projects.work(project).snapshot();
+        settle(project, waitingOn, TaskRuns.last(now, records), since);
+        for (final TaskRecord record : TaskRuns.last(now, records)) {
             if (record.name().isEmpty()) {
                 // No task name to bind an offer to or to hand a result in under: nothing of it is
                 // taken, and nothing is retried.
@@ -267,6 +278,20 @@ final class TaskFollower implements AutoCloseable {
                     // The end is taken once its result is, never before.
                     waiting = true;
                     continue;
+                }
+                final TaskRuns.Landed before =
+                        TaskRuns.landedBefore(projects.work(project).snapshot(), record);
+                if (before != null) {
+                    service.taskEvent(
+                            project,
+                            record.name(),
+                            new Report(
+                                    before.offer(),
+                                    Event.LANDED,
+                                    record.task(),
+                                    machine,
+                                    null,
+                                    before.landings()));
                 }
                 follow.take(
                         new TaskFollow.Seen(List.of(record)),
@@ -299,6 +324,18 @@ final class TaskFollower implements AutoCloseable {
                 if (!landingWaits(offer)) {
                     continue;
                 }
+                final TaskRecord later =
+                        records.stream()
+                                .filter(
+                                        r ->
+                                                r.name().equals(offer.task())
+                                                        && !offer.id().equals(r.callerKey()))
+                                .findFirst()
+                                .orElse(null);
+                if (later != null && !landed(snapshot, later.callerKey())) {
+                    // A later run of its task says nothing of what this one left to land.
+                    continue;
+                }
                 final TaskRecord record =
                         records.stream()
                                 .filter(r -> offer.id().equals(r.callerKey()))
@@ -306,9 +343,12 @@ final class TaskFollower implements AutoCloseable {
                                 .orElse(null);
                 final Instant start = instant(offer.since() != null ? offer.since() : run.since());
                 final String why =
-                        start == null
-                                ? null
-                                : NeverLands.why(record, offer.binding().role(), readSince, start);
+                        later != null
+                                ? "A later run of its task landed its work."
+                                : start == null
+                                        ? null
+                                        : NeverLands.why(
+                                                record, offer.binding().role(), readSince, start);
                 if (why != null && service.neverLands(project, offer.id(), why)) {
                     LOG.info(
                             "The work of offer {} of project {} will not land: {}",
@@ -390,14 +430,16 @@ final class TaskFollower implements AutoCloseable {
     }
 
     private TaskFollow.@Nullable Standing standing(final String project, final String key) {
-        for (final Run run : projects.work(project).snapshot().runs().values()) {
+        final Snapshot snapshot = projects.work(project).snapshot();
+        for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
                 if (offer.id().equals(key)) {
                     final Ended ended = offer.ended();
                     return new TaskFollow.Standing(
                             offer.status(),
                             ended != null && !ended.landed().isEmpty(),
-                            offer.machine());
+                            offer.machine(),
+                            WorkRun.landed(snapshot, offer));
                 }
             }
         }
@@ -437,6 +479,14 @@ final class TaskFollower implements AutoCloseable {
     }
 
     /** Whether an ended offer's finished work has not landed. */
+    private static boolean landed(final Snapshot snapshot, final @Nullable String key) {
+        return snapshot.runs().values().stream()
+                .flatMap(run -> run.offers().stream())
+                .filter(offer -> offer.id().equals(key))
+                .map(Offer::ended)
+                .anyMatch(ended -> ended != null && !ended.landed().isEmpty());
+    }
+
     private static boolean landingWaits(final Offer offer) {
         final Ended ended = offer.ended();
         return offer.status().equals("ENDED")

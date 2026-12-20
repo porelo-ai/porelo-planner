@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -178,6 +179,33 @@ public record WorkRule(
                                     + "' "
                                     + role.end().words());
         }
+    }
+
+    /**
+     * This rule, taking work from one more state.
+     *
+     * @param state the state
+     * @return the rule, itself where it takes from that state already
+     */
+    WorkRule takingFrom(final String state) {
+        if (from.contains(state)) {
+            return this;
+        }
+        final List<String> more = new ArrayList<>(from);
+        more.add(state);
+        return new WorkRule(
+                more,
+                done,
+                then,
+                blocked,
+                per,
+                modes,
+                order,
+                models,
+                risks,
+                result,
+                role,
+                repository);
     }
 
     /**

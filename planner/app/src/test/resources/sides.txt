@@ -164,6 +164,7 @@ app.TaskPrincipal neutral
 app.TaskSignature neutral
 app.TaskVerifier neutral
 app.TaskWatch planner
+app.ToldPlaces planner
 app.ToolAnswers neutral
 app.TrackerController tracker
 app.TrackerQueryController tracker
@@ -199,6 +200,7 @@ core.Blockers tracker
 core.BoardChanges tracker
 core.BoardHolds tracker
 core.BoardTextCheck tracker
+core.BuildStarts planner
 core.Changes tracker
 core.Choice planner
 core.Corrections tracker
@@ -213,6 +215,7 @@ core.HandedResults planner
 core.HeldValues tracker
 core.IdeaDiscussion planner
 core.IdeaReports planner
+core.IssueBuilds planner
 core.IssuePlace planner
 core.ItemSaves tracker
 core.LaidBoard tracker
@@ -245,6 +248,7 @@ core.ReportTaking planner
 core.RestartWatch neutral
 core.ResultTaking planner
 core.ReviewOpen planner
+core.ReworkPlaces planner
 core.Role planner
 core.Rules tracker
 core.RunCommands tracker
@@ -274,6 +278,7 @@ core.TaskRecord planner
 core.TaskRecords planner
 core.TaskReport planner
 core.TaskReports planner
+core.TaskRuns planner
 core.Velocity planner
 core.VelocitySamples planner
 core.Work planner

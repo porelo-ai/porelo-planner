@@ -237,7 +237,9 @@ public final class ReportTaking {
         if (!open.isEmpty()) {
             final Instant since =
                     open.values().stream().min(Comparator.naturalOrder()).orElseThrow();
-            final List<TaskRecord> listed = records.since(project, since.minus(MARGIN));
+            final List<TaskRecord> read = records.since(project, since.minus(MARGIN));
+            // A rework in a task that stands has no record of its own.
+            final List<TaskRecord> listed = TaskRuns.all(record.latest(), read);
             final Map<String, List<TaskRecord>> mine = new LinkedHashMap<>();
             for (final TaskRecord task : listed) {
                 final String key = task.callerKey();

@@ -1606,7 +1606,7 @@ final class RunSaves {
                 o.judged());
     }
 
-    private static Offer withArguments(final Offer o, final WorkOrder.Task arguments) {
+    static Offer withArguments(final Offer o, final WorkOrder.Task arguments) {
         return new Offer(
                 o.id(),
                 arguments,
@@ -1758,13 +1758,17 @@ final class RunSaves {
         return put(snapshot, run);
     }
 
+    /** Puts a run and keeps what its authors built as the last build of their issues. */
     private static Snapshot put(final Snapshot snapshot, final Run run) {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
         runs.put(run.story(), run);
         if (snapshot.generation() == Long.MAX_VALUE) {
             throw WorkRefusal.invalidSettings();
         }
-        return snapshot.withRuns(snapshot.generation() + 1, runs);
+        return snapshot.withRuns(snapshot.generation() + 1, runs)
+                .withBuilds(
+                        IssueBuilds.after(
+                                snapshot.builds(), snapshot.runs().get(run.story()), run));
     }
 
     static Offer offer(final NextStep.Planned planned, final String story) {

@@ -328,7 +328,21 @@ final class SerializationCheck {
                                 Map.of(
                                         "AA1",
                                         new org.fuin.porelo.planner.core.work.MovesRead.Asked(
-                                                "FAILED", false)))));
+                                                "FAILED", false)))),
+                Map.of(
+                        "AA1",
+                        new org.fuin.porelo.planner.core.work.IssueBuild(
+                                "00000000-0000-0000-0000-000000000002",
+                                "task",
+                                "sample",
+                                List.of(
+                                        new NextStep.Landing(
+                                                "work/sample",
+                                                "refs/porelo/landed/task/work/sample",
+                                                "origin/landed/task/work/sample",
+                                                "0123456789abcdef0123456789abcdef01234567")),
+                                "https://forge.example/sample/pull/7",
+                                false)));
     }
 
     /** The id of the author's rework a read of its kept push offered. */

@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * pull request.
  *
  * @param gatePush the push at the gate, or null
- * @param pullRequest a pull request at the forge by its https address, or null
+ * @param pullRequest a pull request at the forge by its address, or null
  * @param ownPullRequest true for the task's own pull request, null otherwise
  */
 public record RunPlace(
@@ -51,7 +51,7 @@ public record RunPlace(
                     "A run's place names " + set + " places, never exactly one");
         }
         if (pullRequest != null && !address(pullRequest)) {
-            throw new IllegalArgumentException("A pull request's place is no https address");
+            throw new IllegalArgumentException("A pull request's place is no address of one");
         }
         if (Boolean.FALSE.equals(ownPullRequest)) {
             throw new IllegalArgumentException("A task's own pull request is given only as true");
@@ -59,9 +59,9 @@ public record RunPlace(
     }
 
     /**
-     * Whether a pull request's address is one Porelo takes: https, a host, no user info, query or
-     * fragment, ASCII only and at most {@link #MOST_ADDRESS} characters; which forge the host names
-     * is Porelo's to judge at Start.
+     * Whether a pull request's address is one Porelo takes: https, or http as on a machine's own
+     * forge, a host, no user info, query or fragment, ASCII only and at most {@link #MOST_ADDRESS}
+     * characters; which forge the host names is Porelo's to judge at Start.
      */
     private static boolean address(final String address) {
         if (address.isEmpty()
@@ -76,7 +76,7 @@ public record RunPlace(
             return false;
         }
         final String host = uri.getHost();
-        return "https".equals(uri.getScheme())
+        return ("https".equals(uri.getScheme()) || "http".equals(uri.getScheme()))
                 && host != null
                 && !host.isEmpty()
                 && uri.getRawUserInfo() == null

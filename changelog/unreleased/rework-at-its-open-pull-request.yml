@@ -1,0 +1,2 @@
+title: "An issue sent back for rework goes on in the task that built it, at its own open pull request, starts as a new task from the default branch once that is merged, and asks the person where it was closed or nobody can tell; with no pull request known it goes on in that task while the task stands"
+type: fixed

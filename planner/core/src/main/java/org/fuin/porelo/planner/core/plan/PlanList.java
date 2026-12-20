@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core.plan;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -91,8 +92,24 @@ public final class PlanList {
                 offers.addAll(run.placeOffers());
             }
         }
-        final List<TaskRecord> own = named(offers, records);
+        final List<TaskRecord> own = new ArrayList<>(named(offers, records));
         own.forEach(record -> missing.remove(record.callerKey()));
+        // A task that ran again for a rework keeps its one record under the key of its first start,
+        // and that record's tokens are those of all its runs.
+        for (final Run run : runs.values()) {
+            for (final Offer offer : run.offers()) {
+                if (offer.arguments().again() && missing.contains(offer.id())) {
+                    for (final TaskRecord record : records) {
+                        if (record.name().equals(offer.task())) {
+                            missing.remove(offer.id());
+                            if (!own.contains(record)) {
+                                own.add(record);
+                            }
+                        }
+                    }
+                }
+            }
+        }
         return missing.isEmpty() ? own : null;
     }
 

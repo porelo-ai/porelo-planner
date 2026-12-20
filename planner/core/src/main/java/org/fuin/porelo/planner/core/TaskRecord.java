@@ -417,6 +417,34 @@ public record TaskRecord(
                 startedWith);
     }
 
+    /**
+     * The same record under another start's key.
+     *
+     * @param key the key
+     * @return the record carrying it
+     */
+    public TaskRecord withCallerKey(final String key) {
+        return new TaskRecord(
+                task,
+                name,
+                project,
+                repository,
+                issues,
+                startedAt,
+                endedAt,
+                end,
+                calls,
+                workspace,
+                place,
+                held,
+                key,
+                closing,
+                afterRestart,
+                afterRestartWhy,
+                tokens,
+                model);
+    }
+
     /** How a task ended, as Porelo records it. */
     public enum End {
         /** The agent finished. */

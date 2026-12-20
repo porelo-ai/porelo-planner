@@ -148,7 +148,8 @@ public final class PoreloReviewOpen implements PlaceReviews {
                     count(root, "held", "held"),
                     complete.booleanValue(),
                     reason,
-                    text(root, "version", "version"));
+                    text(root, "version", "version"),
+                    textOrNull(root, "pullRequest", "pullRequest"));
         } catch (final IllegalArgumentException ex) {
             throw new Unanswered(
                     "Porelo's answer of what is open cannot be one: " + ex.getMessage(), ex);

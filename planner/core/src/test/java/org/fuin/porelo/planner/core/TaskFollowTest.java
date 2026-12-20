@@ -265,6 +265,30 @@ class TaskFollowTest {
         assertThat(told.getFirst().report().landed()).as("the landing").containsExactly(LANDING);
     }
 
+    // Harm: a rework in the task that built the issue is read at the commit it was to correct,
+    // since
+    // Porelo still lists what the task landed before, while its new push waits at the gate.
+    @Test
+    void aLandingAnEarlierRunOfTheTaskToldIsNotTheReworks() {
+        saved.put(KEY, new Standing("ENDED", false, null, java.util.Set.of("a")));
+
+        take(landed(End.DONE));
+
+        assertThat(events()).as("the rework's push still waits").isEmpty();
+
+        final NextStep.Landing newer =
+                new NextStep.Landing(
+                        "feature/cart", "refs/porelo/landed/t1/c", "origin/landed/t1/c", "b");
+        take(
+                record(KEY, End.DONE)
+                        .withClosing(
+                                new TaskRecord.Closing(detail(true), List.of(LANDING, newer))));
+
+        assertThat(told.getFirst().report().landed())
+                .as("the rework's own landing alone")
+                .containsExactly(newer);
+    }
+
     // Harm: an end that failed is never landed work.
     @Test
     void aFailedEndIsNeverLanded() {

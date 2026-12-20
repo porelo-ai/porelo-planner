@@ -1647,13 +1647,14 @@ class WorkRunTest extends WorkRunSupport {
                 .as("the offer waits for the person's Start, no task at work")
                 .containsExactly("OFFERED", List.of());
         assertThat(rework.arguments().prompt()).as("the open point named").contains("t0");
-        assertThat(f.store.board().issue("AA1").orElseThrow().state())
-                .as("the issue goes back to the state that built it")
-                .isEqualTo("Building");
         assertThat(WorkRun.placeStarts(run))
                 .as("the planner starts it")
                 .extracting(Offered::offer)
                 .containsExactly(rework.id());
+        f.run.take(rework.id());
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("its start takes the issue back to the state that built it")
+                .isEqualTo("Building");
     }
 
     @Test
@@ -1780,10 +1781,6 @@ class WorkRunTest extends WorkRunSupport {
                         "workstation",
                         ended("Findings:\n1. blocking | - | - | Preserve data")));
         f.record.value = withoutLandings(f.record.value);
-        assertThatThrownBy(() -> f.run.report("task", landed(build, "work/built")))
-                .as(
-                        "a build whose reader came with its end, as an older record holds it, has landed")
-                .isInstanceOf(WorkRefusal.class);
         final var again =
                 f.run.choose(
                         "ST1",

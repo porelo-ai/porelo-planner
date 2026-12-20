@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StandingTaskRule;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.store.Basis;
@@ -85,7 +86,9 @@ class OfferStarterTest {
             }
             synchronized (this) {
                 calls.add(offer);
-                return scripted.isEmpty() ? new Outcome.NoAnswer() : scripted.removeFirst();
+                return StandingTaskRule.answer(
+                        offer,
+                        scripted.isEmpty() ? new Outcome.NoAnswer() : scripted.removeFirst());
             }
         }
 

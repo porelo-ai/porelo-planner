@@ -1592,10 +1592,16 @@ public final class Plans {
         }
     }
 
+    /** Whether an event is the start of a task of its own, with a record by its offer's key. */
+    private static boolean ownStart(final PlanEvent event) {
+        return event.kind() == EventKind.TASK_STARTED
+                && !"true".equals(event.change().get(PlanFold.AGAIN));
+    }
+
     /**
      * The offers of the plan its log names as started, those of a run a later order replaced among
-     * them, and those whose start the work record still carries for the log. Each event is read
-     * once while the planner runs.
+     * them, and those whose start the work record still carries for the log, but for one that went
+     * on in a task that stood already. Each event is read once while the planner runs.
      *
      * @return the offers' ids, or null where the log dropped events since the plan's start before
      *     they were read, so that an offer may be missing
@@ -1613,7 +1619,7 @@ public final class Plans {
                         if (event.kind() == EventKind.PLAN_STARTED) {
                             // What was dropped before it was the draft's, which starts nothing.
                             startedWhole = true;
-                        } else if (event.kind() == EventKind.TASK_STARTED) {
+                        } else if (ownStart(event)) {
                             startedOffers.add(event.subject());
                         }
                         startedFrom = event.revision() + 1;
@@ -1626,7 +1632,7 @@ public final class Plans {
                                 new java.util.HashSet<>(startedOffers);
                         for (final PlanStore.Line line : carried) {
                             final PlanEvent event = setup.codec().event(line.line());
-                            if (event.kind() == EventKind.TASK_STARTED) {
+                            if (ownStart(event)) {
                                 started.add(event.subject());
                             }
                         }

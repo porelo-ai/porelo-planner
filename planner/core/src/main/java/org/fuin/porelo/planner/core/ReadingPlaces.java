@@ -233,7 +233,9 @@ final class ReadingPlaces {
                         for (final Map.Entry<String, NextStep.Progress> entry :
                                 run.issues().entrySet()) {
                             final NextStep.Progress p = entry.getValue();
-                            if (unreadStop(p) && !stillWaits(board, run, entry.getKey())) {
+                            if (unreadStop(p)
+                                    && !stillWaits(board, run, entry.getKey())
+                                    && !BuildStarts.decides(snapshot, run, entry.getKey())) {
                                 draft.progress.put(
                                         entry.getKey(),
                                         new NextStep.Progress(
@@ -766,6 +768,16 @@ final class ReadingPlaces {
             return new PlaceStep(
                     PlaceOutcome.PLACE_CHANGED, RunSaves.written(session, snapshot, draft));
         }
+        if (nothingNew(snapshot, board, work, issue, left, bound, given)) {
+            if (progress.needsYou()) {
+                return new PlaceStep(PlaceOutcome.UNCHANGED, null);
+            }
+            final String why = "its last rework ended and handed in no new work to read";
+            draft.unavailable(issue, progress, why);
+            told[0] = why;
+            return new PlaceStep(
+                    PlaceOutcome.NEEDS_YOU, RunSaves.written(session, snapshot, draft));
+        }
         final ReviewOpen answer = found instanceof PlaceRead.Opened opened ? opened.answer() : null;
         final String unread =
                 found instanceof PlaceRead.Unread missing
@@ -1120,10 +1132,10 @@ final class ReadingPlaces {
      * Sends the issue back to the rule its state's blocked work goes to, or, when its state names
      * none, to the rule that built it, offering its author again at the kept place under the kept
      * task's name, with each open point named; a step that cannot be built asks the person why. The
-     * issue moves to that rule's working state with the offer, so its Start finds it there. Saved
-     * as the owner account's choices are, so a store refusal before writing leaves the run as it
-     * stood; the offer follows no end, so no reply to a task's event names it, and a save that
-     * halts changes no offer that ended.
+     * issue stands where its work waits until the offer starts: its take moves it to that rule's
+     * working state, as every other offer's does, so an offer that never starts strands no issue.
+     * Saved as the owner account's choices are; the offer follows no end, so no reply to a task's
+     * event names it.
      */
     private PlaceStep rework(
             final Session session,
@@ -1176,9 +1188,10 @@ final class ReadingPlaces {
         } else if (NextStep.waitsForChildren(board, work, issue, target)) {
             why = "its sub-issues have not reached " + target;
         }
-        Writes writes = RunGuards.NOTHING;
         if (why == null && target != null && rule != null) {
             try {
+                // Judged now, so a move that is not allowed asks the person; the take makes it.
+                NextStep.writes(board, run.story(), Map.of(issueId, target));
                 final String words = openPoints(place, answer);
                 NextStep.Planned planned =
                         NextStep.task(
@@ -1217,12 +1230,15 @@ final class ReadingPlaces {
                                                                 : RunPlace.gate(
                                                                         null, place.task())),
                                         planned.state(),
-                                        planned.rule(),
+                                        // The rule that built the work reworks it from where it
+                                        // waits, though it may take no new work from there.
+                                        issue.state().equals(target)
+                                                ? planned.rule()
+                                                : planned.rule().takingFrom(issue.state()),
                                         planned.basis()),
                                 run.story());
                 draft.offers.add(next);
                 draft.placeOffers.add(next.id());
-                writes = NextStep.writes(board, run.story(), Map.of(issueId, target));
             } catch (final WorkRefusal | Moves.Refused | IllegalArgumentException cannotBuild) {
                 why = "its rework cannot be offered: " + NextStep.said(cannotBuild);
             }
@@ -1240,7 +1256,7 @@ final class ReadingPlaces {
                         snapshot,
                         snapshot,
                         draft,
-                        writes,
+                        RunGuards.NOTHING,
                         null,
                         board,
                         issueId,
@@ -1491,7 +1507,14 @@ final class ReadingPlaces {
                                         : place;
                 yield task.task().equals(bound.containerId())
                                 && !other
-                                && (kept.same(at, repository) || kept.forwardedFrom(at, repository))
+                                && (kept.same(at, repository)
+                                        || kept.forwardedFrom(at, repository)
+                                        // Porelo keeps naming the pull request a rework went on
+                                        // at, though its next push waits at the gate.
+                                        || !kept.foreign()
+                                                && kind == Role.Workspace.OWN
+                                                && (at.pullRequest() != null
+                                                        || at.ownPullRequest() != null))
                         ? null
                         : "Porelo's record of container "
                                 + task.task()
@@ -1535,6 +1558,43 @@ final class ReadingPlaces {
                                     + expected
                                     + ", where its work waits";
         };
+    }
+
+    /**
+     * Whether a rework ended done without a push of its own while its issue waits for a reader of
+     * one: the gate still answers with the approval of a commit the task landed before.
+     */
+    private static boolean nothingNew(
+            final Snapshot snapshot,
+            final Board board,
+            final Work work,
+            final String issue,
+            final IssuePlace kept,
+            final Offer bound,
+            final PlaceRead read) {
+        final ReviewOpen gate =
+                read instanceof PlaceRead.Forwarded forwarded
+                        ? forwarded.atGate()
+                        : read instanceof PlaceRead.Opened opened ? opened.answer() : null;
+        final Ended ended = bound.ended();
+        if (gate == null
+                || kept.foreign()
+                || kept.place().gatePush() == null
+                || gate.decision() != ReviewOpen.Decision.APPROVED
+                || gate.mergedCommit() == null
+                || !gate.complete()
+                || ended == null
+                || !ended.landed().isEmpty()) {
+            return false;
+        }
+        final WorkRule next =
+                board.issue(issue)
+                        .map(i -> WorkRules.check(board.workflow(), work).rules().get(i.state()))
+                        .orElse(null);
+        return next != null
+                && next.role().reads()
+                && !next.role().readsAnothersWork()
+                && IssueBuilds.landed(snapshot, kept.task()).contains(gate.mergedCommit());
     }
 
     /**
@@ -1672,7 +1732,7 @@ final class ReadingPlaces {
                     if (ended == null) {
                         throw RunSaves.conflict(task, Event.LANDED, "The task has not ended.");
                     }
-                    if (!ended.landed().isEmpty() || readerFollows(run, known)) {
+                    if (!ended.landed().isEmpty()) {
                         throw RunSaves.conflict(
                                 task, Event.LANDED, "The task's work has already landed.");
                     }
@@ -1687,10 +1747,6 @@ final class ReadingPlaces {
                                     instanceof WorkEnds.Done)) {
                         throw RunSaves.conflict(task, Event.LANDED, "The task did not end done.");
                     }
-                    if (run.stopped() || run.halted()) {
-                        throw RunSaves.conflict(
-                                task, Event.LANDED, "The run no longer offers work.");
-                    }
                     final Draft draft = new Draft(run);
                     final Board board = NoStoryRuns.with(store.board(), run);
                     // A reader is offered only for an issue the run took; one it holds no take of
@@ -1699,6 +1755,8 @@ final class ReadingPlaces {
                             known.binding().issues().stream()
                                     .filter(id -> !Takes.held(board, run.offers(), id))
                                     .toList();
+                    // A run that is over keeps the landing and offers nothing more.
+                    final boolean over = run.stopped() || run.halted();
                     final NextStep.Result next =
                             landedNext(
                                     board,
@@ -1707,10 +1765,15 @@ final class ReadingPlaces {
                                             known.binding().issues().stream()
                                                     .filter(
                                                             id ->
-                                                                    ReportIntake.placeChanged(
-                                                                                    draft.progress
-                                                                                            .get(
-                                                                                                    id))
+                                                                    over
+                                                                            || reworkFollows(
+                                                                                    run, known, id)
+                                                                            || ReportIntake
+                                                                                    .placeChanged(
+                                                                                            draft
+                                                                                                    .progress
+                                                                                                    .get(
+                                                                                                            id))
                                                                             || anothers.contains(
                                                                                     id))
                                                     .collect(java.util.stream.Collectors.toSet())),
@@ -1784,19 +1847,18 @@ final class ReadingPlaces {
     }
 
     /**
-     * A reader of the build's issues offered after it, as an older record holds one offered at the
-     * end, or at its child's end for a parent, before an end could come without its landing.
+     * Whether a rework of an issue was offered after its build and is not over: a person wrote a
+     * point and approved the push all the same. Its own landing brings the one reader, since a
+     * reader beside it would read work that changes, and move the issue under it.
      */
-    private static boolean readerFollows(final Run run, final Offer build) {
-        final List<Offer> after =
-                run.offers().subList(run.offers().indexOf(build) + 1, run.offers().size());
-        return after.stream()
+    private static boolean reworkFollows(final Run run, final Offer build, final String issue) {
+        return run.offers().subList(run.offers().indexOf(build) + 1, run.offers().size()).stream()
                 .anyMatch(
                         o ->
-                                ReportIntake.landedReader(o)
-                                        && !o.status().equals("VOID")
-                                        && o.binding().issues().stream()
-                                                .anyMatch(build.binding().issues()::contains));
+                                o.binding().role().pushesWork()
+                                        && (o.status().equals("OFFERED")
+                                                || o.status().equals("STARTED"))
+                                        && o.binding().issues().contains(issue));
     }
 
     private NextStep.Result landedNext(

@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StandingTaskRule;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
@@ -76,7 +77,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                     new OfferStarts(
                             offer -> {
                                 calls.add(offer);
-                                return answer;
+                                return StandingTaskRule.answer(offer, answer);
                             },
                             (project, key) -> found,
                             refused -> {

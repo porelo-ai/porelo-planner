@@ -615,7 +615,11 @@ final class StartTakes {
                     if (stale == null) {
                         draft.set(voided);
                     } else {
-                        draft.set(notStarted(voided, stale.why()));
+                        draft.set(
+                                notStarted(
+                                        voided,
+                                        StartRefusal.clipped(
+                                                OfferStarts.NOT_STARTED, Map.of(), stale.why())));
                         stale.again().stream()
                                 .filter(id -> !draft.heldBack.contains(id))
                                 .forEach(draft.heldBack::add);
@@ -630,7 +634,7 @@ final class StartTakes {
     }
 
     /** The offer with the planner's own words why it was not started. */
-    private static Offer notStarted(final Offer o, final String why) {
+    static Offer notStarted(final Offer o, final StartRefusal why) {
         return new Offer(
                 o.id(),
                 o.arguments(),
@@ -648,7 +652,7 @@ final class StartTakes {
                 o.reviewAnyway(),
                 o.reworkComment(),
                 o.rework(),
-                StartRefusal.clipped(OfferStarts.NOT_STARTED, Map.of(), why),
+                why,
                 o.claim(),
                 o.judged());
     }

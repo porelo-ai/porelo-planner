@@ -14,10 +14,13 @@ public record Offered(String offer, WorkOrder.Task task) {
      * which names it, or at its task's own pull request, whose kept place names it.
      *
      * @param places the run's kept places, by issue
+     * @param builds the last build of each issue, by issue, which names the task where no place is
+     *     kept
      * @return that task's name, or null for a new task and for one at another task's work
-     * @throws IllegalStateException for a rework whose kept place is not known
+     * @throws IllegalStateException for a rework neither a kept place nor a build names the task of
      */
-    public @Nullable String rerun(final Map<String, IssuePlace> places) {
+    public @Nullable String rerun(
+            final Map<String, IssuePlace> places, final Map<String, IssueBuild> builds) {
         final RunPlace place = task.place();
         if (!task.again() || place == null || task.atAnothersWork()) {
             return null;
@@ -29,10 +32,17 @@ public record Offered(String offer, WorkOrder.Task task) {
         if (place.ownPullRequest() == null) {
             return null;
         }
-        final IssuePlace kept = places.get(task.issues().getFirst());
+        final String issue = task.issues().getFirst();
+        final IssuePlace kept = places.get(issue);
+        final IssueBuild build = builds.get(issue);
+        if (kept == null && build != null) {
+            return build.task();
+        }
         if (kept == null) {
             throw new IllegalStateException(
-                    "The rework offer " + offer + " has no kept place to name its task");
+                    "The rework offer "
+                            + offer
+                            + " has no kept place and no build to name its task");
         }
         return kept.task();
     }

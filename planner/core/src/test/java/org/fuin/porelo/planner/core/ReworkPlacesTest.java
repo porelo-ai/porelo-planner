@@ -1,0 +1,1671 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.PlanSchedule;
+import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.OfferStarts;
+import org.fuin.porelo.planner.core.porelo.OfferTakes;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StandingTaskRule;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.StockEnds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.core.work.Ended;
+import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.IssueBuild;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Report;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * A rework goes on in the pull request that holds its issue's work while that is open, and starts
+ * from main once it is merged.
+ */
+class ReworkPlacesTest extends WorkRunSupport {
+
+    private static final String ADDRESS = "https://forge.example/alpha/pulls/7";
+
+    private static final String BLOCKING = "Findings:\n1. blocking | - | - | Preserve data";
+
+    private static final Duration PAUSE = Duration.ofMinutes(3);
+
+    /** How an issue comes to its rework. */
+    enum Way {
+        /** A running plan sends it back by itself. */
+        PLAN,
+        /** The person chooses the rework after a reading. */
+        CHOICE,
+        /** The person moves it back from Review and starts it. */
+        REVIEW
+    }
+
+    /** What stands at Porelo. */
+    private static final class Porelo implements PlaceReviews {
+        final Map<String, Supplier<ReviewOpen>> own = new LinkedHashMap<>();
+        Supplier<ReviewOpen> byAddress = refusal("NoSuchPullRequest", null);
+        final Set<String> live = new HashSet<>(Set.of("task"));
+        final List<String> asked = new ArrayList<>();
+        boolean unlisted;
+
+        Set<String> names(final String project) {
+            if (unlisted) {
+                throw new TaskRecords.Unanswered("no daemon");
+            }
+            return live;
+        }
+
+        @Override
+        public ReviewOpen open(
+                final String project, final RunPlace place, final @Nullable String task) {
+            final String address = place.pullRequest();
+            asked.add(address == null ? "own " + task : address);
+            return address == null
+                    ? own.getOrDefault(String.valueOf(task), refusal("NoPullRequest", null)).get()
+                    : byAddress.get();
+        }
+    }
+
+    private static Supplier<ReviewOpen> refusal(final String name, final @Nullable String reason) {
+        return () -> {
+            throw new PlaceReviews.Refused(name, reason);
+        };
+    }
+
+    private static Supplier<ReviewOpen> says(final ReviewOpen.Decision decision) {
+        return says(decision, COMMIT, null);
+    }
+
+    private static Supplier<ReviewOpen> says(
+            final ReviewOpen.Decision decision, final String head, final @Nullable String address) {
+        return () ->
+                new ReviewOpen(
+                        head,
+                        decision,
+                        null,
+                        null,
+                        Instant.parse("2026-01-01T00:00:00Z"),
+                        List.of(),
+                        0,
+                        0,
+                        true,
+                        null,
+                        head + decision,
+                        address);
+    }
+
+    /** One planner over a fixture's board and record, with the Porelo it asks. */
+    private static final class Planner {
+        final Fixture f;
+        final PlannedRecord record;
+        final FakePlanCodec codec = new FakePlanCodec();
+        final Porelo porelo = new Porelo();
+        final List<PoreloStarts.Offer> calls = new ArrayList<>();
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        final Clock clock =
+                new Clock() {
+                    @Override
+                    public ZoneId getZone() {
+                        return ZoneOffset.UTC;
+                    }
+
+                    @Override
+                    public Clock withZone(final ZoneId zone) {
+                        return this;
+                    }
+
+                    @Override
+                    public Instant instant() {
+                        return now;
+                    }
+                };
+        PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box");
+        TaskLookup.Found known = new TaskLookup.Found.NotFound();
+        WorkRun run;
+        OfferStarts starts;
+        ReworkPlaces places;
+
+        Planner(final Fixture f) {
+            this.f = f;
+            record = new PlannedRecord(f.record, codec, clock);
+            ready();
+            modes("UNATTENDED", "AGENT");
+            run = opened();
+            starts = starter();
+        }
+
+        /** The planner stopped and started again: only the record stands. */
+        void restarts() {
+            run = opened();
+            run.opened();
+            run.repair();
+            starts = starter();
+        }
+
+        private WorkRun opened() {
+            return new WorkRun(
+                    f.store,
+                    f.store.rules,
+                    record,
+                    clock,
+                    f.told::add,
+                    f.queue,
+                    new PlanSetup(
+                            codec,
+                            new PlanSchedule(f.store::board, Map::of),
+                            work -> Maker.PERSON,
+                            () -> PlanRules.DEFAULT,
+                            () -> "plan-1",
+                            f.told::add,
+                            Installation.Fact::ready,
+                            "host-1"));
+        }
+
+        private OfferStarts starter() {
+            final WorkRun work = run;
+            places = new ReworkPlaces("project", () -> work, porelo, porelo::names, clock, PAUSE);
+            return new OfferStarts(
+                    offer -> {
+                        calls.add(offer);
+                        return StandingTaskRule.answer(offer, answer);
+                    },
+                    (project, key) -> known,
+                    refused -> work.report(refused.offer(), refused),
+                    "box",
+                    new StockEnds(
+                            new KeyStocks() {
+                                @Override
+                                public StockLeft left(final String project, final String purpose) {
+                                    return new StockLeft.Count(1);
+                                }
+
+                                @Override
+                                public EndStock end(final String project, final String purpose) {
+                                    return new EndStock.Done();
+                                }
+                            }),
+                    StartsHolds.Held.None::new,
+                    new OfferStarts.KeyAsk(PAUSE, clock, (project, offer) -> {}),
+                    null,
+                    takes(work),
+                    places);
+        }
+
+        /** Gives every rule the modes, and a second agent to choose. */
+        private void modes(final String... modes) {
+            for (final Map.Entry<String, WorkRule> each :
+                    List.copyOf(f.store.work.rules().entrySet())) {
+                final WorkRule rule = each.getValue();
+                final Map<String, String> models = new LinkedHashMap<>(rule.models());
+                models.put("claude", "opus");
+                f.store.work =
+                        NextStepTest.withRule(
+                                f.store.work,
+                                each.getKey(),
+                                new WorkRule(
+                                        rule.from(),
+                                        rule.done(),
+                                        rule.then(),
+                                        rule.blocked(),
+                                        rule.per(),
+                                        List.of(modes),
+                                        rule.order(),
+                                        models,
+                                        rule.risks(),
+                                        rule.result(),
+                                        rule.role()));
+            }
+        }
+
+        /** Estimates each issue, as the release of a plan asks. */
+        private void ready() {
+            final Board source = f.store.current;
+            final Workflow flow = source.workflow();
+            f.store.current =
+                    new Board(
+                            source.revision(),
+                            new Workflow(
+                                            flow.states(),
+                                            flow.phases(),
+                                            flow.closed(),
+                                            List.of("Building", "Reading", "Review"))
+                                    .marked(flow.working(), flow.review()),
+                            source.stories(),
+                            source.issues().stream().map(Planner::estimated).toList(),
+                            source.repositories());
+        }
+
+        private static Issue estimated(final Issue issue) {
+            return new Issue(
+                    issue.id(),
+                    issue.repository(),
+                    issue.title(),
+                    issue.state(),
+                    issue.size(),
+                    issue.blockedBy(),
+                    issue.parent(),
+                    issue.link(),
+                    issue.text(),
+                    issue.worker(),
+                    issue.risk(),
+                    2.0,
+                    issue.minutes(),
+                    issue.priority(),
+                    issue.warnings(),
+                    issue.waitsOn(),
+                    issue.version(),
+                    issue.labels(),
+                    issue.stateSince(),
+                    issue.created());
+        }
+
+        Run work() {
+            return Objects.requireNonNull(run.work("ST1"));
+        }
+
+        Snapshot snapshot() {
+            return f.record.value;
+        }
+
+        /** One pass over every offer that waits, as if the person pressed for each. */
+        void pass() {
+            starts.pass(
+                    "project",
+                    OfferStarts.waiting(run.snapshot(), f.store.board(), f.store.work, Set.of())
+                            .candidates()
+                            .stream()
+                            .map(
+                                    each ->
+                                            new OfferStarts.Candidate(
+                                                    each.offered(), each.rerun(), each.run(), true))
+                            .toList());
+        }
+
+        /** A pass once Porelo may be asked again. */
+        void later() {
+            now = now.plus(PAUSE);
+            pass();
+        }
+
+        void started(final String task, final Offer offer) {
+            run.report(task, new Report(offer.id(), Event.STARTED, "box", "workstation", null));
+        }
+
+        void ended(final String task, final Offer offer, final String branch, final String said) {
+            run.report(
+                    task,
+                    new Report(
+                            offer.id(),
+                            Event.ENDED,
+                            "box",
+                            "workstation",
+                            new Ended(
+                                    "2026-01-01T00:00:00Z",
+                                    true,
+                                    "",
+                                    said,
+                                    0,
+                                    List.of(landing(branch)))));
+        }
+
+        /** The one offer that waits. */
+        Offer offered() {
+            final List<Offer> offers = offers();
+            assertThat(offers).as("one offer waits").hasSize(1);
+            return offers.getFirst();
+        }
+
+        List<Offer> offers() {
+            return work().offers().stream().filter(o -> o.status().equals("OFFERED")).toList();
+        }
+
+        void order(final String... issues) {
+            orderIn("UNATTENDED", issues);
+        }
+
+        void orderIn(final String mode, final String... issues) {
+            run.order(
+                    "ST1",
+                    "Building",
+                    new WorkOrder.Decision(
+                            mode,
+                            Basis.of(f.store.board()),
+                            null,
+                            "",
+                            2,
+                            null,
+                            issues.length == 0 ? null : List.of(issues),
+                            null));
+        }
+
+        NextStep.Progress issue(final String id) {
+            return Objects.requireNonNull(work().issues().get(id));
+        }
+
+        /** The address of the pull request kept with the issue's last build. */
+        void address(final String issue) {
+            final Map<String, IssueBuild> builds = new LinkedHashMap<>(snapshot().builds());
+            builds.put(issue, Objects.requireNonNull(builds.get(issue)).at(ADDRESS));
+            f.record.value = snapshot().withBuilds(builds);
+        }
+    }
+
+    private static OfferTakes takes(final WorkRun run) {
+        return new OfferTakes() {
+            @Override
+            public Take take(final String project, final String offer) {
+                return run.take(offer);
+            }
+
+            @Override
+            public boolean sent(final String project, final String offer) {
+                return run.startSent(offer);
+            }
+
+            @Override
+            public void unsent(final String project, final String offer) {
+                run.startUnsent(offer);
+            }
+
+            @Override
+            public void owe(final String project, final String offer) {
+                run.oweTake(offer);
+            }
+        };
+    }
+
+    /** AA1 built by task on the branch given and sent to its rework, whose offer waits. */
+    private static Planner reworking(final Way way, final String branch) {
+        final Planner p = new Planner(new Fixture());
+        if (way == Way.PLAN) {
+            final PlanReleases.Draft draft =
+                    p.run.releases()
+                            .create(new Scope(List.of(new Scope.Entry("AA1", "ST1"))), "project");
+            p.run.releases()
+                    .release(
+                            Objects.requireNonNull(p.run.plans(draft.plan().id())),
+                            draft.plan().revision(),
+                            "project");
+        } else {
+            p.order();
+        }
+        final Offer build = p.offered();
+        p.started("task", build);
+        p.ended("task", build, branch, "Built");
+        final Offer reader = p.offered();
+        p.started("reader", reader);
+        p.ended("reader", reader, branch, way == Way.REVIEW ? "Findings:\n" : BLOCKING);
+        if (way == Way.CHOICE) {
+            chooses(p, "AA1");
+        } else if (way == Way.REVIEW) {
+            p.f.store.current = moved(p.f.store.current, "AA1", "Backlog");
+            p.order();
+        }
+        return p;
+    }
+
+    private static void chooses(final Planner p, final String issue) {
+        p.run.choose(
+                "ST1", issue, 1, ReadingCycle.Choice.REWORK, "", Basis.of(p.f.store.board()), null);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "PLAN, porelo/task",
+        "PLAN, feature/cart",
+        "CHOICE, porelo/task",
+        "CHOICE, feature/cart",
+        "REVIEW, porelo/task",
+        "REVIEW, feature/cart"
+    })
+    void whileItsPullRequestIsOpenTheSameTaskGoesOnThere(final Way way, final String branch) {
+        // Harm: the rework opens a second pull request beside the open one and is built on a main
+        // that lacks the work it corrects.
+        final Planner p = reworking(way, branch);
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+        final String rework = p.offered().id();
+
+        p.pass();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the task that built it").isEqualTo("task");
+        assertThat(p.calls.getFirst().order().place())
+                .as("at its own pull request")
+                .isEqualTo(RunPlace.own());
+        assertThat(p.calls.getFirst().certifiedAhead())
+                .as("no key, since Porelo refuses one for a task that stands")
+                .isNull();
+        p.started("task", offerOf(p.work(), rework));
+        assertThat(offerOf(p.work(), rework).status())
+                .as("the started task binds to the rework")
+                .isEqualTo("STARTED");
+        assertThat(Objects.requireNonNull(p.snapshot().builds().get("AA1")).pullRequest())
+                .as("the address kept with the build")
+                .isEqualTo(ADDRESS);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void onceItsPullRequestIsMergedANewTaskStartsFromMain(final Way way) {
+        // Harm: the rework is pushed to a merged branch, where nobody takes it.
+        final Planner p = reworking(way, "feature/cart");
+        p.address("AA1");
+        p.porelo.byAddress = says(ReviewOpen.Decision.MERGED);
+        final String rework = p.offered().id();
+
+        p.pass();
+
+        assertThat(p.porelo.asked)
+                .as("asked by the task, then by the address")
+                .containsExactly("own task", ADDRESS);
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getFirst().order().place()).as("from main").isNull();
+        final Offer started = offerOf(p.work(), rework);
+        p.started("task-2", started);
+        p.ended("task-2", started, "feature/cart-2", "Reworked");
+        assertThat(Objects.requireNonNull(p.snapshot().builds().get("AA1")).task())
+                .as("the new task holds the issue's work")
+                .isEqualTo("task-2");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void whereItsPullRequestIsClosedNothingStartsAndThePersonIsAsked(final Way way) {
+        // Harm: work the person closed is built on again, or silently dropped for a new start.
+        final Planner p = reworking(way, "feature/cart");
+        p.address("AA1");
+        p.porelo.byAddress = says(ReviewOpen.Decision.CLOSED);
+
+        p.pass();
+        p.later();
+
+        assertThat(p.calls).as("no start").isEmpty();
+        asksAboutItsPullRequest(p, "CLOSED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"NoSuchPullRequest", "HeadNotInGate", "UnknownForge"})
+    void whereNobodyCanTellWhatBecameOfItNothingStartsAndThePersonIsAsked(final String refusal) {
+        // Harm: a pull request that may be open is taken as merged, so a second one opens.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.address("AA1");
+        p.porelo.byAddress = refusal(refusal, null);
+
+        p.pass();
+
+        assertThat(p.calls).as("no start").isEmpty();
+        asksAboutItsPullRequest(p, "UNKNOWN");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Way.class)
+    void withNoPullRequestKnownTheStandingTaskGoesOnByItself(final Way way) {
+        // Harm: where an approval only pushes the branch, every rework stops and asks the person,
+        // whose start then begins from a main that lacks the work.
+        final Planner p = reworking(way, "porelo/task");
+        final String rework = p.offered().id();
+
+        p.pass();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the task that built it").isEqualTo("task");
+        assertThat(p.calls.getFirst().order().place())
+                .as("no place, since Porelo refuses a pull request that is not there")
+                .isNull();
+        assertThat(p.calls.getFirst().certifiedAhead()).as("it keeps its key").isNull();
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+        p.started("task", offerOf(p.work(), rework));
+        assertThat(offerOf(p.work(), rework).status())
+                .as("the started task binds to the rework")
+                .isEqualTo("STARTED");
+        p.ended("task", offerOf(p.work(), rework), "porelo/task", "Reworked");
+        assertThat(p.offered().binding().reading()).as("it is read again").isTrue();
+    }
+
+    private static TaskRecord recorded(final String key, final @Nullable Instant ended) {
+        return new TaskRecord(
+                "box",
+                "task",
+                "project",
+                null,
+                List.of(),
+                Instant.parse("2025-12-31T23:00:00Z"),
+                ended,
+                ended == null ? null : TaskRecord.End.DONE,
+                List.of(),
+                key);
+    }
+
+    private static @Nullable String worksFor(final Planner p, final TaskRecord record) {
+        return TaskRuns.last(p.snapshot(), List.of(record)).getFirst().callerKey();
+    }
+
+    @Test
+    void aTaskThatRunsAgainWorksForItsReworkThoughPoreloKeepsItsFirstKey() {
+        // Harm: the planner never sees the rework start or end, so the issue waits for ever; or it
+        // takes the end of the build for that of the rework.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        final String build = p.work().offers().getFirst().id();
+        final String rework = p.offered().id();
+        final Instant built = Instant.parse("2026-01-01T00:00:00Z");
+        final TaskRecord standing = recorded(build, built);
+        final TaskRecord running = recorded(build, null);
+        final TaskRecord again = recorded(build, built.plusSeconds(60));
+
+        assertThat(worksFor(p, again)).as("before its start was sent").isEqualTo(build);
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        assertThat(worksFor(p, standing)).as("the end the build had").isEqualTo(build);
+        assertThat(worksFor(p, running)).as("a run that goes on").isEqualTo(rework);
+        assertThat(worksFor(p, again)).as("a run that ended since").isEqualTo(rework);
+        assertThat(TaskRuns.all(p.snapshot(), List.of(again)))
+                .extracting(TaskRecord::callerKey)
+                .as("the build keeps its record beside")
+                .containsExactly(build, rework);
+
+        p.started("task", offerOf(p.work(), rework));
+        assertThat(worksFor(p, running)).as("once it is bound").isEqualTo(rework);
+        p.ended("task", offerOf(p.work(), rework), "porelo/task", "Reworked");
+        assertThat(worksFor(p, again)).as("once it ended").isEqualTo(rework);
+    }
+
+    @Test
+    void aRunTheRestartOfTheMachineEndedIsNotTakenForTheReworkAfterIt() {
+        // Harm: the rework is shown as failed before it ever ran.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        final String build = p.work().offers().getFirst().id();
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        final TaskRecord gone =
+                recorded(build, null).withRestart(TaskRecord.AfterRestart.NOT_BACK, "gone");
+
+        assertThat(worksFor(p, gone)).as("the run before").isEqualTo(build);
+    }
+
+    @Test
+    void aReworkGivenUpWhileItStartsIsStillFoundByItsRun() {
+        // Harm: the person stops the work, and the rework Porelo began meanwhile runs on.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        final String build = p.work().offers().getFirst().id();
+        final Offer rework = p.offered();
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        p.run.stop("ST1");
+
+        assertThat(worksFor(p, recorded(build, null))).as("the one to stop").isEqualTo(rework.id());
+    }
+
+    /**
+     * The rework of a stopped reading with what the person picked, at an open pull request or none.
+     */
+    private static Planner picked(final NextStep.Settings settings, final boolean open) {
+        final Planner p = new Planner(new Fixture());
+        stoppedReading(p, settings, open);
+        return p;
+    }
+
+    private static void stoppedReading(
+            final Planner p, final NextStep.Settings settings, final boolean open) {
+        p.order();
+        final Offer build = p.offered();
+        p.started("task", build);
+        p.ended("task", build, "porelo/task", "Built");
+        final Offer reader = p.offered();
+        p.started("reader", reader);
+        p.ended("reader", reader, "porelo/task", BLOCKING);
+        if (open) {
+            p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+        }
+        p.run.choose(
+                "ST1",
+                "AA1",
+                1,
+                ReadingCycle.Choice.REWORK,
+                "",
+                Basis.of(p.f.store.board()),
+                settings);
+        p.pass();
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "AGENT, codex, model, true, to run attended",
+        "AGENT, codex, model, false, to run attended",
+        "UNATTENDED, claude, opus, true, the agent claude with the model opus",
+        "UNATTENDED, claude, opus, false, the agent claude with the model opus"
+    })
+    void aChoiceItsTaskCannotChangeToAsksThePersonAndIsCarriedOutByTheirStart(
+            final String mode,
+            final String agent,
+            final String model,
+            final boolean open,
+            final String words) {
+        // Harm: the person picks another agent or to attend the rework, and the old task goes on
+        // with its own without a word; or their work is left behind without one.
+        final Planner p = picked(new NextStep.Settings(mode, agent, model), open);
+        p.later();
+
+        assertThat(p.calls).as("nothing starts by itself").isEmpty();
+        asksAboutItsPullRequest(p, "OTHER_CHOICE");
+        assertThat(Objects.requireNonNull(p.work().offers().getLast().startRefusal()).detail())
+                .contains(words, "task task", "without the work already built");
+        assertThat(Objects.requireNonNull(p.snapshot().builds().get("AA1")).task())
+                .as("the work built stays known")
+                .isEqualTo("task");
+
+        startsAgain(p, mode);
+        p.later();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getFirst().order().mode()).as("as chosen").isEqualTo(mode);
+        assertThat(p.calls.getFirst().order().place()).as("from main").isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void whatTheDialogShowsFirstGoesOnInItsTaskWithoutAQuestion(final boolean open) {
+        // Harm: every rework a person sends asks them again, though they chose nothing.
+        final Planner p = picked(new NextStep.Settings("UNATTENDED", "codex", "model"), open);
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the task that built it").isEqualTo("task");
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+    }
+
+    /** Offers another first agent at the highest risk, as the rules may. */
+    private static void harmTakesClaudeFirst(final Planner p) {
+        for (final Map.Entry<String, WorkRule> each :
+                List.copyOf(p.f.store.work.rules().entrySet())) {
+            final WorkRule rule = each.getValue();
+            final Map<String, String> models = new LinkedHashMap<>();
+            models.put("claude", "opus");
+            models.put("codex", "model");
+            p.f.store.work =
+                    NextStepTest.withRule(
+                            p.f.store.work,
+                            each.getKey(),
+                            new WorkRule(
+                                    rule.from(),
+                                    rule.done(),
+                                    rule.then(),
+                                    rule.blocked(),
+                                    rule.per(),
+                                    rule.modes(),
+                                    rule.order(),
+                                    rule.models(),
+                                    Map.of(
+                                            org.fuin.porelo.planner.store.Risk.HARM,
+                                            new WorkRule.ForRisk(models, null)),
+                                    rule.result(),
+                                    rule.role()));
+        }
+    }
+
+    private static Issue ofHarm(final Issue issue) {
+        return new Issue(
+                issue.id(),
+                issue.repository(),
+                issue.title(),
+                issue.state(),
+                issue.size(),
+                issue.blockedBy(),
+                issue.parent(),
+                issue.link(),
+                issue.text(),
+                issue.worker(),
+                org.fuin.porelo.planner.store.Risk.HARM,
+                issue.estimate(),
+                issue.minutes(),
+                issue.priority(),
+                issue.warnings(),
+                issue.waitsOn(),
+                issue.version(),
+                issue.labels(),
+                issue.stateSince(),
+                issue.created());
+    }
+
+    private static void harmful(final Planner p, final String id) {
+        final Board source = p.f.store.current;
+        p.f.store.current =
+                new Board(
+                        source.revision(),
+                        source.workflow(),
+                        source.stories(),
+                        source.issues().stream()
+                                .map(issue -> issue.id().equals(id) ? ofHarm(issue) : issue)
+                                .toList(),
+                        source.repositories());
+    }
+
+    @Test
+    void theFirstAgentOfTheStoppedReadingsDialogIsNoChoiceOfThePerson() {
+        // Harm: the dialog shows the rule's first agent whatever the risk, so each rework of an
+        // issue of high risk asks the person about a choice they never made.
+        final Planner p = new Planner(new Fixture());
+        harmTakesClaudeFirst(p);
+        harmful(p, "AA1");
+        stoppedReading(p, new NextStep.Settings("UNATTENDED", "codex", "model"), true);
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the task that built it").isEqualTo("task");
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+    }
+
+    @Test
+    void oneStartOfIssuesOfTwoRisksAsksNothingOfTheLessRiskyOne() {
+        // Harm: the dialog proposes one agent for both, the higher risk's, and the issue of the
+        // lower one asks the person why they picked it.
+        final Fixture f = new Fixture();
+        f.store.current = withSiblingIssue(f.store.current);
+        final Planner p = new Planner(f);
+        harmTakesClaudeFirst(p);
+        harmful(p, "AA2");
+        p.porelo.live.add("task-AA1");
+        p.porelo.live.add("task-AA2");
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>();
+        for (final String issue : List.of("AA1", "AA2")) {
+            builds.put(
+                    issue,
+                    new IssueBuild(
+                            java.util.UUID.randomUUID().toString(),
+                            "task-" + issue,
+                            "alpha",
+                            List.of(landing("feature/" + issue)),
+                            null,
+                            false));
+        }
+        f.record.value = f.record.value.withBuilds(builds);
+
+        p.order();
+        assertThat(p.offers())
+                .as("both carry the proposed agent")
+                .extracting(offer -> offer.arguments().agent())
+                .containsExactly("claude", "claude");
+        p.later();
+
+        assertThat(p.calls)
+                .as("each goes on in its task")
+                .extracting(PoreloStarts.Offer::rerun)
+                .contains("task-AA1");
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+    }
+
+    @Test
+    void aStartAnewBeginsFromMainThoughTheOldTaskIsRemovedMeanwhile() {
+        // Harm: the person was told their start begins from main, removes the old task, and the
+        // start waits for that task's pull request for ever.
+        final Planner p = picked(new NextStep.Settings("UNATTENDED", "claude", "opus"), true);
+        p.later();
+        asksAboutItsPullRequest(p, "OTHER_CHOICE");
+        p.porelo.live.clear();
+
+        startsAgain(p, "UNATTENDED");
+        p.later();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getFirst().order().place()).as("from main").isNull();
+    }
+
+    private static Report lands(final Offer offer, final String commit) {
+        return new Report(
+                offer.id(),
+                Event.LANDED,
+                "box",
+                "workstation",
+                null,
+                List.of(
+                        new NextStep.Landing(
+                                "feature/cart",
+                                "refs/landed/task/feature/cart",
+                                "origin/landed/task/feature/cart",
+                                commit)));
+    }
+
+    /** A build whose push waits with an open point, and the rework offered for it. */
+    private static Planner pointAtTheWaitingPush() {
+        final Planner p = new Planner(new Fixture());
+        p.order();
+        final Offer build = p.offered();
+        p.started("task", build);
+        unpushedEnd(p, build, "Built");
+        assertThat(
+                        p.run.placeRead(
+                                "ST1",
+                                "AA1",
+                                new PlaceRead.Opened(
+                                        RunPlace.gate(null, "task"),
+                                        "task",
+                                        answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
+                .as("the point sends it back")
+                .isEqualTo(WorkRun.PlaceOutcome.REWORK);
+        return p;
+    }
+
+    /** An end whose push, if any, still waits at the gate. */
+    private static void unpushedEnd(final Planner p, final Offer offer, final String said) {
+        p.run.report(
+                "task", new Report(offer.id(), Event.ENDED, "box", "workstation", unlanded(said)));
+    }
+
+    private static List<Offer> readers(final Planner p) {
+        return p.work().offers().stream().filter(o -> o.binding().reading()).toList();
+    }
+
+    private static final String FIRST = "a".repeat(40);
+
+    private static final String SECOND = "b".repeat(40);
+
+    @Test
+    void aPushApprovedThoughItsPointIsReworkedIsReadOnceTheReworkLanded() {
+        // Harm: a reader runs beside the rework and moves the issue to Review, the rework's commit
+        // read by nobody; or the next rework of the task takes it for its own.
+        final Planner p = pointAtTheWaitingPush();
+        final Offer build = p.work().offers().getFirst();
+        final Offer rework = p.offered();
+
+        p.run.report("task", lands(build, FIRST));
+        assertThat(readers(p)).as("the rework changes that work").isEmpty();
+
+        p.started("task", rework);
+        unpushedEnd(p, rework, "Reworked");
+        p.run.report("task", lands(rework, SECOND));
+
+        assertThat(WorkRun.landed(p.snapshot(), rework))
+                .as("no later run takes one for its own")
+                .contains(FIRST, SECOND);
+        assertThat(p.offered().arguments().prompt())
+                .as("the one reader reads the newest work")
+                .contains(SECOND)
+                .doesNotContain(FIRST);
+    }
+
+    private static TaskRecord landedRecord(
+            final Planner p, final Offer last, final TaskRecord.@Nullable End end) {
+        return new TaskRecord(
+                        "box",
+                        "task",
+                        "project",
+                        null,
+                        List.of(),
+                        Instant.parse("2025-12-31T23:00:00Z"),
+                        end == null ? null : p.now,
+                        end,
+                        List.of(),
+                        last.id())
+                .withClosing(
+                        new TaskRecord.Closing(
+                                null, Objects.requireNonNull(lands(last, FIRST).landed())));
+    }
+
+    @Test
+    void aPushApprovedWhileItsTaskRunsAgainOrAfterThatFailedIsOfTheRunThatMadeIt() {
+        // Harm: the landing counts for the rework, whose own push nobody approved, or for nobody.
+        final Planner p = pointAtTheWaitingPush();
+        final Offer build = p.work().offers().getFirst();
+        final Offer rework = p.offered();
+        p.started("task", rework);
+
+        for (final TaskRecord.End end : java.util.Arrays.asList(null, TaskRecord.End.FAILED)) {
+            assertThat(TaskRuns.landedBefore(p.snapshot(), landedRecord(p, rework, end)))
+                    .as("the rework's end is " + end)
+                    .isEqualTo(new TaskRuns.Landed(build.id(), lands(build, FIRST).landed()));
+        }
+        assertThat(
+                        TaskRuns.landedBefore(
+                                p.snapshot(), landedRecord(p, rework, TaskRecord.End.DONE)))
+                .as("a rework that ended done may have landed itself")
+                .isNull();
+
+        p.run.report("task", lands(build, FIRST));
+        assertThat(TaskRuns.landedBefore(p.snapshot(), landedRecord(p, rework, null)))
+                .as("told once")
+                .isNull();
+    }
+
+    @Test
+    void aPushApprovedAfterTheRunWasStoppedIsKeptAndStartsNothing() {
+        // Harm: the landing is refused and asked for again without end, which slows every other
+        // task of the project.
+        final Planner p = new Planner(new Fixture());
+        p.order();
+        final Offer build = p.offered();
+        p.started("task", build);
+        unpushedEnd(p, build, "Built");
+        p.run.stop("ST1");
+
+        p.run.report("task", lands(build, FIRST));
+
+        assertThat(WorkRun.landed(p.snapshot(), build)).contains(FIRST);
+        assertThat(p.offers()).as("nothing is offered").isEmpty();
+    }
+
+    @Test
+    void aReworkThatPushedNothingAsksThePerson() {
+        // Harm: its agent sees nothing to change, and the issue waits for a landing that never
+        // comes while nobody is asked.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        final Offer rework = p.offered();
+        p.pass();
+        p.started("task", rework);
+        unpushedEnd(p, rework, "Nothing to change");
+        final PlaceRead approved =
+                new PlaceRead.Forwarded(
+                        RunPlace.gate(null, "task"),
+                        "task",
+                        new ReviewOpen(
+                                COMMIT,
+                                ReviewOpen.Decision.APPROVED,
+                                COMMIT,
+                                "porelo/task",
+                                p.now,
+                                List.of(),
+                                0,
+                                0,
+                                true,
+                                null,
+                                "v1"),
+                        null);
+
+        assertThat(p.run.placeRead("ST1", "AA1", approved))
+                .isEqualTo(WorkRun.PlaceOutcome.NEEDS_YOU);
+        assertThat(p.issue("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(p.f.told)
+                .as("says why")
+                .anyMatch(line -> line.contains("handed in no new work to read"));
+        assertThat(p.run.placeRead("ST1", "AA1", approved))
+                .as("asked once")
+                .isEqualTo(WorkRun.PlaceOutcome.UNCHANGED);
+    }
+
+    @Test
+    void aReworkWhoseOwnPushIsApprovedWaitsForItsLanding() {
+        // Harm: the person is asked about a rework whose work lands a moment later.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        final Offer rework = p.offered();
+        p.pass();
+        p.started("task", rework);
+        unpushedEnd(p, rework, "Reworked");
+
+        p.run.placeRead("ST1", "AA1", forwarded("task", null));
+
+        assertThat(p.issue("AA1").reason()).isNotEqualTo("NEXT_STEP_UNAVAILABLE");
+    }
+
+    @Test
+    void aPullRequestGoneUnderTheStartIsDecidedAnew() {
+        // Harm: a pull request closed or merged between the question and the Start ends the rework
+        // with a refusal, though its work goes on elsewhere.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, null));
+        p.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.Other("NoPullRequest", List.of(), "none is open"));
+        p.pass();
+        p.pass();
+        assertThat(p.calls).as("not asked without end").hasSize(1);
+        p.porelo.own.clear();
+        p.answer = new PoreloStarts.Outcome.Started("box");
+
+        p.later();
+
+        assertThat(p.calls).as("started anew").hasSize(2);
+        assertThat(p.calls.getLast().rerun()).as("the task that built it").isEqualTo("task");
+        assertThat(p.calls.getLast().order().place()).as("no place").isNull();
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+    }
+
+    @Test
+    void aStartThatGotNoAnswerGoesOutAgainAsItWasSent() {
+        // Harm: the second try names a pull request that is not there, so Porelo refuses it and the
+        // planner forgets that the first one may have made its task.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        p.answer = new PoreloStarts.Outcome.Started("box");
+
+        p.later();
+
+        assertThat(p.calls).as("two tries").hasSize(2);
+        assertThat(p.calls.getLast().rerun()).as("the same task").isEqualTo("task");
+        assertThat(p.calls.getLast().order().place()).as("no place again").isNull();
+    }
+
+    @Test
+    void aReworkWhoseAnswerWasLostIsNotStartedTwice() {
+        // Harm: Porelo knows no key of a rework to refuse the same start by, so it runs twice.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        p.known = new TaskLookup.Found.Task("box", TaskLookup.State.RUNNING);
+
+        p.later();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+    }
+
+    @Test
+    void aReworkWhoseAnswerWasLostWaitsWhileNobodyCanTellWhetherItRuns() {
+        // Harm: one read of Porelo fails, and the rework runs twice.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        p.known = new TaskLookup.Found.NotReadable();
+
+        p.later();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+    }
+
+    @Test
+    void withNoPullRequestKnownAndTheTaskGoneThePersonIsAsked() {
+        // Harm: the rework starts from a main that lacks the work, and the person is not told.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.porelo.live.clear();
+
+        p.pass();
+
+        assertThat(p.calls).as("no start").isEmpty();
+        assertThat(p.porelo.asked).as("no address to ask by").containsExactly("own task");
+        asksAboutItsPullRequest(p, "UNKNOWN");
+        assertThat(Objects.requireNonNull(p.work().offers().getLast().startRefusal()).detail())
+                .as("what a start of the person does")
+                .contains("begins from main, without the work already built");
+    }
+
+    @Test
+    void withNoPullRequestKnownAndNoListOfTasksItIsAskedForAgain() {
+        // Harm: a list that cannot be read is taken as a task that is gone, so the person is asked.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.porelo.unlisted = true;
+        p.pass();
+        assertThat(p.calls).as("no start").isEmpty();
+        waits(p, WorkRun.PLACE_UNREADABLE);
+
+        p.porelo.unlisted = false;
+        p.later();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the task that built it").isEqualTo("task");
+    }
+
+    /** The person starts the issue again from its raised row. */
+    private static void startsAgain(final Planner p, final String mode) {
+        p.run.order(
+                "ST1",
+                p.work().offers().getLast().binding().state(),
+                new WorkOrder.Decision(
+                        mode, Basis.of(p.f.store.board()), null, "", 1, null, List.of("AA1"), null),
+                new org.fuin.porelo.planner.core.work.Start(
+                        null,
+                        new org.fuin.porelo.planner.core.work.PassOver(
+                                "AA1", "NEXT_STEP_UNAVAILABLE", p.work().id())));
+    }
+
+    private static void asksAboutItsPullRequest(final Planner p, final String became) {
+        final NextStep.Progress progress = p.issue("AA1");
+        assertThat(progress.needsYou()).as("the person is asked").isTrue();
+        assertThat(progress.reason()).as("why").isEqualTo("NEXT_STEP_UNAVAILABLE");
+        final StartRefusal why = p.work().offers().getLast().startRefusal();
+        assertThat(Objects.requireNonNull(why).parameters())
+                .as("what became of it")
+                .isEqualTo(Map.of("pullRequest", became));
+    }
+
+    @Test
+    void thePersonsStartFromTheRaisedRowBeginsAnewFromMain() {
+        // Harm: an issue whose pull request was closed can never be worked again.
+        final Planner p = reworking(Way.REVIEW, "feature/cart");
+        p.address("AA1");
+        p.porelo.byAddress = says(ReviewOpen.Decision.CLOSED);
+        p.pass();
+
+        p.run.order(
+                "ST1",
+                "Building",
+                new WorkOrder.Decision(
+                        "AGENT",
+                        Basis.of(p.f.store.board()),
+                        null,
+                        "",
+                        1,
+                        null,
+                        List.of("AA1"),
+                        null),
+                new org.fuin.porelo.planner.core.work.Start(
+                        null,
+                        new org.fuin.porelo.planner.core.work.PassOver(
+                                "AA1", "NEXT_STEP_UNAVAILABLE", p.work().id())));
+        p.later();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getFirst().order().place()).as("from main").isNull();
+    }
+
+    @Test
+    void anothersCommitOnTheBranchHoldsTheReworkUntilThePullRequestIsMerged() {
+        // Harm: the rework overwrites somebody else's commit, or opens a second pull request.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.address("AA1");
+        p.porelo.own.put("task", refusal("HeadNotInGate", null));
+
+        p.pass();
+
+        waits(p, "PLACE_CHANGED");
+
+        p.porelo.own.clear();
+        p.porelo.byAddress = says(ReviewOpen.Decision.MERGED);
+        p.later();
+
+        assertThat(p.calls).as("started once merged").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.issue("AA1").needsYou()).as("nothing is asked any more").isFalse();
+    }
+
+    @Test
+    void aStartRefusedForAnothersCommitIsNotTriedAgainAtThatCommit() {
+        // Harm: the planner sends the same refused start for ever, or gives the rework up though
+        // the pull request may still be merged.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        p.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.Other("NotTheTasksPush", List.of(), "not yours"));
+
+        p.pass();
+        p.later();
+
+        assertThat(p.calls).as("sent once").hasSize(1);
+        assertThat(p.offered().startRefusal()).as("the offer still waits").isNull();
+        assertThat(p.issue("AA1").reason()).as("why").isEqualTo("PLACE_CHANGED");
+
+        p.answer = new PoreloStarts.Outcome.Started("box");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, "a".repeat(40), null));
+        p.run.giveBack();
+        p.later();
+
+        assertThat(p.calls).as("sent again at another head").hasSize(2);
+    }
+
+    @Test
+    void aTaskThatIsGoneStartsNothingWhileItsPullRequestIsOpenAndItsBuildStaysKept() {
+        // Harm: a second pull request opens beside the open one, or its build is forgotten.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        p.porelo.live.clear();
+        final IssueBuild before = p.snapshot().builds().get("AA1");
+
+        p.pass();
+
+        waits(p, "PLACE_CHANGED");
+        assertThat(p.snapshot().builds().get("AA1")).as("the kept build").isEqualTo(before);
+    }
+
+    static java.util.stream.Stream<Supplier<ReviewOpen>> unread() {
+        return java.util.stream.Stream.of(
+                () -> {
+                    throw new TaskRecords.Unanswered("no daemon");
+                },
+                refusal("PlaceUnreadable", "ForgeUnreachable"),
+                () -> incomplete("ForgeUnreachable", ReviewOpen.Decision.OPEN));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("unread")
+    void anAnswerThatCannotBeReadIsAskedForAgain(final Supplier<ReviewOpen> answer) {
+        // Harm: a forge down for a minute ends the rework, or starts it beside its pull request.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.porelo.own.put("task", answer);
+
+        p.pass();
+        waits(p, "PLACE_UNREADABLE");
+        p.pass();
+        assertThat(p.porelo.asked).as("not asked again within the pause").hasSize(1);
+        p.run.placesLeft();
+        assertThat(p.issue("AA1").needsYou()).as("the ask stands between the tries").isTrue();
+
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        p.later();
+
+        assertThat(p.calls).as("started once it is read").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the same task").isEqualTo("task");
+        assertThat(p.issue("AA1").needsYou()).as("nothing is asked any more").isFalse();
+    }
+
+    /** Nothing started, the offer waits and the person is asked for the reason. */
+    private static void waits(final Planner p, final String reason) {
+        assertThat(p.calls).as("no start").isEmpty();
+        assertThat(p.offered().startRefusal()).as("the offer waits").isNull();
+        assertThat(p.issue("AA1").needsYou()).as("the person is asked").isTrue();
+        assertThat(p.issue("AA1").reason()).as("why").isEqualTo(reason);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aPullRequestMergedBeforeTheStartIsSentAgainStartsFromMain(final boolean restarted) {
+        // Harm: a rework decided for an open pull request is still sent there once it is merged.
+        final Planner p = reworking(Way.CHOICE, "feature/cart");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+        p.answer = new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked());
+        p.pass();
+        assertThat(p.calls.getFirst().rerun()).as("first the same task").isEqualTo("task");
+
+        p.porelo.own.clear();
+        p.porelo.byAddress = says(ReviewOpen.Decision.MERGED);
+        p.answer = new PoreloStarts.Outcome.Started("box");
+        if (restarted) {
+            p.restarts();
+        }
+        p.pass();
+
+        assertThat(p.calls).as("sent again").hasSize(2);
+        assertThat(p.calls.getLast().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getLast().order().place()).as("from main").isNull();
+    }
+
+    @Test
+    void aRestartBeforeTheStartStillGoesOnInTheSameTask() {
+        // Harm: a planner restarted between the reading and its rework forgets the pull request.
+        final Planner p = reworking(Way.REVIEW, "feature/cart");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.APPROVED));
+
+        p.restarts();
+        p.pass();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the same task").isEqualTo("task");
+    }
+
+    /** AA1 and AA2 built by one task, each sent back to a rework of its own. */
+    private static Planner twoReworksOfOneTask() {
+        final Fixture f = new Fixture();
+        f.store.current = withSiblingIssue(f.store.current);
+        final Planner p = new Planner(f);
+        p.order();
+        final Offer build = p.offered();
+        assertThat(build.binding().issues()).as("one task builds both").hasSize(2);
+        p.started("task", build);
+        p.ended("task", build, "feature/cart", "Built");
+        for (final Offer reader : p.offers()) {
+            final String name = "reader-" + reader.binding().issues().getFirst();
+            p.started(name, reader);
+            p.ended(name, reader, "feature/cart", BLOCKING);
+        }
+        chooses(p, "AA1");
+        chooses(p, "AA2");
+        return p;
+    }
+
+    @Test
+    void twoReworksOfOneTaskRunOneAfterTheOther() {
+        // Harm: two runs of one task push over each other in one pull request.
+        final Planner p = twoReworksOfOneTask();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        final List<Offer> reworks = p.offers();
+        assertThat(reworks).as("two reworks wait").hasSize(2);
+
+        p.pass();
+        assertThat(p.calls).as("one in the same pass").hasSize(1);
+        p.started("task", reworks.getFirst());
+        p.later();
+        assertThat(p.calls).as("none while the first works").hasSize(1);
+        assertThat(p.issue("AA2").needsYou()).as("nobody is asked to wait").isFalse();
+
+        p.ended("task", reworks.getFirst(), "feature/cart", "Reworked");
+        p.porelo.own.clear();
+        p.porelo.live.clear();
+        p.later();
+
+        assertThat(p.porelo.asked).as("judged anew").last().isEqualTo("own task");
+        assertThat(p.calls)
+                .as("and not started where it cannot be told")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .doesNotContain(reworks.getLast().id());
+    }
+
+    @Test
+    void theSecondReworkOfATaskStartsOnceTheFirstEnded() {
+        // Harm: the second issue's rework waits for ever behind the first.
+        final Planner p = twoReworksOfOneTask();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        final List<Offer> reworks = p.offers();
+        p.pass();
+        p.started("task", reworks.getFirst());
+        p.ended("task", reworks.getFirst(), "feature/cart", "Reworked");
+
+        p.later();
+
+        assertThat(p.calls).as("the second starts").hasSizeGreaterThanOrEqualTo(2);
+        final PoreloStarts.Offer second =
+                p.calls.stream()
+                        .filter(call -> call.callerKey().equals(reworks.getLast().id()))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(second.rerun()).as("in the same task").isEqualTo("task");
+    }
+
+    @Test
+    void whileTwoReworksWaitForOneTaskItsRunIsTheFirstOnes() {
+        // Harm: the run of the first rework is taken for the second, which never ran, and the first
+        // waits for ever.
+        final Planner p = pointsAtThePullRequest();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        final String build = p.work().offers().getFirst().id();
+        final List<Offer> reworks = p.offers();
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        assertThat(p.calls)
+                .as("one is sent")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsExactly(reworks.getFirst().id());
+
+        assertThat(worksFor(p, recorded(build, null)))
+                .as("the one that was sent")
+                .isEqualTo(reworks.getFirst().id());
+        p.started("task", reworks.getFirst());
+        p.ended("task", reworks.getFirst(), "feature/cart", "Reworked");
+        p.later();
+        assertThat(TaskRuns.all(p.snapshot(), List.of(recorded(build, null))))
+                .extracting(TaskRecord::callerKey)
+                .as("each that ran in the task has its record, whose reports are read by it")
+                .containsExactly(build, reworks.getFirst().id(), reworks.getLast().id());
+    }
+
+    @Test
+    void issuesBuiltInDifferentTasksAreOfferedApart() {
+        // Harm: one rework for both goes on in one pull request, beside the other's open one.
+        final Fixture f = new Fixture();
+        f.store.current = withSiblingIssue(f.store.current);
+        final Planner p = new Planner(f);
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>();
+        for (final String issue : List.of("AA1", "AA2")) {
+            builds.put(
+                    issue,
+                    new IssueBuild(
+                            java.util.UUID.randomUUID().toString(),
+                            "task-" + issue,
+                            "alpha",
+                            List.of(landing("feature/" + issue)),
+                            null,
+                            false));
+        }
+        f.record.value = f.record.value.withBuilds(builds);
+
+        p.order();
+
+        assertThat(p.offers())
+                .as("one offer for each")
+                .extracting(offer -> offer.binding().issues())
+                .containsExactly(List.of("AA1"), List.of("AA2"));
+    }
+
+    /** AA1 and AA2 built by one task and sent back by the points at its pull request. */
+    private static Planner pointsAtThePullRequest() {
+        final Fixture f = new Fixture();
+        f.store.current = withSiblingIssue(f.store.current);
+        final Planner p = new Planner(f);
+        p.order();
+        final Offer build = p.offered();
+        p.started("task", build);
+        p.run.report(
+                "task",
+                new Report(build.id(), Event.ENDED, "box", "workstation", unlanded("Built")));
+        for (final String issue : List.of("AA1", "AA2")) {
+            assertThat(
+                            p.run.placeRead(
+                                    "ST1",
+                                    issue,
+                                    forwarded("task", answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
+                    .as("the points send %s back", issue)
+                    .isEqualTo(WorkRun.PlaceOutcome.REWORK);
+        }
+        return p;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"UNATTENDED", "AGENT"})
+    void aReworkAtAPushThatWaitsAtTheGateAsksToo(final String mode) {
+        // Harm: a rework its task cannot take is refused at each start, or runs unattended though
+        // the person ordered to attend the work.
+        final Planner p = new Planner(new Fixture());
+        p.orderIn(mode);
+        final Offer build = p.offered();
+        p.started("task", build);
+        p.run.report(
+                "task",
+                new Report(build.id(), Event.ENDED, "box", "workstation", unlanded("Built")));
+        assertThat(
+                        p.run.placeRead(
+                                "ST1",
+                                "AA1",
+                                new PlaceRead.Opened(
+                                        RunPlace.gate(null, "task"),
+                                        "task",
+                                        answer(ReviewOpen.Decision.OPEN, 1, 0, 0))))
+                .as("the points send it back")
+                .isEqualTo(WorkRun.PlaceOutcome.REWORK);
+
+        p.later();
+
+        if (mode.equals("UNATTENDED")) {
+            assertThat(p.calls).as("one start").hasSize(1);
+            assertThat(p.calls.getFirst().rerun()).as("in its task").isEqualTo("task");
+            assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+        } else {
+            assertThat(p.calls).as("nothing starts by itself").isEmpty();
+            asksAboutItsPullRequest(p, "OTHER_CHOICE");
+            assertThat(Objects.requireNonNull(p.work().offers().getLast().startRefusal()).detail())
+                    .contains("to run attended", "task task");
+        }
+    }
+
+    private static String state(final Planner p, final String issue) {
+        return p.f.store.board().issue(issue).orElseThrow().state();
+    }
+
+    @Test
+    void aReworkForThePointsThatCannotGoOnLeavesItsIssueWhereItsWorkWaits() {
+        // Harm: the issue stands in the working state while nobody works it, and no Start of the
+        // person's takes it from there.
+        for (final Supplier<ReviewOpen> answer :
+                List.of(
+                        says(ReviewOpen.Decision.CLOSED),
+                        refusal("UnknownForge", null),
+                        refusal("HeadNotInGate", null),
+                        refusal("PlaceUnreadable", "ForgeUnreachable"))) {
+            final Planner p = pointsAtThePullRequest();
+            p.porelo.own.put("task", answer);
+
+            p.pass();
+            p.run.giveBack();
+
+            assertThat(p.calls).as("no start").isEmpty();
+            assertThat(p.issue("AA1").needsYou()).as("the person is asked").isTrue();
+            assertThat(state(p, "AA1")).as("where its work waits").isEqualTo("Reading");
+        }
+    }
+
+    @Test
+    void aReworkForThePointsMovesItsIssueWithItsStart() {
+        // Harm: the rework runs while the board shows its issue as waiting for a reading.
+        final Planner p = pointsAtThePullRequest();
+        p.porelo.own.put("task", refusal("PlaceUnreadable", "ForgeUnreachable"));
+        p.pass();
+        p.run.giveBack();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+
+        p.later();
+
+        assertThat(p.calls).as("one start, as both go on in one task").hasSize(1);
+        assertThat(List.of(state(p, "AA1"), state(p, "AA2")))
+                .as("the started one alone works")
+                .containsExactly("Reworking", "Reading");
+    }
+
+    @Test
+    void aStartSentBeforeARestartHoldsTheOtherReworkOfItsTask() {
+        // Harm: after a restart two runs of one task push over each other in one pull request.
+        final Planner p = pointsAtThePullRequest();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        p.answer = new PoreloStarts.Outcome.NoAnswer();
+        p.pass();
+        assertThat(p.calls).as("one sent, with no answer yet").hasSize(1);
+
+        p.known = new TaskLookup.Found.NotReadable();
+        p.restarts();
+        p.later();
+
+        assertThat(p.calls).as("the other waits").hasSize(1);
+    }
+
+    @Test
+    void aStartThatMadeNoTaskDoesNotHoldTheOtherReworkOfItsTask() {
+        // Harm: the second rework waits for ever behind one that cannot start, and nobody is told.
+        final Planner p = twoReworksOfOneTask();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        p.answer = new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked());
+
+        p.pass();
+
+        assertThat(p.calls)
+                .as("both are sent")
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsExactlyElementsOf(p.offers().stream().map(Offer::id).toList());
+    }
+
+    @Test
+    void nothingIsKeptInMemoryForAnOfferThatIsOver() throws ReflectiveOperationException {
+        // Harm: a planner that runs for months keeps every rework it ever started in memory.
+        final Planner p = twoReworksOfOneTask();
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN));
+        final List<Offer> reworks = p.offers();
+        p.pass();
+        p.started("task", reworks.getFirst());
+        p.ended("task", reworks.getFirst(), "feature/cart", "Reworked");
+
+        p.later();
+
+        int maps = 0;
+        for (final java.lang.reflect.Field field : ReworkPlaces.class.getDeclaredFields()) {
+            if (Map.class.isAssignableFrom(field.getType())) {
+                field.setAccessible(true);
+                maps++;
+                assertThat(((Map<?, ?>) field.get(p.places)).containsKey(reworks.getFirst().id()))
+                        .as("%s holds the ended rework", field.getName())
+                        .isFalse();
+            }
+        }
+        assertThat(maps).as("what is kept per offer").isPositive();
+    }
+
+    @Test
+    void aBuildInAnotherRepositoryIsNoTaskToGoOnIn() {
+        // Harm: an issue worked in another repository now is started in a task of the old one.
+        final Fixture f = new Fixture();
+        f.store.current = withSiblingIssue(f.store.current);
+        final Planner p = new Planner(f);
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>();
+        for (final String issue : List.of("AA1", "AA2")) {
+            builds.put(
+                    issue,
+                    new IssueBuild(
+                            java.util.UUID.randomUUID().toString(),
+                            "task-" + issue,
+                            "elsewhere",
+                            List.of(landing("feature/" + issue)),
+                            null,
+                            false));
+        }
+        f.record.value = f.record.value.withBuilds(builds);
+
+        p.order();
+        assertThat(p.offered().binding().issues()).as("built together").hasSize(2);
+        p.pass();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getFirst().order().place()).as("from main").isNull();
+    }
+
+    @Test
+    void onlyTheOfferThatLeadsTheHelpersNamesThem() {
+        // Harm: two tasks each take the same helpers for their own and have one issue worked twice.
+        final Fixture f = new Fixture();
+        final Board whole = NextStepTest.board("Backlog", "Backlog");
+        final Board sibling = withSiblingIssue(whole);
+        final List<Issue> issues = new ArrayList<>(sibling.issues());
+        issues.add(whole.issue("AA1.1").orElseThrow());
+        f.store.current =
+                new Board(
+                        sibling.revision(),
+                        sibling.workflow(),
+                        sibling.stories(),
+                        issues,
+                        sibling.repositories());
+        final Planner p = new Planner(f);
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>();
+        for (final String issue : List.of("AA1", "AA2")) {
+            builds.put(
+                    issue,
+                    new IssueBuild(
+                            java.util.UUID.randomUUID().toString(),
+                            "task-" + issue,
+                            "alpha",
+                            List.of(landing("feature/" + issue)),
+                            null,
+                            false));
+        }
+        f.record.value = f.record.value.withBuilds(builds);
+
+        p.order();
+
+        assertThat(
+                        p.offers().stream()
+                                .filter(
+                                        offer ->
+                                                offer.arguments()
+                                                        .prompt()
+                                                        .contains("alpha/AA1.1/helper"))
+                                .map(offer -> offer.binding().issues()))
+                .as("the offers told of the helper, of %s", p.offers().size())
+                .containsExactly(List.of("AA1"));
+        assertThat(p.offers())
+                .filteredOn(offer -> offer.arguments().lead())
+                .as("the offers that lead")
+                .hasSize(1);
+    }
+}

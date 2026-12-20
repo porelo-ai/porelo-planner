@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Report;
@@ -697,7 +698,10 @@ final class ReportIntake {
             }
             if (snapshot.runs().values().stream()
                     .flatMap(r -> r.offers().stream())
-                    .anyMatch(o -> task.equals(o.task()) && !resumes(run, known, task, o))) {
+                    .anyMatch(
+                            o ->
+                                    task.equals(o.task())
+                                            && !resumes(snapshot, run, known, task, o))) {
                 throw RunSaves.conflict(task, report.event(), "The task is already bound.");
             }
             writes = NextStep.started(board, run.offers(), known.binding());
@@ -1108,11 +1112,32 @@ final class ReportIntake {
      * Whether a start binds the name of an earlier offer because it resumes that offer's task: the
      * new offer is its author's rework at the place each of its issues keeps, under that place's
      * task, and the earlier offer is an author run used there that ended, or was carried void into
-     * the run by a Start.
+     * the run by a Start; or it goes on at its task's own pull request in the task of each of its
+     * issues' last build, whatever run the earlier offer stands in, unless that one still works.
      */
     private static boolean resumes(
-            final Run run, final Offer known, final String task, final Offer earlier) {
+            final Snapshot snapshot,
+            final Run run,
+            final Offer known,
+            final String task,
+            final Offer earlier) {
         final RunPlace place = known.arguments().place();
+        if (author(known)
+                && known.arguments().again()
+                && RunPlace.own().equals(place)
+                && !earlier.status().equals("STARTED")
+                && !known.binding().issues().isEmpty()
+                && known.binding().issues().stream()
+                        .allMatch(
+                                issue -> {
+                                    final IssueBuild build =
+                                            IssueBuilds.of(
+                                                    snapshot, issue, known.binding().repository());
+                                    return build != null && build.task().equals(task);
+                                })) {
+            // Its issues' last build, whatever run that stood in.
+            return true;
+        }
         if (!author(known)
                 || !known.arguments().again()
                 || place == null

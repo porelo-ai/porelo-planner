@@ -72,8 +72,28 @@ public final class TaskFollow {
      * @param status the offer's status: OFFERED, STARTED, ENDED, STOPPED or VOID
      * @param landed whether its work's landing is recorded
      * @param machine the machine the offer's task was started on, or null while none is recorded
+     * @param known the commits earlier runs of the same task are known to have landed as, which
+     *     Porelo lists for the task still
      */
-    public record Standing(String status, boolean landed, @Nullable String machine) {
+    public record Standing(
+            String status, boolean landed, @Nullable String machine, Set<String> known) {
+
+        /** Keeps the commits. */
+        public Standing {
+            known = Set.copyOf(known);
+        }
+
+        /**
+         * A state of an offer whose task landed nothing in an earlier run.
+         *
+         * @param status the offer's status
+         * @param landed whether its landing is recorded
+         * @param machine the machine the offer's task was started on, or null while none is
+         *     recorded
+         */
+        public Standing(final String status, final boolean landed, final @Nullable String machine) {
+            this(status, landed, machine, Set.of());
+        }
 
         /**
          * A state of an offer with no machine recorded.
@@ -170,12 +190,14 @@ public final class TaskFollow {
                 events.add(event(record, standing, Event.ENDED, cannotComeBack(record), List.of()));
                 status = "ENDED";
             }
+            final List<NextStep.Landing> fresh =
+                    landed.stream().filter(l -> !standing.known().contains(l.commit())).toList();
             if (status.equals("ENDED")
                     && !standing.landed()
-                    && !landed.isEmpty()
+                    && !fresh.isEmpty()
                     && end == TaskRecord.End.DONE
                     && !told(key, Event.LANDED)) {
-                events.add(event(record, standing, Event.LANDED, null, landed));
+                events.add(event(record, standing, Event.LANDED, null, fresh));
             }
         }
         return events;

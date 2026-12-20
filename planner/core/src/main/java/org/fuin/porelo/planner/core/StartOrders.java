@@ -464,7 +464,7 @@ final class StartOrders {
                     }
                     for (final WorkOrder.Task task :
                             rule.blocked() == null ? order.tasks() : List.<WorkOrder.Task>of()) {
-                        final List<String> owned =
+                        final List<String> all =
                                 task.issues().stream()
                                         .filter(
                                                 id ->
@@ -485,98 +485,111 @@ final class StartOrders {
                                                                                                         .contains(
                                                                                                                 id)))
                                         .toList();
-                        if (owned.isEmpty() && !task.issues().isEmpty()) {
+                        if (all.isEmpty() && !task.issues().isEmpty()) {
                             continue;
                         }
-                        for (final String id : owned) {
-                            final int allowance =
-                                    overrides.stream()
-                                            .filter(l -> l.issue().equals(id))
-                                            .mapToInt(WorkProposal.IssueRounds::rounds)
-                                            .findFirst()
-                                            .orElse(rounds);
-                            final NextStep.Progress previous = progress.get(id);
-                            progress.put(
-                                    id,
-                                    previous == null
-                                            ? NextStep.Progress.start(allowance)
-                                            : new NextStep.Progress(
-                                                    new ReadingCycle.Rounds(
-                                                            previous.rounds().rounds(),
-                                                            previous.rounds().roundsMost(),
-                                                            false),
-                                                    previous.findings(),
-                                                    false,
-                                                    "NONE",
-                                                    previous.answer()));
-                        }
-                        final String helpers =
-                                String.join(
-                                        "\n",
-                                        order.tasks().stream()
-                                                .filter(
-                                                        t ->
-                                                                !t.lead()
-                                                                        && t.repository()
-                                                                                .equals(
-                                                                                        task
-                                                                                                .repository()))
-                                                .flatMap(
-                                                        t ->
-                                                                t.issues().stream()
-                                                                        .map(
-                                                                                id ->
-                                                                                        t
-                                                                                                        .repository()
-                                                                                                + "/"
-                                                                                                + id
-                                                                                                + "/helper"))
-                                                .toList());
-                        final String prompt =
-                                WorkOrder.prompt(
-                                                rule,
-                                                board.story(storyId).orElseThrow(),
-                                                WorkOrder.issueText(
-                                                        board,
-                                                        board.story(storyId).orElseThrow(),
-                                                        to,
-                                                        owned),
-                                                task.lead() ? helpers : "",
-                                                NextStep.fence(
-                                                        decision.comment() == null
-                                                                ? ""
-                                                                : decision.comment()))
-                                        + (findings == null
-                                                ? ""
-                                                : NextStep.WORDS + NextStep.fence(findings));
-                        if (prompt.getBytes(StandardCharsets.UTF_8).length > WorkEnds.MOST_ANSWER) {
-                            throw WorkRefusal.notAllowed(
-                                    board.story(storyId).orElseThrow().state(),
-                                    to,
-                                    "A task prompt exceeds 65536 UTF-8 bytes.");
-                        }
-                        final WorkOrder.Task scoped =
-                                StageOrder.staged(
-                                        board,
-                                        rule,
+                        final List<List<String>> parts =
+                                rule.role().pushesWork()
+                                        ? BuildStarts.apart(snapshot, task.repository(), all)
+                                        : List.of(all);
+                        for (final List<String> owned : parts) {
+                            for (final String id : owned) {
+                                final int allowance =
+                                        overrides.stream()
+                                                .filter(l -> l.issue().equals(id))
+                                                .mapToInt(WorkProposal.IssueRounds::rounds)
+                                                .findFirst()
+                                                .orElse(rounds);
+                                final NextStep.Progress previous = progress.get(id);
+                                progress.put(
+                                        id,
+                                        previous == null
+                                                ? NextStep.Progress.start(allowance)
+                                                : new NextStep.Progress(
+                                                        new ReadingCycle.Rounds(
+                                                                previous.rounds().rounds(),
+                                                                previous.rounds().roundsMost(),
+                                                                false),
+                                                        previous.findings(),
+                                                        false,
+                                                        "NONE",
+                                                        previous.answer()));
+                            }
+                            final String helpers =
+                                    String.join(
+                                            "\n",
+                                            order.tasks().stream()
+                                                    .filter(
+                                                            t ->
+                                                                    !t.lead()
+                                                                            && t.repository()
+                                                                                    .equals(
+                                                                                            task
+                                                                                                    .repository()))
+                                                    .flatMap(
+                                                            t ->
+                                                                    t.issues().stream()
+                                                                            .map(
+                                                                                    id ->
+                                                                                            t
+                                                                                                            .repository()
+                                                                                                    + "/"
+                                                                                                    + id
+                                                                                                    + "/helper"))
+                                                    .toList());
+                            final String prompt =
+                                    WorkOrder.prompt(
+                                                    rule,
+                                                    board.story(storyId).orElseThrow(),
+                                                    WorkOrder.issueText(
+                                                            board,
+                                                            board.story(storyId).orElseThrow(),
+                                                            to,
+                                                            owned),
+                                                    task.lead() && owned == parts.getFirst()
+                                                            ? helpers
+                                                            : "",
+                                                    NextStep.fence(
+                                                            decision.comment() == null
+                                                                    ? ""
+                                                                    : decision.comment()))
+                                            + (findings == null
+                                                    ? ""
+                                                    : NextStep.WORDS + NextStep.fence(findings));
+                            if (prompt.getBytes(StandardCharsets.UTF_8).length
+                                    > WorkEnds.MOST_ANSWER) {
+                                throw WorkRefusal.notAllowed(
+                                        board.story(storyId).orElseThrow().state(),
                                         to,
-                                        new WorkOrder.Task(
-                                                        task.repository(),
-                                                        owned,
-                                                        task.role(),
-                                                        task.agent(),
-                                                        task.model(),
-                                                        task.effort(),
-                                                        task.mode(),
-                                                        prompt,
-                                                        task.readLanded(),
-                                                        task.basis(),
-                                                        task.used())
-                                                .standing(task.lead(), task.again(), task.place()));
-                        offers.add(
-                                RunSaves.offer(
-                                        new NextStep.Planned(scoped, to, rule, task.basis()),
-                                        storyId));
+                                        "A task prompt exceeds 65536 UTF-8 bytes.");
+                            }
+                            final WorkOrder.Task scoped =
+                                    StageOrder.staged(
+                                            board,
+                                            rule,
+                                            to,
+                                            new WorkOrder.Task(
+                                                            task.repository(),
+                                                            owned,
+                                                            task.role(),
+                                                            task.agent(),
+                                                            task.model(),
+                                                            task.effort(),
+                                                            task.mode(),
+                                                            prompt,
+                                                            task.readLanded(),
+                                                            task.basis(),
+                                                            task.used())
+                                                    .standing(
+                                                            task.lead()
+                                                                    && owned == parts.getFirst(),
+                                                            task.again(),
+                                                            task.place()));
+                            offers.add(
+                                    RunSaves.offer(
+                                            new NextStep.Planned(scoped, to, rule, task.basis()),
+                                            storyId));
+                        }
                     }
                     final List<String> covered =
                             offers.stream().flatMap(o -> o.binding().issues().stream()).toList();
@@ -638,7 +651,11 @@ final class StartOrders {
                                     places,
                                     List.of(),
                                     heldBack);
-                    final Snapshot next = RunSaves.replace(snapshot, run);
+                    final Snapshot next =
+                            RunSaves.replace(snapshot, run)
+                                    .withBuilds(
+                                            BuildStarts.leftBehind(
+                                                    snapshot, old, List.copyOf(fresh)));
                     session.preflight(next);
                     session.write(next);
                     if (accepted.waiting() != null) {

@@ -23,6 +23,7 @@ import org.fuin.porelo.planner.store.PlanStore;
  *     replacement of the record is their commit
  * @param markings the marks being written of drafts whose release is tried, by plan id
  * @param moves how far the runs have read the ended saves
+ * @param builds the last build of each issue, by issue, whatever became of the run that offered it
  */
 public record Snapshot(
         long generation,
@@ -33,7 +34,8 @@ public record Snapshot(
         Map<String, ReportTaking.Mark> reports,
         Map<String, List<PlanStore.Line>> planEvents,
         Map<String, Marking> markings,
-        MovesRead moves) {
+        MovesRead moves,
+        Map<String, IssueBuild> builds) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -48,6 +50,7 @@ public record Snapshot(
         planEvents.forEach((id, lines) -> kept.put(id, List.copyOf(lines)));
         planEvents = Map.copyOf(kept);
         markings = Map.copyOf(markings);
+        builds = Map.copyOf(builds);
         java.util.Objects.requireNonNull(moves);
     }
 
@@ -68,7 +71,8 @@ public record Snapshot(
                 reports,
                 Map.of(),
                 Map.of(),
-                MovesRead.NONE);
+                MovesRead.NONE,
+                Map.of());
     }
 
     /**
@@ -80,7 +84,16 @@ public record Snapshot(
      */
     public Snapshot withPlanEvents(final Map<String, List<PlanStore.Line>> planEvents) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /** A snapshot that follows no offer's reports and has taken none. */
@@ -101,7 +114,16 @@ public record Snapshot(
      */
     public Snapshot withRuns(final long generation, final Map<String, Run> runs) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /**
@@ -113,7 +135,16 @@ public record Snapshot(
      */
     public Snapshot withIdeas(final long generation, final Map<String, HandedIdeas.Handed> ideas) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /**
@@ -126,7 +157,16 @@ public record Snapshot(
     public Snapshot withResults(
             final long generation, final Map<String, HandedResults.Handed> results) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /**
@@ -142,7 +182,16 @@ public record Snapshot(
             final Map<String, ReportTaking.Followed> followed,
             final Map<String, ReportTaking.Mark> reports) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /**
@@ -153,7 +202,16 @@ public record Snapshot(
      */
     public Snapshot withGeneration(final long generation) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /**
@@ -165,7 +223,16 @@ public record Snapshot(
      */
     public Snapshot withMarkings(final long generation, final Map<String, Marking> markings) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 
     /** A snapshot of runs and handed-in ideas without a handed-in result. */
@@ -190,6 +257,36 @@ public record Snapshot(
      */
     public Snapshot withMoves(final MovesRead moves) {
         return new Snapshot(
-                generation, runs, ideas, results, followed, reports, planEvents, markings, moves);
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
+    }
+
+    /**
+     * This record with other last builds of its issues, all else kept; the generation is the
+     * caller's to raise as for every write.
+     *
+     * @param builds the last build of each issue, by issue
+     * @return the record
+     */
+    public Snapshot withBuilds(final Map<String, IssueBuild> builds) {
+        return new Snapshot(
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds);
     }
 }

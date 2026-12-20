@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.work.Claim;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.MovesRead;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
@@ -53,6 +54,12 @@ final class MoveReactions implements WorkRun.Record {
 
     /** The runs whose story two complete reads in a row lacked. */
     private volatile Map<String, String> gone = Map.of();
+
+    /** The issues with a last build that the last complete read lacked. */
+    private Set<String> lackedBuilds = Set.of();
+
+    /** The issues with a last build that two complete reads in a row lacked. */
+    private volatile Set<String> goneBuilds = Set.of();
 
     /**
      * The newest save as the project was opened: what a record that keeps no count yet has read; -1
@@ -126,8 +133,8 @@ final class MoveReactions implements WorkRun.Record {
     /**
      * Looks at the board, after a save ended and after a read of the tracker: an issue a person
      * works while a task of a run does asks the person, and the run of a story that two complete
-     * reads in a row lacked goes. The lock is not asked for while there is nothing to do, and never
-     * waited for.
+     * reads in a row lacked goes. So does the last build of an issue that two such reads lacked.
+     * The lock is not asked for while there is nothing to do, and never waited for.
      *
      * @param read the board a read of the tracker found, or null after a save
      */
@@ -137,11 +144,12 @@ final class MoveReactions implements WorkRun.Record {
             if (read != null) {
                 lacking(now, read);
             }
-            if (now.runs().isEmpty()) {
+            if (now.runs().isEmpty() && now.builds().isEmpty()) {
                 return;
             }
             // A store that holds no board reads it here, never with the record locked.
-            if (atBoard(now, board.get(), line -> {}).runs().equals(now.runs())) {
+            final Snapshot next = atBoard(now, board.get(), line -> {});
+            if (next.runs().equals(now.runs()) && next.builds().equals(now.builds())) {
                 return;
             }
         } catch (final RuntimeException unread) {
@@ -153,7 +161,10 @@ final class MoveReactions implements WorkRun.Record {
         settleDue();
     }
 
-    /** Notes which runs a read lacks the story of; one with faults ends every row of reads. */
+    /**
+     * Notes which runs a read lacks the story of, and which last builds the issue of; one with
+     * faults ends every row of reads.
+     */
     private synchronized void lacking(final Snapshot now, final Board read) {
         final Map<String, String> lacks =
                 read.faults().isEmpty() ? RunSaves.goneRuns(now, read) : Map.of();
@@ -161,9 +172,25 @@ final class MoveReactions implements WorkRun.Record {
         twice.entrySet().retainAll(lacked.entrySet());
         lacked = lacks;
         gone = twice;
+        final Set<String> builds = read.faults().isEmpty() ? withoutIssue(now, read) : Set.of();
+        goneBuilds =
+                builds.stream()
+                        .filter(lackedBuilds::contains)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet());
+        lackedBuilds = builds;
     }
 
-    /** The record as the board has it: what a person works asks, and gone stories' runs go. */
+    /** The issues whose last build the record keeps and the board lacks. */
+    private static Set<String> withoutIssue(final Snapshot now, final Board shown) {
+        return now.builds().keySet().stream()
+                .filter(issue -> shown.issue(issue).isEmpty())
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * The record as the board has it: what a person works asks, and gone stories' runs and gone
+     * issues' last builds go.
+     */
     private Snapshot atBoard(final Snapshot now, final Board shown, final Consumer<String> lines) {
         // A story saved again since the reads has its run back.
         final Map<String, String> still = new LinkedHashMap<>(gone);
@@ -186,7 +213,10 @@ final class MoveReactions implements WorkRun.Record {
                                                         + " is at work on it."));
             }
         }
-        final Snapshot left = RunSaves.without(next, still);
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>(next.builds());
+        final Set<String> issues = goneBuilds;
+        withoutIssue(next, shown).stream().filter(issues::contains).forEach(builds::remove);
+        final Snapshot left = RunSaves.without(next, still).withBuilds(builds);
         for (final String story : still.keySet()) {
             final Run before = Objects.requireNonNull(next.runs().get(story));
             final Run after = left.runs().get(story);
@@ -258,6 +288,7 @@ final class MoveReactions implements WorkRun.Record {
             final Snapshot settled =
                     look.getAndSet(false) ? atBoard(answered, board.get(), lines::add) : answered;
             if (!settled.runs().equals(now.runs())
+                    || !settled.builds().equals(now.builds())
                     || !settled.moves().waiting().equals(now.moves().waiting())
                     || now.moves().number() < 0 && !now.runs().isEmpty()
                     || lost) {
