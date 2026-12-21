@@ -204,7 +204,7 @@ void main() {
   // Harm: a revision carrying a line break or a direction character acts where the person pastes it.
   testWidgets('the copied revision carries no control or direction character', (tester) async {
     final copied = _copies(tester);
-    await _page(tester, _board(revision: 'a62040bff7\u202e\nrm -rf x\x1b'));
+    await _page(tester, _board(revision: 'a62040bff7\u202e\necho marker\x1b'));
     await tester.tap(find.byKey(const Key('planning-revision-copy')));
     await tester.pump();
     expect(copied, hasLength(1));

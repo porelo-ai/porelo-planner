@@ -716,7 +716,7 @@ class WorkReaderTest {
                 "risks: harm: names an effort that is blank, longer than 128 characters or holds a"
                         + " control character");
         wrong.put(
-                "risks: {harm: {effort: \"max\\nrm -rf /\"}}",
+                "risks: {harm: {effort: \"max\\necho marker\"}}",
                 "risks: harm: names an effort that is blank, longer than 128 characters or holds a"
                         + " control character");
         wrong.put(

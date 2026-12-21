@@ -498,7 +498,7 @@ class WorkRecordTest {
             assertThat(restored.offers().getFirst().binding().rule().risks())
                     .as("an absent rule's risks name none")
                     .isEmpty();
-            arguments.put("effort", "max\nrm -rf /");
+            arguments.put("effort", "max\necho marker");
             Files.writeString(file, json.writeValueAsString(document));
             // The record is read once, at open, so it is opened anew to read the change.
             records.forget("project");
