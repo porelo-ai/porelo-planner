@@ -123,7 +123,11 @@ class BoardChangeServiceTest {
                         return moved(current.issues());
                     }
                 };
-        projects = TestProjects.of((project, repository, branch) -> store, records);
+        // The carried work rules, whose code reading reads in Reading.
+        projects =
+                TestProjects.of(
+                        Openers.ruled(() -> store, () -> WorkReader.read(FileRules.CARRIED)),
+                        records);
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the use case itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -275,5 +279,63 @@ class BoardChangeServiceTest {
                 .as("the other item")
                 .isEqualTo(ItemResult.OutcomeEnum.SAVED);
         assertThat(written).as("only the other item written").containsExactly("fields AB2 Low");
+    }
+
+    @Test
+    void aTasksItemOutOfTheCodeReadingIsPersonOnlyWhileItsOtherItemIsSaved() {
+        // Harm: an agent passes the code reading through a board change, or that one item stops
+        // the change's other items.
+        current =
+                new Board(
+                        current.revision(),
+                        new Workflow(
+                                List.of("Idea", "Ready", "Reading", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished")),
+                        current.stories(),
+                        current.issues().stream()
+                                .map(
+                                        issue ->
+                                                issue.id().equals("AB1")
+                                                        ? new Issue(
+                                                                "AB1",
+                                                                "porelo-store",
+                                                                "Issue AB1",
+                                                                "Reading",
+                                                                null,
+                                                                List.of(),
+                                                                null,
+                                                                null,
+                                                                "")
+                                                        : issue)
+                                .toList(),
+                        current.repositories());
+
+        final BatchSaved saved =
+                service.applyBoardChange(
+                        "alpha",
+                        board ->
+                                new BoardChangeRequests.Change(
+                                        List.of(),
+                                        List.of(
+                                                new BoardChangeRequests.Update(
+                                                        "AB1", null, null, null, null, null,
+                                                        "Review", "Low", null, null, null),
+                                                update("AB2", "Low", null)),
+                                        null),
+                        new Caller("task:alpha:coord"));
+
+        final TrackerProblem refusal = saved.results().get(0).refusal();
+        assertThat(refusal.title()).as("the reading item's refusal").isEqualTo("PersonOnly");
+        assertThat(refusal.status()).as("forbidden").isEqualTo(403);
+        assertThat(refusal.parameters().item()).as("the item named").isEqualTo("AB1");
+        assertThat(refusal.parameters().from()).as("the reading it stands in").isEqualTo("Reading");
+        assertThat(saved.results().get(1).outcome())
+                .as("the other item")
+                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+        assertThat(written).as("only the other item written").containsExactly("fields AB2 Low");
+        assertThat(current.issue("AB1").orElseThrow().state())
+                .as("the board unchanged for it")
+                .isEqualTo("Reading");
     }
 }

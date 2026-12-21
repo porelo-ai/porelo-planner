@@ -359,11 +359,12 @@ public class MoveService {
                 allowed.addAll(asks);
             } else {
                 final Board read = given.store().board();
+                final java.util.@Nullable Set<String> readings = projects.readingStates(name);
                 for (int at = 0; at < asks.size(); at++) {
                     final MoveIssues.Ask ask = asks.get(at);
                     final Refusal refused =
                             PersonOnly.of(
-                                    caller, read.workflow(), ask.issue(), ask.to(), ask.through());
+                                    caller, read, readings, ask.issue(), ask.to(), ask.through());
                     if (refused == null) {
                         allowed.add(ask);
                     } else {

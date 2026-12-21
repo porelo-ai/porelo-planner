@@ -175,7 +175,10 @@ class BoardServiceTest {
                         return new NewIdea.Added("ST3", List.of("AB5"), current);
                     }
                 };
-        final Projects projects = TestProjects.of((project, repository, branch) -> store);
+        // The carried work rules, whose code reading reads in Reading.
+        final Projects projects =
+                TestProjects.of(
+                        Openers.ruled(() -> store, () -> WorkReader.read(FileRules.CARRIED)));
         projects.put("alpha", "git@example.org:a/porelo-store.git", null);
         // The polls wait behind a held task, so only the edit itself can tell the windows.
         final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
@@ -638,6 +641,87 @@ class BoardServiceTest {
                 .as("a move through a closed state")
                 .isEqualTo("PersonOnly");
         assertThat(written).as("only the allowed move written").containsExactly("save [AB4]");
+    }
+
+    /** The board with AB1 standing in the code reading, Reading, between Ready and Review. */
+    private void inReading() {
+        current =
+                new Board(
+                        current.revision(),
+                        new Workflow(
+                                List.of("Idea", "Ready", "Reading", "Review", "Finished"),
+                                List.of(),
+                                List.of("Finished")),
+                        current.stories(),
+                        current.issues().stream()
+                                .map(
+                                        issue ->
+                                                issue.id().equals("AB1")
+                                                        ? new Issue(
+                                                                "AB1",
+                                                                "porelo-store",
+                                                                "Issue AB1",
+                                                                "Reading",
+                                                                null,
+                                                                List.of(),
+                                                                null,
+                                                                null,
+                                                                "")
+                                                        : issue)
+                                .toList(),
+                        current.repositories());
+    }
+
+    @Test
+    void aTasksMoveOutOfTheCodeReadingIsPersonOnlyWhileTheBatchsOtherMoveIsSaved() {
+        // Harm: an agent moves its own work past the code reading, so unread code reaches review,
+        // or that one refused move stops the task's other, allowed moves.
+        inReading();
+
+        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB1", "Review", null),
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB4", "Ready", null)),
+                        TASK);
+
+        assertThat(saved.items().get(0).refusal())
+                .as("the move out of the reading")
+                .satisfies(
+                        problem -> {
+                            assertThat(problem.title()).isEqualTo("PersonOnly");
+                            assertThat(problem.status()).isEqualTo(403);
+                            assertThat(problem.parameters().item()).isEqualTo("AB1");
+                            assertThat(problem.parameters().from()).isEqualTo("Reading");
+                        });
+        assertThat(saved.items().get(1).refusal()).as("the allowed move").isNull();
+        assertThat(written).as("only the allowed move written").containsExactly("save [AB4]");
+        assertThat(current.issue("AB1").orElseThrow().state())
+                .as("the board unchanged for it")
+                .isEqualTo("Reading");
+
+        final org.fuin.porelo.planner.app.answers.MovesQueued through =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB1", "Ready", null, List.of("Review"))),
+                        TASK);
+        assertThat(through.items().getFirst().refusal().title())
+                .as("a move that passes a later state")
+                .isEqualTo("PersonOnly");
+
+        final org.fuin.porelo.planner.app.answers.MovesQueued window =
+                edits.moveIssues(
+                        "alpha",
+                        List.of(
+                                new org.fuin.porelo.planner.core.MoveIssues.Ask(
+                                        "AB1", "Review", null)),
+                        Caller.WINDOW);
+        assertThat(window.items().getFirst().refusal()).as("the window's move").isNull();
     }
 
     @Test

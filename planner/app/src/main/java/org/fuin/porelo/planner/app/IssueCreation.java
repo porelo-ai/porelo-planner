@@ -80,7 +80,8 @@ public class IssueCreation {
                 final Refusal refused =
                         PersonOnly.of(
                                 caller,
-                                projects.given(name).store().board().workflow(),
+                                projects.given(name).store().board(),
+                                java.util.Set.of(),
                                 "",
                                 body.state(),
                                 List.of());

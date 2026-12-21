@@ -39,8 +39,9 @@ info:
     /openapi; any other operation answers 403 NotForAgents before its body is read, GET /plans among them, which
     names no project to hold a task's certificate to and would read every project's plans. While Porelo verifies
     four task calls, a further one answers
-    503 VerifierBusy at once, with `Retry-After: 1`, and asks no porelod. A task never puts an issue or a story into a closed state of the workflow: such an item answers 403
-    PersonOnly before it is judged - in moveIssues and applyBoardChange as that item's refusal alone, the batch's
+    503 VerifierBusy at once, with `Retry-After: 1`, and asks no porelod. A task never puts an issue or a story into a closed state of the workflow, never moves an issue out of a
+    reading state (the state of each work rule whose role reads, such as Reading) to a later state, and moves no issue
+    while the project's work rules are not read: such an item answers 403 PersonOnly before it is judged - in moveIssues and applyBoardChange as that item's refusal alone, the batch's
     other items going on, in createIssue as the call's answer. What a task's call writes names its caller
     `task:<project>:<task>`: the save's line in the planner's log, and in a GitHub store one comment per write on each
     issue or story it changed, made as soon as that write stands, opening with `<!-- porelo:caller -->` and naming the
@@ -2796,8 +2797,10 @@ paths:
         the workflow's first state, unless no issue is left to it (none, or only issues closed as not planned): such a
         story moves to any open state before the first measured state, written as its own state, carrying none. A
         story closed as not planned closes its open issues with it; a reopened story moves none of its issues. The completed state (Finished) is the person's to set, in the window:
-        a move of an issue or a story into it is refused (MoveNotAllowed). A task's move into any closed state is
-        refused as that item's PersonOnly (403) before it is judged; the batch's other moves go on. The planner previews the batch on the board
+        a move of an issue or a story into it is refused (MoveNotAllowed). A task's move into any closed state, its
+        move of an issue out of a reading state (the state of each work rule whose role reads) to a later state of the
+        workflow, as its destination or a state it passes, and any move of an issue while the project's work rules are
+        not read, are each refused as that item's PersonOnly (403) before it is judged; the batch's other moves go on. The planner previews the batch on the board
         as it stands and judges it by the rules at once, nothing waiting for the tracker: it answers each move the
         rules refuse with its refusal, and queues the rest as one save, which is written later in the order the
         project's saves were taken, as saveMoves' saves are; a move of an issue a task works on is
@@ -2876,7 +2879,10 @@ paths:
         a new issue's whole, an existing issue's against the parts it holds: an item with a line that carries a date
         is REFUSED with TextDated, and one with a line naming who asked for it with TextNeedsConfirm unless the body
         carries `confirm: true`. A task's item, new or changed, whose state is a closed state of the workflow is
-        REFUSED with PersonOnly (403, item and to) before it is judged, and the others go on. The JSON body is at most
+        REFUSED with PersonOnly (403, item and to) before it is judged, as is a task's existing issue moved out of a
+        reading state (the state of each work rule whose role reads) to a later state (403, item, to and from, the
+        reading state), and any task's existing issue moved while the project's work rules are not read; the others go
+        on. The JSON body is at most
         1048576 bytes. The changes stream announces the new board as it does after any save.
       tags: [tracker]
       requestBody:
@@ -3966,8 +3972,11 @@ components:
             detail: Only the person's window calls this operation, never a task.
     PersonOnly:
       description: >-
-        A task's call would put an issue or a story into a closed state of the workflow (PersonOnly), which only the
-        person sets, in the window; refused before the move is judged, and nothing is saved.
+        A task's call would put an issue or a story into a closed state of the workflow, which only the person sets, in
+        the window; or would move an issue out of a reading state, the state of each work rule whose role reads, to a
+        later state, which only the reading's answer or the person does, its parameters naming that state as from; or
+        would move an issue while the project's work rules are not read, so no reading state is known (PersonOnly).
+        Refused before the move is judged, and nothing is saved.
       content:
         application/problem+json:
           schema:

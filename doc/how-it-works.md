@@ -18,6 +18,12 @@ for, and how to install it, are on the [overview](index.md).
 - **In a running plan a blocker frees an issue only in review**: an issue whose `Plan` field names a plan keeps its
   blocked-by link when the blocker's building ends, and loses it in the save that moves the blocker into the review
   state or a closed one.
+- **Only the reading's answer or the person moves an issue past a reading**: a reading state is the state of each
+  work rule whose role reads, such as Reading in the carried rules. A task's move of an issue out of one to a later
+  state of the workflow, as its destination or a state it passes, is refused as PersonOnly, as its move into a closed
+  state is; a move back, a new issue and the window's moves go on. The planner side reads the states from the work
+  rules at the project's opening and with each board read, and tells them to the board's side, which asks nothing;
+  while they are not known for the rules file the project holds, every task's move of an issue is refused.
 - **The board never waits for the work**: a project's board, its saves and their queue open first, and its runs and
   plans beside them. No save, move or read asks whether a task works; the runs read what was saved and answer it
   afterwards. A work record that cannot be read or is held by another process keeps the runs and plans away, with the

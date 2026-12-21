@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.fuin.porelo.planner.app.answers.ChangedItem;
 import org.fuin.porelo.planner.core.ItemSaves;
@@ -47,6 +48,15 @@ public interface BoardProjects extends ChangedItems {
      * @throws Refusal {@code NoSuchProject} when the planner does not plan it
      */
     Given given(String project);
+
+    /**
+     * Answers a known project's reading states, as the planner side last told them for the rules
+     * file the project holds now.
+     *
+     * @param project the project's name
+     * @return the states, or null while they are not known
+     */
+    @Nullable Set<String> readingStates(String project);
 
     /**
      * Opens a known project's store anew from the same source, after a change the store reads only

@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
@@ -15,6 +16,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.ProjectRules;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
@@ -23,6 +25,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.git.DefaultFile;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -524,16 +527,81 @@ public final class Projects implements WorkProjects, TrackerListener {
         if (known == null) {
             return;
         }
+        tracker.readings().forget(project, known.work().rules());
         records.forget(project, records.drainBound());
         lane.part = null;
         known.features().close();
     }
 
+    /**
+     * A project's work rules that tell the tracker side the reading states each time they are read:
+     * the state of each rule whose role reads. The tracker side asks nothing; a rules file that
+     * could not be read or checked tells no states, so the ones told before stand.
+     */
+    private static final class ToldRules implements ProjectRules {
+
+        private final String project;
+        private final ProjectRules rules;
+        private final Supplier<@Nullable DefaultFile> file;
+        private final ReadingStates readings;
+
+        ToldRules(
+                final String project,
+                final ProjectRules rules,
+                final Supplier<@Nullable DefaultFile> file,
+                final ReadingStates readings) {
+            this.project = project;
+            this.rules = rules;
+            this.file = file;
+            this.readings = readings;
+        }
+
+        @Override
+        public Work current() {
+            final @Nullable DefaultFile read = file.get();
+            final Work work = rules.current();
+            readings.set(project, this, read, sound(read, work) ? reading(work) : null);
+            return work;
+        }
+
+        /**
+         * Whether rules read beside the file may be trusted: those of a file read and checked whose
+         * rules all could be read, or rules that come from no file at all. A rule dropped for a
+         * fault may be a reading one, so a file with any fault keeps the states told before.
+         */
+        private boolean sound(final @Nullable DefaultFile read, final Work work) {
+            if (!(rules instanceof FileRules)) {
+                return true;
+            }
+            return read != null
+                    && read.failure() == null
+                    && read.checked()
+                    && work.faults().isEmpty();
+        }
+
+        /** The state of each rule whose role reads. */
+        private static Set<String> reading(final Work work) {
+            final Set<String> states = new TreeSet<>();
+            work.rules()
+                    .forEach(
+                            (state, rule) -> {
+                                if (rule.role().reads()) {
+                                    states.add(state);
+                                }
+                            });
+            return states;
+        }
+    }
+
     /** Opens the work beside the tracker's part given; a failure leaves nothing of it open. */
     private Part opened(final String project, final TrackerProjects.Given given) {
         final PlanningStore store = given.store();
-        final ProjectRules ruled = rules.of(project, given);
+        final ToldRules ruled =
+                new ToldRules(
+                        project, rules.of(project, given), given.beside(), tracker.readings());
         final FeatureHolder.Place place = features.place(project, hostedHere.contains(project));
+        // Told once the place stands, so a place that cannot be had leaves no entry behind.
+        tracker.readings().opened(project, ruled);
         boolean recorded = false;
         try {
             // The record's file guard first: a second planner on the same state directory is
@@ -581,12 +649,15 @@ public final class Projects implements WorkProjects, TrackerListener {
                         LogText.of(project),
                         LogText.of(unresumed.toString()));
             }
+            // The reading states are told before the first move the part may judge.
+            ruled.current();
             // Read again now that the part stands: it may have been said while it opened.
             place.hostedHere(hostedHere.contains(project));
             place.soon();
             return new Part(given, work, place);
         } catch (final RuntimeException | Error failed) {
             place.close();
+            tracker.readings().forget(project, ruled);
             if (recorded) {
                 try {
                     records.forget(project, records.drainBound());
@@ -758,6 +829,13 @@ public final class Projects implements WorkProjects, TrackerListener {
             }
         }
         try {
+            // The rules file is read with the board: a changed one tells its reading states now.
+            // Its failure is told on its own, so the saves and the plans still take what ended.
+            try {
+                part.work().rules().current();
+            } catch (final RuntimeException unread) {
+                failed(project, lane(project), unread);
+            }
             part.work().savesEnded();
             if (notes) {
                 part.work().looked(read);

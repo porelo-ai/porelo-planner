@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BooleanSupplier;
@@ -95,6 +96,8 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
     private record Entry(Source source, Given given, @Nullable ProjectQueue kept) {}
 
     private final Map<String, Entry> projects = new ConcurrentHashMap<>();
+
+    private final ReadingStates readings = new ReadingStates();
 
     /** Whether the planner's stop began. */
     private volatile boolean stopping;
@@ -656,6 +659,28 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
     @Nullable Given open(final String project) {
         final @Nullable Entry entry = projects.get(project);
         return entry == null ? null : entry.given();
+    }
+
+    /**
+     * Answers a known project's reading states, as the planner side last told them for the rules
+     * file the project holds now.
+     *
+     * @param project the project's name
+     * @return the states, or null while they are not known or the project is not given
+     */
+    @Override
+    public @Nullable Set<String> readingStates(final String project) {
+        final @Nullable Entry entry = entry(project);
+        return entry == null ? null : readings.of(project, entry.given().beside().get());
+    }
+
+    /**
+     * The projects' reading states, which the planner side tells and the tracker side judges by.
+     *
+     * @return the holder
+     */
+    public ReadingStates readings() {
+        return readings;
     }
 
     /**
