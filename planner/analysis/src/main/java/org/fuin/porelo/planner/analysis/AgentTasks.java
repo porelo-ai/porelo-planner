@@ -1,0 +1,83 @@
+package org.fuin.porelo.planner.analysis;
+
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/** The port through which an analysis runs its agents' tasks, implemented outside the module. */
+public interface AgentTasks {
+
+    /**
+     * Starts one agent's task in the analysis's chat.
+     *
+     * @param start what the task is started with
+     * @return the task started
+     */
+    Task start(Start start);
+
+    /**
+     * Reads a task's newest result while it runs, and after it stopped.
+     *
+     * @param task the task
+     * @return the newest result
+     */
+    Newest newest(Task task);
+
+    /**
+     * Puts words into a running task's inbox.
+     *
+     * @param task the task
+     * @param words the words
+     */
+    void tell(Task task, String words);
+
+    /**
+     * The usage of the tasks, cache reads included.
+     *
+     * @param tasks the tasks the analysis started
+     * @return their tokens together, or null where it cannot be read whole now, which the analysis
+     *     takes as its usage bound reached
+     */
+    @Nullable Long usage(List<Task> tasks);
+
+    /**
+     * Stops a task by its name.
+     *
+     * @param task the task
+     */
+    void stop(Task task);
+
+    /**
+     * What one agent's task is started with.
+     *
+     * @param analysis the analysis's id
+     * @param agent the agent
+     * @param chat the analysis's chat
+     * @param prompt the task's first turn
+     * @param given the files given to the task, by their names
+     * @param result the name of the result file the agent writes
+     */
+    record Start(
+            String analysis,
+            Agent agent,
+            String chat,
+            String prompt,
+            Map<String, String> given,
+            String result) {
+
+        /** Keeps its map as it is. */
+        public Start {
+            given = Map.copyOf(given);
+        }
+    }
+
+    /**
+     * A task's newest result.
+     *
+     * @param content the newest result file's text, null while none was handed
+     * @param takenAt when it was taken; it moves only when the file's bytes change
+     * @param found why the latest take found no usable file while an earlier one is answered, or
+     *     null
+     */
+    record Newest(@Nullable String content, @Nullable String takenAt, @Nullable String found) {}
+}

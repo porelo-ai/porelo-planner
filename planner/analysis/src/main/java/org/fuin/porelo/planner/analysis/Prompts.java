@@ -1,0 +1,149 @@
+package org.fuin.porelo.planner.analysis;
+
+import java.util.List;
+import java.util.Map;
+
+/** The words an analysis gives its agents: the first turn and the given files. */
+final class Prompts {
+
+    /** How the result format is written, given to every agent as format.md. */
+    static final String FORMAT_GUIDE =
+            """
+            # The result format porelo-analysis-result-1
+
+            Write your result as one JSON object to the result file, whole, by writing a new file and
+            renaming it over the old one; at most 1 MiB of UTF-8 text. Write a new result whenever it
+            changes; the newest one counts. A member not named here is refused, and so is your whole
+            result then: the planner tells you why.
+
+            - `format`: "porelo-analysis-result-1".
+            - `revision`: the revision of the stories you read (a whole number).
+            - `state`: "RUNNING" while you work, "ASKING" while you wait for the person's answer,
+              "ANSWERING" while you answer another agent.
+            - `issues`: per issue you analyzed, `{"id", "issue", "plan", "size", "estimate", "toCheck"}`:
+              your plan, the size (XS, S, M, L or XL), the estimate in minutes and what is still to be
+              checked (a list of lines).
+            - `findings`: across issues, `{"id", "kind", "issues", "text", "blocks"}`, kind one of
+              CONTRACT, OVERLAP, SCOPE, TIME; `blocks` true where the analysis cannot be accepted while
+              it stands.
+            - `proposals`: `{"id", "kind", ...}`: NEW_ISSUE with story, repository, title, text, size and
+              estimate; SIZE with issue, size and text; ESTIMATE with issue, estimate and text;
+              BLOCKER_ADDED or BLOCKER_REMOVED with issue, blocker and text.
+            - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}`, each choice
+              `{"id", "text", "line", "recommended"}`, two to nine choices, exactly one recommended.
+            - `agentQuestions`: your open questions to other agents, `{"id", "to", "text"}`; drop one
+              once it is answered.
+
+            Every id is 1 to 64 letters, digits, '.', '_' or '-', and stays the same across your newer
+            results, so the person's answer stays tied to it. Name stories and issues by their ids as
+            stories.md gives them.
+            """;
+
+    private Prompts() {}
+
+    /**
+     * An agent's first turn.
+     *
+     * @param analysis the analysis's id
+     * @param agent the agent
+     * @param revision the revision it starts at
+     * @return the words
+     */
+    static String prompt(final String analysis, final Agent agent, final int revision) {
+        final String what =
+                agent.kind() == Agent.Kind.LANE
+                        ? "the agent of the lane that works "
+                                + String.join(", ", agent.repositories())
+                                + ": analyze the issues built there"
+                        : "a whole-set reviewer: review the analysis of every issue across all"
+                                + " repositories";
+        return "You are "
+                + agent.name()
+                + " in the analysis "
+                + analysis
+                + ", "
+                + what
+                + ". The stories at revision "
+                + revision
+                + " are in stories.md, the person's answers so far in answers.md, and format.md says"
+                + " how you write your result to "
+                + Analyses.RESULT_FILE
+                + ". Ask the person through questions in your result, other agents through"
+                + " agentQuestions and the chat. A new revision reaches your inbox; read it and give a"
+                + " new result to it.";
+    }
+
+    /**
+     * The stories as the agents read them.
+     *
+     * @param stories the stories
+     * @param revision the revision
+     * @return the text of stories.md
+     */
+    static String stories(final List<Story> stories, final int revision) {
+        final StringBuilder text = new StringBuilder("# Revision ").append(revision).append("\n");
+        for (final Story story : stories) {
+            text.append("\n## Story ")
+                    .append(story.id())
+                    .append(": ")
+                    .append(story.title())
+                    .append("\n");
+            for (final Story.Issue issue : story.issues()) {
+                text.append("\n### Issue ")
+                        .append(issue.id())
+                        .append(": ")
+                        .append(issue.title())
+                        .append("\n\n- Repository: ")
+                        .append(issue.repository())
+                        .append("\n- Size: ")
+                        .append(issue.size() == null ? "none" : issue.size())
+                        .append("\n- Estimate: ")
+                        .append(issue.estimate() == null ? "none" : issue.estimate() + " min")
+                        .append("\n\n")
+                        .append(issue.text())
+                        .append("\n");
+            }
+        }
+        return text.toString();
+    }
+
+    /**
+     * The person's answers so far, for agents started anew.
+     *
+     * @param state the analysis
+     * @return the text of answers.md
+     */
+    static String answers(final Analyses.State state) {
+        final StringBuilder text = new StringBuilder("# The person's answers so far\n");
+        if (state.answers.isEmpty() && state.questionAnswers.isEmpty()) {
+            return text.append("\nNone yet.\n").toString();
+        }
+        state.answers.values().stream()
+                .filter(answer -> !state.questionAnswers.containsKey(answer.key()))
+                .sorted((a, b) -> a.key().compareTo(b.key()))
+                .forEach(
+                        answer ->
+                                text.append("\n- ")
+                                        .append(answer.key())
+                                        .append(": ")
+                                        .append(
+                                                answer.kind()
+                                                        .name()
+                                                        .toLowerCase(java.util.Locale.ROOT))
+                                        .append(
+                                                answer.reason() == null
+                                                        ? ""
+                                                        : ", because " + answer.reason()));
+        for (final Map.Entry<String, QuestionAnswer> entry : state.questionAnswers.entrySet()) {
+            final QuestionAnswer answer = entry.getValue();
+            text.append("\n- ").append(entry.getKey()).append(": ");
+            if (answer.choice() != null) {
+                text.append("choice ").append(answer.choice());
+            }
+            if (answer.words() != null && !answer.words().isBlank()) {
+                text.append(answer.choice() == null ? "" : "; ").append(answer.words().strip());
+            }
+        }
+        return text.append("\n").toString();
+    }
+}

@@ -1,0 +1,1113 @@
+package org.fuin.porelo.planner.analysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.groups.Tuple.tuple;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
+import org.junit.jupiter.api.Test;
+
+/** The analysis's rules, proven over fakes of its ports. */
+class AnalysesTest {
+
+    private final Fakes fakes = new Fakes();
+    private final Analyses analyses = fakes.analyses();
+
+    private static AnalysisRefusal.Code code(final Throwable thrown) {
+        return ((AnalysisRefusal) thrown).code();
+    }
+
+    // Harm: a plan's own result members are refused as unknown, or its order changes flood the
+    // person's change list and hold the acceptance.
+    @Test
+    void anExtensionsMemberIsReadByItsReaderAndItsProposalFormsARevisionOutsideTheChangeList() {
+        final Fakes.Order order = new Fakes.Order();
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+
+        analyses.resultGiven(
+                made.id(),
+                "porelo",
+                Fakes.result(1, "RUNNING", "\"order\":[\"o/porelo#13 first\"]"));
+
+        final AnalysisView view = analyses.view(made.id());
+        assertThat(made.chat()).as("the plan's chat is the analysis's chat").isEqualTo("plan-d1");
+        assertThat(order.applied)
+                .as("the plan's reader applied the agent's order")
+                .containsExactly("o/porelo#13 first");
+        assertThat(view.revision()).as("the order's change forms a revision").isEqualTo(2);
+        assertThat(view.changes()).as("an order change is not the person's change").isEmpty();
+        assertThat(view.agents().get(1).refused())
+                .as("the extension's member is no unknown member")
+                .isEmpty();
+        assertThat(fakes.agents.starts.getFirst().given())
+                .as("the extension's own file is given to the agents")
+                .containsKey("order.md");
+    }
+
+    // Harm: the plan's reader cannot tell an agent's JSON null from a value and applies it.
+    @Test
+    void anExtensionIsHandedJsonNullAsItsOwnValue() {
+        final Fakes.Order order = new Fakes.Order();
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+
+        analyses.resultGiven(made.id(), "porelo", Fakes.result(1, "RUNNING", "\"order\":null"));
+
+        assertThat(order.checked)
+                .as("JSON null reaches the extension as Extension.JSON_NULL")
+                .containsExactly(Extension.JSON_NULL);
+        assertThat(analyses.view(made.id()).revision())
+                .as("a null order changes nothing")
+                .isEqualTo(1);
+    }
+
+    // Harm: an agent still on an older revision moves the order computed on it over the newer one.
+    @Test
+    void anExtensionsMemberOfAResultToAnOlderRevisionIsNotApplied() {
+        final Fakes.Order order = new Fakes.Order();
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+        analyses.resultGiven(made.id(), "porelo", Fakes.result(1, "RUNNING", "\"order\":[\"a\"]"));
+
+        analyses.resultGiven(
+                made.id(), "Frontend", Fakes.result(1, "RUNNING", "\"order\":[\"b\"]"));
+
+        assertThat(order.applied).as("only the move to the current revision").containsExactly("a");
+        assertThat(analyses.view(made.id()).revision())
+                .as("the stale move forms no revision")
+                .isEqualTo(2);
+    }
+
+    // Harm: a restart over a journal whose extension is gone turns every taken result into a
+    // refused one, unseen.
+    @Test
+    void aRestartRefusesAJournalWhoseExtensionNobodyFinds() {
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1"), new Fakes.Order()), new Seen(Map.of()));
+
+        assertThatThrownBy(fakes::analyses)
+                .as("the restart names the missing extension")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(made.id())
+                .hasMessageContaining("plan/d1");
+    }
+
+    // Harm: the person answers a point the agent has already replaced.
+    @Test
+    void aNewerResultReplacesTheAgentsOlderOne() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p2", "o/porelo#13")));
+
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::key)
+                .as("only the newest result's points")
+                .containsExactly("porelo/p2");
+        assertThat(analyses.view(id).agents().get(1).results())
+                .as("both results were taken")
+                .isEqualTo(2);
+    }
+
+    // Harm: a result is taken only when the window hands it, so an agent's work never shows.
+    @Test
+    void aPollReadsEachAgentsNewestResultOnceAndWhatThePlannerFound() {
+        final String id = fakes.started(analyses);
+        final Task porelo = analyses.view(id).agents().get(1).task();
+        fakes.agents.newest.put(
+                porelo.name(),
+                new AgentTasks.Newest(
+                        Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")),
+                        Fakes.START.toString(),
+                        null));
+        fakes.agents.newest.put(
+                analyses.view(id).agents().get(0).task().name(),
+                new AgentTasks.Newest(null, null, "too-large"));
+
+        analyses.poll(id);
+        analyses.poll(id);
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.points())
+                .extracting(AnalysisView.PointView::key)
+                .as("the newest result read by the poll")
+                .containsExactly("porelo/p1");
+        assertThat(view.agents().get(1).results()).as("the same result is taken once").isEqualTo(1);
+        assertThat(view.agents().get(0).found())
+                .as("what the planner found at the agent's file")
+                .isEqualTo("too-large");
+    }
+
+    // Harm: an issue is filed twice, or one the person rejected is filed.
+    @Test
+    void anAcceptedNewIssueIsFiledOnceAndARejectedOneNever() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "RUNNING", Fakes.newIssue("n2")));
+
+        analyses.answer(id, "porelo/n1", new Answer.Accept());
+        analyses.answer(id, "Frontend/n2", new Answer.Reject("Not needed."));
+        analyses.resultGiven(id, "porelo", Fakes.result(2, "RUNNING", Fakes.newIssue("n1")));
+        assertThatThrownBy(() -> analyses.answer(id, "porelo/n1", new Answer.Accept()))
+                .as("a point accepted is not accepted again")
+                .isInstanceOf(AnalysisRefusal.class);
+        analyses.acceptAll(id);
+
+        assertThat(fakes.writes.done)
+                .as("one issue filed, the rejected one never")
+                .containsExactly("file o/porelo#101 Split");
+        assertThat(analyses.view(id).changes())
+                .extracting(AnalysisView.Change::line)
+                .as("the filed issue is the person's change")
+                .containsExactly("New issue o/porelo#101 \"Split\" in o/p#1, S, 30 min");
+    }
+
+    // Harm: the issue the person just filed cannot be named by any agent, so every result after
+    // the revision is refused.
+    @Test
+    void anIssueFiledInTheAnalysisIsOneOfItsIssuesFromThen() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
+        analyses.answer(id, "porelo/n1", new Answer.Accept());
+
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        2,
+                        "RUNNING",
+                        Fakes.newIssue("n1"),
+                        Fakes.analysisOf("p9", "o/porelo#101")));
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.agents().get(1).refused()).as("the filed issue is known").isEmpty();
+        assertThat(view.points())
+                .extracting(AnalysisView.PointView::key)
+                .as("the analysis of the filed issue is a point")
+                .contains("porelo/p9");
+        assertThat(analyses.again(id)).as("the agents start anew over it").hasSize(3);
+        assertThat(fakes.agents.starts.getLast().analysis())
+                .as("of the same analysis")
+                .isEqualTo(id);
+        assertThat(view.bound())
+                .as("the bound counted when the agents started")
+                .isEqualTo(120_000_000L);
+        assertThat(analyses.view(id).bound())
+                .as("analyzing again counts the filed issue in the bound")
+                .isEqualTo(160_000_000L);
+    }
+
+    // Harm: the person cannot get past a finding they judged wrong.
+    @Test
+    void aRejectedBlockingFindingNoLongerHoldsTheAcceptance() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
+        assertThatThrownBy(() -> analyses.accept(id))
+                .as("the blocking finding refuses the acceptance")
+                .isInstanceOfSatisfying(
+                        AnalysisRefusal.class,
+                        refusal ->
+                                assertThat(refusal.reasons())
+                                        .as("the refusal names the finding")
+                                        .containsExactly("The finding Architect/f1 blocks."));
+
+        analyses.answer(id, "Architect/f1", new Answer.Reject("It is agreed already."));
+        analyses.accept(id);
+
+        assertThat(analyses.view(id).state())
+                .as("accepted once the finding is rejected")
+                .isEqualTo(AnalysisView.State.ACCEPTED);
+    }
+
+    // Harm: a blocking finding accepted by mistake, or with Accept all, holds the analysis for
+    // good.
+    @Test
+    void anAcceptedBlockingFindingCanStillBeRejectedToLiftIt() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
+        analyses.acceptAll(id);
+        assertThat(analyses.view(id).waiting())
+                .as("an accepted blocking finding still blocks")
+                .containsExactly("The finding Architect/f1 blocks.");
+
+        analyses.answer(id, "Architect/f1", new Answer.Reject("Settled."));
+        analyses.accept(id);
+
+        assertThat(analyses.view(id).state())
+                .as("the rejection lifts it")
+                .isEqualTo(AnalysisView.State.ACCEPTED);
+    }
+
+    // Harm: the person accepts an analysis an agent has not read since the last change.
+    @Test
+    void theAcceptanceIsRefusedWhileAnAgentHasNoResultToTheCurrentRevision() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", Fakes.newIssue("n1")));
+        analyses.answer(id, "porelo/n1", new Answer.Accept());
+        fakes.allGive(analyses, id, 1);
+
+        assertThatThrownBy(() -> analyses.accept(id))
+                .as("refused while results are to revision 1")
+                .isInstanceOfSatisfying(
+                        AnalysisRefusal.class,
+                        refusal ->
+                                assertThat(refusal.reasons())
+                                        .as("each agent without a result to revision 2")
+                                        .contains(
+                                                "Frontend has no result to revision 2.",
+                                                "porelo has no result to revision 2.",
+                                                "Architect has no result to revision 2."));
+        fakes.allGive(analyses, id, 2);
+        analyses.accept(id);
+        assertThat(analyses.accepted(id)).as("accepted once all read revision 2").isTrue();
+    }
+
+    // Harm: an analysis is accepted while a question is still open.
+    @Test
+    void theAcceptanceIsRefusedWhileAQuestionToThePersonOrBetweenAgentsIsOpen() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.resultGiven(
+                id,
+                "Frontend",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"agentQuestions\":[{\"id\":\"a1\",\"to\":\"porelo\",\"text\":\"Which API?\"}]"));
+
+        assertThatThrownBy(() -> analyses.accept(id))
+                .as("refused while questions are open")
+                .isInstanceOfSatisfying(
+                        AnalysisRefusal.class,
+                        refusal ->
+                                assertThat(refusal.reasons())
+                                        .as("both open questions are named")
+                                        .containsExactlyInAnyOrder(
+                                                "The question porelo/q1 to you is open.",
+                                                "Frontend asks porelo (Frontend/a1)."));
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", "a", null)));
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "RUNNING"));
+        analyses.accept(id);
+        assertThat(analyses.accepted(id)).as("accepted once both are answered").isTrue();
+    }
+
+    // Harm: loose stories get an order or a release gate nobody asked for.
+    @Test
+    void anAnalysisWithoutExtensionHasNoOrder() {
+        final String id = fakes.started(analyses);
+
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", "\"order\":[\"x\"]"));
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.extension()).as("no extension").isNull();
+        assertThat(view.chat()).as("a chat of its own").isEqualTo("analysis-" + id);
+        assertThat(view.revision()).as("no order moved").isEqualTo(1);
+        assertThat(view.agents().get(1).refused())
+                .as("the order member is unknown here")
+                .containsExactly("order: The member order is not part of the format.");
+        assertThat(fakes.agents.starts.getFirst().given())
+                .as("only the analysis's own files")
+                .containsOnlyKeys("stories.md", "answers.md", "format.md");
+    }
+
+    // Harm: a restart loses the person's answers, the revision or the agents' tasks.
+    @Test
+    void theJournalRestoresAnAnalysisAfterARestart() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "ASKING", Fakes.newIssue("n1"), Fakes.question("q1")));
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
+        analyses.answer(id, "porelo/n1", new Answer.Accept());
+        analyses.answer(id, "Frontend/f1", new Answer.Reject("No."));
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", null, "My words.")));
+
+        final AnalysisView before = analyses.view(id);
+        final AnalysisView after = fakes.analyses().view(id);
+
+        assertThat(after).as("the restarted view equals the one before").isEqualTo(before);
+        assertThat(after.revision()).as("the filed issue's revision").isEqualTo(2);
+        assertThat(fakes.writes.done)
+                .as("nothing is written again at the restart")
+                .containsExactly("file o/porelo#101 Split");
+    }
+
+    // Harm: Accept all applies the changes one revision each, or overrides the person's answers.
+    @Test
+    void acceptAllAppliesEveryOpenPointAsOneRevisionAndLeavesAnsweredOnes() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"Bigger.\"},"
+                                + "{\"id\":\"e1\",\"kind\":\"ESTIMATE\",\"issue\":\"o/porelo#13\",\"estimate\":20,\"text\":\"Docs.\"},"
+                                + "{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\",\"text\":\"After.\"}]"));
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", false)));
+        analyses.answer(id, "porelo/b1", new Answer.Reject("Not so."));
+
+        analyses.acceptAll(id);
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.revision()).as("one revision for all").isEqualTo(2);
+        assertThat(view.changes())
+                .as("each applied change, the rejected one not")
+                .containsExactly(
+                        new AnalysisView.Change(2, "o/porelo#11: size M -> L"),
+                        new AnalysisView.Change(2, "o/porelo#13: estimate none -> 20 min"));
+        assertThat(view.points())
+                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .as("the rejected point stays rejected")
+                .containsExactly(
+                        tuple("porelo/s1", Standing.ACCEPTED),
+                        tuple("porelo/e1", Standing.ACCEPTED),
+                        tuple("porelo/b1", Standing.REJECTED),
+                        tuple("Architect/f1", Standing.ACCEPTED));
+        assertThat(fakes.writes.done)
+                .as("the writes of the accepted proposals")
+                .containsExactly("size o/porelo#11 L", "estimate o/porelo#13 20");
+        final Task porelo = view.agents().get(1).task();
+        assertThat(fakes.agents.toldTo(porelo))
+                .as("one notice of the revision")
+                .containsExactly(
+                        "Revision 2 of the analysis, from the planner:\n- o/porelo#11: size M -> L\n"
+                                + "- o/porelo#13: estimate none -> 20 min");
+    }
+
+    // Harm: two size changes of one issue name the size it had before both, so the person reads a
+    // change that never happened.
+    @Test
+    void eachChangeOfOneIssueNamesTheValueTheChangeBeforeLeft() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"proposals\":[{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"t\"}]"));
+        analyses.resultGiven(
+                id,
+                "Architect",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"proposals\":[{\"id\":\"s2\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"XL\",\"text\":\"t\"}]"));
+
+        analyses.acceptAll(id);
+
+        assertThat(analyses.view(id).changes())
+                .extracting(AnalysisView.Change::line)
+                .as("the second change starts where the first ended")
+                .containsExactly("o/porelo#11: size M -> L", "o/porelo#11: size L -> XL");
+    }
+
+    // Harm: Accept all that fails midway files an issue again when the person tries again.
+    @Test
+    void acceptAllThatFailsMidwayKeepsWhatItAppliedAndAppliesNothingTwice() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        Fakes.newIssue("n1")
+                                .replace(
+                                        "]",
+                                        ",{\"id\":\"s1\",\"kind\":\"SIZE\",\"issue\":\"o/porelo#11\",\"size\":\"L\",\"text\":\"t\"}]")));
+        fakes.writes.failing = "size";
+
+        assertThatThrownBy(() -> analyses.acceptAll(id))
+                .as("the failed write is thrown")
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .as("the issue filed before the failure is accepted")
+                .containsExactly(
+                        tuple("porelo/n1", Standing.ACCEPTED), tuple("porelo/s1", Standing.OPEN));
+        assertThat(analyses.view(id).revision())
+                .as("what was applied forms its revision")
+                .isEqualTo(2);
+
+        fakes.writes.failing = null;
+        analyses.acceptAll(id);
+
+        assertThat(fakes.writes.done)
+                .as("the issue is filed once")
+                .containsExactly("file o/porelo#101 Split", "size o/porelo#11 L");
+    }
+
+    // Harm: an answer never reaches the agent that asked, or a question left out counts as
+    // answered.
+    @Test
+    void aBlockOfAnswersReachesTheAskingAgentsInboxAndALeftOutQuestionStaysOpen() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "ASKING",
+                        "\"questions\":[{\"id\":\"q1\",\"text\":\"Which?\",\"example\":\"E.\",\"issues\":[\"o/porelo#11\"],"
+                                + "\"choices\":[{\"id\":\"a\",\"text\":\"A\",\"line\":\"1\",\"recommended\":true},{\"id\":\"b\",\"text\":\"B\",\"line\":\"2\"}]},"
+                                + "{\"id\":\"q2\",\"text\":\"How?\",\"example\":\"E.\",\"issues\":[\"o/porelo#13\"],"
+                                + "\"choices\":[{\"id\":\"a\",\"text\":\"A\",\"line\":\"1\",\"recommended\":true},{\"id\":\"b\",\"text\":\"B\",\"line\":\"2\"}]}]"));
+
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", "b", "And more.")));
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.questions())
+                .extracting(AnalysisView.QuestionView::key, AnalysisView.QuestionView::standing)
+                .as("the answered question, the other still open")
+                .containsExactly(
+                        tuple("porelo/q1", Standing.ANSWERED), tuple("porelo/q2", Standing.OPEN));
+        assertThat(fakes.agents.toldTo(view.agents().get(1).task()))
+                .as("the answer in the asking agent's inbox")
+                .containsExactly("The person answered your questions:\n- q1: B; And more.");
+        assertThat(fakes.agents.toldTo(view.agents().get(0).task()))
+                .as("nothing to an agent that did not ask")
+                .isEmpty();
+        assertThatThrownBy(
+                        () ->
+                                analyses.answerQuestions(
+                                        id, List.of(new QuestionAnswer("porelo/q2", "z", null))))
+                .as("a choice the question does not offer")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .as("refused as an unknown choice")
+                                        .isEqualTo(AnalysisRefusal.Code.UNKNOWN_CHOICE));
+    }
+
+    // Harm: one agent's inbox that fails keeps the other agents from the person's answers.
+    @Test
+    void anAnswerThatCannotReachOneAgentStillReachesTheOthers() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.resultGiven(id, "Frontend", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        final AnalysisView view = analyses.view(id);
+        fakes.agents.failing.add(view.agents().get(0).task().name());
+
+        assertThatThrownBy(
+                        () ->
+                                analyses.answerQuestions(
+                                        id,
+                                        List.of(
+                                                new QuestionAnswer("Frontend/q1", "a", null),
+                                                new QuestionAnswer("porelo/q1", "b", null))))
+                .as("the failed inbox is thrown")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(fakes.agents.toldTo(view.agents().get(1).task()))
+                .as("the other agent got its answer")
+                .containsExactly("The person answered your questions:\n- q1: B");
+        assertThat(analyses.view(id).questions())
+                .extracting(AnalysisView.QuestionView::standing)
+                .as("both answers are journaled")
+                .containsOnly(Standing.ANSWERED);
+    }
+
+    // Harm: Analyze again throws the person's answers away.
+    @Test
+    void analyzeAgainKeepsTheAnswersAndHandsThemToTheNewAgents() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", "a", null)));
+        final List<Task> first =
+                List.copyOf(analyses.view(id).agents().stream().map(a -> a.task()).toList());
+
+        final Map<String, Task> again = analyses.again(id);
+
+        assertThat(fakes.agents.stopped)
+                .as("the old agents are stopped")
+                .containsExactlyElementsOf(first);
+        assertThat(again).as("three new agents").hasSize(3).doesNotContainValue(first.getFirst());
+        assertThat(fakes.agents.starts.getLast().given().get("answers.md"))
+                .as("the answer handed to the new agents")
+                .contains("- porelo/q1: choice a");
+        assertThat(fakes.analyses().view(id).agents().get(1).task())
+                .as("a restart reads the new task")
+                .isEqualTo(again.get("porelo"));
+    }
+
+    // Harm: Analyze again that cannot start a new agent leaves the analysis with no agent running.
+    @Test
+    void analyzeAgainThatCannotStartAnAgentKeepsTheOldOnesRunning() {
+        final String id = fakes.started(analyses);
+        final List<Task> first =
+                List.copyOf(analyses.view(id).agents().stream().map(a -> a.task()).toList());
+        fakes.agents.failStart = 6;
+
+        assertThatThrownBy(() -> analyses.again(id))
+                .as("the failed start is thrown")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(fakes.agents.stopped)
+                .as("only the two new agents are stopped")
+                .hasSize(2)
+                .doesNotContainAnyElementsOf(first);
+        assertThat(analyses.view(id).agents())
+                .extracting(AnalysisView.AgentView::task)
+                .as("the old agents stay the analysis's")
+                .containsExactlyElementsOf(first);
+        assertThat(analyses.view(id).state())
+                .as("still running")
+                .isEqualTo(AnalysisView.State.RUNNING);
+    }
+
+    // Harm: Discuss reaches nobody, or ends the point the person still has to decide.
+    @Test
+    void discussPutsThePointIntoItsAgentsInboxAndLeavesItOpen() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id, "Architect", Fakes.result(1, "RUNNING", Fakes.finding("f1", true)));
+
+        analyses.answer(id, "Architect/f1", new Answer.Discuss());
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.points().getFirst().standing())
+                .as("the point is in discussion")
+                .isEqualTo(Standing.IN_DISCUSSION);
+        assertThat(fakes.agents.toldTo(view.agents().get(2).task()))
+                .as("the point in its agent's inbox")
+                .containsExactly(
+                        "The person wants to discuss this with you in your console:\n"
+                                + "Your finding f1 (CONTRACT): They disagree.");
+        analyses.answer(id, "Architect/f1", new Answer.Reject("Talked it through."));
+        assertThat(analyses.view(id).points().getFirst().standing())
+                .as("the point is still the person's to decide")
+                .isEqualTo(Standing.REJECTED);
+    }
+
+    // Harm: a result the planner cannot read is lost, so nobody sees why the agent's work is
+    // missing, and the agent never learns it.
+    @Test
+    void aResultWithAnUnknownMemberIsRefusedKeptAndToldToItsAgent() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")));
+
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "RUNNING", "\"mood\":\"good\""));
+
+        final AnalysisView.AgentView porelo = analyses.view(id).agents().get(1);
+        assertThat(porelo.refused())
+                .as("the refused result's faults")
+                .containsExactly("mood: The member mood is not part of the format.");
+        assertThat(porelo.results()).as("both results counted").isEqualTo(2);
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::key)
+                .as("the earlier result stays")
+                .containsExactly("porelo/p1");
+        assertThat(fakes.agents.toldTo(porelo.task()))
+                .as("the agent is told why")
+                .containsExactly(
+                        "Your newest result was refused; the planner keeps your earlier one:\n"
+                                + "- mood: The member mood is not part of the format.");
+    }
+
+    // Harm: agents run on past the analysis's time and cost the person tokens nobody released.
+    @Test
+    void theAgentsAreStoppedWhenTheEndTimePasses() {
+        final String id = fakes.started(analyses);
+        fakes.clock.now = Fakes.START.plus(Duration.ofMinutes(59));
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("none stopped before the end").isEmpty();
+
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("all stopped at the end").hasSize(3);
+        assertThat(analyses.view(id).state())
+                .as("the analysis stopped")
+                .isEqualTo(AnalysisView.State.STOPPED);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("by its end time")
+                .isEqualTo(Event.Bound.END_TIME);
+    }
+
+    // Harm: one agent that cannot be read or stopped keeps the analysis running past its bound.
+    @Test
+    void theBoundStopsEveryOtherAgentWhereOneCannotBeReadOrStopped() {
+        final String id = fakes.started(analyses);
+        fakes.agents.failing.add(analyses.view(id).agents().get(0).task().name());
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+
+        assertThatThrownBy(() -> analyses.poll(id))
+                .as("the failed task is thrown")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(fakes.agents.stopped).as("the two others are stopped").hasSize(2);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("the bound is journaled")
+                .isEqualTo(Event.Bound.END_TIME);
+    }
+
+    // Harm: agents spend past the usage bound.
+    @Test
+    void theAgentsAreStoppedWhenTheUsageReachesItsBound() {
+        final String id = fakes.started(analyses);
+        fakes.agents.usage = 10L;
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("none stopped below the bound").isEmpty();
+
+        fakes.agents.usage = 120_000_000L;
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("all stopped at the bound").hasSize(3);
+        assertThat(analyses.view(id).stoppedBy()).as("by its usage").isEqualTo(Event.Bound.USAGE);
+        assertThat(analyses.view(id).usage())
+                .as("the usage that reached it")
+                .isEqualTo(120_000_000L);
+    }
+
+    // Harm: the bound is not the one the person was told, or stops the agents a token early.
+    @Test
+    void theUsageBoundIsFortyMillionTokensPerIssueOfTheScope() {
+        final String id = fakes.started(analyses);
+        assertThat(analyses.view(id).bound())
+                .as("three issues of forty million")
+                .isEqualTo(120_000_000L);
+
+        fakes.agents.usage = 119_999_999L;
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("none a token below").isEmpty();
+
+        fakes.agents.usage = 120_000_000L;
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("all at the bound").hasSize(3);
+    }
+
+    // Harm: agents run on while their usage cannot be read, past a bound nobody can check.
+    @Test
+    void aUsageThatCannotBeReadStopsTheAgentsAndCountsNoNewBound() {
+        final String id = fakes.started(analyses);
+        fakes.agents.usage = null;
+
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("all stopped").hasSize(3);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("as at the usage bound")
+                .isEqualTo(Event.Bound.USAGE);
+        assertThatThrownBy(() -> analyses.extend(id, 1, 1_000))
+                .as("no bound counts from an unknown usage")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .as("refused as bounds")
+                                        .isEqualTo(AnalysisRefusal.Code.BOUNDS));
+    }
+
+    // Harm: an analysis without rules runs without an end.
+    @Test
+    void theEndTimeIsOneHourWithoutWorkRules() {
+        final String id = fakes.started(analyses);
+
+        assertThat(analyses.view(id).end())
+                .as("one hour from the start")
+                .isEqualTo(Fakes.START.plus(Duration.ofHours(1)));
+    }
+
+    // Harm: a bound throws away what the agents and the person did.
+    @Test
+    void aStoppedAnalysisKeepsItsResultsAndAnswers() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "ASKING", Fakes.finding("f1", false), Fakes.question("q1")));
+        analyses.answer(id, "porelo/f1", new Answer.Accept());
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", "a", null)));
+
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(2));
+        analyses.poll(id);
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.state()).as("stopped").isEqualTo(AnalysisView.State.STOPPED);
+        assertThat(view.points().getFirst().standing())
+                .as("the accepted point stays")
+                .isEqualTo(Standing.ACCEPTED);
+        assertThat(view.questions().getFirst().standing())
+                .as("the answer stays")
+                .isEqualTo(Standing.ANSWERED);
+        assertThat(view.agents())
+                .as("every agent ended")
+                .allSatisfy(
+                        agent ->
+                                assertThat(agent.live())
+                                        .as("ended")
+                                        .isEqualTo(AnalysisView.Live.ENDED));
+    }
+
+    // Harm: a stopped analysis starts agents again on its own, spending what nobody released.
+    @Test
+    void anAnalysisWhoseBoundIsReachedStartsNoAgentAgainUntilItIsExtendedOrAnalyzedAgain() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "RUNNING", Fakes.newIssue("n1"), Fakes.finding("f1", false)));
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(2));
+        analyses.poll(id);
+        final int starts = fakes.agents.starts.size();
+        final int told = fakes.agents.told.size();
+
+        analyses.poll(id);
+        analyses.answer(id, "porelo/n1", new Answer.Accept());
+        assertThatThrownBy(() -> analyses.answer(id, "porelo/f1", new Answer.Discuss()))
+                .as("no discussion with a stopped agent")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .as("refused as stopped")
+                                        .isEqualTo(AnalysisRefusal.Code.STOPPED));
+
+        assertThat(fakes.agents.starts).as("no agent started").hasSize(starts);
+        assertThat(fakes.agents.told).as("no agent told").hasSize(told);
+        analyses.extend(id, 2, 1_000);
+        assertThat(fakes.agents.starts).as("extending starts them").hasSize(starts + 3);
+    }
+
+    // Harm: Extend starts agents without the answers, or keeps the old bounds.
+    @Test
+    void extendingSetsNewBoundsAndStartsTheAgentsAgainWithTheAnswers() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", null, "Do B.")));
+        fakes.agents.usage = 120_000_000L;
+        fakes.clock.now = Fakes.START.plus(Duration.ofMinutes(30));
+        analyses.poll(id);
+        assertThatThrownBy(() -> analyses.extend(id, 169, 1))
+                .as("more than 168 hours")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .as("refused as bounds")
+                                        .isEqualTo(AnalysisRefusal.Code.BOUNDS));
+
+        analyses.extend(id, 3, 10_000_000L);
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.state()).as("running again").isEqualTo(AnalysisView.State.RUNNING);
+        assertThat(view.end())
+                .as("three hours from now")
+                .isEqualTo(fakes.clock.now.plus(Duration.ofHours(3)));
+        assertThat(view.bound()).as("the new bound for three issues").isEqualTo(30_000_000L);
+        assertThat(fakes.agents.starts).as("three new agents").hasSize(6);
+        assertThat(fakes.agents.starts.getLast().given().get("answers.md"))
+                .as("with the person's answers")
+                .contains("porelo/q1: Do B.");
+        fakes.agents.usage = 120_000_000L + 29_999_999L;
+        analyses.poll(id);
+        assertThat(analyses.view(id).state())
+                .as("running a token below the new bound, counted from the extension")
+                .isEqualTo(AnalysisView.State.RUNNING);
+        fakes.agents.usage = 120_000_000L + 30_000_000L;
+        analyses.poll(id);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("stopped at the new bound")
+                .isEqualTo(Event.Bound.USAGE);
+    }
+
+    // Harm: an extension too large to count starts the agents and leaves them running unbounded.
+    @Test
+    void anExtensionWhoseBoundCannotBeCountedStartsNothing() {
+        final String id = fakes.started(analyses);
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(2));
+        analyses.poll(id);
+        final int starts = fakes.agents.starts.size();
+
+        assertThatThrownBy(() -> analyses.extend(id, 1, Long.MAX_VALUE))
+                .as("a bound beyond counting")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .as("refused as bounds")
+                                        .isEqualTo(AnalysisRefusal.Code.BOUNDS));
+        assertThat(fakes.agents.starts).as("no agent started").hasSize(starts);
+    }
+
+    // Harm: Analyze again keeps bounds the work rules no longer give.
+    @Test
+    void analyzeAgainTakesTheWorkRulesBoundsAnew() {
+        final String id = fakes.started(analyses);
+        fakes.rules =
+                new Rules(
+                        fakes.rules.owners(),
+                        fakes.rules.lane(),
+                        fakes.rules.reviewers(),
+                        4,
+                        1_000L);
+        fakes.clock.now = Fakes.START.plus(Duration.ofMinutes(10));
+
+        analyses.again(id);
+
+        assertThat(analyses.view(id).end())
+                .as("the rules' four hours")
+                .isEqualTo(fakes.clock.now.plus(Duration.ofHours(4)));
+        assertThat(analyses.view(id).bound()).as("the rules' tokens per issue").isEqualTo(3_000L);
+    }
+
+    // Harm: a restart forgets a stop and starts spending again, or forgets the bounds.
+    @Test
+    void aRestartReadsTheBoundsAndAStopFromTheJournal() {
+        final String id = fakes.started(analyses);
+        fakes.agents.usage = 120_000_000L;
+        analyses.poll(id);
+
+        final Analyses restarted = fakes.analyses();
+        restarted.poll(id);
+
+        final AnalysisView view = restarted.view(id);
+        assertThat(view.stoppedBy()).as("the stop").isEqualTo(Event.Bound.USAGE);
+        assertThat(view.bound()).as("the bound").isEqualTo(120_000_000L);
+        assertThat(view.end()).as("the end").isEqualTo(Fakes.START.plus(Duration.ofHours(1)));
+        assertThat(fakes.agents.stopped).as("stopped once, not again").hasSize(3);
+    }
+
+    // Harm: an analysis starts over stories the person did not see as they are now.
+    @Test
+    void anAnalysisIsMadeOnlyOverTheVersionsSeenAndStartsNothing() {
+        assertThatThrownBy(
+                        () ->
+                                analyses.make(
+                                        new Scope(List.of("o/p#1")),
+                                        new Seen(Map.of("o/porelo#11", "v0"))))
+                .as("a version the board no longer has")
+                .isInstanceOfSatisfying(
+                        AnalysisRefusal.class,
+                        refusal -> {
+                            assertThat(refusal.code())
+                                    .as("refused as changed")
+                                    .isEqualTo(AnalysisRefusal.Code.CHANGED);
+                            assertThat(refusal.reasons())
+                                    .as("naming the changed issue")
+                                    .containsExactly("o/porelo#11");
+                        });
+
+        final Made made =
+                analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of("o/porelo#11", "v1")));
+
+        assertThat(fakes.agents.starts).as("making starts nothing").isEmpty();
+        assertThat(made.agents())
+                .extracting(Agent::name, Agent::repositories, Agent::wholeProject)
+                .as("a lane per owner and the whole-set reviewer")
+                .containsExactly(
+                        tuple("Frontend", List.of("porelo-frontend"), false),
+                        tuple("porelo", List.of("porelo"), false),
+                        tuple("Architect", List.of("porelo", "porelo-frontend"), true));
+        assertThat(analyses.view(made.id()).state())
+                .as("made, not started")
+                .isEqualTo(AnalysisView.State.MADE);
+    }
+
+    // Harm: a journal that cannot be written leaves a half-made analysis the window can start.
+    @Test
+    void anAnalysisTheJournalCannotHoldIsNotMade() {
+        fakes.journal.failing = true;
+
+        assertThatThrownBy(() -> analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())))
+                .as("the journal's failure is thrown")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(analyses.ids()).as("no analysis is listed").isEmpty();
+    }
+
+    // Harm: rules out of range give an analysis no end or no bound.
+    @Test
+    void theBuiltInBoundsHoldWhereTheWorkRulesNameNoneInRange() {
+        fakes.rules =
+                new Rules(
+                        fakes.rules.owners(), fakes.rules.lane(), fakes.rules.reviewers(), 169, 0L);
+        final String id = fakes.started(analyses);
+
+        assertThat(analyses.view(id).end())
+                .as("one hour, the built-in end")
+                .isEqualTo(Fakes.START.plus(Duration.ofHours(1)));
+        assertThat(analyses.view(id).bound())
+                .as("forty million per issue, the built-in bound")
+                .isEqualTo(120_000_000L);
+    }
+
+    // Harm: the window cannot open the console of the agent behind a row.
+    @Test
+    void everyAgentRowPointAndQuestionCarriesItsAgentAndTask() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(1, "ASKING", Fakes.finding("f1", false), Fakes.question("q1")));
+        analyses.resultGiven(
+                id,
+                "Frontend",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"agentQuestions\":[{\"id\":\"a1\",\"to\":\"porelo\",\"text\":\"Which API?\"}]"));
+
+        final AnalysisView view = analyses.view(id);
+        final Task porelo = view.agents().get(1).task();
+        final Task frontend = view.agents().get(0).task();
+        assertThat(view.agents())
+                .as("every agent row")
+                .allSatisfy(agent -> assertThat(agent.task()).as("has its task").isNotNull());
+        assertThat(view.points().getFirst().task())
+                .as("the point's agent's task")
+                .isEqualTo(porelo);
+        assertThat(view.questions().getFirst().task())
+                .as("the question's agent's task")
+                .isEqualTo(porelo);
+        assertThat(view.between())
+                .as("both agents' tasks of a question between them")
+                .containsExactly(
+                        new AnalysisView.BetweenView(
+                                "Frontend/a1",
+                                "Frontend",
+                                frontend,
+                                "porelo",
+                                porelo,
+                                "Which API?"));
+    }
+
+    // Harm: the accepted analysis never reaches the issues, or its agents run on after it.
+    @Test
+    void acceptingWritesEachAcceptedIssueAnalysisAndStopsTheAgents() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90},"
+                                + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"P.\",\"size\":\"S\",\"estimate\":10}]"));
+        analyses.answer(id, "porelo/p1", new Answer.Accept());
+        analyses.answer(id, "porelo/p2", new Answer.Reject("Later."));
+        assertThat(fakes.writes.done).as("nothing written before the acceptance").isEmpty();
+
+        analyses.accept(id);
+
+        assertThat(fakes.writes.done)
+                .as("the accepted analysis, the rejected one not")
+                .containsExactly("analysis o/porelo#11 M 90");
+        assertThat(fakes.agents.stopped).as("every agent stopped").hasSize(3);
+        assertThat(analyses.accepted(id)).as("accepted").isTrue();
+        assertThatThrownBy(() -> analyses.answer(id, "porelo/p2", new Answer.Accept()))
+                .as("no answer after the acceptance")
+                .satisfies(
+                        thrown ->
+                                assertThat(code(thrown))
+                                        .as("refused as accepted")
+                                        .isEqualTo(AnalysisRefusal.Code.ACCEPTED));
+    }
+
+    // Harm: an analysis the agent changed after the person accepted it is written unread, or one
+    // the agent left out is never written.
+    @Test
+    void anAcceptedIssueAnalysisIsWrittenAsThePersonAcceptedIt() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"A.\",\"size\":\"M\",\"estimate\":90},"
+                                + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"B.\",\"size\":\"S\",\"estimate\":10}]"));
+        analyses.answer(id, "porelo/p1", new Answer.Accept());
+        analyses.answer(id, "porelo/p2", new Answer.Accept());
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"issues\":[{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"C.\",\"size\":\"L\",\"estimate\":60}]"));
+        assertThat(analyses.view(id).points())
+                .extracting(AnalysisView.PointView::key, AnalysisView.PointView::standing)
+                .as("the changed analysis is open again")
+                .containsExactly(tuple("porelo/p2", Standing.OPEN));
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"issues\":[{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"C.\",\"size\":\"L\",\"estimate\":60}]"));
+
+        analyses.accept(id);
+
+        assertThat(fakes.writes.done)
+                .as("the one left out as accepted, the changed one not")
+                .containsExactly("analysis o/porelo#11 M 90");
+    }
+
+    // Harm: a blocker the person accepted is never written, so the plan starts an issue too early.
+    @Test
+    void anAcceptedBlockerIsWrittenAndFormsARevision() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"proposals\":[{\"id\":\"b1\",\"kind\":\"BLOCKER_ADDED\",\"issue\":\"o/porelo#13\",\"blocker\":\"o/porelo#11\",\"text\":\"After.\"}]"));
+
+        analyses.answer(id, "porelo/b1", new Answer.Accept());
+
+        assertThat(fakes.writes.done)
+                .as("the blocker written")
+                .containsExactly("blocker+ o/porelo#13 o/porelo#11");
+        assertThat(analyses.view(id).changes())
+                .as("as the person's change")
+                .containsExactly(new AnalysisView.Change(2, "o/porelo#13 waits on o/porelo#11"));
+        assertThat(analyses.view(id).points().getFirst().revision())
+                .as("the point names its revision")
+                .isEqualTo(2);
+    }
+
+    // Harm: a question the person wants to talk about never reaches the agent that asked it.
+    @Test
+    void discussOnAQuestionPutsItIntoTheAskingAgentsInboxAndLeavesItOpen() {
+        final String id = fakes.started(analyses);
+        analyses.resultGiven(id, "porelo", Fakes.result(1, "ASKING", Fakes.question("q1")));
+
+        analyses.answer(id, "porelo/q1", new Answer.Discuss());
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.questions().getFirst().standing())
+                .as("the question is in discussion")
+                .isEqualTo(Standing.IN_DISCUSSION);
+        assertThat(fakes.agents.toldTo(view.agents().get(1).task()))
+                .as("in the asking agent's inbox")
+                .containsExactly(
+                        "The person wants to discuss this with you in your console:\nYour question q1: Which?");
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", "a", null)));
+        assertThat(analyses.view(id).questions().getFirst().standing())
+                .as("answered after the talk")
+                .isEqualTo(Standing.ANSWERED);
+        analyses.again(id);
+        assertThat(fakes.agents.starts.getLast().given().get("answers.md"))
+                .as("the answer handed on once, not also as discussed")
+                .contains("- porelo/q1: choice a")
+                .doesNotContain("porelo/q1: discussed");
+    }
+}

@@ -3,6 +3,7 @@
 # has a line of its own beside it; wiring never has a package's line, since it may use every side. In every other package
 # each class has its own line, `<package>.<class> <side>`, so a new class there has to be assigned. Names are relative to
 # org.fuin.porelo.planner, a nested class goes with its outer class, and package-info has no side.
+analysis.* planner
 app.AccessConfiguration wiring
 app.AccessFilter neutral
 app.AdapterTrackers tracker

@@ -1,0 +1,185 @@
+package org.fuin.porelo.planner.analysis;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
+
+/** One event of an analysis's journal; a restart replays them in order. */
+public sealed interface Event
+        permits Event.Made,
+                Event.Started,
+                Event.ResultTaken,
+                Event.Answered,
+                Event.QuestionsAnswered,
+                Event.Revised,
+                Event.BoundReached,
+                Event.Accepted {
+
+    /**
+     * When it happened.
+     *
+     * @return the time
+     */
+    Instant at();
+
+    /**
+     * The analysis was made.
+     *
+     * @param at when
+     * @param stories the stories as the board showed them
+     * @param seen the versions the person saw
+     * @param agents the agents it starts
+     * @param chat its chat's name
+     * @param extension the key of its extension, or null for loose stories
+     */
+    record Made(
+            Instant at,
+            List<Story> stories,
+            Map<String, String> seen,
+            List<Agent> agents,
+            String chat,
+            @Nullable String extension)
+            implements Event {
+
+        /** Keeps its lists and map as they are. */
+        public Made {
+            stories = List.copyOf(stories);
+            seen = Map.copyOf(seen);
+            agents = List.copyOf(agents);
+        }
+    }
+
+    /** Why the agents were started. */
+    enum Why {
+        /** The analysis's first start. */
+        START,
+        /** The person extended it after a bound stopped it. */
+        EXTEND,
+        /** The person analyzed again. */
+        AGAIN
+    }
+
+    /**
+     * Every agent was started at the current revision, with new bounds.
+     *
+     * @param at when
+     * @param why the start, an extension or an analysis again
+     * @param tasks each agent's task, by the agent's name
+     * @param end the end time
+     * @param bound the usage bound in tokens
+     * @param base the usage already spent when these bounds were set
+     */
+    record Started(Instant at, Why why, Map<String, Task> tasks, Instant end, long bound, long base)
+            implements Event {
+
+        /** Keeps its map in the agents' order. */
+        public Started {
+            tasks = java.util.Collections.unmodifiableMap(new java.util.LinkedHashMap<>(tasks));
+        }
+    }
+
+    /**
+     * An agent's newest result was taken.
+     *
+     * @param at when
+     * @param agent the agent
+     * @param content the result file's text
+     * @param faults why it was refused; empty when it was read
+     */
+    record ResultTaken(Instant at, String agent, String content, List<String> faults)
+            implements Event {
+
+        /** Keeps its list as it is. */
+        public ResultTaken {
+            faults = List.copyOf(faults);
+        }
+    }
+
+    /** The person's answer to a point, or to a question to discuss it. */
+    enum Kind {
+        /** Accepted. */
+        ACCEPTED,
+        /** Rejected. */
+        REJECTED,
+        /** Put into its agent's inbox to discuss. */
+        DISCUSSED
+    }
+
+    /**
+     * The person answered one point, or chose to discuss a question.
+     *
+     * @param at when
+     * @param key the point's or question's key
+     * @param kind the answer
+     * @param reason why a point was rejected, else null
+     * @param revision the revision an accepted change formed, else null
+     * @param filed the id of an issue an accepted proposal filed, else null
+     * @param point the point as the person answered it, null for a question discussed; an answer
+     *     holds only while the agent's newest result gives the point unchanged
+     */
+    record Answered(
+            Instant at,
+            String key,
+            Kind kind,
+            @Nullable String reason,
+            @Nullable Integer revision,
+            @Nullable String filed,
+            Result.@Nullable Point point)
+            implements Event {}
+
+    /**
+     * The person answered a block of questions.
+     *
+     * @param at when
+     * @param answers the answers
+     */
+    record QuestionsAnswered(Instant at, List<QuestionAnswer> answers) implements Event {
+
+        /** Keeps its list as it is. */
+        public QuestionsAnswered {
+            answers = List.copyOf(answers);
+        }
+    }
+
+    /**
+     * A new revision was formed.
+     *
+     * @param at when
+     * @param revision its number
+     * @param lines what changed, one line each
+     * @param byPerson whether the person's answers made it, so it stands in the change list
+     */
+    record Revised(Instant at, int revision, List<String> lines, boolean byPerson)
+            implements Event {
+
+        /** Keeps its list as it is. */
+        public Revised {
+            lines = List.copyOf(lines);
+        }
+    }
+
+    /** Which bound stopped an analysis. */
+    enum Bound {
+        /** Its end time passed. */
+        END_TIME,
+        /** Its usage reached its bound. */
+        USAGE
+    }
+
+    /**
+     * A bound was reached and every agent's task was stopped.
+     *
+     * @param at when
+     * @param bound which bound
+     * @param usage the usage then
+     */
+    record BoundReached(Instant at, Bound bound, long usage) implements Event {}
+
+    /**
+     * The person accepted the analysis; its agents were stopped.
+     *
+     * @param at when
+     */
+    record Accepted(Instant at) implements Event {}
+}

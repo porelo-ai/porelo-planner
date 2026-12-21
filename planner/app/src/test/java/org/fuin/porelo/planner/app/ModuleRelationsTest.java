@@ -71,6 +71,9 @@ class ModuleRelationsTest {
                             Holding.of("org.fuin.porelo.planner.client..")),
                     Map.entry("porelo-planner-core", Holding.of("org.fuin.porelo.planner.core..")),
                     Map.entry(
+                            "porelo-planner-analysis",
+                            Holding.of("org.fuin.porelo.planner.analysis..")),
+                    Map.entry(
                             "porelo-planner-store-api",
                             Holding.of("org.fuin.porelo.planner.store")),
                     Map.entry(
@@ -119,6 +122,7 @@ class ModuleRelationsTest {
                             "porelo-planner-app",
                             Set.of(
                                     "porelo-planner-core",
+                                    "porelo-planner-analysis",
                                     "porelo-planner-client",
                                     "porelo-planner-store-api",
                                     "porelo-planner-store-files",
@@ -136,6 +140,8 @@ class ModuleRelationsTest {
                     new Module("porelo-planner-client", Set.of()),
                     "planner/core",
                     new Module("porelo-planner-core", Set.of("porelo-planner-store-api")),
+                    "planner/analysis",
+                    new Module("porelo-planner-analysis", Set.of()),
                     "planner/store/api",
                     new Module("porelo-planner-store-api", Set.of()),
                     "planner/store/files",

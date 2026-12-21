@@ -1,0 +1,375 @@
+package org.fuin.porelo.planner.analysis;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
+
+/** Fakes of the analysis's ports, and one analysis set up over them. */
+final class Fakes {
+
+    static final Instant START = Instant.parse("2026-12-21T10:00:00Z");
+
+    final Board board = new Board();
+    final Agents agents = new Agents();
+    final Writes writes = new Writes();
+    final Journal journal = new Journal();
+    final MovingClock clock = new MovingClock();
+    final Map<String, Extension> extensions = new HashMap<>();
+    Rules rules =
+            new Rules(
+                    Map.of("porelo-frontend", "Frontend", "porelo-connections", "Frontend"),
+                    new Rules.Agent("author", "opus"),
+                    List.of(new Rules.Reviewer("Architect", "reviewer", "opus")),
+                    null,
+                    null);
+    private final AtomicInteger ids = new AtomicInteger();
+
+    /** Three issues of one story, in porelo and porelo-frontend. */
+    Fakes() {
+        board.put(
+                new Story(
+                        "o/p#1",
+                        "Story one",
+                        "v1",
+                        List.of(
+                                new Story.Issue(
+                                        "o/porelo#11",
+                                        "Core part",
+                                        "porelo",
+                                        "Text 11",
+                                        "M",
+                                        120,
+                                        "v1"),
+                                new Story.Issue(
+                                        "o/porelo-frontend#12",
+                                        "Window part",
+                                        "porelo-frontend",
+                                        "Text 12",
+                                        "S",
+                                        45,
+                                        "v1"),
+                                new Story.Issue(
+                                        "o/porelo#13",
+                                        "Docs",
+                                        "porelo",
+                                        "Text 13",
+                                        null,
+                                        null,
+                                        "v1"))));
+        board.put(new Story("o/p#2", "Story two", "v1", List.of()));
+    }
+
+    Analyses analyses() {
+        return new Analyses(
+                board,
+                () -> rules,
+                agents,
+                writes,
+                journal,
+                clock,
+                () -> "a" + ids.incrementAndGet(),
+                extensions::get);
+    }
+
+    /** Makes and starts an analysis of story one. */
+    String started(final Analyses analyses) {
+        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()));
+        analyses.start(made.id());
+        return made.id();
+    }
+
+    /** A result of one issue's analysis, with optional members appended as JSON text. */
+    static String result(final int revision, final String state, final String... members) {
+        final StringBuilder json =
+                new StringBuilder(
+                        "{\"format\":\"porelo-analysis-result-1\",\"revision\":"
+                                + revision
+                                + ",\"state\":\""
+                                + state
+                                + "\"");
+        for (final String member : members) {
+            json.append(',').append(member);
+        }
+        return json.append('}').toString();
+    }
+
+    static String analysisOf(final String id, final String issue) {
+        return "\"issues\":[{\"id\":\""
+                + id
+                + "\",\"issue\":\""
+                + issue
+                + "\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90,\"toCheck\":[\"x\"]}]";
+    }
+
+    static String finding(final String id, final boolean blocks) {
+        return "\"findings\":[{\"id\":\""
+                + id
+                + "\",\"kind\":\"CONTRACT\",\"issues\":[\"o/porelo#11\",\"o/porelo-frontend#12\"],"
+                + "\"text\":\"They disagree.\",\"blocks\":"
+                + blocks
+                + "}]";
+    }
+
+    static String newIssue(final String id) {
+        return "\"proposals\":[{\"id\":\""
+                + id
+                + "\",\"kind\":\"NEW_ISSUE\",\"story\":\"o/p#1\",\"repository\":\"porelo\","
+                + "\"title\":\"Split\",\"text\":\"Needed.\",\"size\":\"S\",\"estimate\":30}]";
+    }
+
+    static String question(final String id) {
+        return "\"questions\":[{\"id\":\""
+                + id
+                + "\",\"text\":\"Which?\",\"example\":\"Like this.\",\"issues\":[\"o/porelo#11\"],"
+                + "\"choices\":[{\"id\":\"a\",\"text\":\"A\",\"line\":\"First.\",\"recommended\":true},"
+                + "{\"id\":\"b\",\"text\":\"B\",\"line\":\"Second.\"}]}]";
+    }
+
+    /** Hands every agent a result to the given revision with nothing open. */
+    void allGive(final Analyses analyses, final String id, final int revision) {
+        for (final AnalysisView.AgentView agent : analyses.view(id).agents()) {
+            analyses.resultGiven(id, agent.agent().name(), result(revision, "RUNNING"));
+        }
+    }
+
+    static final class Board implements org.fuin.porelo.planner.analysis.Board {
+        final Map<String, Story> stories = new LinkedHashMap<>();
+
+        void put(final Story story) {
+            stories.put(story.id(), story);
+        }
+
+        @Override
+        public List<Story> stories(final List<String> ids) {
+            final List<Story> found = new ArrayList<>();
+            for (final String id : ids) {
+                final Story story = stories.get(id);
+                if (story == null) {
+                    throw new AnalysisRefusal(AnalysisRefusal.Code.UNKNOWN_STORY, "No story " + id);
+                }
+                found.add(story);
+            }
+            return found;
+        }
+    }
+
+    static final class Agents implements AgentTasks {
+        final List<Start> starts = new ArrayList<>();
+        final List<Task> stopped = new ArrayList<>();
+        final List<Map.Entry<Task, String>> told = new ArrayList<>();
+        final Map<String, Newest> newest = new HashMap<>();
+        @Nullable Long usage = 0L;
+
+        /** The number of the start that fails, 0 for none. */
+        int failStart;
+
+        /** Tasks whose stop, newest or tell fails. */
+        final Set<String> failing = new java.util.HashSet<>();
+
+        private int next;
+
+        @Override
+        public Task start(final Start start) {
+            if (starts.size() + 1 == failStart) {
+                starts.add(start);
+                throw new IllegalStateException("start failed");
+            }
+            starts.add(start);
+            return new Task("box", "project", "analysis-" + start.analysis() + "-" + ++next);
+        }
+
+        @Override
+        public Newest newest(final Task task) {
+            fail(task);
+            return newest.getOrDefault(task.name(), new Newest(null, null, null));
+        }
+
+        @Override
+        public void tell(final Task task, final String words) {
+            fail(task);
+            told.add(Map.entry(task, words));
+        }
+
+        @Override
+        public @Nullable Long usage(final List<Task> tasks) {
+            return usage;
+        }
+
+        @Override
+        public void stop(final Task task) {
+            fail(task);
+            stopped.add(task);
+        }
+
+        private void fail(final Task task) {
+            if (failing.contains(task.name())) {
+                throw new IllegalStateException("task " + task.name() + " failed");
+            }
+        }
+
+        List<String> toldTo(final @Nullable Task task) {
+            return told.stream()
+                    .filter(entry -> entry.getKey().equals(task))
+                    .map(Map.Entry::getValue)
+                    .toList();
+        }
+    }
+
+    static final class Writes implements IssueWrites {
+        final List<String> done = new ArrayList<>();
+
+        /** The kind of write that fails: size, estimate, file, blocker or analysis. */
+        @Nullable String failing;
+
+        private int filed = 100;
+
+        private void fail(final String kind) {
+            if (kind.equals(failing)) {
+                throw new IllegalStateException(kind + " failed");
+            }
+        }
+
+        @Override
+        public void analysis(
+                final String issue,
+                final String plan,
+                final String size,
+                final int estimate,
+                final List<String> toCheck) {
+            fail("analysis");
+            done.add("analysis " + issue + " " + size + " " + estimate);
+        }
+
+        @Override
+        public String file(
+                final String story,
+                final String repository,
+                final String title,
+                final String text,
+                final String size,
+                final int estimate) {
+            fail("file");
+            final String id = "o/" + repository + "#" + ++filed;
+            done.add("file " + id + " " + title);
+            return id;
+        }
+
+        @Override
+        public void size(final String issue, final String size) {
+            fail("size");
+            done.add("size " + issue + " " + size);
+        }
+
+        @Override
+        public void estimate(final String issue, final int estimate) {
+            fail("estimate");
+            done.add("estimate " + issue + " " + estimate);
+        }
+
+        @Override
+        public void blocker(final String issue, final String blocker, final boolean added) {
+            fail("blocker");
+            done.add((added ? "blocker+ " : "blocker- ") + issue + " " + blocker);
+        }
+    }
+
+    static final class Journal implements org.fuin.porelo.planner.analysis.Journal {
+        final Map<String, List<Event>> events = new LinkedHashMap<>();
+        boolean failing;
+
+        @Override
+        public void append(final String analysis, final Event event) {
+            if (failing) {
+                throw new IllegalStateException("journal failed");
+            }
+            events.computeIfAbsent(analysis, any -> new ArrayList<>()).add(event);
+        }
+
+        @Override
+        public List<String> analyses() {
+            return List.copyOf(events.keySet());
+        }
+
+        @Override
+        public List<Event> events(final String analysis) {
+            return List.copyOf(events.getOrDefault(analysis, List.of()));
+        }
+    }
+
+    static final class MovingClock extends Clock {
+        Instant now = START;
+
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    /** An extension that reads the member "order" and applies each of its moves. */
+    static final class Order implements Extension {
+        final List<String> applied = new ArrayList<>();
+        final List<Object> checked = new ArrayList<>();
+
+        @Override
+        public String key() {
+            return "plan/d1";
+        }
+
+        @Override
+        public String chat() {
+            return "plan-d1";
+        }
+
+        @Override
+        public Map<String, String> given() {
+            return Map.of("order.md", "# Order\n");
+        }
+
+        @Override
+        public Set<String> members() {
+            return Set.of("order");
+        }
+
+        @Override
+        public List<String> check(final String agent, final String member, final Object value) {
+            checked.add(value);
+            if (value == Extension.JSON_NULL) {
+                return List.of();
+            }
+            return value instanceof List<?>
+                    ? List.of()
+                    : List.of("order: It must be a list of moves.");
+        }
+
+        @Override
+        public List<String> apply(final String agent, final String member, final Object value) {
+            final List<String> lines = new ArrayList<>();
+            if (value == Extension.JSON_NULL) {
+                return lines;
+            }
+            for (final Object move : (List<?>) value) {
+                lines.add("moved " + move);
+                applied.add(String.valueOf(move));
+            }
+            return lines;
+        }
+    }
+}

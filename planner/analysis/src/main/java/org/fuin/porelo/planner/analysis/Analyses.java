@@ -1,0 +1,1277 @@
+package org.fuin.porelo.planner.analysis;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import org.fuin.porelo.planner.analysis.AnalysisRefusal.Code;
+import org.fuin.porelo.planner.analysis.AnalysisView.Live;
+import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
+import org.fuin.porelo.planner.analysis.Event.Kind;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Analyzes sets of stories, the same way whether a plan names them or not: an agent per lane and
+ * each whole-set reviewer the work rules name give findings, proposals and questions; the person
+ * answers them and accepts the analysis; each accepted change forms a new revision every agent
+ * reads anew; the analysis stops its agents at its end time or usage bound until the person extends
+ * it or analyzes again. Each event is journaled right after the port call it records, so a restart
+ * reads back everything a port did; where several port calls are made, each is tried and the first
+ * failure is thrown after the parts done are journaled.
+ */
+public final class Analyses {
+
+    /** The name of the result file every agent writes. */
+    public static final String RESULT_FILE = "analysis-result.json";
+
+    /** The fixed first line of a revision notice in an agent's inbox. */
+    static final String NOTICE = "Revision %d of the analysis, from the planner:";
+
+    private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,38}");
+
+    private final Board board;
+    private final WorkRules rules;
+    private final AgentTasks agents;
+    private final IssueWrites writes;
+    private final Journal journal;
+    private final Clock clock;
+    private final Supplier<String> ids;
+    private final Function<String, @Nullable Extension> extensions;
+    private final Map<String, State> analyses = new LinkedHashMap<>();
+
+    /**
+     * Analyses over their ports, restored from the journal.
+     *
+     * @param board the board
+     * @param rules the work rules
+     * @param agents the agents' tasks
+     * @param writes the issue writes
+     * @param journal the journal
+     * @param clock the clock
+     * @param ids makes a new analysis's id: 1 to 39 lower-case letters, digits and hyphens
+     * @param extensions finds an extension by its key after a restart
+     * @throws IllegalStateException where the journal names an extension nobody finds
+     */
+    public Analyses(
+            final Board board,
+            final WorkRules rules,
+            final AgentTasks agents,
+            final IssueWrites writes,
+            final Journal journal,
+            final Clock clock,
+            final Supplier<String> ids,
+            final Function<String, @Nullable Extension> extensions) {
+        this.board = board;
+        this.rules = rules;
+        this.agents = agents;
+        this.writes = writes;
+        this.journal = journal;
+        this.clock = clock;
+        this.ids = ids;
+        this.extensions = extensions;
+        for (final String id : journal.analyses()) {
+            final State state = new State(id);
+            for (final Event event : journal.events(id)) {
+                state.apply(event);
+            }
+            analyses.put(id, state);
+        }
+    }
+
+    /**
+     * Makes an analysis of stories at the versions the person saw, and starts nothing: its agents,
+     * one per lane and each whole-set reviewer, are known so their keys can be released first.
+     *
+     * @param scope the stories and the extension
+     * @param seen the versions the person saw
+     * @return the analysis made
+     * @throws AnalysisRefusal where a story changed since it was seen
+     */
+    public synchronized Made make(final Scope scope, final Seen seen) {
+        final List<Story> stories = board.stories(scope.stories());
+        final Map<String, String> shown = new HashMap<>();
+        for (final Story story : stories) {
+            shown.put(story.id(), story.version());
+            story.issues().forEach(issue -> shown.put(issue.id(), issue.version()));
+        }
+        final Set<String> changed = new TreeSet<>();
+        seen.versions()
+                .forEach(
+                        (item, version) -> {
+                            if (!version.equals(shown.get(item))) {
+                                changed.add(item);
+                            }
+                        });
+        if (!changed.isEmpty()) {
+            throw new AnalysisRefusal(
+                    Code.CHANGED,
+                    "Stories or issues changed since they were seen.",
+                    List.copyOf(changed));
+        }
+        final String id = ids.get();
+        if (!ID.matcher(id).matches() || analyses.containsKey(id)) {
+            throw new IllegalStateException("The id " + id + " cannot name a new analysis.");
+        }
+        final Extension extension = scope.extension();
+        final String chat = extension == null ? "analysis-" + id : extension.chat();
+        final List<Agent> made = agentsOf(stories, rules.analysis());
+        final State state = new State(id);
+        state.extension = extension;
+        record(
+                state,
+                new Event.Made(
+                        now(),
+                        stories,
+                        seen.versions(),
+                        made,
+                        chat,
+                        extension == null ? null : extension.key()));
+        analyses.put(id, state);
+        return new Made(id, chat, made);
+    }
+
+    /**
+     * Starts every agent of a made analysis in its chat, with the work rules' bounds.
+     *
+     * @param id the analysis
+     * @return each agent's task, by the agent's name
+     */
+    public synchronized Map<String, Task> start(final String id) {
+        final State state = state(id);
+        state.open();
+        if (state.started) {
+            throw new AnalysisRefusal(Code.STARTED, "The analysis's agents were started already.");
+        }
+        final Rules now = rules.analysis();
+        return startAll(
+                state, Event.Why.START, now.hoursOrBuiltIn(), now.tokensPerIssueOrBuiltIn(), 0);
+    }
+
+    /**
+     * Reads every agent's newest result and checks the bounds: at the end time or the usage bound
+     * every agent's task is stopped. The bounds are checked even where a task could not be read.
+     *
+     * @param id the analysis
+     */
+    public synchronized void poll(final String id) {
+        final State state = state(id);
+        if (!state.started || state.accepted) {
+            return;
+        }
+        final Failures failures = new Failures();
+        for (final Map.Entry<String, Task> entry : List.copyOf(state.tasks.entrySet())) {
+            failures.run(
+                    () -> {
+                        final AgentTasks.Newest newest = agents.newest(entry.getValue());
+                        if (newest.found() == null) {
+                            state.found.remove(entry.getKey());
+                        } else {
+                            state.found.put(entry.getKey(), newest.found());
+                        }
+                        final String content = newest.content();
+                        if (content != null) {
+                            taken(state, entry.getKey(), content);
+                        }
+                    });
+        }
+        if (state.stoppedBy == null) {
+            failures.run(
+                    () -> {
+                        // A usage that cannot be read is no proof the bound holds: it stops.
+                        final Long all = agents.usage(state.allTasks);
+                        final long usage = all == null ? state.usage : all - state.base;
+                        state.usage = usage;
+                        final Event.Bound reached =
+                                !now().isBefore(state.end)
+                                        ? Event.Bound.END_TIME
+                                        : all == null || usage >= state.bound
+                                                ? Event.Bound.USAGE
+                                                : null;
+                        if (reached != null) {
+                            final Failures stops = stopAll(state.tasks.values());
+                            record(state, new Event.BoundReached(now(), reached, usage));
+                            stops.throwFirst();
+                        }
+                    });
+        }
+        failures.throwFirst();
+    }
+
+    /** Polls every analysis that runs; one that fails does not keep the others from their poll. */
+    public synchronized void pollAll() {
+        final Failures failures = new Failures();
+        for (final String id : List.copyOf(analyses.keySet())) {
+            failures.run(() -> poll(id));
+        }
+        failures.throwFirst();
+    }
+
+    /**
+     * Takes an agent's newest result: a newer one replaces its older one, and a refused one is kept
+     * as that agent's refused result with its faults, which the agent is told.
+     *
+     * @param id the analysis
+     * @param agent the agent's name
+     * @param file the result file's text
+     */
+    public synchronized void resultGiven(final String id, final String agent, final String file) {
+        final State state = state(id);
+        if (!state.started) {
+            throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
+        }
+        if (state.accepted) {
+            return;
+        }
+        taken(state, agent, file);
+    }
+
+    /**
+     * The person's answer to one point; Discuss also takes a question to the person. A blocking
+     * finding once accepted may still be rejected, which lifts it.
+     *
+     * @param id the analysis
+     * @param key the point's or question's key, as the view names it
+     * @param answer the answer
+     */
+    public synchronized void answer(final String id, final String key, final Answer answer) {
+        final State state = state(id);
+        state.open();
+        final PointRef point = state.point(key);
+        if (point == null) {
+            final QuestionRef question = state.question(key);
+            if (question == null || !(answer instanceof Answer.Discuss)) {
+                throw new AnalysisRefusal(
+                        Code.UNKNOWN_POINT, "The analysis has no point " + key + ".");
+            }
+            if (state.questionAnswers.containsKey(key)) {
+                throw new AnalysisRefusal(Code.ANSWERED, "The question was answered already.");
+            }
+            discuss(state, question.agent(), key, question(question), null);
+            return;
+        }
+        final Event.Answered earlier = state.answerOf(point);
+        final boolean liftable =
+                earlier != null
+                        && earlier.kind() == Kind.ACCEPTED
+                        && answer instanceof Answer.Reject
+                        && point.point() instanceof Result.Finding finding
+                        && finding.blocks();
+        if (earlier != null && earlier.kind() != Kind.DISCUSSED && !liftable) {
+            throw new AnalysisRefusal(Code.ANSWERED, "The point was answered already.");
+        }
+        switch (answer) {
+            case Answer.Accept accept -> {
+                final List<String> lines = new ArrayList<>();
+                try {
+                    acceptOne(state, point, lines);
+                } finally {
+                    if (!lines.isEmpty()) {
+                        revise(state, lines, true);
+                    }
+                }
+            }
+            case Answer.Reject reject ->
+                    record(
+                            state,
+                            new Event.Answered(
+                                    now(),
+                                    key,
+                                    Kind.REJECTED,
+                                    reject.reason().strip(),
+                                    null,
+                                    null,
+                                    point.point()));
+            case Answer.Discuss discuss ->
+                    discuss(state, point.agent(), key, words(point.point()), point.point());
+        }
+    }
+
+    /**
+     * The person's answers to one block of questions: each goes to the journal and into the asking
+     * agent's inbox; a question left out stays open.
+     *
+     * @param id the analysis
+     * @param answers the answers
+     */
+    public synchronized void answerQuestions(final String id, final List<QuestionAnswer> answers) {
+        final State state = state(id);
+        state.open();
+        final Set<String> keys = new HashSet<>();
+        final Map<String, List<String>> told = new TreeMap<>();
+        for (final QuestionAnswer answer : answers) {
+            final QuestionRef question = state.question(answer.question());
+            if (question == null) {
+                throw new AnalysisRefusal(
+                        Code.UNKNOWN_POINT,
+                        "The analysis has no question " + answer.question() + ".");
+            }
+            if (!keys.add(answer.question())
+                    || state.questionAnswers.containsKey(answer.question())) {
+                throw new AnalysisRefusal(
+                        Code.ANSWERED,
+                        "The question " + answer.question() + " is answered already.");
+            }
+            Result.Choice choice = null;
+            if (answer.choice() != null) {
+                choice =
+                        question.question().choices().stream()
+                                .filter(offered -> offered.id().equals(answer.choice()))
+                                .findFirst()
+                                .orElse(null);
+                if (choice == null) {
+                    throw new AnalysisRefusal(
+                            Code.UNKNOWN_CHOICE,
+                            "The question "
+                                    + answer.question()
+                                    + " offers no choice "
+                                    + answer.choice()
+                                    + ".");
+                }
+            }
+            told.computeIfAbsent(question.agent(), any -> new ArrayList<>())
+                    .add(answered(question.question(), choice, answer.words()));
+        }
+        if (answers.isEmpty()) {
+            return;
+        }
+        record(state, new Event.QuestionsAnswered(now(), answers));
+        if (state.running()) {
+            final Failures failures = new Failures();
+            told.forEach(
+                    (agent, lines) ->
+                            failures.run(
+                                    () ->
+                                            agents.tell(
+                                                    Objects.requireNonNull(state.tasks.get(agent)),
+                                                    "The person answered your questions:\n"
+                                                            + String.join("\n", lines))));
+            failures.throwFirst();
+        }
+    }
+
+    /**
+     * Accepts every point not yet accepted or rejected, of the issues and across issues; the
+     * changes it applies form one new revision. Each point is journaled as soon as it is applied,
+     * so a failure midway leaves the points before it accepted and applies none of them twice.
+     *
+     * @param id the analysis
+     */
+    public synchronized void acceptAll(final String id) {
+        final State state = state(id);
+        state.open();
+        final List<String> lines = new ArrayList<>();
+        try {
+            for (final PointRef point : state.points()) {
+                final Event.Answered earlier = state.answerOf(point);
+                if (earlier == null || earlier.kind() == Kind.DISCUSSED) {
+                    acceptOne(state, point, lines);
+                }
+            }
+        } finally {
+            if (!lines.isEmpty()) {
+                revise(state, lines, true);
+            }
+        }
+    }
+
+    /**
+     * Accepts the analysis: refused while an agent has no result to the current revision, or a
+     * blocking finding, a question between agents or a question to the person is open. Each issue's
+     * analysis as the person accepted it is written into the issue, and the agents are stopped.
+     *
+     * @param id the analysis
+     */
+    public synchronized void accept(final String id) {
+        final State state = state(id);
+        state.open();
+        final List<String> waiting = state.waiting();
+        if (!waiting.isEmpty()) {
+            throw new AnalysisRefusal(
+                    Code.NOT_ACCEPTABLE, "The analysis cannot be accepted yet.", waiting);
+        }
+        for (final Event.Answered answer : state.answers.values()) {
+            if (answer.kind() == Kind.ACCEPTED
+                    && answer.point() instanceof Result.IssueAnalysis analysis) {
+                // An agent's newer result may leave an accepted analysis out; one it changed is
+                // open again and written only once accepted anew.
+                final PointRef now = state.point(answer.key());
+                if (now == null || now.point().equals(analysis)) {
+                    writes.analysis(
+                            analysis.issue(),
+                            analysis.plan(),
+                            analysis.size(),
+                            analysis.estimate(),
+                            analysis.toCheck());
+                }
+            }
+        }
+        final Failures stops = state.running() ? stopAll(state.tasks.values()) : new Failures();
+        record(state, new Event.Accepted(now()));
+        stops.throwFirst();
+    }
+
+    /**
+     * Starts every agent anew at the current revision and stops the ones it replaces, with the work
+     * rules' bounds read anew; the person's answers stay and are handed to the new agents.
+     *
+     * @param id the analysis
+     * @return each agent's new task, by the agent's name
+     */
+    public synchronized Map<String, Task> again(final String id) {
+        final State state = state(id);
+        state.open();
+        if (!state.started) {
+            throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
+        }
+        final List<Task> old = state.running() ? List.copyOf(state.tasks.values()) : List.of();
+        final Rules now = rules.analysis();
+        final Map<String, Task> started =
+                startAll(
+                        state,
+                        Event.Why.AGAIN,
+                        now.hoursOrBuiltIn(),
+                        now.tokensPerIssueOrBuiltIn(),
+                        usageNow(state));
+        stopAll(old).throwFirst();
+        return started;
+    }
+
+    /**
+     * Extends an analysis a bound stopped: new bounds from now, and every agent started again at
+     * the current revision with the person's answers.
+     *
+     * @param id the analysis
+     * @param hours how long it runs from now, 1 to 168
+     * @param tokensPerIssue its new usage bound per issue, above 0
+     * @return each agent's new task, by the agent's name
+     */
+    public synchronized Map<String, Task> extend(
+            final String id, final int hours, final long tokensPerIssue) {
+        final State state = state(id);
+        state.open();
+        if (state.stoppedBy == null) {
+            throw new AnalysisRefusal(
+                    Code.NOT_STOPPED, "Only an analysis a bound stopped is extended.");
+        }
+        if (hours < 1 || hours > 168 || tokensPerIssue < 1) {
+            throw new AnalysisRefusal(
+                    Code.BOUNDS, "The hours are 1 to 168 and the tokens per issue above 0.");
+        }
+        return startAll(state, Event.Why.EXTEND, hours, tokensPerIssue, usageNow(state));
+    }
+
+    /**
+     * Whether the person accepted the analysis: the gate a plan's release waits on.
+     *
+     * @param id the analysis
+     * @return true once accepted
+     */
+    public synchronized boolean accepted(final String id) {
+        return state(id).accepted;
+    }
+
+    /**
+     * The ids of every analysis, so the app finds them after a restart.
+     *
+     * @return the ids, in the order they were made
+     */
+    public synchronized List<String> ids() {
+        return List.copyOf(analyses.keySet());
+    }
+
+    /**
+     * The whole state of an analysis. Its usage is the one read at the last poll, or when a bound
+     * stopped it.
+     *
+     * @param id the analysis
+     * @return its view
+     */
+    public synchronized AnalysisView view(final String id) {
+        final State state = state(id);
+        final List<AnalysisView.AgentView> agentViews = new ArrayList<>();
+        for (final Agent agent : state.agents) {
+            final Result result = state.results.get(agent.name());
+            agentViews.add(
+                    new AnalysisView.AgentView(
+                            agent,
+                            state.tasks.get(agent.name()),
+                            state.live(agent.name()),
+                            state.counts.getOrDefault(agent.name(), 0),
+                            result == null ? 0 : result.revision(),
+                            state.refused.getOrDefault(agent.name(), List.of()),
+                            state.found.get(agent.name())));
+        }
+        final List<AnalysisView.PointView> points = new ArrayList<>();
+        for (final PointRef point : state.points()) {
+            final Event.Answered answer = state.answerOf(point);
+            points.add(
+                    new AnalysisView.PointView(
+                            point.key(),
+                            point.agent(),
+                            state.tasks.get(point.agent()),
+                            point.point(),
+                            standing(answer),
+                            answer == null ? null : answer.reason(),
+                            answer == null ? null : answer.revision(),
+                            answer == null ? null : answer.filed()));
+        }
+        final List<AnalysisView.QuestionView> questions = new ArrayList<>();
+        for (final QuestionRef question : state.questions()) {
+            final QuestionAnswer answer = state.questionAnswers.get(question.key());
+            final Event.Answered discussed = state.answers.get(question.key());
+            questions.add(
+                    new AnalysisView.QuestionView(
+                            question.key(),
+                            question.agent(),
+                            state.tasks.get(question.agent()),
+                            question.question(),
+                            answer != null
+                                    ? Standing.ANSWERED
+                                    : discussed != null && discussed.kind() == Kind.DISCUSSED
+                                            ? Standing.IN_DISCUSSION
+                                            : Standing.OPEN,
+                            answer));
+        }
+        final List<AnalysisView.BetweenView> between = new ArrayList<>();
+        state.results.forEach(
+                (agent, result) ->
+                        result.agentQuestions()
+                                .forEach(
+                                        asked ->
+                                                between.add(
+                                                        new AnalysisView.BetweenView(
+                                                                agent + "/" + asked.id(),
+                                                                agent,
+                                                                state.tasks.get(agent),
+                                                                asked.to(),
+                                                                state.tasks.get(asked.to()),
+                                                                asked.text()))));
+        return new AnalysisView(
+                id,
+                state.stories,
+                state.chat,
+                state.extensionKey,
+                state.revision,
+                state.accepted
+                        ? AnalysisView.State.ACCEPTED
+                        : !state.started
+                                ? AnalysisView.State.MADE
+                                : state.stoppedBy != null
+                                        ? AnalysisView.State.STOPPED
+                                        : AnalysisView.State.RUNNING,
+                state.stoppedBy,
+                state.started ? state.end : null,
+                state.bound,
+                state.usage,
+                agentViews,
+                points,
+                questions,
+                between,
+                state.changes,
+                state.accepted ? List.of() : state.waiting());
+    }
+
+    // -- What the calls share --
+
+    private Map<String, Task> startAll(
+            final State state,
+            final Event.Why why,
+            final int hours,
+            final long tokensPerIssue,
+            final long base) {
+        final long bound;
+        try {
+            bound = Math.multiplyExact(tokensPerIssue, Math.max(1, state.issueCount()));
+        } catch (final ArithmeticException tooLarge) {
+            throw new AnalysisRefusal(
+                    Code.BOUNDS, "The usage bound is too large for the analysis's issues.");
+        }
+        final List<Story> stories = board.stories(state.storyIds());
+        final Map<String, String> given = new LinkedHashMap<>();
+        given.put("stories.md", Prompts.stories(stories, state.revision));
+        given.put("answers.md", Prompts.answers(state));
+        given.put("format.md", Prompts.FORMAT_GUIDE);
+        if (state.extension != null) {
+            given.putAll(state.extension.given());
+        }
+        final Map<String, Task> started = new LinkedHashMap<>();
+        try {
+            for (final Agent agent : state.agents) {
+                started.put(
+                        agent.name(),
+                        agents.start(
+                                new AgentTasks.Start(
+                                        state.id,
+                                        agent,
+                                        state.chat,
+                                        Prompts.prompt(state.id, agent, state.revision),
+                                        given,
+                                        RESULT_FILE)));
+            }
+        } catch (final RuntimeException failed) {
+            stopAll(started.values()).suppressInto(failed);
+            throw failed;
+        }
+        final Instant now = now();
+        record(
+                state,
+                new Event.Started(
+                        now, why, started, now.plus(Duration.ofHours(hours)), bound, base));
+        return Map.copyOf(started);
+    }
+
+    /** Stops each task, each tried even where an earlier one failed. */
+    private Failures stopAll(final Collection<Task> tasks) {
+        final Failures failures = new Failures();
+        for (final Task task : List.copyOf(tasks)) {
+            failures.run(() -> agents.stop(task));
+        }
+        return failures;
+    }
+
+    private void taken(final State state, final String agent, final String content) {
+        if (!state.tasks.containsKey(agent)) {
+            throw new IllegalArgumentException("The analysis has no agent " + agent + ".");
+        }
+        if (content.equals(state.lastContent.get(agent))) {
+            return;
+        }
+        final ResultReader.Reading reading = state.read(agent, content);
+        final List<String> faults = new ArrayList<>(reading.faults());
+        final Result result = reading.result();
+        final Extension extension = state.extension;
+        if (result != null && extension != null) {
+            result.extension()
+                    .forEach(
+                            (member, value) ->
+                                    faults.addAll(extension.check(agent, member, value)));
+        }
+        record(state, new Event.ResultTaken(now(), agent, content, faults));
+        if (!faults.isEmpty()) {
+            if (state.running()) {
+                agents.tell(
+                        Objects.requireNonNull(state.tasks.get(agent)),
+                        "Your newest result was refused; the planner keeps your earlier one:\n- "
+                                + String.join("\n- ", faults));
+            }
+            return;
+        }
+        // An extension's proposals are applied only from a result to the current revision, the
+        // one they were worked out on.
+        if (result != null && extension != null && result.revision() == state.revision) {
+            final List<String> lines = new ArrayList<>();
+            result.extension()
+                    .forEach(
+                            (member, value) -> lines.addAll(extension.apply(agent, member, value)));
+            if (!lines.isEmpty()) {
+                revise(state, lines, false);
+            }
+        }
+    }
+
+    /**
+     * Accepts one point: a proposal is applied through the issue writes and journaled at once, so a
+     * failure further on never applies it twice.
+     */
+    private void acceptOne(final State state, final PointRef point, final List<String> lines) {
+        final int before = lines.size();
+        final String filed = apply(state, point, lines);
+        record(
+                state,
+                new Event.Answered(
+                        now(),
+                        point.key(),
+                        Kind.ACCEPTED,
+                        null,
+                        lines.size() > before ? state.revision + 1 : null,
+                        filed,
+                        point.point()));
+    }
+
+    private @Nullable String apply(
+            final State state, final PointRef point, final List<String> lines) {
+        if (!(point.point() instanceof Result.Proposal proposal)) {
+            return null;
+        }
+        final String issue = proposal.issue();
+        return switch (proposal.kind()) {
+            case NEW_ISSUE -> {
+                final String filed =
+                        writes.file(
+                                Objects.requireNonNull(proposal.story()),
+                                Objects.requireNonNull(proposal.repository()),
+                                Objects.requireNonNull(proposal.title()),
+                                proposal.text(),
+                                Objects.requireNonNull(proposal.size()),
+                                Objects.requireNonNull(proposal.estimate()));
+                lines.add(
+                        "New issue "
+                                + filed
+                                + " \""
+                                + proposal.title()
+                                + "\" in "
+                                + proposal.story()
+                                + ", "
+                                + proposal.size()
+                                + ", "
+                                + proposal.estimate()
+                                + " min");
+                yield filed;
+            }
+            case SIZE -> {
+                final String size = Objects.requireNonNull(proposal.size());
+                writes.size(Objects.requireNonNull(issue), size);
+                lines.add(issue + ": size " + state.sizeOf(issue) + " -> " + size);
+                yield null;
+            }
+            case ESTIMATE -> {
+                final int estimate = Objects.requireNonNull(proposal.estimate());
+                writes.estimate(Objects.requireNonNull(issue), estimate);
+                lines.add(
+                        issue
+                                + ": estimate "
+                                + state.estimateOf(issue)
+                                + " -> "
+                                + estimate
+                                + " min");
+                yield null;
+            }
+            case BLOCKER_ADDED, BLOCKER_REMOVED -> {
+                final boolean added = proposal.kind() == Result.ProposalKind.BLOCKER_ADDED;
+                writes.blocker(
+                        Objects.requireNonNull(issue),
+                        Objects.requireNonNull(proposal.blocker()),
+                        added);
+                lines.add(
+                        issue
+                                + (added ? " waits on " : " no longer waits on ")
+                                + proposal.blocker());
+                yield null;
+            }
+        };
+    }
+
+    private void discuss(
+            final State state,
+            final String agent,
+            final String key,
+            final String words,
+            final Result.@Nullable Point point) {
+        if (!state.started) {
+            throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
+        }
+        if (state.stoppedBy != null) {
+            throw new AnalysisRefusal(
+                    Code.STOPPED,
+                    "A bound stopped the analysis's agents; extend it or analyze again first.");
+        }
+        agents.tell(
+                Objects.requireNonNull(state.tasks.get(agent)),
+                "The person wants to discuss this with you in your console:\n" + words);
+        record(state, new Event.Answered(now(), key, Kind.DISCUSSED, null, null, null, point));
+    }
+
+    private void revise(final State state, final List<String> lines, final boolean byPerson) {
+        final int revision = state.revision + 1;
+        record(state, new Event.Revised(now(), revision, lines, byPerson));
+        if (!state.running()) {
+            return;
+        }
+        final String notice = NOTICE.formatted(revision) + "\n- " + String.join("\n- ", lines);
+        final Failures failures = new Failures();
+        for (final Task task : List.copyOf(state.tasks.values())) {
+            failures.run(() -> agents.tell(task, notice));
+        }
+        failures.throwFirst();
+    }
+
+    /** The usage so far, from which new bounds count; refused where it cannot be read now. */
+    private long usageNow(final State state) {
+        final Long usage = agents.usage(state.allTasks);
+        if (usage == null) {
+            throw new AnalysisRefusal(
+                    Code.BOUNDS, "The usage so far cannot be read now, so no new bound counts.");
+        }
+        return usage;
+    }
+
+    private void record(final State state, final Event event) {
+        journal.append(state.id, event);
+        state.apply(event);
+    }
+
+    private State state(final String id) {
+        final State state = analyses.get(id);
+        if (state == null) {
+            throw new AnalysisRefusal(Code.UNKNOWN_ANALYSIS, "No analysis has the id " + id + ".");
+        }
+        return state;
+    }
+
+    private Instant now() {
+        return clock.instant();
+    }
+
+    private static List<Agent> agentsOf(final List<Story> stories, final Rules rules) {
+        final Map<String, Set<String>> lanes = new TreeMap<>();
+        final Set<String> repositories = new TreeSet<>();
+        for (final Story story : stories) {
+            for (final Story.Issue issue : story.issues()) {
+                repositories.add(issue.repository());
+                lanes.computeIfAbsent(
+                                rules.owners().getOrDefault(issue.repository(), issue.repository()),
+                                any -> new TreeSet<>())
+                        .add(issue.repository());
+            }
+        }
+        final List<Agent> made = new ArrayList<>();
+        lanes.forEach(
+                (name, owned) ->
+                        made.add(
+                                new Agent(
+                                        name,
+                                        Agent.Kind.LANE,
+                                        List.copyOf(owned),
+                                        false,
+                                        rules.lane().role(),
+                                        rules.lane().model())));
+        for (final Rules.Reviewer reviewer : rules.reviewers()) {
+            if (made.stream().anyMatch(agent -> agent.name().equals(reviewer.name()))) {
+                throw new IllegalArgumentException(
+                        "The reviewer "
+                                + reviewer.name()
+                                + " has the name of another agent of the analysis.");
+            }
+            made.add(
+                    new Agent(
+                            reviewer.name(),
+                            Agent.Kind.REVIEWER,
+                            List.copyOf(repositories),
+                            true,
+                            reviewer.role(),
+                            reviewer.model()));
+        }
+        return made;
+    }
+
+    private static Standing standing(final Event.@Nullable Answered answer) {
+        if (answer == null) {
+            return Standing.OPEN;
+        }
+        return switch (answer.kind()) {
+            case ACCEPTED -> Standing.ACCEPTED;
+            case REJECTED -> Standing.REJECTED;
+            case DISCUSSED -> Standing.IN_DISCUSSION;
+        };
+    }
+
+    private static String words(final Result.Point point) {
+        return switch (point) {
+            case Result.IssueAnalysis analysis ->
+                    "Your analysis of "
+                            + analysis.issue()
+                            + " ("
+                            + analysis.size()
+                            + ", "
+                            + analysis.estimate()
+                            + " min), point "
+                            + analysis.id()
+                            + ".";
+            case Result.Finding finding ->
+                    "Your finding " + finding.id() + " (" + finding.kind() + "): " + finding.text();
+            case Result.Proposal proposal ->
+                    "Your proposal "
+                            + proposal.id()
+                            + " ("
+                            + proposal.kind()
+                            + "): "
+                            + proposal.text();
+        };
+    }
+
+    private static String question(final QuestionRef question) {
+        return "Your question " + question.question().id() + ": " + question.question().text();
+    }
+
+    private static String answered(
+            final Result.Question question,
+            final Result.@Nullable Choice choice,
+            final @Nullable String words) {
+        final StringBuilder line = new StringBuilder("- ").append(question.id()).append(": ");
+        if (choice != null) {
+            line.append(choice.text());
+        }
+        if (words != null && !words.isBlank()) {
+            line.append(choice == null ? "" : "; ").append(words.strip());
+        }
+        return line.toString();
+    }
+
+    /** Port calls tried one after another, the first failure thrown after all were tried. */
+    private static final class Failures {
+
+        private @Nullable RuntimeException first;
+
+        void run(final Runnable call) {
+            try {
+                call.run();
+            } catch (final RuntimeException failed) {
+                if (first == null) {
+                    first = failed;
+                } else {
+                    first.addSuppressed(failed);
+                }
+            }
+        }
+
+        void suppressInto(final RuntimeException failed) {
+            if (first != null) {
+                failed.addSuppressed(first);
+            }
+        }
+
+        void throwFirst() {
+            if (first != null) {
+                throw first;
+            }
+        }
+    }
+
+    /**
+     * A point of an agent's newest result.
+     *
+     * @param key the agent's name and the point's id
+     * @param agent the agent
+     * @param point the point
+     */
+    record PointRef(String key, String agent, Result.Point point) {}
+
+    /**
+     * A question to the person of an agent's newest result.
+     *
+     * @param key the agent's name and the question's id
+     * @param agent the agent
+     * @param question the question
+     */
+    record QuestionRef(String key, String agent, Result.Question question) {}
+
+    /** One analysis's state, which only its journal's events change. */
+    final class State {
+
+        final String id;
+        List<Story> stories = List.of();
+        List<Agent> agents = List.of();
+        String chat = "";
+        @Nullable String extensionKey;
+        @Nullable Extension extension;
+        int revision = 1;
+        boolean started;
+        boolean accepted;
+        Instant end = Instant.EPOCH;
+        long bound;
+        long base;
+        long usage;
+        Event.@Nullable Bound stoppedBy;
+        final Map<String, Task> tasks = new LinkedHashMap<>();
+        final List<Task> allTasks = new ArrayList<>();
+        final Map<String, Result> results = new LinkedHashMap<>();
+        final Map<String, Integer> counts = new HashMap<>();
+        final Map<String, String> lastContent = new HashMap<>();
+        final Map<String, List<String>> refused = new HashMap<>();
+        final Map<String, String> found = new HashMap<>();
+        final Map<String, Event.Answered> answers = new LinkedHashMap<>();
+        final Map<String, QuestionAnswer> questionAnswers = new LinkedHashMap<>();
+        final List<AnalysisView.Change> changes = new ArrayList<>();
+        final Set<String> filed = new LinkedHashSet<>();
+        final Map<String, @Nullable String> sizes = new HashMap<>();
+        final Map<String, @Nullable Integer> estimates = new HashMap<>();
+
+        State(final String id) {
+            this.id = id;
+        }
+
+        void apply(final Event event) {
+            switch (event) {
+                case Event.Made made -> {
+                    stories = made.stories();
+                    agents = made.agents();
+                    chat = made.chat();
+                    extensionKey = made.extension();
+                    if (extension == null && extensionKey != null) {
+                        extension = extensions.apply(extensionKey);
+                        if (extension == null) {
+                            throw new IllegalStateException(
+                                    "The analysis "
+                                            + id
+                                            + " names the extension "
+                                            + extensionKey
+                                            + ", which nobody finds.");
+                        }
+                    }
+                    for (final Story story : stories) {
+                        for (final Story.Issue issue : story.issues()) {
+                            sizes.put(issue.id(), issue.size());
+                            estimates.put(issue.id(), issue.estimate());
+                        }
+                    }
+                }
+                case Event.Started started -> {
+                    if (started.why() == Event.Why.AGAIN) {
+                        results.clear();
+                        refused.clear();
+                        lastContent.clear();
+                    }
+                    found.clear();
+                    tasks.clear();
+                    tasks.putAll(started.tasks());
+                    allTasks.addAll(started.tasks().values());
+                    this.started = true;
+                    end = started.end();
+                    bound = started.bound();
+                    base = started.base();
+                    usage = 0;
+                    stoppedBy = null;
+                }
+                case Event.ResultTaken taken -> {
+                    counts.merge(taken.agent(), 1, Integer::sum);
+                    lastContent.put(taken.agent(), taken.content());
+                    final Result result =
+                            taken.faults().isEmpty()
+                                    ? read(taken.agent(), taken.content()).result()
+                                    : null;
+                    if (result == null) {
+                        refused.put(
+                                taken.agent(),
+                                taken.faults().isEmpty()
+                                        ? List.of("result: It can no longer be read.")
+                                        : taken.faults());
+                    } else {
+                        refused.remove(taken.agent());
+                        results.put(taken.agent(), result);
+                    }
+                }
+                case Event.Answered answered -> {
+                    if (answered.kind() == Kind.ACCEPTED
+                            && answered.point() instanceof Result.Proposal proposal) {
+                        final String filedId = answered.filed();
+                        if (filedId != null) {
+                            filed.add(filedId);
+                            sizes.put(filedId, proposal.size());
+                            estimates.put(filedId, proposal.estimate());
+                        } else if (proposal.kind() == Result.ProposalKind.SIZE) {
+                            sizes.put(Objects.requireNonNull(proposal.issue()), proposal.size());
+                        } else if (proposal.kind() == Result.ProposalKind.ESTIMATE) {
+                            estimates.put(
+                                    Objects.requireNonNull(proposal.issue()), proposal.estimate());
+                        }
+                    }
+                    answers.put(answered.key(), answered);
+                }
+                case Event.QuestionsAnswered answered ->
+                        answered.answers()
+                                .forEach(answer -> questionAnswers.put(answer.question(), answer));
+                case Event.Revised revised -> {
+                    revision = revised.revision();
+                    if (revised.byPerson()) {
+                        revised.lines()
+                                .forEach(
+                                        line ->
+                                                changes.add(
+                                                        new AnalysisView.Change(revision, line)));
+                    }
+                }
+                case Event.BoundReached reached -> {
+                    stoppedBy = reached.bound();
+                    usage = reached.usage();
+                }
+                case Event.Accepted any -> accepted = true;
+            }
+        }
+
+        ResultReader.Reading read(final String agent, final String content) {
+            final Set<String> storyIds = new HashSet<>();
+            final Set<String> issueIds = new HashSet<>(filed);
+            for (final Story story : stories) {
+                storyIds.add(story.id());
+                story.issues().forEach(issue -> issueIds.add(issue.id()));
+            }
+            final Set<String> names = new HashSet<>();
+            agents.forEach(each -> names.add(each.name()));
+            return ResultReader.read(
+                    content,
+                    new ResultReader.Context(
+                            agent,
+                            names,
+                            storyIds,
+                            issueIds,
+                            revision,
+                            extension == null ? Set.of() : extension.members()));
+        }
+
+        /**
+         * The person's answer that holds for a point: one given to the point as the agent's newest
+         * result still gives it. A point the agent changed since is open again.
+         */
+        Event.@Nullable Answered answerOf(final PointRef point) {
+            final Event.Answered answer = answers.get(point.key());
+            return answer != null && point.point().equals(answer.point()) ? answer : null;
+        }
+
+        void open() {
+            if (accepted) {
+                throw new AnalysisRefusal(Code.ACCEPTED, "The analysis was accepted.");
+            }
+        }
+
+        boolean running() {
+            return started && stoppedBy == null && !accepted;
+        }
+
+        List<String> storyIds() {
+            return stories.stream().map(Story::id).toList();
+        }
+
+        int issueCount() {
+            return stories.stream().mapToInt(story -> story.issues().size()).sum() + filed.size();
+        }
+
+        String sizeOf(final String issue) {
+            return Objects.requireNonNullElse(sizes.get(issue), "none");
+        }
+
+        String estimateOf(final String issue) {
+            final Integer estimate = estimates.get(issue);
+            return estimate == null ? "none" : String.valueOf(estimate);
+        }
+
+        List<PointRef> points() {
+            final List<PointRef> points = new ArrayList<>();
+            for (final Agent agent : agents) {
+                final Result result = results.get(agent.name());
+                if (result == null) {
+                    continue;
+                }
+                final List<Result.Point> all = new ArrayList<>(result.issues());
+                all.addAll(result.findings());
+                all.addAll(result.proposals());
+                all.forEach(
+                        point ->
+                                points.add(
+                                        new PointRef(
+                                                agent.name() + "/" + point.id(),
+                                                agent.name(),
+                                                point)));
+            }
+            return points;
+        }
+
+        @Nullable PointRef point(final String key) {
+            return points().stream()
+                    .filter(point -> point.key().equals(key))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        List<QuestionRef> questions() {
+            final List<QuestionRef> questions = new ArrayList<>();
+            for (final Agent agent : agents) {
+                final Result result = results.get(agent.name());
+                if (result != null) {
+                    result.questions()
+                            .forEach(
+                                    question ->
+                                            questions.add(
+                                                    new QuestionRef(
+                                                            agent.name() + "/" + question.id(),
+                                                            agent.name(),
+                                                            question)));
+                }
+            }
+            return questions;
+        }
+
+        @Nullable QuestionRef question(final String key) {
+            return questions().stream()
+                    .filter(question -> question.key().equals(key))
+                    .findFirst()
+                    .orElse(null);
+        }
+
+        Live live(final String agent) {
+            if (!started) {
+                return Live.WAITING;
+            }
+            if (!running()) {
+                return Live.ENDED;
+            }
+            final Result result = results.get(agent);
+            if (result == null) {
+                return Live.RUNNING;
+            }
+            if (result.revision() < revision) {
+                return Live.REVISING;
+            }
+            return switch (result.state()) {
+                case ASKING -> Live.ASKING;
+                case ANSWERING -> Live.RUNNING;
+                case RUNNING -> Live.RESULT_GIVEN;
+            };
+        }
+
+        List<String> waiting() {
+            final List<String> waiting = new ArrayList<>();
+            if (!started) {
+                waiting.add("The agents are not started yet.");
+                return waiting;
+            }
+            for (final Agent agent : agents) {
+                final Result result = results.get(agent.name());
+                if (result == null || result.revision() != revision) {
+                    waiting.add(agent.name() + " has no result to revision " + revision + ".");
+                }
+            }
+            for (final PointRef point : points()) {
+                final Event.Answered answer = answerOf(point);
+                if (point.point() instanceof Result.Finding finding
+                        && finding.blocks()
+                        && (answer == null || answer.kind() != Kind.REJECTED)) {
+                    waiting.add("The finding " + point.key() + " blocks.");
+                }
+            }
+            for (final QuestionRef question : questions()) {
+                if (!questionAnswers.containsKey(question.key())) {
+                    waiting.add("The question " + question.key() + " to you is open.");
+                }
+            }
+            results.forEach(
+                    (agent, result) ->
+                            result.agentQuestions()
+                                    .forEach(
+                                            asked ->
+                                                    waiting.add(
+                                                            agent
+                                                                    + " asks "
+                                                                    + asked.to()
+                                                                    + " ("
+                                                                    + agent
+                                                                    + "/"
+                                                                    + asked.id()
+                                                                    + ").")));
+            return waiting;
+        }
+    }
+}
