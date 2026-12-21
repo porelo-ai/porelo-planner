@@ -176,7 +176,9 @@ public final class PlanReleases {
      *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
      *     DraftEmpty} when it holds no issue, {@code HomeserverBeingRemoved} while the homeserver
      *     is being taken out, {@code InstallationUnreadable} when that cannot be told
-     * @throws StoreException when a mark was refused: the draft is not released
+     * @throws StoreException when a mark was refused: the draft is not released; a mark refused as
+     *     changed is told as {@code DraftNotReady} with the checks the whole board read after it
+     *     opens, such as another plan holding the issue, caused by that refusal
      */
     public Released release(final Plans draft, final long seen, final String project) {
         final @Nullable PlanMarks own = marks;
@@ -221,8 +223,42 @@ public final class PlanReleases {
         if (!open.isEmpty()) {
             throw DraftRefusals.draftNotReady(project, open);
         }
-        final Plan plan = own.released(judged, board, () -> draft.release(seen, board, project));
+        final Plan plan;
+        try {
+            plan = own.released(judged, board, () -> draft.release(seen, board, project));
+        } catch (final StoreException.Changed changed) {
+            throw recheckedAfter(changed, judged, host, project);
+        }
         return new Released(plan, order(draft, plan, plan.scope().runs(), project));
+    }
+
+    /**
+     * What a release refused as changed answers, its marks already cleared: an issue changed since
+     * the board was read, as when another planner marked it for its plan first, so the draft is
+     * judged again on the whole board read now. Checks that are open then answer DraftNotReady,
+     * caused by the refusal; with none, or when the board or the check fails, the refusal stands,
+     * that failure added to it.
+     */
+    private RuntimeException recheckedAfter(
+            final StoreException.Changed changed,
+            final Plan judged,
+            final String host,
+            final String project) {
+        final List<DraftCheck.Check> after;
+        try {
+            // A whole read: the board held may be the one from before the refusal, as a store
+            // that refuses on a read of the items named throws before it lays them on its board.
+            after = DraftCheck.check(judged, store.refresh(), host, store.keepsPlanMarks());
+        } catch (final RuntimeException unread) {
+            changed.addSuppressed(unread);
+            return changed;
+        }
+        if (after.isEmpty()) {
+            return changed;
+        }
+        final WorkRefusal notReady = DraftRefusals.draftNotReady(project, after);
+        notReady.initCause(changed);
+        return notReady;
     }
 
     /**

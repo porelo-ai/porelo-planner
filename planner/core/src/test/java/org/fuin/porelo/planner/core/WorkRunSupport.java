@@ -2207,10 +2207,20 @@ abstract class WorkRunSupport {
         /** The whole reads asked for. */
         int refreshes;
 
+        /**
+         * What a whole read finds besides the board held, as the tracker holds it, or throws; none
+         * where the board held is the tracker's.
+         */
+        java.util.function.@Nullable UnaryOperator<Board> onRefresh;
+
         /** Models refresh without another system. */
         @Override
         public Board refresh() {
             refreshes++;
+            final java.util.function.UnaryOperator<Board> found = onRefresh;
+            if (found != null) {
+                current = found.apply(current);
+            }
             final Board truth = github;
             if (itemsChecked && truth != null) {
                 current = truth;

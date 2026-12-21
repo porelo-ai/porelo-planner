@@ -642,8 +642,10 @@ public class PlanService {
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
      *     draft, {@code PlanChanged} when the revision is not the one seen, {@code DraftNotReady}
-     *     while a check is open, {@code HomeserverBeingRemoved} while the homeserver is being taken
-     *     out, {@code WorkRecordUnavailable} when the plan's log cannot be written
+     *     while a check is open, also one a mark refused as changed opens on the board read after
+     *     it, such as another plan holding the issue, {@code HomeserverBeingRemoved} while the
+     *     homeserver is being taken out, {@code WorkRecordUnavailable} when the plan's log cannot
+     *     be written
      */
     public PlanReleased release(final String project, final String id, final long seen) {
         refuseMockDraft(project);

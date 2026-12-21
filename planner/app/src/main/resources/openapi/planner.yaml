@@ -3584,7 +3584,9 @@ paths:
         issues that lacks it, checked against the board the draft was judged on; the plan starts only once every one of
         its issues holds it, so no other planner drafts or starts them, and the plan starts only an issue whose field
         still names it. A mark that cannot be written leaves the draft a draft, and any mark it wrote is cleared again:
-        ItemChanged (409) when an issue changed on the tracker since that read; MoveNotAllowed (422) naming the issue
+        DraftNotReady (409) naming each check when an issue changed on the tracker since that read in a way that opens a
+        check, such as another planner's mark set first, which is HELD_BY_PLAN naming that plan; ItemChanged (409) when
+        an issue changed on the tracker since that read and no check is open; MoveNotAllowed (422) naming the issue
         when its field names another plan or holds another text, or naming the field Plan when the project's board has
         none, or the project is kept in a local directory, which keeps no such field; PartlySaved (502) when a part of
         the marks stands and the rest may stand or is held for the owner account; Busy (503) when the project stayed

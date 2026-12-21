@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
@@ -70,6 +71,9 @@ class PlanDraftHttpTest {
 
     /** Runs once after the next write stands on the board, before its caller hears of it. */
     private @Nullable Runnable afterWrite;
+
+    /** Runs once in place of the next write, as a tracker that refuses it. */
+    private @Nullable Runnable insteadOfWrite;
 
     /** What the planner holds of the installation, and what Porelo answers when asked anew. */
     private final AtomicReference<Installation.Fact> installation =
@@ -132,6 +136,11 @@ class PlanDraftHttpTest {
                     /** Writes the states and the field Plan, as the tracker does. */
                     @Override
                     public Board save(final Revision revision, final Writes writes) {
+                        final Runnable instead = insteadOfWrite;
+                        if (instead != null) {
+                            insteadOfWrite = null;
+                            instead.run();
+                        }
                         board = written(board, writes);
                         final Runnable hook = afterWrite;
                         if (hook != null) {
@@ -436,6 +445,47 @@ class PlanDraftHttpTest {
         assertThat(check.path("issue").asString()).as("its issue").isEqualTo("AA1");
         assertThat(check.path("names").asString()).as("the plan holding it").isEqualTo(running);
         assertThat(check.path("settles").toString()).as("how").isEqualTo("[\"LEAVE_OUT\"]");
+    }
+
+    @Test
+    void aReleaseWhoseMarkAnotherPlannerSetFirstNamesThatPlanAndOverwritesNothing()
+            throws Exception {
+        // Harm: the person is told only that the issue changed, and opens the draft again to learn
+        // that another plan took it; or the release writes its mark over the other plan's.
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        insteadOfWrite =
+                () -> {
+                    board = written(board, Writes.plans(Map.of("AA1", "other-host/plan-9")));
+                    throw new StoreException.Changed(List.of("AA1"));
+                };
+
+        final JsonNode refused = json(release(id, made.path("revision").asLong()), 409);
+
+        assertThat(refused.path("title").asString()).as("the refusal").isEqualTo("DraftNotReady");
+        final JsonNode check = refused.path("parameters").path("checks").get(0);
+        assertThat(check.path("kind").asString()).as("the check").isEqualTo("HELD_BY_PLAN");
+        assertThat(check.path("issue").asString()).as("its issue").isEqualTo("AA1");
+        assertThat(check.path("names").asString()).as("the plan holding it").isEqualTo("plan-9");
+        assertThat(listed("RUNNING")).as("no plan runs").isEmpty();
+        assertThat(listed("DRAFT")).as("the draft stays").containsExactly(id);
+    }
+
+    @Test
+    void aReleaseWhoseIssueChangedOtherwiseIsStillToldAsChanged() throws Exception {
+        // Harm: a change that leaves no check open is hidden behind a refusal that names nothing.
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        insteadOfWrite =
+                () -> {
+                    throw new StoreException.Changed(List.of("AA1"));
+                };
+
+        final JsonNode refused = json(release(id, made.path("revision").asLong()), 409);
+
+        assertThat(refused.path("title").asString()).as("the refusal").isEqualTo("ItemChanged");
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("no mark written").isNull();
+        assertThat(listed("RUNNING")).as("no plan runs").isEmpty();
     }
 
     @Test
