@@ -613,11 +613,6 @@ class _PlansPageState extends State<_PlansView> {
   }
 
   Future<void> _releaseOnce(PlanSummary plan) async {
-    if (plan.checks?.isNotEmpty ?? false) {
-      // A draft with a check open is not sent: its checks are shown instead.
-      setState(() => _unfolded.add(plan.id));
-      return;
-    }
     final keys = _page.keys;
     final source = _page.plans.sourceOf();
     if (source == null) {
@@ -956,8 +951,10 @@ class _PlanRow extends StatelessWidget {
       spacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        // A draft with no issue has nothing to release; the planner would refuse it as DraftEmpty.
-        if (plan.isDraft && plan.issues > 0) ...[
+        // A draft with no issue has nothing to release; the planner would refuse it as DraftEmpty. One with a check
+        // open, its analysis's among them, waits, as its line and fold say; one whose checks were not read is left to
+        // the planner to judge.
+        if (plan.isDraft && plan.issues > 0 && (plan.checks?.isEmpty ?? true)) ...[
           OutlinedButton(
             key: Key('plans-release ${plan.id}'),
             style: style,

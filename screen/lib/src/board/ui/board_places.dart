@@ -75,8 +75,9 @@ abstract interface class BoardAnalyses {
   /// Opens [analysis]'s page over the page shown, the board or a story, to which its way back returns.
   void open(String analysis);
 
-  /// The page of [analysis], under the board's own way back.
-  Widget page(BuildContext context, String analysis);
+  /// The page of [analysis], under the board's own way back. An analysis of a plan's draft names the draft by its
+  /// [planTitle] and opens the draft's own page with [onViewWholePlan]; both are null for loose stories.
+  Widget page(BuildContext context, String analysis, {String? planTitle, VoidCallback? onViewWholePlan});
 }
 
 /// The places the board's pages offer to what works its stories: lines and actions on a card, sections on a story's

@@ -380,6 +380,20 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       },
   ];
 
+  /// The analysis of each draft that has one, by `project/plan`; none unless a test names it, as the mock mode
+  /// answers no analysis.
+  final Map<String, String> draftAnalyses = {};
+
+  /// The analyses the person accepted, by their ids.
+  final Set<String> analysesAccepted = {};
+
+  /// The check ANALYSIS_NOT_ACCEPTED of [plan] of [project], on its first issue [first], while its analysis waits.
+  Map<String, dynamic>? _analysisCheck(String project, String plan, String? first) {
+    final analysis = draftAnalyses['$project/$plan'];
+    if (analysis == null || first == null || analysesAccepted.contains(analysis)) return null;
+    return {'kind': 'ANALYSIS_NOT_ACCEPTED', 'issue': first, 'names': analysis, 'settles': const <String>[]};
+  }
+
   /// The work modes the mock's rules name for a story or an issue of no story, by its id; one not named offers
   /// [defaultModes].
   final Map<String, List<String>> offeredModes = {};
@@ -523,6 +537,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     'id': draft['id'],
     'name': ?draft['name'],
     'revision': draft['revision'],
+    'draftAnalysis': ?draftAnalyses['$project/${draft['id']}'],
     'issues': draft['issues'],
     'checks': _draftChecks(project, draft),
     'modes': _draftModes(project, draft),
@@ -663,6 +678,10 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         }
       }
       if (heldBy(id) case final plan?) check('HELD_BY_PLAN', id, plan, const ['LEAVE_OUT']);
+    }
+    // Its analysis's check last, as the planner names it.
+    if (_analysisCheck(project, draft['id'] as String, entries.firstOrNull?['issue'] as String?) case final waits?) {
+      checks.add(waits);
     }
     return checks;
   }
@@ -845,8 +864,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   }
 
   /// Releases the draft as the planner would: a plan that is no draft, or a draft that is gone, is refused as `NoPlan`,
-  /// a stale [seen] as `PlanChanged`, a draft of no issue as `DraftEmpty`, a draft with a check open as
-  /// `DraftNotReady` naming its checks. The draft becomes a running plan of its own,
+  /// a stale [seen] as `PlanChanged`, a draft of no issue as `DraftEmpty`, a draft whose only open check is its
+  /// analysis's as `DraftAnalysisNotAccepted`, one with another check open as `DraftNotReady` naming its checks. The draft becomes a running plan of its own,
   /// kept in [releasedPlans] and listed as running, and the project's plan is left as it is; each story is ordered with
   /// an offer per issue, and each issue of no story is held and named as `IssueOfNoStory`, as the planner names one
   /// whose id is no tracker reference. A draft of the machine's
@@ -881,8 +900,18 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     if (draft != null ? issues.isEmpty : summary!['issues'] == 0) {
       throw PlanningRefusal('DraftEmpty', {'project': project}, 'A draft without an issue is not released.');
     }
-    // A draft listed alone names its checks by code and words.
+    // A draft listed alone names its checks by code and words, and its analysis's as the planner finds it now.
     final checks = draft == null ? _listedChecks(summary!) : _draftChecks(project, draft);
+    if (draft == null && !checks.any((check) => check['kind'] == 'ANALYSIS_NOT_ACCEPTED')) {
+      if (_analysisCheck(project, plan, plan) case final waits?) checks.add(waits);
+    }
+    if (checks.length == 1 && checks.single['kind'] == 'ANALYSIS_NOT_ACCEPTED') {
+      throw PlanningRefusal('DraftAnalysisNotAccepted', {
+        'project': project,
+        'analysis': ?checks.single['names'],
+        'checks': checks,
+      }, "The plan's analysis is not accepted yet; accept it before the release.");
+    }
     if (checks.isNotEmpty) {
       final count = checks.length;
       throw PlanningRefusal(

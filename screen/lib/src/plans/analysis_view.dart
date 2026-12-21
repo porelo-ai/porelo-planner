@@ -77,6 +77,19 @@ enum AnalysisTab {
 /// The name the group of points that name several issues goes by among the issues.
 const analysisAcross = 'Across several issues';
 
+/// The plan whose draft an analysis analyzes, as the analysis's head names it.
+@immutable
+class AnalysisPlan {
+  /// The draft's [title], and [onViewWhole], which opens the draft's own page.
+  const AnalysisPlan({required this.title, required this.onViewWhole});
+
+  /// The draft's name, or `Draft <id>` while it has none.
+  final String title;
+
+  /// Opens the draft's own page with its Gantt chart.
+  final VoidCallback onViewWhole;
+}
+
 /// One analysis, live, as the released design draws it: its head, the changes the person's answers made, and the
 /// tabs Issues, Agents and Questions between agents.
 class AnalysisView extends StatefulWidget {
@@ -92,6 +105,7 @@ class AnalysisView extends StatefulWidget {
     required this.provider,
     this.window,
     this.certifier,
+    this.plan,
     this.now = DateTime.now,
   });
 
@@ -118,6 +132,9 @@ class AnalysisView extends StatefulWidget {
 
   /// The window's certify; nothing is released or started without it.
   final KeyCertifier? certifier;
+
+  /// The plan whose draft is analyzed; null for loose stories.
+  final AnalysisPlan? plan;
 
   /// The clock.
   final DateTime Function() now;
@@ -435,6 +452,8 @@ class _AnalysisViewState extends State<AnalysisView> {
   // The head.
 
   String _title(AnalysisRead read) => switch (read.stories) {
+    [_] when widget.plan != null => "Analysis of the plan's story",
+    final stories when widget.plan != null => "Analysis of the plan's ${stories.length} stories",
     [final story] => 'Analysis of $story ${widget.board.storyTitle(story) ?? ''}'.trimRight(),
     final stories => 'Analysis of ${stories.length} stories',
   };
@@ -443,6 +462,11 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   String _sub(AnalysisRead read) {
     final issues = _issueCount(read);
+    if (widget.plan case final plan?) {
+      final count = read.stories.length;
+      return '${plan.title} · draft · $count stor${count == 1 ? 'y' : 'ies'} · $issues issue${issues == 1 ? '' : 's'} · '
+          'the agents set its order; Release on the Plans page · chat ${read.chat}';
+    }
     final stories = switch (read.stories) {
       [_] => '1 story',
       [final first, final second] => '$first and $second',
@@ -534,6 +558,13 @@ class _AnalysisViewState extends State<AnalysisView> {
       spacing: 8,
       runSpacing: 8,
       children: [
+        if (widget.plan case final plan?)
+          _outlined(
+            'View the whole plan',
+            icon: Icons.view_timeline_outlined,
+            key: const Key('analysis-whole-plan'),
+            onPressed: plan.onViewWhole,
+          ),
         if (read.state == AnalysisState.stopped)
           _outlined(
             'Extend',
@@ -783,7 +814,8 @@ class _AnalysisViewState extends State<AnalysisView> {
   }
 
   String? _storyOf(AnalysisRead read, String issue) {
-    if (read.stories.length < 2) return null;
+    // A plan's analysis notes no story on its rows: the plan, not its stories, is what it analyzes.
+    if (read.stories.length < 2 || widget.plan != null) return null;
     for (final story in read.stories) {
       if (widget.board.issuesOf(story).contains(issue)) return story;
     }

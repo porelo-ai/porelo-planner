@@ -518,10 +518,12 @@ void main() {
         expect(other.plansReads, 1, reason: 'the other machine\'s plans are read');
       });
 
-      // Harm: a draft with a check open is released, or its checks stay hidden.
-      testWidgets('a draft with checks open shows its checks instead of releasing', (tester) async {
+      // Harm: a draft with a check open is offered for release, or its checks stay hidden.
+      testWidgets('a draft with checks open offers no Release and shows its checks', (tester) async {
         final shown = await _show(tester, width: width);
-        await _tap(tester, 'plans-release builds-fast');
+        expect(find.byKey(const Key('plans-release builds-fast')), findsNothing, reason: 'no Release offered');
+        expect(_text(tester, 'plans-line builds-fast'), contains('2 checks open'), reason: 'why it waits');
+        await _tap(tester, 'plans-fold builds-fast');
         expect(shown.source.releases, isEmpty, reason: 'nothing is sent');
         final checks = find.byKey(const Key('plans-checks builds-fast'));
         expect(checks, findsOneWidget);
@@ -532,6 +534,56 @@ void main() {
             reason: 'each check names its issue',
           );
         }
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a draft whose analysis the person has not accepted is offered for release from the list.
+      testWidgets('a draft whose analysis is not accepted offers no Release and says it waits for its analysis', (
+        tester,
+      ) async {
+        await _show(
+          tester,
+          width: width,
+          setUp: (source) => source.machinePlans!.firstWhere((each) => each['id'] == 'telemetry-1')['checks'] = [
+            {'code': 'ANALYSIS_NOT_ACCEPTED', 'text': "The plan's analysis is not accepted yet."},
+          ],
+        );
+        expect(find.byKey(const Key('plans-release telemetry-1')), findsNothing, reason: 'no Release offered');
+        expect(
+          _text(tester, 'plans-line telemetry-1'),
+          "porelo · 1 story · 6 issues · 1 check open: The plan's analysis is not accepted yet.",
+        );
+        await _tap(tester, 'plans-fold telemetry-1');
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('plans-checks telemetry-1')),
+            matching: find.text("The plan's analysis is not accepted yet."),
+          ),
+          findsOneWidget,
+        );
+        _wraps(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      // Harm: a release the planner refuses because the analysis is not accepted after all is lost without its reason.
+      testWidgets('a release refused as its analysis is not accepted names that check in the fold', (tester) async {
+        final shown = await _show(
+          tester,
+          width: width,
+          setUp: (source) => source.draftAnalyses['porelo/telemetry-1'] = 'a1',
+        );
+        await _tap(tester, 'plans-release telemetry-1');
+        await _sure(tester);
+        expect(shown.source.releases, isEmpty, reason: 'refused');
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('plans-checks telemetry-1')),
+            matching: find.text("The plan's analysis is not accepted yet."),
+          ),
+          findsOneWidget,
+          reason: 'its check in the opened fold',
+        );
         _wraps(tester);
         expect(tester.takeException(), isNull);
       });

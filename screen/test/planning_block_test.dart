@@ -7,6 +7,7 @@ import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
+import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 
@@ -346,6 +347,33 @@ void main() {
     await until(tester, () => source.deletedDrafts.isNotEmpty, 'the deletion');
 
     await until(tester, () => (count() ?? 0) == 0, 'the draft gone from the count');
+  });
+
+  // Harm: a draft whose analysis is not accepted is offered for release in the window, or its page cannot open that
+  // analysis, since the window's pages were given no way to read the draft's analysis.
+  testWidgets('a draft waiting for its analysis offers Open analysis on its page in the window, and no Release', (
+    tester,
+  ) async {
+    source.boards['demo'] = mockPlanningBoard();
+    source.machinePlans = [];
+    final draft = (await tester.runAsync(
+      () => source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: 'ST292')]),
+    ))!;
+    source.draftAnalyses['demo/${draft.id}'] = 'a1';
+    final client = FakePlanningClient([provider('here', source)]);
+    final block = _block(host, client);
+    addTearDown(block.dispose);
+    host.go(
+      BlockPlace(
+        place: PlansPlace(project: 'demo', plan: draft.id, view: PlansView.plan).written,
+      ),
+    );
+    await tester.pumpWidget(_Window(block, host));
+    await until(tester, () => find.byKey(const Key('plan-draft-delete')).evaluate().isNotEmpty, 'the draft');
+
+    expect(find.byKey(const Key('plan-draft-release')), findsNothing, reason: 'no Release');
+    expect(find.text("The plan's analysis is not accepted yet."), findsOneWidget, reason: 'why it waits');
+    expect(find.byKey(const Key('plan-draft-open-analysis')), findsOneWidget, reason: 'the analysis opens from here');
   });
 
   // Harm: a saved place shows another project's board than the one it names, or a click on the Board row changes the

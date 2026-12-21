@@ -64,7 +64,7 @@ class AnalysisEntry implements BoardAnalyses {
   }
 
   @override
-  Widget page(BuildContext context, String analysis) {
+  Widget page(BuildContext context, String analysis, {String? planTitle, VoidCallback? onViewWholePlan}) {
     final keys = this.keys;
     return AnalysisView(
       key: ValueKey((board.project, analysis)),
@@ -76,6 +76,9 @@ class AnalysisEntry implements BoardAnalyses {
       provider: provider,
       window: host,
       certifier: keys?.certifier,
+      plan: planTitle == null || onViewWholePlan == null
+          ? null
+          : AnalysisPlan(title: planTitle, onViewWhole: onViewWholePlan),
     );
   }
 }

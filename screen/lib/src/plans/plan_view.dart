@@ -26,6 +26,7 @@ import '../board/planning_board.dart';
 import '../board/planning_detail.dart';
 import '../board/ui/planning_issue_view.dart';
 import '../board/ui/planning_story_view.dart';
+import 'draft_analysis.dart';
 import 'plan_chat_link.dart';
 import 'plan_draft_view.dart';
 import 'plan_durations.dart';
@@ -49,6 +50,8 @@ class PlanningPlanView extends StatefulWidget {
     this.provider = '',
     this.plan,
     this.onPlansChanged,
+    this.draftAnalysis = const NoDraftAnalysis(),
+    this.onOpenAnalysis,
   });
 
   final ProjectBoard board;
@@ -59,6 +62,12 @@ class PlanningPlanView extends StatefulWidget {
 
   /// Called once a draft was deleted here or is found gone, so the machine's plans are read anew for their count.
   final VoidCallback? onPlansChanged;
+
+  /// What a draft's answer says of its analysis.
+  final DraftAnalysis draftAnalysis;
+
+  /// Opens the analysis of the draft shown, by the draft's id and the analysis's.
+  final void Function(String draft, String analysis)? onOpenAnalysis;
 
   /// The window; without the homeserver it offers the machine's Installation entry only when it is a
   /// [PlanningMachinePage].
@@ -506,6 +515,11 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         keys: widget.board.runs.keys,
         now: widget.now,
         openLink: widget.openLink,
+        draftAnalysis: widget.draftAnalysis,
+        onOpenAnalysis: switch (widget.onOpenAnalysis) {
+          final open? => (analysis) => open(shown, analysis),
+          null => null,
+        },
         onGone: () {
           setState(() => _draftShown = null);
           widget.onPlansChanged?.call();

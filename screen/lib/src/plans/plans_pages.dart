@@ -8,12 +8,15 @@ import '../board/ui/board_pages.dart';
 import '../board/ui/machine_frame.dart';
 import '../shared/hooks.dart';
 import '../shared/planning_machines.dart';
+import 'draft_analysis.dart';
 import 'machine_plans.dart';
 import 'plan_view.dart';
 import 'plans_page.dart';
 import 'plans_place.dart';
+import '../shared/ui/style.dart';
 
-/// Every plan of one machine, one plan of a project, and the story or issue opened from that plan.
+/// Every plan of one machine, one plan of a project, the story or issue opened from that plan, and the analysis of a
+/// plan's draft with the draft's page opened from it.
 class PlansPages extends StatelessWidget {
   /// Takes the plans the window keeps and where the page stands.
   const PlansPages({
@@ -25,6 +28,7 @@ class PlansPages extends StatelessWidget {
     this.pageNote,
     this.sortKept,
     this.keepSort,
+    this.draftAnalysis = const NoDraftAnalysis(),
     super.key,
   });
 
@@ -52,16 +56,28 @@ class PlansPages extends StatelessWidget {
   /// Keeps the list's sort for the machine shown.
   final void Function(String sort)? keepSort;
 
+  /// What a draft's answer says of its analysis, whose open check opens that analysis here.
+  final DraftAnalysis draftAnalysis;
+
   MachineBoards get _boards => plans.boards;
 
   // Another project keeps whether one plan is shown, as the window's history keeps it.
   void _select(String project) {
     _boards.select(project);
     final selected = _boards.selected;
-    host.go(
-      PlansPlace(project: project, source: selected == null ? null : _boards.sourceOf(selected), view: place.view),
-    );
+    // An analysis belongs to its project: another project shows its plans.
+    final view = place.view == PlansView.analysis ? PlansView.plans : place.view;
+    host.go(PlansPlace(project: project, source: selected == null ? null : _boards.sourceOf(selected), view: view));
   }
+
+  /// The analysis's page, or the draft's opened from it, of the place shown with [view].
+  PlansPlace _analysisAt(PlansView view) =>
+      PlansPlace(project: place.project, source: place.source, view: view, plan: place.plan, analysis: place.analysis);
+
+  /// The draft's name as the machine's plans list it, else `Draft <id>`.
+  String _draftTitle(String project, String draft) =>
+      plans.plans.list?.plans.where((each) => each.project == project && each.id == draft).firstOrNull?.name ??
+      'Draft $draft';
 
   void _openPlan(String project, String plan) {
     final owner = _boards.sources.where((each) => each.project == project).firstOrNull;
@@ -78,7 +94,7 @@ class PlansPages extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final opened = place.story != null;
-    final board = opened ? _boards.at(place.source, place.project) : _boards.selected;
+    final board = opened || place.analysis != null ? _boards.at(place.source, place.project) : _boards.selected;
     return MachineFrame(
       boards: _boards,
       host: host,
@@ -115,21 +131,55 @@ class PlansPages extends StatelessWidget {
         pageNote: pageNote,
       );
     }
+    final analysis = place.analysis;
+    final planView = PlanningPlanView(
+      key: analysis == null ? ObjectKey(board) : ValueKey(('plans-analysis-plan', board, place.plan)),
+      board: board,
+      openLink: host.openLink,
+      host: host,
+      provider: _boards.machinesOf(board)[board] ?? '',
+      plan: place.plan,
+      onPlansChanged: () => unawaited(plans.plans.read()),
+      draftAnalysis: draftAnalysis,
+      onOpenAnalysis: (draft, analysis) => host.go(
+        PlansPlace(
+          project: place.project ?? board.project,
+          source: place.source ?? _boards.sourceOf(board),
+          view: PlansView.analysis,
+          plan: draft,
+          analysis: analysis,
+        ),
+      ),
+    );
     return Stack(
       fit: StackFit.expand,
       children: [
+        // The analysis stays mounted under the draft's page opened from it, so Back finds its tab and open entries.
+        if (analysis != null && place.view != PlansView.plans)
+          Offstage(
+            offstage: opened || place.view != PlansView.analysis,
+            child: Builder(builder: (context) => _analysisPage(context, board, analysis)),
+          ),
         if (place.view == PlansView.plan)
           Offstage(
             offstage: opened,
-            child: PlanningPlanView(
-              key: ObjectKey(board),
-              board: board,
-              openLink: host.openLink,
-              host: host,
-              provider: _boards.machinesOf(board)[board] ?? '',
-              plan: place.plan,
-              onPlansChanged: () => unawaited(plans.plans.read()),
-            ),
+            child: analysis == null
+                ? planView
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+                        child: TextButton.icon(
+                          key: const Key('plans-analysis-back'),
+                          onPressed: () => host.go(_analysisAt(PlansView.analysis)),
+                          icon: const Icon(Icons.arrow_back),
+                          label: const Text('Back to the analysis'),
+                        ),
+                      ),
+                      Expanded(child: planView),
+                    ],
+                  ),
           ),
         if (opened)
           OpenedItem(
@@ -142,6 +192,28 @@ class PlansPages extends StatelessWidget {
             pageNote: pageNote,
           ),
       ],
+    );
+  }
+
+  /// The analysis of the draft [place] names, whose View the whole plan opens the draft's page.
+  Widget _analysisPage(BuildContext context, ProjectBoard board, String analysis) {
+    final analyses = placesOf(board).analyses;
+    final draft = place.plan;
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: SingleChildScrollView(
+        key: const Key('plans-analysis'),
+        padding: const EdgeInsets.all(Space.normal),
+        child: switch (analyses) {
+          final analyses? => analyses.page(
+            context,
+            analysis,
+            planTitle: draft == null ? null : _draftTitle(board.project, draft),
+            onViewWholePlan: draft == null ? null : () => host.go(_analysisAt(PlansView.plan)),
+          ),
+          null => const Text('This planner analyzes no stories.', key: Key('plans-analysis-none')),
+        },
+      ),
     );
   }
 }

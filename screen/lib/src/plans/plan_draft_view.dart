@@ -17,6 +17,7 @@ import '../board/board_models.dart';
 import 'plan_keys.dart';
 import 'plan_draft.dart';
 import 'plan_gantt.dart';
+import 'draft_analysis.dart';
 import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'planner_source.dart';
@@ -38,6 +39,8 @@ class PlanDraftView extends StatefulWidget {
     this.onGone,
     this.onNeedsHomeserver,
     this.onShowPlan,
+    this.draftAnalysis = const NoDraftAnalysis(),
+    this.onOpenAnalysis,
   });
 
   final PlannerSource source;
@@ -67,6 +70,12 @@ class PlanDraftView extends StatefulWidget {
 
   /// Shows the project's plans after a release; without it the view offers no way there.
   final VoidCallback? onShowPlan;
+
+  /// What the draft's answer says of its analysis.
+  final DraftAnalysis draftAnalysis;
+
+  /// Opens the draft's analysis by its id; without it the check that waits for the analysis offers no way there.
+  final void Function(String analysis)? onOpenAnalysis;
 
   @override
   State<PlanDraftView> createState() => _PlanDraftViewState();
@@ -485,7 +494,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
             if (draft.checks.isNotEmpty) ...[
               const SizedBox(height: 16),
               Text('Open checks', style: theme.textTheme.titleSmall),
-              for (final check in draft.checks) _check(theme, check),
+              for (final check in draft.checks) _check(theme, check, analysis: _analysisOf(draft, check)),
             ],
             const SizedBox(height: 16),
             Text('The plan as a release now would start it', style: theme.textTheme.titleSmall),
@@ -510,13 +519,25 @@ class _PlanDraftViewState extends State<PlanDraftView> {
 
   static String _checkKey(PlanDraftCheck check) => [check.issue, check.kind, ?check.names].join(' ');
 
-  Widget _check(ThemeData theme, PlanDraftCheck check) => Padding(
+  /// The analysis [check] waits for, where the answer names it and the page can open it; null otherwise.
+  String? _analysisOf(PlanDraft draft, PlanDraftCheck check) =>
+      widget.onOpenAnalysis != null && widget.draftAnalysis.waitsForAnalysis(check)
+      ? widget.draftAnalysis.analysisOf(draft)
+      : null;
+
+  Widget _check(ThemeData theme, PlanDraftCheck check, {String? analysis}) => Padding(
     key: Key('plan-draft-check ${_checkKey(check)}'),
     padding: const EdgeInsets.only(top: 8),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(check.words),
+        if (analysis != null)
+          TextButton(
+            key: const Key('plan-draft-open-analysis'),
+            onPressed: () => widget.onOpenAnalysis?.call(analysis),
+            child: const Text('Open analysis'),
+          ),
         // A check settled outside the planner, as NO_PLAN_FIELD is, offers no way here.
         if (check.settles.isNotEmpty)
           Wrap(

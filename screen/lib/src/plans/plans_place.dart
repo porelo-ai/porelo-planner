@@ -10,6 +10,9 @@ enum PlansView {
 
   /// One plan: each agent's lane over time, with the issues placed on it.
   plan,
+
+  /// The analysis of a plan's draft.
+  analysis,
 }
 
 /// Where the plans' pages stand: every plan of the machine, one plan of a project, or a story or an issue opened from
@@ -17,7 +20,15 @@ enum PlansView {
 @immutable
 class PlansPlace extends PlanningPlace {
   /// Takes the place; all absent is every plan the machine's planner keeps.
-  const PlansPlace({super.project, super.source, super.story, super.issue, this.view = PlansView.plans, this.plan});
+  const PlansPlace({
+    super.project,
+    super.source,
+    super.story,
+    super.issue,
+    this.view = PlansView.plans,
+    this.plan,
+    this.analysis,
+  });
 
   /// The place [text] names; the machine's plans for a text of another version or one that names none.
   factory PlansPlace.of(String? text) {
@@ -30,6 +41,7 @@ class PlansPlace extends PlanningPlace {
       issue: story == null ? null : parts['issue'],
       view: PlansView.values.where((each) => each.name == parts['view']).firstOrNull ?? PlansView.plans,
       plan: parts['plan'],
+      analysis: parts['analysis'],
     );
   }
 
@@ -41,6 +53,7 @@ class PlansPlace extends PlanningPlace {
     'issue': ?issue,
     'view': view.name,
     'plan': ?plan,
+    'analysis': ?analysis,
   });
 
   /// The view shown; on a story or an issue, the view it was opened from.
@@ -49,9 +62,20 @@ class PlansPlace extends PlanningPlace {
   /// The plan opened, by its id, or null for the project's plan not named.
   final String? plan;
 
+  /// The analysis of [plan]'s draft, by its id: shown in the view [PlansView.analysis], and the one its plan's page
+  /// returns to in the view [PlansView.plan]; null for none.
+  final String? analysis;
+
   @override
-  PlansPlace to({String? project, String? source, String? story, String? issue}) =>
-      PlansPlace(project: project, source: source, story: story, issue: issue, view: view, plan: plan);
+  PlansPlace to({String? project, String? source, String? story, String? issue}) => PlansPlace(
+    project: project,
+    source: source,
+    story: story,
+    issue: issue,
+    view: view,
+    plan: plan,
+    analysis: analysis,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -61,12 +85,14 @@ class PlansPlace extends PlanningPlace {
       other.story == story &&
       other.issue == issue &&
       other.view == view &&
-      other.plan == plan;
+      other.plan == plan &&
+      other.analysis == analysis;
 
   @override
-  int get hashCode => Object.hash(project, source, story, issue, view, plan);
+  int get hashCode => Object.hash(project, source, story, issue, view, plan, analysis);
 
   @override
   String toString() =>
-      'PlansPlace(project: $project, source: $source, story: $story, issue: $issue, view: ${view.name}, plan: $plan)';
+      'PlansPlace(project: $project, source: $source, story: $story, issue: $issue, view: ${view.name}, plan: $plan, '
+      'analysis: $analysis)';
 }

@@ -7,6 +7,7 @@ import '../board/ui/board_places.dart';
 import '../board/ui/board_pages.dart';
 import '../plans/board_runs.dart';
 import '../plans/machine_plans.dart';
+import '../plans/planner_draft_analysis.dart';
 import '../plans/plans_place.dart';
 import '../plans/plans_pages.dart';
 import '../plans/start_hooks.dart';
@@ -99,6 +100,8 @@ class PlanningScreen extends StatelessWidget {
           keepSort: keepPlansSort,
           pageButton: pageButton,
           pageNote: pageNote,
+          // A draft's check that waits for its analysis opens that analysis, as the planner's answer names it.
+          draftAnalysis: const PlannerDraftAnalysis(),
         ),
         final place => BoardPages(
           boards: plans.boards,

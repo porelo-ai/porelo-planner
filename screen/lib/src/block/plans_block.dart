@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../plans/board_runs.dart';
+import '../plans/planner_draft_analysis.dart';
 import '../plans/planner_source.dart';
 import '../plans/planning_client.dart';
 import '../plans/plans_pages.dart';
@@ -135,6 +136,8 @@ class PlansBlock implements Block {
         keepSort: (chosen) => _sorts.keep(sort, chosen),
         pageButton: frame.help,
         pageNote: frame.note,
+        // A draft's check that waits for its analysis opens that analysis, as the planner's answer names it.
+        draftAnalysis: const PlannerDraftAnalysis(),
       ),
     );
     return Builder(
@@ -159,6 +162,7 @@ class PlansBlock implements Block {
   @override
   String title(BlockPlace place) => switch (PlansPlace.of(place.place)) {
     PlansPlace(view: PlansView.plan) => 'Plan',
+    PlansPlace(view: PlansView.analysis) => 'Analysis',
     _ => name,
   };
 
@@ -167,8 +171,21 @@ class PlansBlock implements Block {
     final at = PlansPlace.of(place.place);
     return side.placeOf(
       place,
-      // One plan stands under the machine's plans, from which it was opened.
-      at.story != null ? side.aboveItem(at) : (at.view == PlansView.plan ? const PlansPlace() : null),
+      // One plan and an analysis stand under the machine's plans, from which they were opened; a draft's page opened
+      // from its analysis under that analysis.
+      at.story != null
+          ? side.aboveItem(at)
+          : switch (at.view) {
+              PlansView.plan when at.analysis != null => PlansPlace(
+                project: at.project,
+                source: at.source,
+                view: PlansView.analysis,
+                plan: at.plan,
+                analysis: at.analysis,
+              ),
+              PlansView.plan || PlansView.analysis => const PlansPlace(),
+              PlansView.plans => null,
+            },
     );
   }
 
