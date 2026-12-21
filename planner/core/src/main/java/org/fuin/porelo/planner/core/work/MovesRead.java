@@ -10,7 +10,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param number the number of the last ended save read, or -1 in a record written before it was
  *     kept
- * @param waiting by the run's story, each issue moved while a save of the run was under way, with
+ * @param waiting by the run's key, each issue moved while a save of the run was under way, with
  *     what the issue asked when the move was read; done once that save ended
  */
 public record MovesRead(long number, Map<String, Map<String, Asked>> waiting) {

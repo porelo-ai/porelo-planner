@@ -45,11 +45,13 @@ class NoStoryReleaseTest {
 
     private int drawn;
 
+    private final PlannedRecord planned = new PlannedRecord(f.record, codec, clock);
+
     private final WorkRun run =
             new WorkRun(
                     f.store,
                     f.store.rules,
-                    new PlannedRecord(f.record, codec, clock),
+                    planned,
                     clock,
                     told::add,
                     f.queue,
@@ -152,6 +154,64 @@ class NoStoryReleaseTest {
     }
 
     @Test
+    void aReleaseWhoseStoryAnotherPlanTookWhileItsMarksWereWrittenIsRefusedAndUnmarked() {
+        // Harm: two plans work one story, or a refused release leaves its marks on the board, so
+        // no other plan may take its issues.
+        boardWith(ALONE);
+        final PlanReleases.Draft draft =
+                run.releases().create(new Scope(List.of(new Scope.Entry("AA1", "ST1"))), "project");
+        assertThat(draft.checks()).as("a draft that may be released").isEmpty();
+        f.store.onSave =
+                () -> {
+                    f.store.onSave = null;
+                    otherPlanStarted();
+                };
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                        () ->
+                                run.releases()
+                                        .release(
+                                                Objects.requireNonNull(
+                                                        run.plans(draft.plan().id()), "the draft"),
+                                                draft.plan().revision(),
+                                                "project"))
+                .as("refused where its start is recorded")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused ->
+                                assertThat(refused.name())
+                                        .as("its open check")
+                                        .isEqualTo("DraftNotReady"));
+        assertThat(f.store.board().issue("AA1").orElseThrow().plan())
+                .as("its mark cleared")
+                .isNullOrEmpty();
+        assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
+    }
+
+    /** Writes the start of another plan of ST1, as another window's release does. */
+    private void otherPlanStarted() {
+        final Map<String, String> change = new java.util.HashMap<>();
+        change.put("end", "2026-01-01T12:00:00Z");
+        change.put("tokens", "1000");
+        change.put("story", "ST1");
+        change.put("issues", "AA1");
+        change.put("run", "run-1");
+        planned.commitPlan(
+                "plan-other",
+                revision ->
+                        codec.line(
+                                new org.fuin.porelo.planner.core.plan.PlanEvent(
+                                        revision,
+                                        clock.instant(),
+                                        org.fuin.porelo.planner.core.plan.EventKind.PLAN_STARTED,
+                                        Maker.PERSON,
+                                        org.fuin.porelo.planner.core.plan.PlanReasons.STARTED_WORK,
+                                        null,
+                                        "plan-other",
+                                        change)));
+    }
+
+    @Test
     void aPlanOfOneStoryAndOneIssueOfNoStoryStartsBoth() {
         // Harm: a released issue of no story is held by its plan, and so by no other, but never
         // worked: it waits until the plan's end, and the person is told only that it was refused.
@@ -215,7 +275,11 @@ class NoStoryReleaseTest {
         assertThat(read.issues()).as("its one issue").containsExactly(ALONE);
         assertThat(
                         run.<Boolean>view(
-                                ALONE, (board, snapshot) -> snapshot.runs().containsKey(ALONE)))
+                                ALONE,
+                                (board, snapshot) ->
+                                        !org.fuin.porelo.planner.core.work.RunKeys.ofStory(
+                                                        snapshot, ALONE)
+                                                .isEmpty()))
                 .as("its run beside it")
                 .isTrue();
         assertThat(

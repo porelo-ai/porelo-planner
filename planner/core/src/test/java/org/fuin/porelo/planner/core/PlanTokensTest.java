@@ -36,13 +36,16 @@ class PlanTokensTest {
 
         assertThat(
                         PlanList.tokensUsed(
-                                plan("ST1"), Map.of("ST1", in(run, "plan-1")), Set.of(), List.of()))
+                                plan("ST1"),
+                                Map.of("ST1@plan-1", in(run, "plan-1")),
+                                Set.of(),
+                                List.of()))
                 .as("the task ran and no record names it")
                 .isNull();
         assertThat(
                         PlanList.tokensUsed(
                                 plan("ST1"),
-                                Map.of("ST1", in(run, "plan-1")),
+                                Map.of("ST1@plan-1", in(run, "plan-1")),
                                 Set.of(),
                                 List.of(record("build-1", offer, 1_200L))))
                 .as("its record counted")
@@ -76,7 +79,8 @@ class PlanTokensTest {
                         build.startRefusal(),
                         build.claim(),
                         build.judged());
-        final Map<String, Run> runs = Map.of("ST1", with(run, "plan-1", List.of(build, rework)));
+        final Map<String, Run> runs =
+                Map.of("ST1@plan-1", with(run, "plan-1", List.of(build, rework)));
 
         assertThat(
                         PlanList.tokensUsed(
@@ -101,7 +105,11 @@ class PlanTokensTest {
         assertThat(
                         PlanList.tokensUsed(
                                 plan("ST1", "ST2"),
-                                Map.of("ST1", in(run, "plan-2"), "ST2", in(run, "plan-1")),
+                                Map.of(
+                                        "ST1@plan-2",
+                                        in(run, "plan-2"),
+                                        "ST2@plan-1",
+                                        in(run, "plan-1")),
                                 Set.of(),
                                 List.of(record("build-1", offer, 1_200L))))
                 .as("ST1's run now another plan's")
@@ -119,7 +127,7 @@ class PlanTokensTest {
                 Objects.requireNonNull(
                         PlanUsage.of(
                                 plan("ST1"),
-                                Map.of("ST1", in(run, "plan-1")),
+                                Map.of("ST1@plan-1", in(run, "plan-1")),
                                 Set.of("replaced"),
                                 List.of(
                                         record("build-1", offer, 1_200L),
@@ -135,7 +143,7 @@ class PlanTokensTest {
         // the rework's offer; or its sum falls and it spends its bound a second time.
         final Run run = started();
         final String offer = run.offers().getFirst().id();
-        final Map<String, Run> runs = Map.of("ST1", in(run, "plan-1"));
+        final Map<String, Run> runs = Map.of("ST1@plan-1", in(run, "plan-1"));
         final TaskRecord own = record("build-1", offer, 1_200L);
         final TaskRecord stood = record("build-0", "another-plans", 800L);
 
@@ -161,7 +169,7 @@ class PlanTokensTest {
         // as a task that ended before it has no record of its time.
         final Run run = started();
         final String offer = run.offers().getFirst().id();
-        final Map<String, Run> runs = Map.of("ST1", in(carried(run), "plan-1"));
+        final Map<String, Run> runs = Map.of("ST1@plan-1", in(carried(run), "plan-1"));
 
         assertThat(
                         Objects.requireNonNull(PlanUsage.of(plan("ST1"), runs, Set.of(), List.of()))
@@ -194,7 +202,7 @@ class PlanTokensTest {
         final Run run = started();
         final String offer = run.offers().getFirst().id();
         final Plan plan = plan(Map.of("opus", 1_000L), "ST1");
-        final Map<String, Run> runs = Map.of("ST1", in(run, "plan-1"));
+        final Map<String, Run> runs = Map.of("ST1@plan-1", in(run, "plan-1"));
 
         final PlanUsage told =
                 Objects.requireNonNull(
@@ -238,7 +246,7 @@ class PlanTokensTest {
                         Objects.requireNonNull(
                                         PlanUsage.of(
                                                 plan("ST1"),
-                                                Map.of("ST1", in(run, "plan-1")),
+                                                Map.of("ST1@plan-1", in(run, "plan-1")),
                                                 Set.of(),
                                                 null))
                                 .reached())

@@ -273,8 +273,9 @@ final class SerializationCheck {
                         // A run the person started by hand works at the forwarded place.
                         .runAgain(WHEN.toString());
         final Map<String, Run> runs = new LinkedHashMap<>(filled.runs());
+        // A story's run of a plan beside its run of no plan, each under its own key.
         runs.put(
-                "ST1",
+                "ST1@plan-1",
                 new Run(
                         "00000000-0000-0000-0000-000000000001",
                         "plan-1",
@@ -302,6 +303,24 @@ final class SerializationCheck {
                         Map.of("AA3", List.of("AA1")),
                         List.of("AA1"),
                         "AA1"));
+        runs.put(
+                "ST1",
+                new Run(
+                        "00000000-0000-0000-0000-000000000003",
+                        "ST1",
+                        "Building",
+                        "AGENT",
+                        "",
+                        "START",
+                        2,
+                        List.of(),
+                        List.of(),
+                        WHEN.toString(),
+                        List.of(),
+                        Map.of("AA4", NextStep.Progress.start(2)),
+                        false,
+                        false,
+                        null));
         return new WorkRecord.Document(
                 filled.version(),
                 filled.project(),
@@ -327,7 +346,7 @@ final class SerializationCheck {
                 new org.fuin.porelo.planner.core.work.MovesRead(
                         7,
                         Map.of(
-                                "ST1",
+                                "ST1@plan-1",
                                 Map.of(
                                         "AA1",
                                         new org.fuin.porelo.planner.core.work.MovesRead.Asked(

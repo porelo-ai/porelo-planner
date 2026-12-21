@@ -882,6 +882,8 @@ class PlanHttpTest {
             final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
             final org.fuin.porelo.planner.core.work.Run run =
                     java.util.Objects.requireNonNull(work.work(story), "the story's run");
+            // A release orders a run of its own; the run of no plan the Start made ends first.
+            work.stop(story, run.id());
             work.order(
                     story,
                     run.to(),
@@ -892,7 +894,7 @@ class PlanHttpTest {
                             "",
                             run.readingRounds(),
                             null),
-                    new org.fuin.porelo.planner.core.work.Start(run.id(), null, plan));
+                    org.fuin.porelo.planner.core.work.Start.into(plan));
         }
         return started;
     }

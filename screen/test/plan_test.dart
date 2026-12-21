@@ -627,9 +627,22 @@ void main() {
       );
     });
 
+    test('a story another running plan holds is named with that plan', () {
+      // Harm: the person reads a planner code instead of which plan holds the story, and cannot tell why the release
+      // is refused or what ends the hold.
+      const check = PlanDraftCheck(
+        kind: 'STORY_HELD',
+        issue: 'B1',
+        names: 'small',
+        settles: [PlanDraftSettle.leaveOut],
+      );
+      expect(check.words, "B1's story is held by the running plan small.");
+      expect(planCheckCodes, contains('STORY_HELD'));
+    });
+
     test('a check that names nothing ends its words without a blank', () {
       // Harm: the person reads a check that breaks off before its period, as if a word were missing.
-      for (final kind in ['NOT_IN_STORY', 'HELD_BY_PLAN']) {
+      for (final kind in ['NOT_IN_STORY', 'HELD_BY_PLAN', 'STORY_HELD']) {
         final check = PlanDraftCheck(kind: kind, issue: 'B1', settles: const [PlanDraftSettle.leaveOut]);
         expect(check.words, isNot(contains(' .')), reason: kind);
         expect(check.words, endsWith('.'), reason: kind);

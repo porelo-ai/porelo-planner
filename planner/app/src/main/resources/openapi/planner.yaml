@@ -1059,7 +1059,9 @@ paths:
       summary: Read the current run
       description: >-
         Returns null when no run is recorded; working states never recreate a lost record. The id of an issue of no
-        story whose run a released plan works answers that run.
+        story whose run a released plan works answers that run. A story may run in a plan beside its run of no plan or
+        of an ended plan; it answers the run that runs, with work offered or at work, of two that run the run of no
+        plan, and of runs none of which runs the newest.
         While the planner reads the board whole and holds none to answer from, it answers BoardLoading (503) with
         the read's progress and a Retry-After header: ask again after those seconds.
       tags: [plan]
@@ -1125,7 +1127,10 @@ paths:
         (409), EditNotAllowed or TextDated (422), its store
         refusing the save (502) or busy (503). Findings already written stay on their issues when a later write or
         the order is then refused; an issue whose state moved between the writes and the order is refused as
-        ItemChanged, as a version `seen` no longer holds.
+        ItemChanged, as a version `seen` no longer holds. A Start on a story whose run a running plan holds is refused
+        with the conflict PlanRunning naming the `story` and the `plan` until that plan ends, unless it names that run
+        in `replaces` or `passOver`: it neither replaces nor joins the plan's run. An order drops the story's runs of
+        ended plans that hold no task started, no Start sent and no save in flight.
       tags: [plan]
       requestBody:
         required: true
@@ -2310,8 +2315,9 @@ paths:
       x-mcp: false the person cancels a run in the window, which stops its tasks
       summary: Cancel the run
       description: >-
-        Takes an empty body, or one naming the run the person saw in `run`; a run named that is not the one standing,
-        or a run named where none stands, is refused with the conflict RunChanged. A body that names `tasks` and
+        Takes an empty body, or one naming the run the person saw in `run`; a run named that is not one of the story's,
+        or a run named where none stands, is refused with the conflict RunChanged. An empty body stops the run
+        getStoryWork answers for the story. A body that names `tasks` and
         `offers` too, as movesOverWork answered them, is refused the same way when the run has other tasks at work or
         other offers not yet started by now, so nothing is stopped that the person was not shown. A body with `move`,
         the batch the run is stopped for, has that batch judged once more right before the stop, as saveMoves judges
@@ -3439,10 +3445,14 @@ paths:
         and a project kept in a local directory keeps no plans), an issue the board does not hold (NOT_ON_BOARD), one
         its story does not hold (NOT_IN_STORY), one
         outside the backlog state (NOT_IN_BACKLOG), one without an estimate (NO_ESTIMATE), one waiting on an issue not
-        done that neither the draft nor a running plan holds (DEPENDENCY_OUTSIDE, settled by taking that issue in or
-        leaving the checked one out), and one whose field Plan, its parent's or an open sub-issue's names another plan
-        of any computer, or holds a text that is no plan's mark (HELD_BY_PLAN), each with what it names and how the
-        person settles it. It also answers the plan a release now would start, placed as a running plan is, each open
+        done that neither the draft nor a running plan holds and that stands in no working state of the workflow
+        (DEPENDENCY_OUTSIDE, settled by taking that issue in or leaving the checked one out; a blocker in a working
+        state, worked here or by the planner of another computer, is waited for in the plan), one whose field Plan, its
+        parent's or an open sub-issue's names another plan of any computer, or holds a text that is no plan's mark
+        (HELD_BY_PLAN), and one whose story, or which as an issue of no story, another running plan of this planner
+        holds, by its run or by its scope before its runs are ordered, until that plan ends (STORY_HELD), each with
+        what it names and how the person settles it. A story whose other issue a task of no plan, or of an ended plan,
+        works is held by none: its issue starts in the plan beside that work. It also answers the plan a release now would start, placed as a running plan is, each open
         issue counted as ready to start: an open check stops no placement, and placing it writes nothing, no event, no
         mark on the board and no order. A draft is the person's choice in the making: nothing of it runs, and it is not
         to be acted on, by a task least of all, until the person releases it. Answers NoPlan (404) for a plan the
@@ -3579,7 +3589,10 @@ paths:
         cannot, is held by the plan and named as IssueOfNoStory. After a stop of the planner between the release and an
         order, the planner's next opening of the project orders each story the release left, once. A revision other than
         `seen` is refused as PlanChanged (409), and a draft with an open check as DraftNotReady (409) naming each check
-        in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes anything. Before the
+        in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes anything. STORY_HELD
+        is judged once more where the plan's start is recorded, so of two releases over one story only the first
+        starts; the other is refused as DraftNotReady and any mark it wrote is cleared again. A story's order refused
+        because another running plan holds it is named with PlanRunning, its `story` and that `plan`. Before the
         PLAN_STARTED event, the draft's mark `<host id>/<plan id>` is written in the text field Plan of each of its
         issues that lacks it, checked against the board the draft was judged on; the plan starts only once every one of
         its issues holds it, so no other planner drafts or starts them, and the plan starts only an issue whose field
@@ -3869,8 +3882,9 @@ components:
         of recorded active task names. RunChanged(story,reason) says in fixed words that the run a Start names in
         `replaces` or `passOver`, or the reason it passes over, is not the one standing, or that the run holds a reason
         a Start must pass over. ReworkNeedsFindings(issue) names the first issue of a rework from outside its reading
-        that a Start sent without findings. The story's version is checked first; a story's state alone never means
-        work is running.
+        that a Start sent without findings. PlanRunning(story,plan) names the running plan that holds the story, which
+        a Start of no plan neither replaces nor joins until that plan ends. The story's version is checked first; a
+        story's state alone never means work is running.
         On a local project, also ItemsDirectoryRefused(directory) while the directory kept for its stories and issues,
         or its default directory, can no longer be used, as that response says.
       content:
@@ -10981,8 +10995,8 @@ components:
           description: >-
             For a draft, the checks that stand before its release over the board the store holds, empty when it may be
             released; absent for a plan that is no draft and while the store holds no board. The code is one of
-            NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE and
-            HELD_BY_PLAN; a reader shows the words of a code it does not know.
+            NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN
+            and STORY_HELD; a reader shows the words of a code it does not know.
           items:
             $ref: '#/components/schemas/PlanReason'
     PlanSummaryStory:
@@ -11207,7 +11221,7 @@ components:
     PlanDraftCheckKind:
       description: What stands against an issue of a draft.
       type: string
-      enum: [NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN]
+      enum: [NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN, STORY_HELD]
     PlanDraftSettle:
       description: >-
         What the person may do to settle a check: take the issue it names into the draft, or leave the checked issue
@@ -11228,7 +11242,7 @@ components:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           description: >-
             What the check names besides: the field for NO_PLAN_FIELD, the state for NOT_IN_BACKLOG, the story for
-            NOT_IN_STORY, the blocker for DEPENDENCY_OUTSIDE, the plan's id for HELD_BY_PLAN, or the field's text where
+            NOT_IN_STORY, the blocker for DEPENDENCY_OUTSIDE, the plan's id for HELD_BY_PLAN and STORY_HELD, or the field's text where
             it is no plan's mark; absent for the others.
           type: string
         settles:

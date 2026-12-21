@@ -302,17 +302,25 @@ baselines and forecasts are kept per story, and per issue of no story.
 
 - **A Start on a story enters no plan; a plan starts from its draft's release.** A Start on a story makes no plan and
   joins none, and its run names none, so its tasks start free of every plan's lanes and WIP limit. A run enters a plan
-  only by the release of that plan's draft, and names that plan; a run that replaces one whose plan still runs keeps
-  that plan, and no run ever moves to another plan. A story's baseline is frozen as its plan starts. Several plans of
-  one project run at once, each with its own file, journal and events. The runs stay kept by story, one run per story,
-  until one story can be in two plans. Every plan path names its plan: `/projects/{project}/plans/{plan}` and the
+  only by the release of that plan's draft, and names that plan; a Start that names a run whose plan still runs, to
+  replace it or pass over its reason, keeps that plan, and no run ever moves to another plan. A story's
+  baseline is frozen as its plan starts. Several plans of one project run at once, each with its own file, journal and
+  events. The work record keeps each run under its story and its plan, so a story runs in a plan beside its run of no
+  plan, or of an ended plan, whose task works another of its issues, and neither run takes an issue the other works.
+  A running plan holds its stories until it ends: a Start of no plan on such a story is refused as PlanRunning naming
+  the plan, unless it names that run as above, and another draft over it names the story as held (STORY_HELD). An order
+  drops the story's runs of ended plans that have nothing at work. A story with two runs shows the one that runs, of
+  two that run the run of no plan, and of none that runs the newest; a stop without a run named stops that one. Every plan path names its plan: `/projects/{project}/plans/{plan}` and the
   paths below it answer that plan alone, NoPlan for an id the project does not hold; `/projects/{project}/plan` is no path.
 - **A plan is drafted from chosen issues and released as a plan of its own.** A draft is a plan in state DRAFT under an
   id of its own; each change of it is one DRAFT_CHANGED event that names its whole scope, each issue with its story or
   none, and the bounds the work rules give at that time. A draft names each open check over the board read now: an issue
   the board does not hold, one its story does not hold, one outside the workflow's backlog state, one without an
-  estimate, a dependency not done that neither the draft nor a running plan holds (settled by taking it in or leaving
-  the issue out, nothing else), and an issue another running plan of the project holds (settled only by leaving it out);
+  estimate, a dependency not done that neither the draft nor a running plan holds and that stands in no working state
+  (settled by taking it in or leaving the issue out, nothing else; one in a working state, worked here or by the
+  planner of another computer, is waited for in the plan), an issue another running plan of the project holds (settled
+  only by leaving it out), and an issue whose story another running plan holds, by its run or by its scope before its
+  runs are ordered, judged again where the release's start is recorded (settled only by leaving it out);
   a sub-issue counts as held with its parent, and an issue as held with an open sub-issue of it, which the draft's plan
   would place as its step. A draft's answer also carries its plan as a release now would start it: the start the release
   would write is folded over a copy and placed by the running plan's scheduler, on the one board the checks are judged

@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.EndedSaves;
@@ -180,6 +181,23 @@ final class PlanRecording implements WorkRun.Record {
         synchronized (plans) {
             return List.copyOf(plans.values());
         }
+    }
+
+    /**
+     * The running plan that holds each story or issue of no story, by its scope or its run.
+     *
+     * @param work the work record as it stands
+     * @return the plan's id by the story's, or the issue's, id
+     */
+    java.util.Map<String, String> holds(final Snapshot work) {
+        final List<org.fuin.porelo.planner.core.plan.Plan> plans = new java.util.ArrayList<>();
+        for (final Plans each : allPlans()) {
+            final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = each.plan();
+            if (plan != null) {
+                plans.add(plan);
+            }
+        }
+        return org.fuin.porelo.planner.core.plan.StoryHolds.of(plans, work);
     }
 
     /** Has every plan read the saves that ended while it was not open. */
@@ -506,7 +524,7 @@ final class PlanRecording implements WorkRun.Record {
         return after.runs().values().stream()
                 .anyMatch(
                         run -> {
-                            final @Nullable Run was = before.runs().get(run.story());
+                            final @Nullable Run was = before.runs().get(RunKeys.of(run));
                             return run.plan() != null
                                     && (was == null || !was.id().equals(run.id()));
                         });
@@ -536,11 +554,14 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     /** The one story whose run a write changes, or null when it changes none or several. */
-    private static @Nullable String written(final Snapshot before, final Snapshot after) {
-        final Set<String> stories = new TreeSet<>(before.runs().keySet());
-        stories.addAll(after.runs().keySet());
-        stories.removeIf(
-                story -> Objects.equals(before.runs().get(story), after.runs().get(story)));
+    static @Nullable String written(final Snapshot before, final Snapshot after) {
+        final Set<String> keys = new TreeSet<>(before.runs().keySet());
+        keys.addAll(after.runs().keySet());
+        keys.removeIf(key -> Objects.equals(before.runs().get(key), after.runs().get(key)));
+        // Two runs of one story changed by one write, as an order that drops an ended plan's run
+        // does, are still a write of that story.
+        final Set<String> stories = new TreeSet<>();
+        keys.forEach(key -> stories.add(RunKeys.story(key)));
         return stories.size() == 1 ? stories.iterator().next() : null;
     }
 

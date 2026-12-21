@@ -1135,6 +1135,90 @@ class WorkRecordTest {
         }
     }
 
+    @Test
+    void aStorysRunOfAPlanStandsBesideItsRunOfNoPlanAndAnOlderRecordsPlanRunReadsUnderItsKey()
+            throws Exception {
+        // Harm: a released plan's order over a story whose other issue a task of no plan works
+        // replaces that task's run and loses it; or an upgrade leaves a plan's run written under
+        // its story alone unreadable, or reads it where an order of no plan replaces it.
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final Run alone = keyedRun("00000000-0000-0000-0000-000000000001", null, "AA1");
+        final Run planned = keyedRun("00000000-0000-0000-0000-000000000002", "plan-a", "AA2");
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final WorkRun.Record record =
+                    records.open("project", "https://example.org/store.git", null);
+            record.locked(
+                    session -> {
+                        final Snapshot now = session.read();
+                        session.write(
+                                now.withRuns(
+                                        now.generation() + 1,
+                                        Map.of("ST1", alone, "ST1@plan-a", planned)));
+                        return null;
+                    });
+            records.forget("project");
+            assertThat(keyedRuns(records))
+                    .as("both runs of the story read back under their keys")
+                    .isEqualTo(Map.of("ST1", alone, "ST1@plan-a", planned));
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var runs = (ObjectNode) document.path("runs");
+            final var older = runs.get("ST1@plan-a");
+            runs.removeAll();
+            runs.set("ST1", older);
+            final var waiting = (ObjectNode) document.path("moves").path("waiting");
+            waiting.putObject("ST1").putObject("AA2").put("reason", "NONE").put("halted", false);
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(keyedRuns(records))
+                    .as("a plan's run kept under its story reads under its key")
+                    .isEqualTo(Map.of("ST1@plan-a", planned));
+            assertThat(
+                            records.open("project", "https://example.org/store.git", null)
+                                    .latest()
+                                    .moves()
+                                    .waiting())
+                    .as("what its moves wait for follows it")
+                    .containsOnlyKeys("ST1@plan-a");
+            runs.removeAll();
+            runs.set("ST1@plan-b", older);
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThatThrownBy(() -> keyedRuns(records))
+                    .as("a run under another plan's key is refused")
+                    .isInstanceOf(WorkRefusal.class);
+        }
+    }
+
+    private static Map<String, Run> keyedRuns(final WorkRecord records) {
+        return records.open("project", "https://example.org/store.git", null).latest().runs();
+    }
+
+    /** A run of ST1 working one issue, in a plan or in none. */
+    private static Run keyedRun(final String id, final @Nullable String plan, final String issue) {
+        return new Run(
+                id,
+                plan,
+                "ST1",
+                "Building",
+                "AGENT",
+                "",
+                "START",
+                2,
+                List.of(),
+                List.of(),
+                "2026-01-01T00:00:00Z",
+                List.of(),
+                Map.of(issue, NextStep.Progress.start(2)),
+                false,
+                false,
+                null,
+                Map.of(),
+                List.of(),
+                List.of());
+    }
+
     private static Map<String, IssueBuild> builds(final WorkRecord records) {
         return records.open("project", "https://example.org/store.git", null).latest().builds();
     }

@@ -473,11 +473,16 @@ class WorkRecordPlanTest {
         }
         try (WorkRecord again = new WorkRecord(environment(directory), false)) {
             final WorkRun.Record record = again.open("project", SOURCE, null);
-            assertThat(record.latest().runs()).as("both runs kept").containsOnlyKeys("ST1", "ST2");
+            assertThat(record.latest().runs())
+                    .as("both runs kept, the plan's under its story and plan")
+                    .containsOnlyKeys("ST1", "ST2@plan-2");
             assertThat(java.util.Objects.requireNonNull(record.latest().runs().get("ST1")).plan())
                     .as("the run of the Start still of no plan")
                     .isNull();
-            assertThat(java.util.Objects.requireNonNull(record.latest().runs().get("ST2")).plan())
+            assertThat(
+                            java.util.Objects.requireNonNull(
+                                            record.latest().runs().get("ST2@plan-2"))
+                                    .plan())
                     .as("the run of the plan still of its plan")
                     .isEqualTo("plan-2");
             assertThat(record.latest().generation()).as("no reset").isEqualTo(1);

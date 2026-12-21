@@ -8,6 +8,7 @@ import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Basis;
@@ -95,13 +96,22 @@ final class ReadingChoices {
                                                 + ", so no agent's reading or rework starts on"
                                                 + " it.");
                             }
-                            RunGuards.elsewhere(snapshot, story, issueId)
+                            // Of the story's runs, the one whose reading of the issue stopped.
+                            final @Nullable Run owning =
+                                    RunKeys.ofStory(snapshot, story).stream()
+                                            .filter(r -> r.issues().containsKey(issueId))
+                                            .findFirst()
+                                            .orElse(null);
+                            RunGuards.elsewhere(
+                                            snapshot,
+                                            owning == null ? story : RunKeys.of(owning),
+                                            issueId)
                                     .ifPresent(
                                             why -> {
                                                 throw WorkRefusal.notAllowed(
                                                         issue.state(), issue.state(), why);
                                             });
-                            final Run run = snapshot.runs().get(story);
+                            final Run run = owning;
                             final NextStep.Progress previous =
                                     run == null ? null : run.issues().get(issueId);
                             if (run == null
@@ -345,7 +355,7 @@ final class ReadingChoices {
         final Issue issue = board.issue(id).orElseThrow();
         if (reading.binding().rule().blocked() == null
                 || issue.worker() == Worker.MANUAL
-                || RunGuards.elsewhere(snapshot, run.story(), id).isPresent()) {
+                || RunGuards.elsewhere(snapshot, RunKeys.of(run), id).isPresent()) {
             return;
         }
         final NextStep.Progress stopped = draft.progress(id);

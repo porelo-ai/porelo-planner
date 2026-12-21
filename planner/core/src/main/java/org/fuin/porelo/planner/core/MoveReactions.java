@@ -17,6 +17,7 @@ import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.MovesRead;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.EndedSave;
@@ -198,7 +199,7 @@ final class MoveReactions implements WorkRun.Record {
         still.entrySet().retainAll(RunSaves.goneRuns(now, shown).entrySet());
         Snapshot next = now;
         for (final Run run : now.runs().values()) {
-            if (run.pending() != null || run.stopped() || still.containsKey(run.story())) {
+            if (run.pending() != null || run.stopped() || still.containsKey(RunKeys.of(run))) {
                 continue;
             }
             final Draft waiting = new Draft(run);
@@ -207,7 +208,7 @@ final class MoveReactions implements WorkRun.Record {
                 // be taken back before anything else looks at the run.
                 next = RunSaves.replace(next, waiting.freeze());
             }
-            final Run looked = Objects.requireNonNull(next.runs().get(run.story()));
+            final Run looked = Objects.requireNonNull(next.runs().get(RunKeys.of(run)));
             final Run asking = asking(looked, issue -> RunGuards.manual(shown, issue));
             if (asking != looked) {
                 next = RunSaves.replace(next, asking);
@@ -225,9 +226,10 @@ final class MoveReactions implements WorkRun.Record {
         final Set<String> issues = goneBuilds;
         withoutIssue(next, shown).stream().filter(issues::contains).forEach(builds::remove);
         final Snapshot left = RunSaves.without(next, still).withBuilds(builds);
-        for (final String story : still.keySet()) {
-            final Run before = Objects.requireNonNull(next.runs().get(story));
-            final Run after = left.runs().get(story);
+        for (final String key : still.keySet()) {
+            final String story = RunKeys.story(key);
+            final Run before = Objects.requireNonNull(next.runs().get(key));
+            final Run after = left.runs().get(key);
             if (after == null) {
                 lines.accept(story + ": its run goes, as the story is gone from the board.");
             } else if (!asked(before, after).isEmpty()) {
@@ -383,7 +385,7 @@ final class MoveReactions implements WorkRun.Record {
                                 for (final Run run : now.runs().values()) {
                                     if (concerns(run, item)) {
                                         waiting.computeIfAbsent(
-                                                        run.story(), _ -> new LinkedHashMap<>())
+                                                        RunKeys.of(run), _ -> new LinkedHashMap<>())
                                                 .put(item, asked(run, item));
                                     } else if (run.story().equals(item)) {
                                         worked(waiting, run, MovesRead.Asked.STORY);
@@ -405,7 +407,7 @@ final class MoveReactions implements WorkRun.Record {
         for (final Offer offer : run.offers()) {
             if (offer.status().equals("STARTED")) {
                 for (final String issue : offer.binding().issues()) {
-                    waiting.computeIfAbsent(run.story(), _ -> new LinkedHashMap<>())
+                    waiting.computeIfAbsent(RunKeys.of(run), _ -> new LinkedHashMap<>())
                             .putIfAbsent(issue, why);
                 }
             }

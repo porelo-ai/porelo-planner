@@ -49,6 +49,38 @@ class PlanDraftsTest {
     }
 
     @Test
+    void aReleaseWhoseStoryAnotherPlanTookMeanwhileIsRefusedWhereItsStartIsRecorded() {
+        // Harm: two releases judged clean at their drafts both start over one story, as the
+        // other plan committed its start before its runs were ordered.
+        final PlanDrafts.Release release =
+                PlanDrafts.release(
+                        drafted(CHOSEN),
+                        PlanRules.DEFAULT,
+                        ready(),
+                        "host-1",
+                        Maker.PERSON,
+                        null,
+                        T1,
+                        java.util.Map.of("ST2", "plan-1", "NN1", "plan-1"));
+
+        assertThat(release)
+                .as("refused with the story and the issue of no story named")
+                .isEqualTo(
+                        new PlanDrafts.DraftNotReady(
+                                List.of(
+                                        new DraftCheck.Check(
+                                                DraftCheck.Kind.STORY_HELD,
+                                                "BB1",
+                                                "plan-1",
+                                                List.of(DraftCheck.Settle.LEAVE_OUT)),
+                                        new DraftCheck.Check(
+                                                DraftCheck.Kind.STORY_HELD,
+                                                "NN1",
+                                                "plan-1",
+                                                List.of(DraftCheck.Settle.LEAVE_OUT)))));
+    }
+
+    @Test
     void aDraftOfTwoStoriesAndAnIssueOfNoStoryIsReleasedAsARunningPlanOfItsOwnHoldingExactlyThem() {
         // Harm: a release joins the running plan, takes issues the person did not choose, or loses
         // the issue of no story.
@@ -57,7 +89,14 @@ class PlanDraftsTest {
 
         final PlanDrafts.Release release =
                 PlanDrafts.release(
-                        draft, PlanRules.DEFAULT, ready(), "host-1", Maker.PERSON, null, T1);
+                        draft,
+                        PlanRules.DEFAULT,
+                        ready(),
+                        "host-1",
+                        Maker.PERSON,
+                        null,
+                        T1,
+                        java.util.Map.of());
 
         assertThat(release).as("the release goes").isInstanceOf(PlanDrafts.Started.class);
         final PlanEvent start = ((PlanDrafts.Started) release).event();
@@ -104,7 +143,8 @@ class PlanDraftsTest {
                         "host-1",
                         Maker.PERSON,
                         null,
-                        T1);
+                        T1,
+                        java.util.Map.of());
 
         assertThat(release)
                 .as("refused with the open check, and no event to write")
@@ -130,7 +170,8 @@ class PlanDraftsTest {
                         "host-1",
                         Maker.PERSON,
                         null,
-                        T1);
+                        T1,
+                        java.util.Map.of());
 
         assertThat(release).as("refused, no event").isEqualTo(new PlanDrafts.EmptyDraft());
     }
@@ -150,7 +191,8 @@ class PlanDraftsTest {
                                                 "host-1",
                                                 Maker.PERSON,
                                                 null,
-                                                T1))
+                                                T1,
+                                                java.util.Map.of()))
                                 .event(),
                         2);
 
@@ -162,7 +204,8 @@ class PlanDraftsTest {
                                 "host-1",
                                 Maker.PERSON,
                                 null,
-                                T1))
+                                T1,
+                                java.util.Map.of()))
                 .isEqualTo(new PlanDrafts.NotADraft(PlanState.RUNNING));
     }
 
@@ -209,7 +252,8 @@ class PlanDraftsTest {
                                                 "host-1",
                                                 Maker.PERSON,
                                                 null,
-                                                T1))
+                                                T1,
+                                                java.util.Map.of()))
                                 .event(),
                         4);
         assertThat(running.name()).as("the released plan keeps it").isEqualTo("Release work");
@@ -231,7 +275,8 @@ class PlanDraftsTest {
                                                 "host-1",
                                                 Maker.PERSON,
                                                 null,
-                                                T1))
+                                                T1,
+                                                java.util.Map.of()))
                                 .event(),
                         2);
 

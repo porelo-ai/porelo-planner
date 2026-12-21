@@ -10,6 +10,7 @@ import java.util.Set;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,10 +46,11 @@ public final class PlanList {
         if (started == null) {
             return null;
         }
-        for (final String key : plan.scope().runs()) {
-            final @Nullable Run run = runs.get(key);
-            // The plan's own run was replaced: its tasks' offers are no longer named.
-            if (run != null && !plan.id().equals(run.plan())) {
+        for (final String story : plan.scope().runs()) {
+            // The plan's own run was replaced by another of its story: its tasks' offers are no
+            // longer named.
+            if (!runs.containsKey(RunKeys.key(story, plan.id()))
+                    && runs.values().stream().anyMatch(run -> run.story().equals(story))) {
                 return null;
             }
         }

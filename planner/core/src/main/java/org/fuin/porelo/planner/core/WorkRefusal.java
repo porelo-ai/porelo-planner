@@ -505,14 +505,17 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses a second running plan beside the one that runs.
+     * Refuses an order of a story into a plan while another running plan holds that story.
      *
-     * @param project the project's name
+     * @param story the story
+     * @param plan the running plan that holds it
      * @return the refusal
      */
-    public static WorkRefusal planRunning(final String project) {
+    public static WorkRefusal planRunning(final String story, final String plan) {
         return new WorkRefusal(
-                "PlanRunning", "A plan already runs in the project.", Map.of("project", project));
+                "PlanRunning",
+                story + " is held by the running plan " + plan + ".",
+                Map.of("story", story, "plan", plan));
     }
 
     /**

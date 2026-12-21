@@ -118,6 +118,51 @@ class DraftCheckTest {
     }
 
     @Test
+    void anIssueWhoseStoryAnotherRunningPlanHoldsIsNamedWithThatPlan() {
+        // Harm: a release over a story another running plan works keeps the old run's plan and
+        // drops its own issue without a word, or two plans work one story.
+        final Board board =
+                board(issue("AA1", "Backlog", 30.0, null), issue("BB1", "Backlog", 20.0, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(
+                        draft(new Scope.Entry("AA1", "ST1"), new Scope.Entry("BB1", "ST2")),
+                        board,
+                        HOST,
+                        true,
+                        Map.of("ST1", "plan-1"));
+
+        assertThat(checks)
+                .extracting(
+                        DraftCheck.Check::kind,
+                        DraftCheck.Check::issue,
+                        DraftCheck.Check::names,
+                        DraftCheck.Check::settles)
+                .containsExactly(
+                        tuple(Kind.STORY_HELD, "AA1", "plan-1", List.of(Settle.LEAVE_OUT)));
+    }
+
+    @Test
+    void aBlockerInAWorkingStateThatNoRunHereWorksLetsItsIssueWaitInThePlan() {
+        // Harm: a release is held, or its issue named as worked outside the planner, only because
+        // what it waits for is worked by the planner of another computer; the issue would simply
+        // wait for its blocker in the plan.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null, "OO1", "BL1"),
+                        issue("OO1", "Implementing", 10.0, null),
+                        issue("BL1", "Backlog", 10.0, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(draft(new Scope.Entry("AA1", "ST1")), board, HOST, true);
+
+        assertThat(checks)
+                .as("a blocker in a working state waits; one nobody works is named")
+                .extracting(DraftCheck.Check::kind, DraftCheck.Check::names)
+                .containsExactly(tuple(Kind.DEPENDENCY_OUTSIDE, "BL1"));
+    }
+
+    @Test
     void eachOpenCheckIsNamedWithWhatThePersonMayDo() {
         // Harm: a release starts an issue another plan works, one not ready to be built, or one
         // whose dependency nobody builds.

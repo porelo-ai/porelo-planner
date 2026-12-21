@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.core.work.Started;
@@ -207,7 +208,11 @@ public final class WorkRun implements RefusedEventResave {
                                         plans ->
                                                 recording == null
                                                         ? java.util.Set.of()
-                                                        : recording.ended(plans)),
+                                                        : recording.ended(plans),
+                                        work ->
+                                                recording == null
+                                                        ? java.util.Map.of()
+                                                        : recording.holds(work)),
                         p ->
                                 new ReportIntake(
                                         p,
@@ -1161,7 +1166,7 @@ public final class WorkRun implements RefusedEventResave {
     /**
      * Records that Porelo would not stop a started offer's task as it holds work.
      *
-     * @param story the story
+     * @param key the key of the offer's run, as {@link RunKeys#of} gives it
      * @param offer the offer's id
      * @param name the refusal's name: {@link #HOLDS_WORK}, or {@link #STOP_PENDING} while Porelo's
      *     stop is not answered
@@ -1169,8 +1174,8 @@ public final class WorkRun implements RefusedEventResave {
      * @return the run, or null when none is recorded
      */
     public @Nullable Run stopHeld(
-            final String story, final String offer, final String name, final String detail) {
-        return parts.saves.stopHeld(story, offer, name, detail);
+            final String key, final String offer, final String name, final String detail) {
+        return parts.saves.stopHeld(key, offer, name, detail);
     }
 
     /**
@@ -1178,13 +1183,13 @@ public final class WorkRun implements RefusedEventResave {
      * reads Porelo's records no more for it, a restart included. A call for an offer that is not
      * ended and waiting to land, or that is settled already, writes nothing.
      *
-     * @param story the story
+     * @param key the key of the offer's run, as {@link RunKeys#of} gives it
      * @param offer the id of the offer
      * @param why why its work never lands; cut to one line of at most {@link Ended#MOST_REASON}
      * @return the run as written, or null when nothing was written
      */
-    public @Nullable Run neverLands(final String story, final String offer, final String why) {
-        return parts.saves.neverLands(story, offer, why);
+    public @Nullable Run neverLands(final String key, final String offer, final String why) {
+        return parts.saves.neverLands(key, offer, why);
     }
 
     /**
@@ -1291,13 +1296,13 @@ public final class WorkRun implements RefusedEventResave {
      * other cause, asks the person under the reason given, and the offer stays offered. A call that
      * finds the record already asking so writes nothing.
      *
-     * @param story the story
+     * @param key the key of the offer's run, as {@link RunKeys#of} gives it
      * @param offer the id of the offer without a key
      * @param reason {@link #NO_CERTIFIED_KEY} or {@link #NOT_RELEASED}
      * @return the run as written, or null when nothing was written
      */
-    public @Nullable Run keyMissing(final String story, final String offer, final String reason) {
-        return parts.saves.keyMissing(story, offer, reason);
+    public @Nullable Run keyMissing(final String key, final String offer, final String reason) {
+        return parts.saves.keyMissing(key, offer, reason);
     }
 
     /**

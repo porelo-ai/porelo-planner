@@ -170,7 +170,12 @@ class PlanEventsTest {
         /** The record with the run of ST1's mark ended. */
         static Snapshot unmarked(final Snapshot snapshot) {
             final org.fuin.porelo.planner.core.work.Run run =
-                    Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+                    Objects.requireNonNull(
+                            org.fuin.porelo.planner.core.work.RunKeys.ofStory(snapshot, "ST1")
+                                    .stream()
+                                    .findFirst()
+                                    .orElse(null),
+                            "run");
             return WorkRunSupport.withRun(
                     snapshot,
                     new org.fuin.porelo.planner.core.work.Run(
@@ -838,7 +843,19 @@ class PlanEventsTest {
                                                         snapshot,
                                                         WorkRunSupport.marked(
                                                                 Objects.requireNonNull(
-                                                                        snapshot.runs().get("ST1"),
+                                                                        org
+                                                                                .fuin
+                                                                                .porelo
+                                                                                .planner
+                                                                                .core
+                                                                                .work
+                                                                                .RunKeys
+                                                                                .ofStory(
+                                                                                        snapshot,
+                                                                                        "ST1")
+                                                                                .stream()
+                                                                                .findFirst()
+                                                                                .orElse(null),
                                                                         "run"),
                                                                 pending)));
                             } catch (final InterruptedException interrupted) {
@@ -863,7 +880,15 @@ class PlanEventsTest {
         assertThat(opener.isAlive())
                 .as("the write across the plans was opened and closed")
                 .isFalse();
-        assertThat(Objects.requireNonNull(recording.latest().runs().get("ST1"), "run").pending())
+        assertThat(
+                        Objects.requireNonNull(
+                                        org.fuin.porelo.planner.core.work.RunKeys.ofStory(
+                                                        recording.latest(), "ST1")
+                                                .stream()
+                                                .findFirst()
+                                                .orElse(null),
+                                        "run")
+                                .pending())
                 .as("the record's write stands")
                 .isNotNull();
     }
@@ -954,7 +979,13 @@ class PlanEventsTest {
                         WorkRunSupport.withRun(
                                 snapshot,
                                 WorkRunSupport.marked(
-                                        Objects.requireNonNull(snapshot.runs().get("ST1"), "run"),
+                                        Objects.requireNonNull(
+                                                org.fuin.porelo.planner.core.work.RunKeys.ofStory(
+                                                                snapshot, "ST1")
+                                                        .stream()
+                                                        .findFirst()
+                                                        .orElse(null),
+                                                "run"),
                                         pending)));
     }
 
@@ -1256,7 +1287,11 @@ class PlanEventsTest {
     /** The record with the offers of ST1's run at work in the task given. */
     private static Snapshot inTask(final Snapshot snapshot, final String task) {
         final org.fuin.porelo.planner.core.work.Run run =
-                Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+                Objects.requireNonNull(
+                        org.fuin.porelo.planner.core.work.RunKeys.ofStory(snapshot, "ST1").stream()
+                                .findFirst()
+                                .orElse(null),
+                        "run");
         final Draft draft = new Draft(run);
         draft.offers.replaceAll(
                 offer ->
@@ -1276,7 +1311,10 @@ class PlanEventsTest {
                                 offer.refusal()));
         final Map<String, org.fuin.porelo.planner.core.work.Run> runs =
                 new java.util.LinkedHashMap<>(snapshot.runs());
-        runs.put("ST1", draft.freeze());
+        {
+            final var frozen = draft.freeze();
+            runs.put(org.fuin.porelo.planner.core.work.RunKeys.of(frozen), frozen);
+        }
         return snapshot.withRuns(snapshot.generation() + 1, runs);
     }
 
@@ -1292,7 +1330,11 @@ class PlanEventsTest {
     /** The record with a run of another story, of no plan, whose ended offer made build-0. */
     private static Snapshot withARunInBuild0(final Snapshot snapshot) {
         final org.fuin.porelo.planner.core.work.Run run =
-                Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+                Objects.requireNonNull(
+                        org.fuin.porelo.planner.core.work.RunKeys.ofStory(snapshot, "ST1").stream()
+                                .findFirst()
+                                .orElse(null),
+                        "run");
         final org.fuin.porelo.planner.core.work.Offer like = run.offers().getFirst();
         final Draft draft = new Draft(WorkRunSupport.otherStory(run, "ST2", null));
         draft.offers.add(
@@ -1381,7 +1423,11 @@ class PlanEventsTest {
     /** The record with every offer of ST1's run ended finished, its issues left as they stand. */
     private static Snapshot finished(final Snapshot snapshot) {
         final org.fuin.porelo.planner.core.work.Run run =
-                Objects.requireNonNull(snapshot.runs().get("ST1"), "run");
+                Objects.requireNonNull(
+                        org.fuin.porelo.planner.core.work.RunKeys.ofStory(snapshot, "ST1").stream()
+                                .findFirst()
+                                .orElse(null),
+                        "run");
         return WorkRunSupport.withRun(
                 snapshot,
                 new org.fuin.porelo.planner.core.work.Run(

@@ -10,6 +10,7 @@ import java.util.Set;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.PassOver;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Board;
@@ -41,8 +42,8 @@ final class StartAcceptance {
      * over.
      */
     static Set<String> raised(
-            final Snapshot snapshot, final String story, final @Nullable PassOver passOver) {
-        final Run run = snapshot.runs().get(story);
+            final Snapshot snapshot, final String key, final @Nullable PassOver passOver) {
+        final Run run = snapshot.runs().get(key);
         if (run == null) {
             return Set.of();
         }
@@ -61,8 +62,14 @@ final class StartAcceptance {
         return Set.copyOf(raised);
     }
 
-    static WorkProposal.RunningWork running(final Snapshot snapshot, final Set<String> again) {
+    static WorkProposal.RunningWork running(
+            final Snapshot snapshot, final String key, final Set<String> again) {
         return new WorkProposal.RunningWork() {
+            /** The run judged for the story: the one under the key, of its story or another. */
+            private String keyOf(final String story) {
+                return story.equals(RunKeys.story(key)) ? key : story;
+            }
+
             /** Supplies the issues a raised row's Start works again where they stand. */
             @Override
             public Set<String> again(final String story) {
@@ -72,7 +79,7 @@ final class StartAcceptance {
             /** Supplies why another story's run keeps an issue it began. */
             @Override
             public Optional<String> elsewhere(final String story, final String issue) {
-                return RunGuards.elsewhere(snapshot, story, issue);
+                return RunGuards.elsewhere(snapshot, keyOf(story), issue);
             }
 
             /** Supplies the task of the issue's last build. */
@@ -84,7 +91,7 @@ final class StartAcceptance {
             /** Supplies actual task activity rather than workflow-state guesses. */
             @Override
             public List<String> tasks(final String story) {
-                final Run run = snapshot.runs().get(story);
+                final Run run = snapshot.runs().get(keyOf(story));
                 return run == null
                         ? List.of()
                         : run.offers().stream()

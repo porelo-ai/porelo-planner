@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Started;
 import org.fuin.porelo.planner.core.work.Waits;
@@ -165,7 +166,7 @@ final class ReadingPlaces {
                                 if (placeWaits(board, run, issue)) {
                                     waiting.add(
                                             new Waits(
-                                                    run.story(),
+                                                    RunKeys.of(run),
                                                     issue,
                                                     kept,
                                                     bound == null ? null : bound.containerId(),
@@ -404,7 +405,7 @@ final class ReadingPlaces {
                                                 && !r.stopped()
                                                 && !r.halted()
                                                 && r.pending() == null)
-                        .map(Run::story)
+                        .map(RunKeys::of)
                         .toList();
         final Set<String> offered = new LinkedHashSet<>();
         for (final String story : stories) {
@@ -422,7 +423,7 @@ final class ReadingPlaces {
             final Asked answer = asked == null ? new Asked(Set.of(), Map.of()) : asked;
             try {
                 if (record.locked(session -> freed(session, story, answer))) {
-                    offered.add(story);
+                    offered.add(RunKeys.story(story));
                 }
             } catch (final RuntimeException failed) {
                 if (asked != null) {
@@ -798,9 +799,17 @@ final class ReadingPlaces {
             final PlaceRead given,
             final String[] told) {
         final Snapshot snapshot = parts.saves.read(session);
-        final Run run = snapshot.runs().get(story);
+        // Named by the run's key, or by its story: then the story's run that keeps the place.
+        final @Nullable Run keyed = snapshot.runs().get(story);
+        final @Nullable Run run =
+                keyed != null && keyed.places().containsKey(issue)
+                        ? keyed
+                        : RunKeys.ofStory(snapshot, RunKeys.story(story)).stream()
+                                .filter(r -> r.places().containsKey(issue))
+                                .findFirst()
+                                .orElse(keyed);
         if (run == null) {
-            throw WorkRefusal.noSuchStory(story);
+            throw WorkRefusal.noSuchStory(RunKeys.story(story));
         }
         if (run.pending() != null) {
             return new PlaceStep(PlaceOutcome.WAITING, null);
@@ -812,7 +821,8 @@ final class ReadingPlaces {
         }
         final Offer bound = left == null ? null : ReportIntake.bound(run.offers(), left);
         if (left == null || bound == null) {
-            throw WorkRefusal.runChanged(story, "The issue keeps no place in the run.");
+            throw WorkRefusal.runChanged(
+                    RunKeys.story(story), "The issue keeps no place in the run.");
         }
         final Board board = NoStoryRuns.with(store.board(), run);
         final Work work = rules.current();
@@ -1398,7 +1408,7 @@ final class ReadingPlaces {
     /** Why the run leaves the issue to the run of another story, worded within a line. */
     private static java.util.Optional<String> elsewhere(
             final Snapshot snapshot, final Run run, final String issue) {
-        return RunGuards.elsewhere(snapshot, run.story(), issue)
+        return RunGuards.elsewhere(snapshot, RunKeys.of(run), issue)
                 .map(why -> "t" + why.substring(1, why.length() - 1));
     }
 

@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
@@ -33,7 +34,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
-import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
@@ -226,8 +226,9 @@ final class RunSaves {
      * anything from a working state when its record was lost.
      */
     @Nullable Run work(final String story) {
-        Ids.story(story);
-        return record.latest().runs().get(story);
+        RunKeys.checked(story);
+        final Snapshot latest = record.latest();
+        return latest.runs().get(RunKeys.shown(latest, story, null));
     }
 
     /**
@@ -425,7 +426,7 @@ final class RunSaves {
             final Found found =
                     pending == null ? null : ended.apply(pending.id(), pending.take() != null);
             if (found != null) {
-                runs.put(run.story(), settled(run, found));
+                runs.put(RunKeys.of(run), settled(run, found));
             }
         }
         Snapshot snapshot = read.withRuns(read.generation(), runs);
@@ -532,7 +533,7 @@ final class RunSaves {
      */
     <T> T view(final String key, final java.util.function.BiFunction<Board, Snapshot, T> answer) {
         final Snapshot snapshot = record.latest();
-        final @Nullable Run run = snapshot.runs().get(key);
+        final @Nullable Run run = snapshot.runs().get(RunKeys.shown(snapshot, key, null));
         final Board board = store.board();
         return answer.apply(run == null ? board : NoStoryRuns.with(board, run), snapshot);
     }
@@ -549,7 +550,9 @@ final class RunSaves {
 
     /** Returns recorded active task names, never names inferred from board states. */
     List<String> active(final String story) {
-        return StartAcceptance.running(record.latest(), Set.of()).tasks(story);
+        final Snapshot latest = record.latest();
+        return StartAcceptance.running(latest, RunKeys.shown(latest, story, null), Set.of())
+                .tasks(story);
     }
 
     /** Records cancellation without clearing activity until the follow reports a terminal event. */
@@ -561,8 +564,8 @@ final class RunSaves {
      * Records cancellation of the run named without clearing activity until the window reports a
      * terminal event.
      *
-     * @param story the story
-     * @param named the run the person saw, or null to stop whichever stands
+     * @param story the story, or the issue of no story
+     * @param named the run the person saw, or null to stop the one the story shows
      * @return the run, or null when none is recorded
      * @throws WorkRefusal {@code RunChanged} when the run named is not the one standing
      */
@@ -578,16 +581,18 @@ final class RunSaves {
      */
     @Nullable Run stop(
             final String story, final ShownRun shown, final Supplier<Set<String>> judged) {
-        Ids.story(story);
+        RunKeys.checked(story);
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);
-                            final Run run = snapshot.runs().get(story);
-                            shown.check(story, run);
+                            // The run is chosen on the record the stop writes on.
+                            final String key = RunKeys.shown(snapshot, story, shown.run());
+                            final Run run = snapshot.runs().get(key);
+                            shown.check(RunKeys.story(key), run);
                             final Set<String> moved = judged.get();
                             // A running story left off the board must still be stoppable.
                             if (run == null) {
-                                WorkProposal.story(store.board(), story);
+                                WorkProposal.story(store.board(), RunKeys.story(key));
                                 return java.util.Optional.<Run>empty();
                             }
                             final Draft draft = new Draft(run);
@@ -611,20 +616,20 @@ final class RunSaves {
      * its offer stay, and each issue of the offer asks the person under {@link WorkRun#STOP_HELD},
      * the offer carrying Porelo's words.
      *
-     * @param story the story
+     * @param key the run's key
      * @param offer the id of the offer whose task holds work
      * @param name the refusal's name
      * @param detail Porelo's words, cleaned of what no text may carry and cut to what fits
      * @return the run, or null when none is recorded
      */
     @Nullable Run stopHeld(
-            final String story, final String offer, final String name, final String detail) {
-        Ids.story(story);
+            final String key, final String offer, final String name, final String detail) {
+        RunKeys.checked(key);
         final StartRefusal held = new StartRefusal(name, Map.of(), words(detail));
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);
-                            final Run run = snapshot.runs().get(story);
+                            final Run run = snapshot.runs().get(key);
                             final Offer known =
                                     run == null
                                             ? null
@@ -663,7 +668,7 @@ final class RunSaves {
                                             id ->
                                                     draft.progress.computeIfPresent(
                                                             id,
-                                                            (key, p) ->
+                                                            (issue, p) ->
                                                                     p.attention(
                                                                             WorkRun.STOP_HELD)));
                             final Run frozen = draft.freeze();
@@ -682,21 +687,21 @@ final class RunSaves {
      * person under the reason given, and the offer stays offered with no refusal, so it is started
      * once a start draws a key. What the offer took on the board is owed back in the same write.
      *
-     * @param story the story
+     * @param key the run's key
      * @param offer the id of the offer without a key
      * @param reason {@link WorkRun#NO_CERTIFIED_KEY} or {@link WorkRun#NOT_RELEASED}
      * @return the run as written, or null when nothing was written: no run, an offer no longer
      *     offered, a run stopped, halted or with a save in flight, or every issue asking so already
      */
-    @Nullable Run keyMissing(final String story, final String offer, final String reason) {
-        Ids.story(story);
+    @Nullable Run keyMissing(final String key, final String offer, final String reason) {
+        RunKeys.checked(key);
         if (!WorkRun.forKey(reason)) {
             throw new IllegalArgumentException("An offer asks for a key by a key's reason alone");
         }
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);
-                            final Run run = snapshot.runs().get(story);
+                            final Run run = snapshot.runs().get(key);
                             final Offer known =
                                     run == null
                                             ? null
@@ -721,7 +726,7 @@ final class RunSaves {
                                             id ->
                                                     draft.progress.computeIfPresent(
                                                             id,
-                                                            (key, p) ->
+                                                            (issue, p) ->
                                                                     p.needsYou()
                                                                                     && !WorkRun
                                                                                             .forKey(
@@ -750,13 +755,13 @@ final class RunSaves {
      * for an offer that is not ended and waiting to land, that landed or is settled, nor while its
      * run's save is in flight.
      */
-    @Nullable Run neverLands(final String story, final String offer, final String why) {
-        Ids.story(story);
+    @Nullable Run neverLands(final String key, final String offer, final String why) {
+        RunKeys.checked(key);
         final String one = oneLine(why, Ended.MOST_REASON);
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);
-                            final Run run = snapshot.runs().get(story);
+                            final Run run = snapshot.runs().get(key);
                             final Offer known =
                                     run == null
                                             ? null
@@ -1089,11 +1094,11 @@ final class RunSaves {
 
     /** Settles a flight nothing of which was written, as decision (b) says. */
     private void settleUnwritten(final Flight flight, final StoreException unwritten) {
-        final String story = flight.draft().story;
+        final String key = RunKeys.of(flight.draft().original);
         if (flight.owner()) {
             // Nothing was written: the owner account looks again, and the run stands as it was
             // before the judgment.
-            settle(flight, flight.snapshot().runs().get(story), results -> results);
+            settle(flight, flight.snapshot().runs().get(key), results -> results);
             return;
         }
         // Nothing was written: the task's event stands with the refusal, under Needs you, and the
@@ -1234,16 +1239,16 @@ final class RunSaves {
             final Flight flight,
             final @Nullable Run run,
             final java.util.function.UnaryOperator<Map<String, HandedResults.Handed>> results) {
-        final String story = flight.draft().story;
-        final Run standing = now.runs().get(story);
+        final String key = RunKeys.of(flight.draft().original);
+        final Run standing = now.runs().get(key);
         if (standing == null || !flight.pending().equals(standing.pending())) {
             throw new IllegalStateException("The run's mark is not this save's");
         }
         final Map<String, Run> runs = new LinkedHashMap<>(now.runs());
         if (run == null) {
-            runs.remove(story);
+            runs.remove(key);
         } else {
-            runs.put(story, keepingAsks(run, standing, flight.marked()));
+            runs.put(key, keepingAsks(run, standing, flight.marked()));
         }
         return now.withRuns(now.generation() + 1, runs)
                 .withResults(
@@ -1301,7 +1306,7 @@ final class RunSaves {
             final String eventOffer,
             final StoreException refused,
             final String group) {
-        final Run before = Objects.requireNonNull(snapshot.runs().get(draft.story));
+        final Run before = Objects.requireNonNull(snapshot.runs().get(RunKeys.of(draft.original)));
         final Offer accepted =
                 draft.offers.stream()
                         .filter(o -> o.id().equals(eventOffer))
@@ -1669,11 +1674,11 @@ final class RunSaves {
      *
      * @param snapshot the record
      * @param board the board
-     * @return each run's id by its story
+     * @return each run's id by its key
      */
     static Map<String, String> goneRuns(final Snapshot snapshot, final Board board) {
         final Map<String, String> gone = new LinkedHashMap<>();
-        gone(snapshot, board).forEach(run -> gone.put(run.story(), run.id()));
+        gone(snapshot, board).forEach(run -> gone.put(RunKeys.of(run), run.id()));
         return gone;
     }
 
@@ -1685,24 +1690,24 @@ final class RunSaves {
      * they are given back.
      *
      * @param snapshot the record
-     * @param gone each gone run's id by its story
+     * @param gone each gone run's id by its key
      * @return the record without those runs, the one given when none is dropped or changed
      */
     static Snapshot without(final Snapshot snapshot, final Map<String, String> gone) {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
         for (final Run run : snapshot.runs().values()) {
-            if (!run.id().equals(gone.get(run.story())) || run.pending() != null) {
+            if (!run.id().equals(gone.get(RunKeys.of(run))) || run.pending() != null) {
                 continue;
             }
             if (!atWork(run).isEmpty()) {
-                runs.put(run.story(), MoveReactions.asking(run, issue -> true));
+                runs.put(RunKeys.of(run), MoveReactions.asking(run, issue -> true));
                 continue;
             }
             final Run owing = owingBack(run);
             if (owing == null) {
-                runs.remove(run.story());
+                runs.remove(RunKeys.of(run));
             } else if (!owing.equals(run)) {
-                runs.put(run.story(), owing);
+                runs.put(RunKeys.of(run), owing);
             }
         }
         return runs.equals(snapshot.runs())
@@ -1754,7 +1759,7 @@ final class RunSaves {
      * writer that would change it neither halts it nor passes its save.
      */
     static Snapshot replace(final Snapshot snapshot, final Run run) {
-        final Run standing = snapshot.runs().get(run.story());
+        final Run standing = snapshot.runs().get(RunKeys.of(run));
         if (standing != null && standing.pending() != null) {
             throw WorkRefusal.runChanged(run.story(), "The run's save is still in flight.");
         }
@@ -1762,11 +1767,33 @@ final class RunSaves {
     }
 
     /**
+     * The record with an order's new run in place of the run it replaces, which may stand under
+     * another key: a run of no plan replaces one of an ended plan.
+     *
+     * @param snapshot the record
+     * @param old the run replaced, or null for none
+     * @param run the new run
+     * @return the record
+     */
+    static Snapshot replace(final Snapshot snapshot, final @Nullable Run old, final Run run) {
+        if (old == null || RunKeys.of(old).equals(RunKeys.of(run))) {
+            return replace(snapshot, run);
+        }
+        if (old.pending() != null) {
+            throw WorkRefusal.runChanged(run.story(), "The run's save is still in flight.");
+        }
+        final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
+        runs.remove(RunKeys.of(old));
+        return replace(snapshot.withRuns(snapshot.generation(), runs), run)
+                .withBuilds(IssueBuilds.after(snapshot.builds(), old, run));
+    }
+
+    /**
      * The record with one run put, a run whose save is in flight too: only a result's outcome asks
      * so, to end or make an ask of an issue, which the flight's settling keeps.
      */
     static Snapshot restated(final Snapshot snapshot, final Run run) {
-        final Run standing = snapshot.runs().get(run.story());
+        final Run standing = snapshot.runs().get(RunKeys.of(run));
         if (standing == null || standing.pending() == null) {
             throw new IllegalStateException(
                     "A run is put over its flight only where its save is in flight");
@@ -1777,14 +1804,14 @@ final class RunSaves {
     /** Puts a run and keeps what its authors built as the last build of their issues. */
     private static Snapshot put(final Snapshot snapshot, final Run run) {
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
-        runs.put(run.story(), run);
+        runs.put(RunKeys.of(run), run);
         if (snapshot.generation() == Long.MAX_VALUE) {
             throw WorkRefusal.invalidSettings();
         }
         return snapshot.withRuns(snapshot.generation() + 1, runs)
                 .withBuilds(
                         IssueBuilds.after(
-                                snapshot.builds(), snapshot.runs().get(run.story()), run));
+                                snapshot.builds(), snapshot.runs().get(RunKeys.of(run)), run));
     }
 
     static Offer offer(final NextStep.Planned planned, final String story) {

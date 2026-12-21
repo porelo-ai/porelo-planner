@@ -69,7 +69,7 @@ class PlanDraftCheck {
   }
 
   /// What stands against the issue: NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE,
-  /// DEPENDENCY_OUTSIDE or HELD_BY_PLAN; a kind the screen does not know is shown by its name.
+  /// DEPENDENCY_OUTSIDE, HELD_BY_PLAN or STORY_HELD; a kind the screen does not know is shown by its name.
   final String kind;
 
   /// The draft's issue the check stands on.
@@ -91,6 +91,7 @@ class PlanDraftCheck {
     'NO_ESTIMATE' => '$issue has no estimate.',
     'DEPENDENCY_OUTSIDE' => '$issue waits for ${names ?? 'an issue'}, which is not done and no plan holds.',
     'HELD_BY_PLAN' => '$issue is held by the running plan${names == null ? '' : ' $names'}.',
+    'STORY_HELD' => "$issue's story is held by the running plan${names == null ? '' : ' $names'}.",
     _ => '$issue: $kind${names == null ? '' : ' ($names)'}.',
   };
 }

@@ -310,7 +310,10 @@ class PlanStockTest {
     void anEndedPlanAsksForNoRelease() {
         final String plan = released("AA1");
         final WorkRun work = projects.work(PROJECT);
-        work.keyMissing("ST1", work.work("ST1").offers().getFirst().id(), WorkRun.NOT_RELEASED);
+        work.keyMissing(
+                org.fuin.porelo.planner.core.work.RunKeys.of(work.work("ST1")),
+                work.work("ST1").offers().getFirst().id(),
+                WorkRun.NOT_RELEASED);
         assertThat(service.getProjectWork(PROJECT).needsYou())
                 .as("a release is asked")
                 .isNotEmpty();
@@ -422,7 +425,7 @@ class PlanStockTest {
         List.of("AA1", "BB2").forEach(issue -> marks.put(issue, projects.host() + "/" + plan));
         store.save(store.board().revision(), Writes.plans(marks));
         // The release's own write stands, and the planner stopped before any order.
-        plans(plan).release(draft.plan().revision(), store.board(), PROJECT);
+        plans(plan).release(draft.plan().revision(), store.board(), PROJECT, java.util.Map::of);
         porelo.keys.put("planner/" + plan, 2);
 
         assertThat(releases.resume(PROJECT)).as("each story left is ordered").hasSize(2);
@@ -430,6 +433,33 @@ class PlanStockTest {
 
         assertThat(porelo.started).containsExactlyInAnyOrder("alpha", "beta");
         assertThat(porelo.keys).containsEntry("planner/" + plan, 0);
+    }
+
+    // Harm: a story whose plan the person ended can never be released again, or its next plan's
+    // task starts from the ended plan's stock or from none.
+    @Test
+    void aSecondReleaseOfAStoryWhosePlanEndedStartsFromTheSecondPlansStock() {
+        final String first = released("AA1");
+        end(first);
+        // The pass clears the ended plan's marks on its issues not built.
+        starter.pass(PROJECT);
+        assertThat(store.board().issue("AA1").orElseThrow().plan())
+                .as("the ended plan's mark cleared")
+                .isNullOrEmpty();
+
+        final String second = released("AA1");
+        porelo.keys.put("planner/" + first, 5);
+        porelo.keys.put("planner/" + second, 2);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the second plan's task").containsExactly("alpha");
+        assertThat(porelo.keys)
+                .as("one key drawn, of the second plan's stock")
+                .containsEntry("planner/" + second, 1)
+                .containsEntry("planner/" + first, 5);
+        assertThat(projects.work(PROJECT).snapshot().runs())
+                .as("the second plan's run of the story")
+                .containsKey("ST1@" + second);
     }
 
     // Harm: a plan the person ended goes on starting tasks, or asks for keys that start nothing.
@@ -702,7 +732,10 @@ class PlanStockTest {
     void aStartFromTheBoardTakesOverAStoryWhoseEndedPlanWaitedForAKey() {
         final String plan = released("AA1");
         final WorkRun work = projects.work(PROJECT);
-        work.keyMissing("ST1", work.work("ST1").offers().getFirst().id(), WorkRun.NO_CERTIFIED_KEY);
+        work.keyMissing(
+                org.fuin.porelo.planner.core.work.RunKeys.of(work.work("ST1")),
+                work.work("ST1").offers().getFirst().id(),
+                WorkRun.NO_CERTIFIED_KEY);
         assertThat(service.getProjectWork(PROJECT).needsYou()).as("a key is asked").isNotEmpty();
         end(plan);
 

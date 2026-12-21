@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.core.plan.PlanList;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Reason;
+import org.fuin.porelo.planner.core.plan.StoryHolds;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -203,6 +204,8 @@ public class PlanListService {
         final @Nullable List<TaskRecord> tasks =
                 PlanUsages.since(project, read.stream().map(Read::plan).toList(), records);
         final Instant now = clock.instant();
+        final Map<String, String> held =
+                StoryHolds.of(read.stream().map(Read::plan).toList(), snapshot);
         final List<PlanSummary> summaries = new ArrayList<>();
         for (final Read each : read) {
             final Plan plan = each.plan();
@@ -236,7 +239,7 @@ public class PlanListService {
                                     + (overBound ? 1 : 0),
                             List.<PlanLane>of(),
                             draft && board != null
-                                    ? checks(plan, board, projects.host(), marks(project))
+                                    ? checks(plan, board, projects.host(), marks(project), held)
                                     : null));
         }
         return summaries;
@@ -329,8 +332,12 @@ public class PlanListService {
 
     /** A draft's open checks over the board, each as its kind and its words. */
     private static List<PlanReason> checks(
-            final Plan draft, final Board board, final String host, final boolean marks) {
-        return DraftCheck.check(draft, board, host, marks).stream()
+            final Plan draft,
+            final Board board,
+            final String host,
+            final boolean marks,
+            final Map<String, String> held) {
+        return DraftCheck.check(draft, board, host, marks, held).stream()
                 .map(check -> new PlanReason(check.kind().name(), words(draft, check)))
                 .toList();
     }
@@ -367,6 +374,11 @@ public class PlanListService {
                             + "'s Plan field names "
                             + (names == null ? "another plan" : names)
                             + ", which holds it.";
+            case STORY_HELD ->
+                    issue
+                            + "'s story is held by "
+                            + (names == null ? "another running plan" : "the running plan " + names)
+                            + ".";
         };
     }
 }

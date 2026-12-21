@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
@@ -418,7 +419,7 @@ final class ReportIntake {
         final String story =
                 record.latest().runs().values().stream()
                         .filter(run -> run.offers().stream().anyMatch(o -> refusedIn(o, group)))
-                        .map(Run::story)
+                        .map(RunKeys::of)
                         .findFirst()
                         .orElseThrow(() -> WorkRefusal.saveOfRun(group));
         @Nullable String waited = null;
@@ -430,7 +431,7 @@ final class ReportIntake {
                             session -> {
                                 final Run run = parts.saves.read(session).runs().get(story);
                                 if (run == null) {
-                                    throw WorkRefusal.noSuchStory(story);
+                                    throw WorkRefusal.noSuchStory(RunKeys.story(story));
                                 }
                                 final PendingSave inFlight = run.pending();
                                 if (inFlight != null) {
@@ -440,14 +441,14 @@ final class ReportIntake {
                                         RunGuards.inFlight(
                                                 parts.saves.read(session),
                                                 run.issues().keySet(),
-                                                Set.of(story));
+                                                Set.of(run.story()));
                                 if (beside != null) {
-                                    return new Waiting(beside.run().story(), beside.save());
+                                    return new Waiting(RunKeys.of(beside.run()), beside.save());
                                 }
                                 final KeptEvent kept = kept(run, group);
                                 if (kept == null) {
                                     throw WorkRefusal.runChanged(
-                                            story,
+                                            run.story(),
                                             "The run keeps no event refused before writing under"
                                                     + " this save.");
                                 }
@@ -651,7 +652,7 @@ final class ReportIntake {
                                                         : p));
         final Run reverted = draft.freeze();
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
-        runs.put(run.story(), reverted);
+        runs.put(RunKeys.of(run), reverted);
         final Snapshot base = snapshot.withRuns(snapshot.generation(), runs);
         final Board board = NoStoryRuns.with(store.board(), run);
         final Judged judged = judge(base, reverted, before, task, report, board);

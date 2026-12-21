@@ -10,6 +10,7 @@ import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
@@ -119,13 +120,16 @@ final class RunGuards {
      * started on it there and the next one is offered or at work. An issue keeps the run that began
      * it when it joins another story, so the runs of both would start work on it otherwise.
      *
-     * @param story the run's own story
+     * <p>A story's run of no plan and its run of a plan are two runs here, so neither starts work
+     * the other goes on with.
+     *
+     * @param key the run's own key, as {@link RunKeys#of} gives it
      * @param issue the issue
-     * @return the words naming the other story, or empty when no other run goes on with it
+     * @return the words naming the other run's story, or empty when no other run goes on with it
      */
     static Optional<String> elsewhere(
-            final Snapshot snapshot, final String story, final String issue) {
-        return others(snapshot, story)
+            final Snapshot snapshot, final String key, final String issue) {
+        return others(snapshot, key)
                 .filter(
                         run ->
                                 run.offers().stream()
@@ -140,13 +144,15 @@ final class RunGuards {
                 .findFirst();
     }
 
-    /** Whether the run of another story began work on the issue, at work now or not. */
-    static boolean beganElsewhere(final Snapshot snapshot, final String story, final String issue) {
-        return others(snapshot, story).anyMatch(run -> began(run, issue));
+    /**
+     * Whether another run than the one under the key began work on the issue, at work now or not.
+     */
+    static boolean beganElsewhere(final Snapshot snapshot, final String key, final String issue) {
+        return others(snapshot, key).anyMatch(run -> began(run, issue));
     }
 
-    private static Stream<Run> others(final Snapshot snapshot, final String story) {
-        return snapshot.runs().values().stream().filter(run -> !run.story().equals(story));
+    private static Stream<Run> others(final Snapshot snapshot, final String key) {
+        return snapshot.runs().values().stream().filter(run -> !RunKeys.of(run).equals(key));
     }
 
     private static boolean began(final Run run, final String issue) {

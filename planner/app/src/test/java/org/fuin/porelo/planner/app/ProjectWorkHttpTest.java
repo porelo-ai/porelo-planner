@@ -450,7 +450,13 @@ class ProjectWorkHttpTest {
                         StartsHolds.Held.None::new)) {
             release(starter, "ST1");
             final String running =
-                    projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
+                    projects.work("project")
+                            .snapshot()
+                            .runs()
+                            .get("ST1@plan-st1")
+                            .offers()
+                            .getFirst()
+                            .id();
             // The starter's pass starts it and saves that apart from the release; the report
             // comes once that save has settled, as Porelo's report follows its start.
             eventually(
@@ -460,14 +466,20 @@ class ProjectWorkHttpTest {
                                     && projects.work("project")
                                                     .snapshot()
                                                     .runs()
-                                                    .get("ST1")
+                                                    .get("ST1@plan-st1")
                                                     .pending()
                                             == null);
             service.taskEvent("project", "build-1", started(running));
             release(starter, "ST2");
 
             final List<String> chosen =
-                    projects.work("project").snapshot().runs().get("ST2").repositories().stream()
+                    projects
+                            .work("project")
+                            .snapshot()
+                            .runs()
+                            .get("ST2@plan-st2")
+                            .repositories()
+                            .stream()
                             .filter(repository -> repository.repository().equals("alpha"))
                             .flatMap(repository -> repository.subAgents().stream())
                             .map(org.fuin.porelo.planner.core.WorkProposal.Assignment::name)
@@ -858,7 +870,8 @@ class ProjectWorkHttpTest {
         eventually(
                 "the release's save of " + story,
                 () -> {
-                    final var run = projects.work("project").snapshot().runs().get(story);
+                    final var run =
+                            projects.work("project").snapshot().runs().get(story + "@" + plan);
                     return run != null && run.pending() == null;
                 });
     }

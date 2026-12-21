@@ -358,8 +358,11 @@ class SerializationCheckTest {
         final WorkRecord.Document record =
                 WorkRecord.JSON.readValue(
                         WorkRecord.JSON.writeValueAsString(sample), WorkRecord.Document.class);
-        final org.fuin.porelo.planner.core.work.Run run = record.runs().get("ST1");
+        final org.fuin.porelo.planner.core.work.Run run = record.runs().get("ST1@plan-1");
 
+        assertThat(record.runs())
+                .as("a story's run of a plan and its run of no plan, each under its key")
+                .containsKeys("ST1@plan-1", "ST1");
         assertThat(run.placeOffers())
                 .as("the read's offers")
                 .containsExactly(SerializationCheck.REWORK, SerializationCheck.REVIEW);

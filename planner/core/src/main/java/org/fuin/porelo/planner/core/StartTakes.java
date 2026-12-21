@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
@@ -207,7 +208,7 @@ final class StartTakes {
                     return new Take.Lost(stale.why());
                 }
                 case Judged.Move move -> {
-                    final Take take = write(run.story(), offer, board, move);
+                    final Take take = write(RunKeys.of(run), offer, board, move);
                     if (take != null) {
                         return take;
                     }
@@ -507,13 +508,14 @@ final class StartTakes {
             final Snapshot now, final String story, final String offer, final PendingSave pending) {
         final Found found = find(now, offer);
         if (found == null
-                || !found.run().story().equals(story)
+                || !RunKeys.of(found.run()).equals(story)
                 || found.run().pending() != null
                 || found.run().stopped()
                 || found.run().halted()
                 || !found.offer().status().equals("OFFERED")
                 || found.offer().claim() != null) {
-            throw WorkRefusal.runChanged(story, "The offer no longer waits for its take.");
+            throw WorkRefusal.runChanged(
+                    RunKeys.story(story), "The offer no longer waits for its take.");
         }
         final Draft draft = new Draft(found.run());
         draft.pending = pending;

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core.plan;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.store.Board;
@@ -34,8 +35,10 @@ public final class DraftCheck {
         /** It has no estimate. */
         NO_ESTIMATE,
         /**
-         * It waits on an issue not done that neither the draft nor a running plan holds; {@code
-         * names} is that issue.
+         * It waits on an issue not done that neither the draft nor a running plan holds and that
+         * stands in no working state, so nobody works it; {@code names} is that issue. One in a
+         * working state, worked by a run here or by the planner of another computer, is waited for
+         * in the plan.
          */
         DEPENDENCY_OUTSIDE,
         /**
@@ -43,7 +46,12 @@ public final class DraftCheck {
          * names; {@code names} is that plan's id, or the field's text when it is no mark of a plan,
          * since a planner never writes over a text it did not write.
          */
-        HELD_BY_PLAN
+        HELD_BY_PLAN,
+        /**
+         * Its story, or the issue of no story itself, is worked in another plan that runs, until
+         * that plan ends; {@code names} is that plan's id.
+         */
+        STORY_HELD
     }
 
     /** What the person may do to settle a check. */
@@ -96,6 +104,27 @@ public final class DraftCheck {
      */
     public static List<Check> check(
             final Plan draft, final Board board, final String host, final boolean marks) {
+        return check(draft, board, host, marks, Map.of());
+    }
+
+    /**
+     * The open checks as {@link #check(Plan, Board, String, boolean)} gives them, and of each issue
+     * whose story another running plan holds.
+     *
+     * @param draft the draft, a plan in {@link PlanState#DRAFT}
+     * @param board the board read now
+     * @param host this planner's host id
+     * @param marks whether the project's store keeps the field {@code Plan}
+     * @param held the running plan that holds each story, or issue of no story, by its id: one
+     *     whose run of it stands, or whose scope names it before its runs are ordered
+     * @return the open checks, empty when the draft may be released
+     */
+    public static List<Check> check(
+            final Plan draft,
+            final Board board,
+            final String host,
+            final boolean marks,
+            final Map<String, String> held) {
         final @Nullable String backlog =
                 StoryState.of(board.workflow(), List.of()).map(StoryState::backlog).orElse(null);
         final List<Check> open = new ArrayList<>();
@@ -129,6 +158,7 @@ public final class DraftCheck {
             }
             for (final String by : issue.blockedBy()) {
                 if (!done(board, by)
+                        && !working(board, by)
                         && !inDraft(draft, board, by)
                         && heldBy(board, host, draft.id(), by).isEmpty()) {
                     open.add(
@@ -149,6 +179,10 @@ public final class DraftCheck {
                                                     id,
                                                     plan,
                                                     List.of(Settle.LEAVE_OUT))));
+            final @Nullable String holder = held.get(story == null ? id : story);
+            if (holder != null && !holder.equals(draft.id())) {
+                open.add(new Check(Kind.STORY_HELD, id, holder, List.of(Settle.LEAVE_OUT)));
+            }
         }
         return List.copyOf(open);
     }
@@ -168,6 +202,13 @@ public final class DraftCheck {
     private static boolean done(final Board board, final String id) {
         return board.issue(id)
                 .map(i -> board.workflow().closed().contains(i.state()))
+                .orElse(false);
+    }
+
+    /** Whether the board holds an issue in a working state of the workflow. */
+    private static boolean working(final Board board, final String id) {
+        return board.issue(id)
+                .map(i -> board.workflow().working().contains(i.state()))
                 .orElse(false);
     }
 

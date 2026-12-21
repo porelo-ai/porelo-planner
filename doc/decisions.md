@@ -687,6 +687,17 @@ at the bound too, since otherwise the total the person set would not hold; the p
 and a press on an offer of no plan starts as before. A Start sent before the bound and not answered is looked for by its
 key and never sent again while the bound is reached.
 
+## A story's runs are kept by story and plan
+
+A released plan's issue starts beside the task of no plan that works another issue of its story, and that task's run
+stays as it is, so the work record keeps a run under its story for a run of no plan and under its story and plan for a
+run of a plan. The map and the run keep their stored form, and an older record's run of a plan is read under its new
+key. A list of runs per story would change the stored form and every reader for the same result; a plan carried on
+each offer of one run per story would change the task's run and split its stop, halt and save between two plans. A
+running plan holds its stories until it ends, so a second plan or a Start of no plan never replaces its run; a run of
+an ended plan is dropped by the next order of its story once nothing of it is at work, and no history of old runs is
+kept.
+
 ## Plan throughput is frozen from ordinary finished rounds
 
 A plan's PLAN_STARTED carries its calibration: factor, source, usable story count and distinct plan count. A change

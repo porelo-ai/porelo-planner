@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.WorkRun.Session;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -77,9 +78,10 @@ final class GiveBacks {
     Set<String> pass() {
         final Set<String> changed = new LinkedHashSet<>();
         for (final Map.Entry<String, String> owed : owed(record.latest())) {
-            final String story = owed.getKey();
+            final String key = owed.getKey();
+            final String story = RunKeys.story(key);
             try {
-                if (giveBack(story, owed.getValue())) {
+                if (giveBack(key, owed.getValue())) {
                     changed.add(story);
                 }
             } catch (final RuntimeException failed) {
@@ -101,14 +103,14 @@ final class GiveBacks {
         return changed;
     }
 
-    /** Each offer, by its story, whose take is owed back, in the record's order. */
+    /** Each offer, by its run's key, whose take is owed back, in the record's order. */
     private static List<Map.Entry<String, String>> owed(final Snapshot snapshot) {
         final List<Map.Entry<String, String>> owed = new ArrayList<>();
         for (final Run run : snapshot.runs().values()) {
             for (final Offer offer : run.offers()) {
                 final Claim taken = offer.claim();
                 if (taken != null && taken.owedBack()) {
-                    owed.add(Map.entry(run.story(), offer.id()));
+                    owed.add(Map.entry(RunKeys.of(run), offer.id()));
                 }
             }
         }
@@ -116,10 +118,10 @@ final class GiveBacks {
     }
 
     /** Gives back one offer's take; whether the run changed. */
-    private boolean giveBack(final String story, final String offer) {
+    private boolean giveBack(final String key, final String offer) {
         boolean changed = false;
         for (int attempt = 1; ; attempt++) {
-            final Step step = parts.saves.locked(session -> step(session, story, offer));
+            final Step step = parts.saves.locked(session -> step(session, key, offer));
             switch (step) {
                 case Done done -> {
                     return changed || done.changed();
@@ -155,9 +157,9 @@ final class GiveBacks {
      * works on now is its own and left out; the rest is marked for its write, the take cleared once
      * it is written.
      */
-    private Step step(final Session session, final String story, final String offerId) {
+    private Step step(final Session session, final String key, final String offerId) {
         final Snapshot snapshot = parts.saves.read(session);
-        final Run run = snapshot.runs().get(story);
+        final Run run = snapshot.runs().get(key);
         // A run whose save is in flight is settled by that save alone; the next pass tries again.
         if (run == null || run.pending() != null) {
             return new Done(false);

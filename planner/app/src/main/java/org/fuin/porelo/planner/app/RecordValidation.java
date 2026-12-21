@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.core.work.WorkInputs;
@@ -67,8 +68,8 @@ final class RecordValidation {
         doc.moves()
                 .waiting()
                 .forEach(
-                        (story, issues) -> {
-                            Ids.story(story);
+                        (key, issues) -> {
+                            RunKeys.checked(key);
                             issues.keySet().forEach(Ids::issue);
                         });
         // The build itself refuses what no build holds.
@@ -76,8 +77,9 @@ final class RecordValidation {
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(
-                        (story, run) -> {
-                            Ids.story(story);
+                        (key, run) -> {
+                            RunKeys.checked(key);
+                            final String story = run.story();
                             final @Nullable String plan = run.plan();
                             if (plan != null) {
                                 planId(plan);
@@ -88,7 +90,7 @@ final class RecordValidation {
                                     run.comment(),
                                     run.coordinator(),
                                     run.since());
-                            if (!story.equals(run.story())
+                            if (!key.equals(RunKeys.of(run))
                                     || !UUID.fromString(run.id()).toString().equals(run.id())
                                     || run.readingRounds() < 1) {
                                 throw new IllegalArgumentException("a run fails its check");

@@ -9,6 +9,7 @@ import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.plan.DraftCheck;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.plan.StoryHolds;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
@@ -156,9 +157,15 @@ public final class PlanReleases {
     /** The draft placed and checked, both on the one board the store holds now. */
     private Draft checked(final Plans plans, final Plan draft, final String project) {
         final Board board = store.board();
+        final PlanRecording recording = plans(project);
         return new Draft(
                 plans.placedDraft(draft, board, rules.current()),
-                DraftCheck.check(draft, board, plans(project).host(), store.keepsPlanMarks()),
+                DraftCheck.check(
+                        draft,
+                        board,
+                        recording.host(),
+                        store.keepsPlanMarks(),
+                        held(recording, draft.id())),
                 board);
     }
 
@@ -218,14 +225,27 @@ public final class PlanReleases {
         if (judged.scope().issues().isEmpty()) {
             throw WorkRefusal.draftEmpty(project);
         }
+        final PlanRecording recording = plans(project);
         final List<DraftCheck.Check> open =
-                DraftCheck.check(judged, board, host, store.keepsPlanMarks());
+                DraftCheck.check(
+                        judged, board, host, store.keepsPlanMarks(), held(recording, judged.id()));
         if (!open.isEmpty()) {
             throw DraftRefusals.draftNotReady(project, open);
         }
+        // Judged again where the start is recorded, as a plan that started meanwhile holds its
+        // stories before its runs are ordered.
         final Plan plan;
         try {
-            plan = own.released(judged, board, () -> draft.release(seen, board, project));
+            plan =
+                    own.released(
+                            judged,
+                            board,
+                            () ->
+                                    draft.release(
+                                            seen,
+                                            board,
+                                            project,
+                                            () -> held(recording, judged.id())));
         } catch (final StoreException.Changed changed) {
             throw recheckedAfter(changed, judged, host, project);
         }
@@ -259,6 +279,24 @@ public final class PlanReleases {
         final WorkRefusal notReady = DraftRefusals.draftNotReady(project, after);
         notReady.initCause(changed);
         return notReady;
+    }
+
+    /**
+     * The running plan that holds each story or issue of no story, by the plans other than the
+     * draft and the record.
+     */
+    private static Map<String, String> held(final PlanRecording recording, final String draft) {
+        final List<Plan> plans = new ArrayList<>();
+        for (final Plans each : recording.allPlans()) {
+            if (each.id().equals(draft)) {
+                continue;
+            }
+            final @Nullable Plan plan = each.plan();
+            if (plan != null) {
+                plans.add(plan);
+            }
+        }
+        return StoryHolds.of(plans, recording.latest());
     }
 
     /**

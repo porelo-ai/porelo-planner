@@ -643,12 +643,14 @@ class PlanEventsHttpTest {
         final String offer = startedAs(TASK, "ST1");
         final org.fuin.porelo.planner.core.work.Snapshot now = projects.work("project").snapshot();
         final org.fuin.porelo.planner.core.work.Run other =
-                java.util.Objects.requireNonNull(now.runs().get("ST2"), "run");
+                java.util.Objects.requireNonNull(now.runs().get("ST2@plan-st2"), "run");
         final org.fuin.porelo.planner.core.work.Offer held =
-                java.util.Objects.requireNonNull(now.runs().get("ST1"), "run").offers().getFirst();
+                java.util.Objects.requireNonNull(now.runs().get("ST1@plan-st1"), "run")
+                        .offers()
+                        .getFirst();
         final Map<String, org.fuin.porelo.planner.core.work.Run> runs =
                 new LinkedHashMap<>(now.runs());
-        runs.put("ST2", withOffers(other, List.of(withId(held, "other-offer", null))));
+        runs.put("ST2@plan-st2", withOffers(other, List.of(withId(held, "other-offer", null))));
         final org.fuin.porelo.planner.core.work.Snapshot two =
                 new org.fuin.porelo.planner.core.work.Snapshot(now.generation(), runs);
 
@@ -667,7 +669,7 @@ class PlanEventsHttpTest {
         final String offer = startedAs(TASK, "ST1");
         final org.fuin.porelo.planner.core.work.Snapshot now = projects.work("project").snapshot();
         final org.fuin.porelo.planner.core.work.Run run =
-                java.util.Objects.requireNonNull(now.runs().get("ST1"), "run");
+                java.util.Objects.requireNonNull(now.runs().get("ST1@plan-st1"), "run");
         final org.fuin.porelo.planner.core.work.Offer held = run.offers().getFirst();
         final org.fuin.porelo.planner.core.work.Offer done =
                 withId(
@@ -685,7 +687,7 @@ class PlanEventsHttpTest {
         final Map<String, org.fuin.porelo.planner.core.work.Run> runs = new LinkedHashMap<>();
         for (final List<org.fuin.porelo.planner.core.work.Offer> offers :
                 List.of(List.of(done, held), List.of(held, done))) {
-            runs.put("ST1", withOffers(run, offers));
+            runs.put("ST1@plan-st1", withOffers(run, offers));
             final org.fuin.porelo.planner.core.work.Snapshot two =
                     new org.fuin.porelo.planner.core.work.Snapshot(now.generation(), runs);
 
@@ -887,6 +889,8 @@ class PlanEventsHttpTest {
         final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
         final org.fuin.porelo.planner.core.work.Run run =
                 java.util.Objects.requireNonNull(work.work(story), "the story's run");
+        // A release orders a run of its own; the run of no plan the Start made ends first.
+        work.stop(story, run.id());
         work.order(
                 story,
                 run.to(),
@@ -897,7 +901,7 @@ class PlanEventsHttpTest {
                         "",
                         run.readingRounds(),
                         null),
-                new org.fuin.porelo.planner.core.work.Start(run.id(), null, plan));
+                org.fuin.porelo.planner.core.work.Start.into(plan));
     }
 
     private MockHttpServletRequestBuilder start(final String story) {

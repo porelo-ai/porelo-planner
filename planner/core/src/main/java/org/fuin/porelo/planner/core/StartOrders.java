@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.PassOver;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Board;
@@ -49,6 +50,7 @@ final class StartOrders {
     private final Clock clock;
     private final java.util.function.Consumer<String> told;
     private final java.util.function.UnaryOperator<Set<String>> endedPlans;
+    private final Function<Snapshot, Map<String, String>> holds;
 
     private final StartAcceptance acceptance;
     private final RunParts parts;
@@ -60,8 +62,10 @@ final class StartOrders {
             final Record record,
             final Clock clock,
             final java.util.function.Consumer<String> told,
-            final java.util.function.UnaryOperator<Set<String>> endedPlans) {
+            final java.util.function.UnaryOperator<Set<String>> endedPlans,
+            final Function<Snapshot, Map<String, String>> holds) {
         this.parts = parts;
+        this.holds = holds;
         this.store = store;
         this.rules = rules;
         this.record = record;
@@ -97,13 +101,16 @@ final class StartOrders {
         return record.locked(
                 session -> {
                     final Snapshot snapshot = parts.saves.read(session);
+                    final String key = key(snapshot, story, Start.NONE);
+                    // The proposal answers no Start the order would refuse.
+                    held(snapshot, story, Start.NONE);
                     // A proposal judged on a run whose save is in flight would be tentative.
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(story));
                     // An issue of no story is proposed for as a story of that one issue.
                     final Board board =
                             NoStoryRuns.with(store.board(), story, snapshot.runs().values());
                     final Work work = rules.current();
-                    allowed(board, snapshot, story, to, true);
+                    allowed(board, snapshot, story, key, to, true, null);
                     final WorkProposal proposal =
                             WorkProposal.propose(
                                     board,
@@ -112,7 +119,8 @@ final class StartOrders {
                                     to,
                                     StartAcceptance.running(
                                             snapshot,
-                                            StartAcceptance.raised(snapshot, story, null)),
+                                            key,
+                                            StartAcceptance.raised(snapshot, key, null)),
                                     issues);
                     final @Nullable WorkRule rule =
                             WorkRules.check(board.workflow(), work).rules().get(to);
@@ -120,7 +128,7 @@ final class StartOrders {
                     final @Nullable String issue =
                             issues != null
                                             && issues.size() == 1
-                                            && stillHeld(snapshot.runs().get(story), to, issues)
+                                            && stillHeld(snapshot.runs().get(key), to, issues)
                                                     .isEmpty()
                                     ? issues.getFirst()
                                     : null;
@@ -158,13 +166,15 @@ final class StartOrders {
                 waits ->
                         record.locked(
                                 session -> {
-                                    final Snapshot snapshot =
-                                            settled(parts.saves.read(session), storyId);
+                                    final Snapshot read = parts.saves.read(session);
+                                    final String key = key(read, storyId, start);
+                                    final Snapshot snapshot = settled(read, key);
+                                    held(snapshot, storyId, start);
                                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId));
                                     final Board board =
                                             beforeOwed(
                                                     ordered(snapshot, storyId),
-                                                    snapshot.runs().get(storyId));
+                                                    snapshot.runs().get(key));
                                     final Work work = rules.current();
                                     final StartAcceptance.Accepted accepted =
                                             acceptance.accepted(
@@ -174,7 +184,7 @@ final class StartOrders {
                                                     to,
                                                     decision,
                                                     start,
-                                                    again(snapshot, storyId, start),
+                                                    again(snapshot, key, start),
                                                     waits);
                                     if (accepted == null) {
                                         return Optional.empty();
@@ -220,17 +230,19 @@ final class StartOrders {
             final WorkOrder.Decision decision,
             final Start start,
             final boolean whole) {
-        final Snapshot snapshot = settled(record.latest(), story);
+        final Snapshot latest = record.latest();
+        final String key = key(latest, story, start);
+        final Snapshot snapshot = settled(latest, key);
         final Board read = ordered(snapshot, story);
         final Work work = rules.current();
         final Board board;
         try {
             board =
                     whole
-                            ? startable(snapshot, read, story, to, decision, start)
-                            : beforeOwed(read, snapshot.runs().get(story));
+                            ? startable(snapshot, read, story, key, to, decision, start)
+                            : beforeOwed(read, snapshot.runs().get(key));
             return acceptance.ask(
-                    board, work, story, to, decision, start, again(snapshot, story, start));
+                    board, work, story, to, decision, start, again(snapshot, key, start));
         } catch (final WorkRefusal | StoreException.Changed | StoreException.BasisIncomplete no) {
             // Refused under the lock, on the record as it then stands; only that refusal counts.
             return StartAcceptance.Waits.NONE;
@@ -242,8 +254,8 @@ final class StartOrders {
      * starts any more stands in no order's way. An offer whose Start was sent stays, since its task
      * may still run.
      */
-    private Snapshot settled(final Snapshot snapshot, final String story) {
-        final Run run = snapshot.runs().get(story);
+    private Snapshot settled(final Snapshot snapshot, final String key) {
+        final Run run = snapshot.runs().get(key);
         final @Nullable String plan = run == null ? null : run.plan();
         if (run == null
                 || plan == null
@@ -264,7 +276,7 @@ final class StartOrders {
                                 ? progress.settled()
                                 : progress);
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
-        runs.put(story, draft.freeze());
+        runs.put(key, draft.freeze());
         return snapshot.withRuns(snapshot.generation(), runs);
     }
 
@@ -275,11 +287,12 @@ final class StartOrders {
 
     /** The recorded activity a Start is judged by, the issues it passes over worked again. */
     private static WorkProposal.RunningWork again(
-            final Snapshot snapshot, final String story, final Start start) {
+            final Snapshot snapshot, final String key, final Start start) {
         final PassOver passOver = start.passOver();
         return StartAcceptance.running(
                 snapshot,
-                passOver == null ? Set.of() : StartAcceptance.raised(snapshot, story, passOver));
+                key,
+                passOver == null ? Set.of() : StartAcceptance.raised(snapshot, key, passOver));
     }
 
     /**
@@ -293,6 +306,7 @@ final class StartOrders {
             final Snapshot snapshot,
             final Board read,
             final String storyId,
+            final String key,
             final String to,
             final WorkOrder.Decision decision,
             final Start start) {
@@ -301,7 +315,7 @@ final class StartOrders {
                 read,
                 decision.seen(),
                 passOver == null ? Set.of(storyId) : Set.of(storyId, passOver.issue()));
-        final Run earlier = snapshot.runs().get(storyId);
+        final Run earlier = snapshot.runs().get(key);
         final Board board = beforeOwed(read, earlier);
         StartAcceptance.standing(storyId, earlier, start);
         passedOver(storyId, earlier, passOver);
@@ -310,8 +324,10 @@ final class StartOrders {
                 board,
                 snapshot,
                 storyId,
+                key,
                 to,
-                passOver != null && passOver.reason().equals("SAVE_REFUSED"));
+                passOver != null && passOver.reason().equals("SAVE_REFUSED"),
+                start.into() == null ? null : decision.issues());
         if (earlier != null && !earlier.stopped() && !earlier.halted() && followUpWaits(earlier)) {
             throw WorkRefusal.notAllowed(
                     WorkProposal.story(board, storyId).state(),
@@ -394,12 +410,16 @@ final class StartOrders {
             final StartAcceptance.Waits waits) {
         return record.locked(
                 session -> {
-                    final Snapshot snapshot = settled(parts.saves.read(session), storyId);
+                    final Snapshot stood = parts.saves.read(session);
+                    final String key = key(stood, storyId, start);
+                    final Snapshot snapshot = settled(stood, key);
+                    held(snapshot, storyId, start);
                     RunGuards.refuseInFlight(snapshot, Set.of(), Set.of(storyId));
                     final Board read = ordered(snapshot, storyId);
                     final Work work = rules.current();
-                    final Run earlier = snapshot.runs().get(storyId);
-                    final Board board = startable(snapshot, read, storyId, to, decision, start);
+                    final Run earlier = snapshot.runs().get(key);
+                    final Board board =
+                            startable(snapshot, read, storyId, key, to, decision, start);
                     final StartAcceptance.Accepted accepted =
                             acceptance.accepted(
                                     board,
@@ -408,7 +428,7 @@ final class StartOrders {
                                     to,
                                     decision,
                                     start,
-                                    again(snapshot, storyId, start),
+                                    again(snapshot, key, start),
                                     waits);
                     if (accepted == null) {
                         return Optional.empty();
@@ -427,7 +447,7 @@ final class StartOrders {
                     final String findings =
                             WorkOrder.findingsStill(
                                     board, work, to, ordered(order), decision.findings());
-                    final Run old = snapshot.runs().get(storyId);
+                    final Run old = snapshot.runs().get(key);
                     final @Nullable String plan = record.planFor(old, start.into());
                     final @Nullable String conversation = PlanChat.of(plan, null);
                     final int rounds =
@@ -705,10 +725,14 @@ final class StartOrders {
                                             ? decision.issues().getFirst()
                                             : null);
                     final Snapshot next =
-                            RunSaves.replace(snapshot, run)
-                                    .withBuilds(
-                                            BuildStarts.leftBehind(
-                                                    snapshot, old, List.copyOf(fresh)));
+                            withoutEnded(
+                                    RunSaves.replace(snapshot, old, run)
+                                            .withBuilds(
+                                                    BuildStarts.leftBehind(
+                                                            snapshot, old, List.copyOf(fresh))),
+                                    storyId,
+                                    RunKeys.of(run),
+                                    endedPlans.apply(plansOf(snapshot, storyId)));
                     session.preflight(next);
                     session.write(next);
                     if (accepted.waiting() != null) {
@@ -891,10 +915,12 @@ final class StartOrders {
             final Board board,
             final Snapshot snapshot,
             final String id,
+            final String key,
             final String to,
-            final boolean passHalted) {
+            final boolean passHalted,
+            final @Nullable List<String> named) {
         final Story story = WorkProposal.story(board, id);
-        final Run run = snapshot.runs().get(id);
+        final Run run = snapshot.runs().get(key);
         if (run != null
                 && !run.stopped()
                 && (run.halted() && !passHalted
@@ -906,20 +932,23 @@ final class StartOrders {
             throw WorkRefusal.notAllowed(
                     story.state(), to, "The run needs attention before more work.");
         }
+        // A release names its issues: work outside this planner on the story's other issues,
+        // or on what they wait for, holds none of them.
+        final Set<String> judged = named == null ? Set.copyOf(story.issues()) : Set.copyOf(named);
         if (run == null
-                && (board.workflow().working().contains(story.state())
-                                && !heldByAnother(board, snapshot, story)
+                && (named == null
+                                && board.workflow().working().contains(story.state())
+                                && !heldByAnother(board, snapshot, story, key)
                         || board.issues().stream()
                                 .anyMatch(
                                         i ->
                                                 i.worker() != Worker.MANUAL
                                                         && !RunGuards.beganElsewhere(
-                                                                snapshot, id, i.id())
-                                                        && (story.issues().contains(i.id())
+                                                                snapshot, key, i.id())
+                                                        && (judged.contains(i.id())
                                                                 || i.parent() != null
-                                                                        && story.issues()
-                                                                                .contains(
-                                                                                        i.parent()))
+                                                                        && judged.contains(
+                                                                                i.parent()))
                                                         && board.workflow()
                                                                 .working()
                                                                 .contains(i.state())))) {
@@ -936,17 +965,125 @@ final class StartOrders {
      * so nothing holds it.
      */
     private static boolean heldByAnother(
-            final Board board, final Snapshot snapshot, final Story story) {
+            final Board board, final Snapshot snapshot, final Story story, final String key) {
         return board.issues().stream()
                 .anyMatch(
                         i ->
                                 (i.worker() == Worker.MANUAL
-                                                || RunGuards.beganElsewhere(
-                                                        snapshot, story.id(), i.id()))
+                                                || RunGuards.beganElsewhere(snapshot, key, i.id()))
                                         && i.state().equals(story.state())
                                         && (story.issues().contains(i.id())
                                                 || i.parent() != null
                                                         && story.issues().contains(i.parent())));
+    }
+
+    /**
+     * The key of the run an order of the story makes, and replaces where one stands: for a release,
+     * the story's run in the plan released; else the run the Start names; else the story's one run;
+     * else its run of no plan.
+     */
+    static String key(final Snapshot snapshot, final String story, final Start start) {
+        final @Nullable String into = start.into();
+        if (into != null) {
+            return RunKeys.key(story, into);
+        }
+        final PassOver passOver = start.passOver();
+        final @Nullable String named = passOver != null ? passOver.run() : start.replaces();
+        final List<Run> runs = RunKeys.ofStory(snapshot, story);
+        if (named != null) {
+            for (final Run run : runs) {
+                if (run.id().equals(named)) {
+                    return RunKeys.of(run);
+                }
+            }
+        }
+        // A Start that names no run takes over the story's one run, which is of no plan or of an
+        // ended plan: a running plan's run refuses it before.
+        return runs.size() == 1 ? RunKeys.of(runs.getFirst()) : story;
+    }
+
+    /**
+     * Refuses an order of a story a running plan holds, by its scope or its run, other than the
+     * plan a release orders into: that plan holds the story until it ends, and a Start of no plan
+     * neither replaces nor joins its run. A Start that names that plan's run itself, to replace it
+     * or pass over its reason, is a Start in the plan and goes on in that run.
+     */
+    private void held(final Snapshot snapshot, final String story, final Start start) {
+        final @Nullable String holder = holds.apply(snapshot).get(story);
+        if (holder == null || holder.equals(start.into())) {
+            return;
+        }
+        final PassOver passOver = start.passOver();
+        final @Nullable String named = passOver != null ? passOver.run() : start.replaces();
+        if (start.into() == null && named != null) {
+            for (final Run run : RunKeys.ofStory(snapshot, story)) {
+                if (run.id().equals(named) && holder.equals(run.plan())) {
+                    return;
+                }
+            }
+        }
+        throw WorkRefusal.planRunning(story, holder);
+    }
+
+    /**
+     * The record without the story's runs of ended plans that owe nothing: no save in flight, no
+     * offer offered or at work, no take of the board's issues not yet sent or owed back, no place
+     * kept and no person asked. A run that still owes stays until a later order of the story finds
+     * it without; no history of old runs is kept.
+     *
+     * @param snapshot the record
+     * @param story the story, or the issue of no story
+     * @param kept the key of the run just ordered, which stays
+     * @param ended the ids of the plans known to have ended
+     * @return the record
+     */
+    static Snapshot withoutEnded(
+            final Snapshot snapshot,
+            final String story,
+            final String kept,
+            final Set<String> ended) {
+        final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
+        for (final Run run : RunKeys.ofStory(snapshot, story)) {
+            final @Nullable String plan = run.plan();
+            if (plan != null
+                    && ended.contains(plan)
+                    && !RunKeys.of(run).equals(kept)
+                    && owesNothing(run)) {
+                runs.remove(RunKeys.of(run));
+            }
+        }
+        return runs.size() == snapshot.runs().size()
+                ? snapshot
+                : snapshot.withRuns(snapshot.generation(), runs);
+    }
+
+    /** Whether a run of an ended plan owes nothing the record must keep it for. */
+    private static boolean owesNothing(final Run run) {
+        return run.pending() == null
+                && RunSaves.atWork(run).isEmpty()
+                && run.places().isEmpty()
+                && run.placeOffers().isEmpty()
+                && run.issues().values().stream().noneMatch(NextStep.Progress::needsYou)
+                && run.offers().stream()
+                        .noneMatch(
+                                o -> {
+                                    final @Nullable Claim claim = o.claim();
+                                    return o.status().equals("OFFERED")
+                                            || claim != null
+                                                    && (claim.owedBack() || !claim.startSent());
+                                });
+    }
+
+    /** The plans of the story's runs. */
+    private static Set<String> plansOf(final Snapshot snapshot, final String story) {
+        final Set<String> plans = new HashSet<>();
+        for (final Run run : RunKeys.ofStory(snapshot, story)) {
+            final @Nullable String plan = run.plan();
+            if (plan != null) {
+                plans.add(plan);
+            }
+        }
+        return plans;
     }
 
     /** Refuses a Start replacing the run's unstarted offers without naming that run. */

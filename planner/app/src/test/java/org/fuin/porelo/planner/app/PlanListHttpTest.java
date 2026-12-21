@@ -221,7 +221,8 @@ class PlanListHttpTest {
                                         projects.host(),
                                         Maker.PERSON,
                                         null,
-                                        released))
+                                        released,
+                                        java.util.Map.of()))
                         .event());
         // The release wrote the plan's mark on its issue before the plan ran.
         marks.put("AA1", projects.host() + "/" + running);
@@ -669,8 +670,9 @@ class PlanListHttpTest {
                             final Snapshot read = session.read();
                             final Run r = Objects.requireNonNull(read.runs().get(story), "run");
                             final Map<String, Run> runs = new HashMap<>(read.runs());
+                            runs.remove(story);
                             runs.put(
-                                    story,
+                                    story + "@" + plan,
                                     new Run(
                                             r.id(),
                                             plan,

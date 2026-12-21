@@ -42,6 +42,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
@@ -527,7 +528,7 @@ public class WorkService {
         for (final Run run : work.snapshot().runs().values()) {
             for (final Offer each : run.offers()) {
                 if (each.id().equals(offer)) {
-                    if (work.keyMissing(run.story(), offer, reason) != null) {
+                    if (work.keyMissing(RunKeys.of(run), offer, reason) != null) {
                         changes.saved(project);
                     }
                     return;
@@ -550,7 +551,7 @@ public class WorkService {
         for (final Run run : work.snapshot().runs().values()) {
             for (final Offer each : run.offers()) {
                 if (each.id().equals(offer)) {
-                    if (work.neverLands(run.story(), offer, why) != null) {
+                    if (work.neverLands(RunKeys.of(run), offer, why) != null) {
                         changes.saved(project);
                         return true;
                     }
@@ -650,7 +651,8 @@ public class WorkService {
                         checked,
                         (board, snapshot) -> {
                             final Story found = BoardViews.found(board, checked);
-                            final @Nullable Run run = snapshot.runs().get(found.id());
+                            final @Nullable Run run =
+                                    snapshot.runs().get(RunKeys.shown(snapshot, found.id(), null));
                             return new StoryWorkReply(
                                     WorkAnswers.grouped(
                                             WorkAnswers.work(board, run, beside(project)),
@@ -1044,7 +1046,7 @@ public class WorkService {
             final String name,
             final String detail,
             final Run current) {
-        final Run held = work.stopHeld(run.story(), offer.id(), name, detail);
+        final Run held = work.stopHeld(RunKeys.of(run), offer.id(), name, detail);
         return held == null ? current : held;
     }
 
@@ -1077,7 +1079,7 @@ public class WorkService {
                         container,
                         offer.machine() == null ? MachineName.get() : offer.machine(),
                         null));
-        final Run after = projects.work(project).snapshot().runs().get(run.story());
+        final Run after = projects.work(project).snapshot().runs().get(RunKeys.of(run));
         return after == null ? current : after;
     }
 

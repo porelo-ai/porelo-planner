@@ -515,11 +515,17 @@ public final class Plans {
      * @param board the board read now, on which the plan held by an issue is read from its {@code
      *     Plan} field
      * @param project the project's name, for a refusal
+     * @param held reads, where the start is recorded, the running plan that holds each story or
+     *     issue of no story, so two releases over one story never both start
      * @return the plan as it started
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks
      */
-    public Plan release(final long seen, final Board board, final String project) {
+    public Plan release(
+            final long seen,
+            final Board board,
+            final String project,
+            final Supplier<java.util.Map<String, String>> held) {
         final Plan[] released = new Plan[1];
         record.commitPlan(
                 id,
@@ -542,7 +548,8 @@ public final class Plans {
                                     setup.host(),
                                     Maker.PERSON,
                                     null,
-                                    clock.instant());
+                                    clock.instant(),
+                                    held.get());
                     final PlanEvent event =
                             switch (release) {
                                 case PlanDrafts.Started started ->

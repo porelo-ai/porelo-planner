@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -95,9 +96,7 @@ final class PlanFacts {
                                     .flatMap(alone -> Optional.ofNullable(alone.priority()))
                             : board.story(story.getKey()).map(Story::priority))
                     .ifPresent(priority -> priorities.put(story.getKey(), priority));
-            final @Nullable Run foundRun = work.runs().get(story.getKey());
-            final @Nullable Run run =
-                    foundRun != null && plan.id().equals(foundRun.plan()) ? foundRun : null;
+            final @Nullable Run run = RunKeys.ofPlan(work, story.getKey(), plan.id());
             for (final String id : story.getValue()) {
                 final Optional<Issue> found = board.issue(id);
                 if (found.isPresent()) {

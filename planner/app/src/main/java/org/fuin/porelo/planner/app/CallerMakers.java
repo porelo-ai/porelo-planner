@@ -1,9 +1,11 @@
 package org.fuin.porelo.planner.app;
 
+import java.util.List;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanMakers;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.context.request.RequestAttributes;
@@ -40,10 +42,10 @@ final class CallerMakers implements PlanMakers {
         if (principal == null) {
             throw new Unattributed("The call names no task Porelo certifies.");
         }
-        final @Nullable Run written = story == null ? null : work.runs().get(story);
+        final List<Run> written = story == null ? List.of() : RunKeys.ofStory(work, story);
         @Nullable Maker found = null;
-        if (written != null) {
-            found = inRun(written, principal.task());
+        if (!written.isEmpty()) {
+            found = ofRuns(written, principal.task());
         } else {
             for (final Run run : work.runs().values()) {
                 final @Nullable Maker maker = inRun(run, principal.task());
@@ -55,7 +57,7 @@ final class CallerMakers implements PlanMakers {
         }
         if (found == null) {
             throw new Unattributed(
-                    written == null
+                    written.isEmpty()
                             ? "No offer the work record holds names the call's task."
                             : "No offer of the written story's run names the call's task.");
         }
@@ -71,8 +73,7 @@ final class CallerMakers implements PlanMakers {
         if (principal == null) {
             return Maker.label(caller);
         }
-        final @Nullable Run own = work.runs().get(story);
-        @Nullable Maker found = own == null ? null : inRun(own, principal.task());
+        @Nullable Maker found = ofRuns(RunKeys.ofStory(work, story), principal.task());
         if (found == null) {
             for (final Run run : work.runs().values()) {
                 final @Nullable Maker maker = inRun(run, principal.task());
@@ -84,6 +85,17 @@ final class CallerMakers implements PlanMakers {
             }
         }
         return found == null ? Maker.label(caller) : found;
+    }
+
+    /** The task's maker by the first of a story's runs whose offer names it. */
+    private static @Nullable Maker ofRuns(final List<Run> runs, final String task) {
+        for (final Run run : runs) {
+            final @Nullable Maker maker = inRun(run, task);
+            if (maker != null) {
+                return maker;
+            }
+        }
+        return null;
     }
 
     /**

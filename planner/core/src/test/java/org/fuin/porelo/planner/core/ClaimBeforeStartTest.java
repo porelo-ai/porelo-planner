@@ -255,7 +255,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                 .forEach(
                         (story, run) ->
                                 runs.put(
-                                        story,
+                                        story + "@" + plan,
                                         new Run(
                                                 run.id(),
                                                 plan,

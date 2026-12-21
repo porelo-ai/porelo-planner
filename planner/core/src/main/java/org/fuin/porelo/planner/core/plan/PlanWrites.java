@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
 
@@ -102,7 +103,7 @@ public final class PlanWrites {
             if (!id.equals(run.plan())) {
                 continue;
             }
-            final Run was = before.runs().get(run.story());
+            final Run was = before.runs().get(RunKeys.of(run));
             if (was != null && was.id().equals(run.id())) {
                 continue;
             }
@@ -115,11 +116,11 @@ public final class PlanWrites {
         // An ended plan's tasks run on, so their ends, stops, landings and saves are its events
         // too.
         for (final String story : current.scope().byRun().keySet()) {
-            final Run run = after.runs().get(story);
-            if (run == null || !id.equals(run.plan())) {
+            final Run run = after.runs().get(RunKeys.key(story, id));
+            if (run == null) {
                 continue;
             }
-            final Run was = before.runs().get(story);
+            final Run was = before.runs().get(RunKeys.key(story, id));
             changed(
                     out,
                     was != null && was.id().equals(run.id()) ? was : null,

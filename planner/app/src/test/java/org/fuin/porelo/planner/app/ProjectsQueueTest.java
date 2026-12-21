@@ -993,9 +993,12 @@ class ProjectsQueueTest {
                                     new Snapshot(
                                             1,
                                             Map.of(
-                                                    "ST1", marked("ST1", "1", GROUP_NONE),
-                                                    "ST2", marked("ST2", "2", GROUP_DONE),
-                                                    "ST3", marked("ST3", "3", GROUP_AGAIN))));
+                                                    "ST1@plan-1",
+                                                    marked("ST1", "1", GROUP_NONE),
+                                                    "ST2@plan-1",
+                                                    marked("ST2", "2", GROUP_DONE),
+                                                    "ST3@plan-1",
+                                                    marked("ST3", "3", GROUP_AGAIN))));
                             return true;
                         });
         pending =
@@ -1022,9 +1025,10 @@ class ProjectsQueueTest {
                 .containsExactly(3);
         final Map<String, Run> after =
                 records.open("alpha", A, null).locked(WorkRun.Session::read).runs();
-        assertThat(after.get("ST2").halted()).as("the run of the held one halted").isTrue();
-        assertThat(after.get("ST2").pending()).as("its mark cleared").isNull();
-        for (final String story : List.of("ST1", "ST3")) {
+        // Each is a run of the plan, kept under its story and its plan.
+        assertThat(after.get("ST2@plan-1").halted()).as("the run of the held one halted").isTrue();
+        assertThat(after.get("ST2@plan-1").pending()).as("its mark cleared").isNull();
+        for (final String story : List.of("ST1@plan-1", "ST3@plan-1")) {
             assertThat(after.get(story).halted()).as("%s goes on", story).isFalse();
             assertThat(after.get(story).pending()).as("%s waits for its save", story).isNotNull();
         }

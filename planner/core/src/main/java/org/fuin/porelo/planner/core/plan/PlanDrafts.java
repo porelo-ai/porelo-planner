@@ -97,6 +97,8 @@ public final class PlanDrafts {
      * @param maker who releases
      * @param reason the reason the maker gave, or null for none
      * @param now the time
+     * @param held the running plan that holds each story, or issue of no story, as it stands where
+     *     the release is recorded
      * @return the start, or why the release is refused
      */
     public static Release release(
@@ -106,7 +108,8 @@ public final class PlanDrafts {
             final String host,
             final Maker maker,
             final @Nullable Reason reason,
-            final Instant now) {
+            final Instant now,
+            final Map<String, String> held) {
         if (draft.state() != PlanState.DRAFT) {
             return new NotADraft(draft.state());
         }
@@ -114,7 +117,7 @@ public final class PlanDrafts {
             return new EmptyDraft();
         }
         // The release runs only once its marks stand on every issue, so the board keeps the field.
-        final List<DraftCheck.Check> checks = DraftCheck.check(draft, board, host, true);
+        final List<DraftCheck.Check> checks = DraftCheck.check(draft, board, host, true, held);
         if (!checks.isEmpty()) {
             return new DraftNotReady(checks);
         }

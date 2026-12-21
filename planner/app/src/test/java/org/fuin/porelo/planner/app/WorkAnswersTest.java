@@ -1109,7 +1109,7 @@ class WorkAnswersTest {
         // Harm: the window is not told of a rework that starts without the person, or is told of an
         // order's own offer as one.
         final org.fuin.porelo.planner.core.work.Run sample =
-                SerializationCheck.workRecord().runs().get("ST1");
+                SerializationCheck.workRecord().runs().get("ST1@plan-1");
         final org.fuin.porelo.planner.core.work.Offer rework = sample.offers().getFirst();
         final org.fuin.porelo.planner.core.work.Offer author =
                 new org.fuin.porelo.planner.core.work.Offer(

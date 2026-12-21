@@ -193,6 +193,7 @@ const planCheckCodes = {
   'NO_ESTIMATE',
   'DEPENDENCY_OUTSIDE',
   'HELD_BY_PLAN',
+  'STORY_HELD',
 };
 
 /// A reason of a plan of the machine, a draft's check or why it ended: a fixed code and the planner's words.

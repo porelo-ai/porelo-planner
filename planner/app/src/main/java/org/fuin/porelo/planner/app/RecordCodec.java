@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.util.List;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
@@ -131,6 +132,25 @@ final class RecordCodec {
             // One written before the parts were kept knows nothing of how they stood.
             if (result instanceof ObjectNode handed && !handed.has("stood")) {
                 handed.putObject("stood");
+            }
+        }
+        // A record written before a story ran in a plan beside other work keeps a plan's run under
+        // its story alone, and what its moves wait for under the same.
+        if (tree.path("runs") instanceof ObjectNode runs) {
+            for (final String key : List.copyOf(runs.propertyNames())) {
+                final JsonNode plan = runs.path(key).path("plan");
+                if (!plan.isString() || key.indexOf('@') >= 0) {
+                    continue;
+                }
+                final String keyed = RunKeys.key(key, plan.stringValue());
+                if (runs.has(keyed)) {
+                    throw owner.unavailable(project, "The work record holds a run twice.");
+                }
+                runs.set(keyed, runs.remove(key));
+                if (tree.path("moves").path("waiting") instanceof ObjectNode waiting
+                        && waiting.has(key)) {
+                    waiting.set(keyed, waiting.remove(key));
+                }
             }
         }
         for (final JsonNode run : tree.path("runs")) {

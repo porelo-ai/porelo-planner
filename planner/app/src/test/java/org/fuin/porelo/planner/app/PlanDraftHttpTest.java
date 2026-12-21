@@ -177,6 +177,7 @@ class PlanDraftHttpTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
+                                RunOperations.over(projects, changes),
                                 new PlanController(new PlanService(projects, changes)),
                                 new PlanEventsController(
                                         new PlanListService(
@@ -664,23 +665,75 @@ class PlanDraftHttpTest {
     }
 
     @Test
-    void aReleaseNeverJoinsTheRunningPlanOfTheSameStory() throws Exception {
-        // Harm: a story's further issue released on its own lands in the plan its run is in.
+    void aStoryARunningPlanHoldsIsNamedHeldAndNeitherJoinedNorReleasedInAnotherPlan()
+            throws Exception {
+        // Harm: a story's further issue released on its own lands in the plan its run is in, or
+        // starts in a second plan beside the plan that holds the story.
         final String running = released(ONE);
         final List<String> before = kinds(running);
         final JsonNode made =
                 json(create("{\"issues\":[{\"issue\":\"AA3\",\"story\":\"ST1\"}]}"), 200);
-        assertThat(made.path("checks")).as("the further issue is held by no plan").isEmpty();
+        assertThat(made.path("checks").toString())
+                .as("the further issue's story is held by the running plan")
+                .contains("\"kind\":\"STORY_HELD\"", "\"issue\":\"AA3\"", running);
         final String id = made.path("id").asString();
 
-        json(release(id, made.path("revision").asLong()), 200);
+        assertThat(json(release(id, made.path("revision").asLong()), 409).path("title").asString())
+                .as("refused while the check is open")
+                .isEqualTo("DraftNotReady");
 
         assertThat(since(running, before))
                 .as("the running plan takes nothing of it")
                 .doesNotContain("SCOPE_CHANGED", "RUN_ORDERED");
         assertThat(listed("RUNNING"))
-                .as("a plan of its own")
-                .containsExactlyInAnyOrder(running, id);
+                .as("only the plan that holds it runs")
+                .containsExactly(running);
+    }
+
+    @Test
+    void aStartOfNoPlanOnAStoryARunningPlanHoldsIsRefusedNamingThePlan() throws Exception {
+        // Harm: the person's start from the board joins or replaces the running plan's run of the
+        // story, or is refused without the plan that holds it named.
+        final String running = released(ONE);
+        final List<String> before = kinds(running);
+
+        final JsonNode proposal =
+                json(
+                        mvc.perform(
+                                        post("/projects/project/stories/ST1/proposal")
+                                                .contentType("application/json")
+                                                .content("{\"to\":\"Building\"}")
+                                                .with(PersonCalls.mvc()))
+                                .andReturn()
+                                .getResponse(),
+                        409);
+        final JsonNode refused =
+                json(
+                        mvc.perform(
+                                        post("/projects/project/stories/ST1/work")
+                                                .contentType("application/json")
+                                                .content(
+                                                        "{\"project\":\"project\",\"story\":\"ST1\","
+                                                                + "\"to\":\"Building\",\"mode\":\"AGENT\","
+                                                                + "\"seen\":"
+                                                                + Seens.of(board)
+                                                                + "}")
+                                                .with(PersonCalls.mvc()))
+                                .andReturn()
+                                .getResponse(),
+                        409);
+
+        assertThat(proposal.path("title").asString())
+                .as("the proposal refused")
+                .isEqualTo("PlanRunning");
+        assertThat(refused.path("title").asString())
+                .as("the Start refused")
+                .isEqualTo("PlanRunning");
+        assertThat(refused.toString()).as("the plan named").contains(running);
+        assertThat(since(running, before)).as("the plan's log as it was").isEmpty();
+        assertThat(projects.work("project").snapshot().runs().keySet())
+                .as("the plan's run alone")
+                .containsExactly("ST1@" + running);
     }
 
     @Test
@@ -764,7 +817,7 @@ class PlanDraftHttpTest {
                         .orElseThrow();
         final String mark = projects.host() + "/" + id;
         board = written(board, Writes.plans(Map.of("AA1", mark, "AA2", mark, "NS1", mark)));
-        draft.release(made.path("revision").asLong(), board, "project");
+        draft.release(made.path("revision").asLong(), board, "project", java.util.Map::of);
         assertThat(projects.work("project").work("ST1")).as("nothing ordered yet").isNull();
 
         final List<PlanReleases.Ordered> resumed =

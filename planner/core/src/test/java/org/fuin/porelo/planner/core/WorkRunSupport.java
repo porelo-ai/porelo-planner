@@ -956,7 +956,9 @@ abstract class WorkRunSupport {
     /** The record with one run put in, as another call wrote it. */
     static Snapshot withRun(final Snapshot record, final Run run) {
         final Map<String, Run> runs = new java.util.LinkedHashMap<>(record.runs());
-        runs.put(run.story(), run);
+        // The same run given another plan stands under its new key alone.
+        runs.values().removeIf(stood -> stood.id().equals(run.id()));
+        runs.put(org.fuin.porelo.planner.core.work.RunKeys.of(run), run);
         return new Snapshot(record.generation() + 1, runs, record.ideas(), record.results())
                 .withMoves(record.moves());
     }
