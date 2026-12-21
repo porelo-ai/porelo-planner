@@ -7,6 +7,7 @@ import java.util.Map;
 import org.fuin.porelo.planner.app.answers.Plan;
 import org.fuin.porelo.planner.app.answers.PlanBaseline;
 import org.fuin.porelo.planner.app.answers.PlanBounds;
+import org.fuin.porelo.planner.app.answers.PlanCalibration;
 import org.fuin.porelo.planner.app.answers.PlanDraft;
 import org.fuin.porelo.planner.app.answers.PlanDraftCheck;
 import org.fuin.porelo.planner.app.answers.PlanDraftCheckKind;
@@ -226,13 +227,21 @@ public class PlanService {
         }
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
-            plan = plans(project, id).plan();
+            final Plans found = plans(project, id);
+            final org.fuin.porelo.planner.core.plan.@Nullable Plan read = found.plan();
+            if (read == null) {
+                throw noSuchPlan(project);
+            }
+            // A draft froze no calibration yet: it answers the one its release would use now, as
+            // its draft's answer does.
+            plan =
+                    read.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
+                            ? read.measured(
+                                    found.calibrationNow(), read.analysisOf(), read.endedAt())
+                            : read;
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
-            throw noSuchPlan(project);
-        }
-        if (plan == null) {
             throw noSuchPlan(project);
         }
         return answer(plan, placements, facts(project), tokensUsed(project, plan));
@@ -311,14 +320,17 @@ public class PlanService {
 
         /**
          * The issue a group names last: its issue, or for a sub-issue's step that sub-issue; a
-         * group of an issue of no story is that issue's own id.
+         * group of an issue of no story is that issue's own id, and a step beside an issue's build
+         * names that issue.
          *
          * @param group the group
          * @return the issue, or null where the board holds none of that id
          */
         org.fuin.porelo.planner.store.@Nullable Issue issueOf(final String group) {
-            final int cut = group.lastIndexOf(':');
-            return issues.get(cut < 0 ? group : group.substring(cut + 1));
+            final int kind = group.indexOf('@');
+            final String own = kind < 0 ? group : group.substring(0, kind);
+            final int cut = own.lastIndexOf(':');
+            return issues.get(cut < 0 ? own : own.substring(cut + 1));
         }
     }
 
@@ -820,6 +832,11 @@ public class PlanService {
                         : null,
                 null,
                 tokensUsed,
+                new PlanCalibration(
+                        plan.calibration().factor(),
+                        PlanCalibration.SourceEnum.fromValue(plan.calibration().source().name()),
+                        plan.calibration().stories(),
+                        plan.calibration().plans()),
                 plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
                         ? null
                         : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()));
@@ -879,6 +896,8 @@ public class PlanService {
         final @Nullable Baseline baseline = plan.baselines().get(story);
         final @Nullable Forecast forecast = plan.forecasts().get(story);
         final @Nullable Instant p80 = forecast == null ? null : forecast.endWithEveryIssueAtP80();
+        final Instant planned = baseline == null ? null : baseline.planned();
+        final Instant reached = forecast == null ? null : forecast.reached();
         return new PlanStory(
                 alone ? null : story,
                 alone ? story : null,
@@ -889,6 +908,11 @@ public class PlanService {
                 p80 == null ? null : p80.toString(),
                 issue != null ? issue.title() : facts == null ? null : facts.title(),
                 issue != null ? issue.link() : facts == null ? null : facts.link(),
+                planned == null ? null : planned.toString(),
+                reached == null ? null : reached.toString(),
+                planned == null || reached == null
+                        ? null
+                        : java.time.Duration.between(planned, reached).toMillis() / 60000.0,
                 (forecast == null ? List.<String>of() : forecast.milestones())
                         .stream().map(PlanStory.MilestonesEnum::fromValue).toList());
     }

@@ -24,6 +24,9 @@ import org.jspecify.annotations.Nullable;
  * @param held why it is held, empty while it is not
  * @param ended why it ended, or null while it has not
  * @param name the name the person gave it, or null while it has none
+ * @param calibration the throughput frozen at start
+ * @param analysisOf the analyzed plan or story, or null for ordinary work
+ * @param endedAt when the plan ended, or null while it has not
  * @param saves how far it read the project's ended saves, or null for a plan started before they
  *     were numbered
  */
@@ -41,7 +44,10 @@ public record Plan(
         List<Reason> held,
         @Nullable Reason ended,
         @Nullable String name,
-        @Nullable SavesRead saves) {
+        @Nullable SavesRead saves,
+        Calibration calibration,
+        @Nullable String analysisOf,
+        @Nullable Instant endedAt) {
 
     private static final Pattern ID = Pattern.compile("[a-z0-9-]{1,64}");
 
@@ -54,6 +60,91 @@ public record Plan(
         baselines = Collections.unmodifiableMap(new LinkedHashMap<>(baselines));
         forecasts = Collections.unmodifiableMap(new LinkedHashMap<>(forecasts));
         held = List.copyOf(held);
+    }
+
+    /**
+     * A plan saved before throughput, analysis and end times were retained: it reads as unmeasured
+     * ordinary work whose end time is not known.
+     *
+     * @param id the plan's id, {@code [a-z0-9-]{1,64}}
+     * @param state its state
+     * @param revision the revision of its last event
+     * @param started when it started
+     * @param scope its stories and their issues
+     * @param bounds its end and usage bounds
+     * @param inputs what its placements are computed from
+     * @param placements its groups' placements, in order
+     * @param baselines each story's baseline, by the story's id
+     * @param forecasts each story's forecast, by the story's id
+     * @param held why it is held, empty while it is not
+     * @param ended why it ended, or null while it has not
+     * @param name the name the person gave it, or null while it has none
+     * @param saves how far it read the project's ended saves, or null for a plan started before
+     *     they were numbered
+     */
+    public Plan(
+            final String id,
+            final PlanState state,
+            final long revision,
+            final Instant started,
+            final Scope scope,
+            final Bounds bounds,
+            final Inputs inputs,
+            final List<Placement> placements,
+            final Map<String, Baseline> baselines,
+            final Map<String, Forecast> forecasts,
+            final List<Reason> held,
+            final @Nullable Reason ended,
+            final @Nullable String name,
+            final @Nullable SavesRead saves) {
+        this(
+                id,
+                state,
+                revision,
+                started,
+                scope,
+                bounds,
+                inputs,
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended,
+                name,
+                saves,
+                Calibration.NONE,
+                null,
+                null);
+    }
+
+    /**
+     * This plan with its retained measurement data.
+     *
+     * @param used the calibration frozen for this plan
+     * @param analysis the analyzed plan or story, or null
+     * @param end when the plan ended, or null
+     * @return the plan
+     */
+    public Plan measured(
+            final Calibration used, final @Nullable String analysis, final @Nullable Instant end) {
+        return new Plan(
+                id,
+                state,
+                revision,
+                started,
+                scope,
+                bounds,
+                inputs,
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended,
+                name,
+                saves,
+                used,
+                analysis,
+                end);
     }
 
     /**
@@ -186,7 +277,10 @@ public record Plan(
                 held,
                 ended,
                 name,
-                read);
+                read,
+                calibration,
+                analysisOf,
+                endedAt);
     }
 
     /**

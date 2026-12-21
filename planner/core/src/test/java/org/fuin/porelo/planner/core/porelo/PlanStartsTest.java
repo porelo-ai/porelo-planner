@@ -92,6 +92,10 @@ class PlanStartsTest {
      */
     private final Map<String, String> planOfStory = new LinkedHashMap<>();
 
+    /** The steps each issue takes beside its build, none unless the test sets them. */
+    private org.fuin.porelo.planner.core.plan.Steps steps =
+            org.fuin.porelo.planner.core.plan.Steps.NONE;
+
     /** The agent of each repository, empty where each repository is a lane of its own. */
     private Map<String, String> owners = Map.of();
 
@@ -237,7 +241,8 @@ class PlanStartsTest {
                         List.of(),
                         null);
         final List<org.fuin.porelo.planner.core.plan.Placement> placements =
-                PlanSchedule.schedule(bare, new PlanSchedule.Facts(own, Map.of()), T0).placements();
+                PlanSchedule.schedule(bare, new PlanSchedule.Facts(own, Map.of(), steps), T0)
+                        .placements();
         return new Plan(
                 bare.id(),
                 bare.state(),
@@ -362,6 +367,67 @@ class PlanStartsTest {
 
         assertThat(started()).as("offered by itself once the first ended").containsExactly("o2");
         assertThat(placed().held()).as("nothing waits any more").isEmpty();
+    }
+
+    @Test
+    void an_issue_with_steps_beside_its_build_starts_and_waits_by_its_group_never_by_a_step() {
+        // Harm: a step placed beside a build is taken for the group of its task's offer, so the
+        // task waits under a step's name and reason, or never starts while its reading would.
+        steps = org.fuin.porelo.planner.core.plan.Steps.DEFAULT;
+        issue("O1", "S1", PlanSchedule.State.RUNNING);
+        items.put("O2", sized("O2", "S2", "M"));
+
+        pass(ofRepository("o2", "S2"));
+
+        assertThat(started()).as("no Start while the first story's task works the lane").isEmpty();
+        assertThat(placed().held())
+                .as("the issue's own group waits, with its reading's reason")
+                .extracting(PlacedOffers.HeldGroup::group, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(Tuple.tuple("S2:O2", "LANE_BUSY"));
+
+        issue("O1", "S1", PlanSchedule.State.DONE);
+        starts.script().then(new PoreloStarts.Outcome.Started("task-2"));
+        pass(ofRepository("o2", "S2"));
+
+        assertThat(started())
+                .as("the task starts with its plan's reading, which its sub-agent does")
+                .containsExactly("o2");
+    }
+
+    /** The offer of a story's run whose task names no issue, so it is of each in its repository. */
+    private static OfferStarts.Candidate ofRepository(final String offer, final String story) {
+        return new OfferStarts.Candidate(
+                new Offered(
+                        offer,
+                        new WorkOrder.Task(
+                                "alpha",
+                                List.of(),
+                                AUTHOR,
+                                "claude",
+                                "opus",
+                                null,
+                                "UNATTENDED",
+                                "go")),
+                null,
+                "r" + story,
+                false);
+    }
+
+    private static PlanSchedule.Item sized(
+            final String issue, final String story, final String size) {
+        return new PlanSchedule.Item(
+                issue,
+                story,
+                "alpha",
+                60.0,
+                false,
+                null,
+                List.of(),
+                PlanSchedule.State.OPEN,
+                null,
+                false,
+                null,
+                size);
     }
 
     @Test

@@ -65,6 +65,10 @@ public final class PlanReasons {
     /** An offer's work landed. */
     public static final Reason WORK_LANDED = new Reason("WORK_LANDED", "An offer's work landed.");
 
+    /** Every issue of a story or issue of no story first reached review. */
+    public static final Reason REVIEW_REACHED =
+            new Reason("REVIEW_REACHED", "Every issue first stood in review or closed.");
+
     /** A run's save moved its items. */
     public static final Reason SAVED = new Reason("SAVED", "A run's save moved its items.");
 

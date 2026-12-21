@@ -137,6 +137,108 @@ class PlanScheduleTest {
                 .orElseThrow(() -> new AssertionError("no step " + step));
     }
 
+    // Harm: the next plan promises the uncalibrated two-hour end.
+    @Test
+    void aTwoHourGroupUnderAQuarterFactorEndsAfterThirtyMinutes() {
+        final PlanSchedule.Item item = open("II1", "ST1", "alpha", 120.0);
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(item)),
+                        facts(Map.of(), item),
+                        T0,
+                        new Calibration(0.25, 3, 1, Calibration.Source.MEASURED));
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("the whole estimate is multiplied before placement")
+                .isEqualTo(at(30));
+    }
+
+    // Harm: a project with too few finished stories gets placements that differ from today's.
+    @Test
+    void withoutAMeasurementATwoHourGroupStillEndsAfterTwoHours() {
+        final PlanSchedule.Item item = open("II1", "ST1", "alpha", 120.0);
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(item)),
+                        facts(Map.of(), item),
+                        T0,
+                        new Calibration(1, 2, 1, Calibration.Source.NONE));
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("factor 1 leaves the estimate as it is")
+                .isEqualTo(at(120));
+    }
+
+    // Harm: another plan ending silently changes an already running plan's forecast.
+    @Test
+    void schedulingARunningPlanUsesTheFactorFrozenAtItsStart() {
+        final PlanSchedule.Item item = open("II1", "ST1", "alpha", 120.0);
+        final Plan running =
+                plan(order("ST1"), scope(item))
+                        .measured(
+                                new Calibration(0.25, 3, 1, Calibration.Source.MEASURED),
+                                null,
+                                null);
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(running, facts(Map.of(), item), T0);
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("normal recomputes use the plan's frozen factor")
+                .isEqualTo(at(30));
+    }
+
+    // Harm: the pessimistic forecast keeps uncalibrated durations after the ordinary end changed.
+    @Test
+    void aQuarterFactorScalesTheWholeP80AsWellAsTheEstimate() {
+        final PlanSchedule.Item item =
+                new PlanSchedule.Item(
+                        "II1",
+                        "ST1",
+                        "alpha",
+                        120.0,
+                        false,
+                        180.0,
+                        List.of(),
+                        PlanSchedule.State.OPEN,
+                        null,
+                        false);
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(item)),
+                        facts(Map.of(), item),
+                        T0,
+                        new Calibration(0.25, 3, 1, Calibration.Source.MEASURED));
+        assertThat(schedule.ends().get("ST1").withEveryIssueAtP80())
+                .as("the whole p80 is multiplied before placement")
+                .isEqualTo(at(45));
+    }
+
+    // Harm: calibration overrides a remaining duration the person explicitly set.
+    @Test
+    void aRemainingFigureIsNotCalibrated() {
+        final PlanSchedule.Item item =
+                new PlanSchedule.Item(
+                        "II1",
+                        "ST1",
+                        "alpha",
+                        120.0,
+                        true,
+                        180.0,
+                        List.of(),
+                        PlanSchedule.State.RUNNING,
+                        T0,
+                        false);
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(
+                        plan(order("ST1"), scope(item)),
+                        facts(Map.of(), item),
+                        T0,
+                        new Calibration(0.25, 3, 1, Calibration.Source.MEASURED));
+        assertThat(schedule.ends().get("ST1").byEstimates())
+                .as("the person's remaining minutes stay whole")
+                .isEqualTo(at(120));
+        assertThat(schedule.ends().get("ST1").withEveryIssueAtP80())
+                .as("the person's remaining p80 stays whole")
+                .isEqualTo(at(180));
+    }
+
     @Test
     void aBlockerThatIsASubIssueStartsItsReceiverAtTheStepsEnd() {
         // Harm: an early contract is modelled as a wait for the whole delivering issue, or as a
@@ -1223,9 +1325,10 @@ class PlanScheduleTest {
         final Map<String, Baseline> baselines = new LinkedHashMap<>();
         final Map<String, Forecast> forecasts = new LinkedHashMap<>();
         for (final String story : List.of("ST1", "ST2", "ST3")) {
-            baselines.put(story, new Baseline(T0, at(720)));
-            forecasts.put(
-                    story, new Forecast(before.ends().get(story).byEstimates(), null, List.of()));
+            // A plan that placed before has its first forecast as each story's planned end.
+            final Instant first = before.ends().get(story).byEstimates();
+            baselines.put(story, new Baseline(T0, at(720), first, null));
+            forecasts.put(story, new Forecast(first, null, List.of()));
         }
         final Plan plan =
                 new Plan(
@@ -1287,8 +1390,11 @@ class PlanScheduleTest {
         final Map<String, Baseline> baselines = new LinkedHashMap<>();
         final Map<String, Forecast> forecasts = new LinkedHashMap<>();
         for (final String story : bare.scope().byRun().keySet()) {
-            baselines.put(story, new Baseline(T0, at(720)));
             final PlanPlacements.Ends ends = schedule.ends().get(story);
+            // A plan that placed before has its first forecast as each story's planned end.
+            baselines.put(
+                    story,
+                    new Baseline(T0, at(720), ends == null ? at(720) : ends.byEstimates(), null));
             forecasts.put(
                     story,
                     new Forecast(
@@ -1710,5 +1816,183 @@ class PlanScheduleTest {
         assertThat(java.util.Objects.requireNonNull(plain).bounds().laneOf("alpha"))
                 .as("without owners a repository is its own lane")
                 .isEqualTo("alpha");
+    }
+
+    private static PlanSchedule.Item sized(
+            final String issue,
+            final String story,
+            final String repository,
+            final double minutes,
+            final String size,
+            final String... blockers) {
+        return new PlanSchedule.Item(
+                issue,
+                story,
+                repository,
+                minutes,
+                false,
+                null,
+                List.of(blockers),
+                PlanSchedule.State.OPEN,
+                null,
+                false,
+                null,
+                size);
+    }
+
+    private static PlanPlacements.Schedule stepped(
+            final Plan plan, final PlanSchedule.Item... items) {
+        return PlanSchedule.schedule(
+                plan, new PlanSchedule.Facts(List.of(items), Map.of(), Steps.DEFAULT), T0);
+    }
+
+    @Test
+    void anMIssueIsPlacedAsPlanReadingBuildCodeReadingVmRunPushAndForgeBuild() {
+        // Harm: a plan forecasts an issue's end at its build, though its readings, VM run, push
+        // and forge Build follow, so every story ends later than its plan says.
+        final PlanSchedule.Item issue = sized("A1", "S1", "alpha", 120.0, "M");
+        final PlanPlacements.Schedule schedule = stepped(plan(order("S1"), scope(issue)), issue);
+
+        final Placement reading = placed(schedule, "S1:A1@PLAN_READING");
+        final Placement build = placed(schedule, "S1:A1");
+        final Placement code = placed(schedule, "S1:A1@CODE_READING");
+        final Placement vm = placed(schedule, "S1:A1@VM_RUN");
+        final Placement push = placed(schedule, "S1:A1@PUSH");
+        final Placement forge = placed(schedule, "S1:A1@FORGE_BUILD");
+        assertThat(List.of(reading, build, code, vm, push, forge))
+                .as("each step a placement of its own kind, in the order the work takes them")
+                .extracting(Placement::kind)
+                .containsExactly(
+                        "PLAN_READING", "GROUP", "CODE_READING", "VM_RUN", "PUSH", "FORGE_BUILD");
+        assertThat(List.of(reading, build, code, vm, push, forge))
+                .as("each step after the one before, the build keeping what its steps leave")
+                .extracting(Placement::start, Placement::end)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(at(0), at(10)),
+                        org.assertj.core.groups.Tuple.tuple(at(10), at(88)),
+                        org.assertj.core.groups.Tuple.tuple(at(88), at(100)),
+                        org.assertj.core.groups.Tuple.tuple(at(100), at(120)),
+                        org.assertj.core.groups.Tuple.tuple(at(120), at(125)),
+                        org.assertj.core.groups.Tuple.tuple(at(125), at(140)));
+        assertThat(List.of(reading, code, vm, push, forge))
+                .as("every step under its issue's group, no sub-issue")
+                .allSatisfy(
+                        step -> {
+                            assertThat(step.parent()).as("its issue").isEqualTo("S1:A1");
+                            assertThat(step.step()).as("no sub-issue").isNull();
+                            assertThat(step.lane()).as("its task's lane").isEqualTo("alpha");
+                        });
+        assertThat(List.of(reading, code))
+                .as("a reading by another model on a sub-lane of its task's lane")
+                .extracting(Placement::subLane)
+                .containsOnly(Placement.READINGS);
+        assertThat(List.of(build, vm, push, forge))
+                .as("the agent's own work on its own row")
+                .extracting(Placement::subLane)
+                .containsOnlyNulls();
+        assertThat(build.startsNow()).as("the issue's task starts with its reading").isTrue();
+        assertThat(schedule.ends().get("S1"))
+                .as("the story ends with its last step")
+                .extracting(PlanSchedule.Ends::byEstimates)
+                .isEqualTo(at(140));
+    }
+
+    @Test
+    void anIssueOfNoStoryKeysItsStepsByItsOwnIdAndEndsWithItsLastStep() {
+        // Harm: a step of an issue of no story is keyed under a story it has not, so it is lost or
+        // collides, and the issue's planned end stops at its build.
+        final PlanSchedule.Item alone = sized("A9", "A9", "alpha", 30.0, "S");
+        final PlanPlacements.Schedule schedule = stepped(plan(order("A9"), scope(alone)), alone);
+
+        assertThat(schedule.placements())
+                .as("an S issue takes no readings; its steps are keyed by its own id")
+                .extracting(Placement::group)
+                .containsExactly("A9", "A9@VM_RUN", "A9@PUSH", "A9@FORGE_BUILD");
+        assertThat(schedule.ends().get("A9"))
+                .as("its planned end is its last step's")
+                .extracting(PlanSchedule.Ends::byEstimates)
+                .isEqualTo(at(30 + 5 + 15));
+    }
+
+    @Test
+    void anIssueWaitsForItsBlockersPushOrForgeBuildAndAPinnedBlockerTakesAPinRaise() {
+        // Harm: an issue starts on work not pushed yet, or builds in another repository against a
+        // pin no forge Build has published, and nothing raises that pin.
+        final PlanSchedule.Item first = sized("A1", "S1", "alpha", 20.0, "XS");
+        final PlanSchedule.Item here = sized("A2", "S1", "alpha", 20.0, "XS", "A1");
+        final PlanSchedule.Item there = sized("B1", "S1", "beta", 20.0, "XS", "A1");
+        final PlanPlacements.Schedule schedule =
+                stepped(plan(order("S1"), scope(first, here, there)), first, here, there);
+
+        assertThat(placed(schedule, "S1:A2").needs())
+                .as("an issue of its blocker's repository waits for the blocker's push")
+                .containsExactly("S1:A1@PUSH");
+        assertThat(placed(schedule, "S1:B1").needs())
+                .as("an issue of another repository waits for its blocker's forge Build")
+                .containsExactly("S1:A1@FORGE_BUILD");
+        final Placement raise = placed(schedule, "S1:A1@PIN_RAISE");
+        assertThat(raise.needs())
+                .as("the pin is raised after the blocker's forge Build")
+                .containsExactly("S1:A1@FORGE_BUILD");
+        assertThat(schedule.placements())
+                .as(
+                        "one raise, by the blocker another repository pins, none by an issue of its own")
+                .extracting(Placement::group)
+                .filteredOn(group -> group.endsWith("@PIN_RAISE"))
+                .containsExactly("S1:A1@PIN_RAISE");
+    }
+
+    @Test
+    void aBlockedIssuesPlanReadingWaitsForWhatTheIssueWaitsFor() {
+        // Harm: a blocked issue's reading starts at once and starts its task, past its blocker, or
+        // even takes its blocker's lane before the blocker.
+        final PlanSchedule.Item first = sized("A1", "S1", "alpha", 120.0, "M");
+        final PlanSchedule.Item later = sized("B1", "S1", "beta", 120.0, "M", "A1");
+        final PlanPlacements.Schedule schedule =
+                stepped(plan(order("S1"), scope(first, later)), first, later);
+
+        final Placement reading = placed(schedule, "S1:B1@PLAN_READING");
+        assertThat(reading.needs())
+                .as("the reading waits for the blocker's forge Build, as its issue")
+                .contains("S1:A1@FORGE_BUILD");
+        assertThat(reading.start()).as("after that forge Build").isEqualTo(at(140));
+        assertThat(placed(schedule, "S1:B1").startsNow())
+                .as("the blocked issue's task does not start now")
+                .isFalse();
+    }
+
+    @Test
+    void anIssuesStepsAfterItsBuildComeBeforeAnotherIssueOfItsTask() {
+        // Harm: another issue of the task starts between a build and its reading, VM run and push,
+        // so the built issue lands late and the picture draws two issues on one row at once.
+        final PlanSchedule.Item one = sized("A1", "S1", "alpha", 120.0, "M");
+        final PlanSchedule.Item two = sized("A2", "S1", "alpha", 120.0, "M");
+        final PlanPlacements.Schedule schedule = stepped(plan(order(), scope(one, two)), one, two);
+
+        assertThat(
+                        List.of(
+                                placed(schedule, "S1:A1@CODE_READING"),
+                                placed(schedule, "S1:A1@VM_RUN"),
+                                placed(schedule, "S1:A1@PUSH"),
+                                placed(schedule, "S1:A1@FORGE_BUILD")))
+                .as("the first issue's steps follow its build at once")
+                .extracting(Placement::start)
+                .containsExactly(at(88), at(100), at(120), at(125));
+        assertThat(placed(schedule, "S1:A2@PLAN_READING").start())
+                .as("the second issue's reading after them")
+                .isEqualTo(at(140));
+    }
+
+    @Test
+    void noStepsAreTakenWithoutTheWorkRulesSteps() {
+        // Harm: a project without steps sees its plan change shape, every forecast moved.
+        final PlanSchedule.Item issue = sized("A1", "S1", "alpha", 120.0, "M");
+        final PlanPlacements.Schedule schedule =
+                PlanSchedule.schedule(plan(order("S1"), scope(issue)), facts(Map.of(), issue), T0);
+
+        assertThat(schedule.placements())
+                .as("the issue alone, as before")
+                .extracting(Placement::group, Placement::end)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("S1:A1", at(120)));
     }
 }

@@ -1423,6 +1423,84 @@ class PlanEventsTest {
                         run.heldBack()));
     }
 
+    // Harm: a task finishing is counted before review, or rework changes the first reached end.
+    @Test
+    void theFirstReviewTimeIsKeptOnceAndReadingDoesNotReachIt() {
+        final Planned p = new Planned();
+        // A second open issue, of no story, keeps the plan running past ST1's first review, so
+        // the rework and the second review still reach the plan's own look.
+        final Board second = WorkRunSupport.withSecondIssue(p.f.store.current, "Backlog");
+        p.f.store.current =
+                new Board(
+                        second.revision(),
+                        second.workflow(),
+                        p.f.store.current.stories(),
+                        second.issues(),
+                        second.repositories());
+        final Map<String, String> change = new java.util.HashMap<>();
+        change.put("end", T0.plus(Duration.ofHours(12)).toString());
+        change.put("tokens", "1000");
+        change.put(
+                org.fuin.porelo.planner.core.plan.PlanFold.SCOPE,
+                org.fuin.porelo.planner.core.plan.PlanFold.scope(
+                        new org.fuin.porelo.planner.core.plan.Scope(
+                                List.of(
+                                        new org.fuin.porelo.planner.core.plan.Scope.Entry(
+                                                "AA1", "ST1"),
+                                        new org.fuin.porelo.planner.core.plan.Scope.Entry(
+                                                "BB1", null)))));
+        p.record.commitPlan(
+                "plan-1",
+                revision ->
+                        p.codec.line(
+                                new PlanEvent(
+                                        revision,
+                                        T0,
+                                        EventKind.PLAN_STARTED,
+                                        Maker.PERSON,
+                                        PlanReasons.RELEASED,
+                                        null,
+                                        "plan-1",
+                                        change)));
+        p.plans().started();
+        p.clock.now = T0.plusSeconds(300);
+        p.plans().polled(p.move("AA1", "Reading"));
+        assertThat(Objects.requireNonNull(p.plans().plan()).forecasts().get("ST1").reached())
+                .as("reading has not reached review")
+                .isNull();
+        p.clock.now = T0.plusSeconds(600);
+        p.plans().polled(p.move("AA1", "Review"));
+        p.clock.now = T0.plusSeconds(900);
+        p.plans().polled(p.move("AA1", "Reading"));
+        p.plans().polled(p.move("AA1", "Review"));
+        assertThat(runs(p)).as("the plan runs on while BB1 is open").isTrue();
+        assertThat(Objects.requireNonNull(p.plans().plan()).forecasts().get("ST1").reached())
+                .as("the first review time survives rework and a second review")
+                .isEqualTo(T0.plusSeconds(600));
+        assertThat(
+                        p.plans().kept().stream()
+                                .filter(event -> event.kind() == EventKind.REVIEW_REACHED)
+                                .toList())
+                .as("one first review event is committed")
+                .hasSize(1);
+    }
+
+    // Harm: an issue of no story supplies no reached end to calibration.
+    @Test
+    void anIssueOfNoStoryKeepsItsOwnFirstReviewTime() {
+        final Planned p = new Planned();
+        started(p, "AA1", "AA1", true);
+        p.clock.now = T0.plusSeconds(600);
+        p.plans().polled(p.move("AA1", "Review"));
+        assertThat(
+                        java.util.Objects.requireNonNull(p.plans().plan())
+                                .forecasts()
+                                .get("AA1")
+                                .reached())
+                .as("the issue owns its reached end")
+                .isEqualTo(T0.plusSeconds(600));
+    }
+
     @Test
     void aPlanWhoseTasksAllEndedRunsOnUntilItsIssueStandsInReviewAndThenEndsOnce() {
         // Harm: a plan ends under an issue that still waits for its reading or rework, so neither

@@ -29,6 +29,7 @@ What holds and why: one row per decision, and its full text below.
 | Store | [The stream tells the board first and the runs after it](#the-stream-tells-the-board-first-and-the-runs-after-it) |
 | Store | [The tracker never asks the planner](#the-tracker-never-asks-the-planner) |
 | Store | [A tracker that cannot keep a save says whether it stands](#a-tracker-that-cannot-keep-a-save-says-whether-it-stands) |
+| Work | [Plan throughput is frozen from ordinary finished rounds](#plan-throughput-is-frozen-from-ordinary-finished-rounds) |
 
 ## A store takes a change at once
 
@@ -669,3 +670,26 @@ therefore end above its bound by what its running tasks still use. An offer the 
 at the bound too, since otherwise the total the person set would not hold; the person raises the bound or ends the plan,
 and a press on an offer of no plan starts as before. A Start sent before the bound and not answered is looked for by its
 key and never sent again while the bound is reached.
+
+## Plan throughput is frozen from ordinary finished rounds
+
+A plan's PLAN_STARTED carries its calibration: factor, source, usable story count and distinct plan count. A change
+of measurement alone writes no event. A running plan keeps that calibration; a draft and its release use the
+measurement available then. The scheduler scales whole estimates and p80 figures before placement, leaving a
+person's remaining figures alone.
+
+Each ordinary finished story or issue of no story contributes its reached span divided by its first planned span,
+both from joining, multiplied by its plan's factor. Multiplication preserves a calibrated round's throughput rather
+than undoing it in the next round. At least three finite, positive samples of duration model 1 give the median,
+clamped to 0.1 through 10 as a fixed guard. Before that the factor is 1, source NONE. Temporary analysis, marked by
+analysisOf in the start change, and results of another model contribute none.
+
+The first forecast end is frozen even within the usual one-minute suppression window. The first time all issues
+stand in review or later or are closed is committed as REVIEW_REACHED, never cleared by rework. Calibration and the
+difference between reached and planned are API figures; the plan picture does not draw them.
+
+Project-level results are keyed by plan id in plan-results.jsonl beside plans/, independent of each plan's folder
+and journal retention. The ending write and journal recovery keep a missing result, except for DRAFT_DELETED.
+Writes hold the project's work-record lock and atomically replace a forced, owner-only file with the latest 50
+results by end time and id. Reading every line fails closed on malformed data. Old snapshots without measurement
+fields keep uncalibrated estimates and no invented first promise.

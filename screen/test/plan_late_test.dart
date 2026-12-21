@@ -13,7 +13,7 @@ PlanPlaced _placed(String reason, {String? start, String size = 'M'}) => PlanPla
   'group': 'ST1:IS1',
   'lane': 'Agent Core',
   'repository': 'porelo',
-  'kind': 'ISSUE',
+  'kind': 'GROUP',
   'order': 1,
   'reason': {'code': reason, 'text': 'Why.'},
   'start': ?start,

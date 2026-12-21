@@ -1,5 +1,11 @@
 {
   "id": "mock-plan",
+  "calibration": {
+    "factor": 1,
+    "source": "NONE",
+    "stories": 0,
+    "plans": 0
+  },
   "conversation": "plan-mock-plan",
   "name": "The mock round",
   "state": "RUNNING",

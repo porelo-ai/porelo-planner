@@ -286,6 +286,30 @@ public final class WorkRecord implements AutoCloseable {
     }
 
     /**
+     * Reads the calibration of an open project under its record's lock.
+     *
+     * @param project the project
+     * @return its retained measurement
+     */
+    org.fuin.porelo.planner.core.plan.Calibration calibration(final String project) {
+        final Entry entry = entries.get(project);
+        if (entry == null) {
+            throw new PlanStore.Unavailable("The project's results are not open");
+        }
+        entry.mutex.lock();
+        try {
+            if (entry.closed) {
+                throw entry.closedRefusal();
+            }
+            final PlanResultCodec codec = new PlanResultCodec();
+            return org.fuin.porelo.planner.core.plan.Calibration.from(
+                    entry.results().results().stream().map(codec::result).toList());
+        } finally {
+            entry.mutex.unlock();
+        }
+    }
+
+    /**
      * Closes a project's writer: refuses its new saves, waits a bounded time for the save in flight
      * to end and be recorded, and only then lets go of its file guard; mock reset also removes
      * every in-memory run. Only the project's own gate is held while it waits.
@@ -514,6 +538,8 @@ public final class WorkRecord implements AutoCloseable {
 
         private final RecordFile file;
         private final RecordCodec codec;
+        private final PlanResultCodec resultCodec = new PlanResultCodec();
+        private org.fuin.porelo.planner.store.@Nullable PlanResults results;
 
         /**
          * The journal of each plan by its id, each in its own folder {@code plans/<id>} of a
@@ -1386,6 +1412,25 @@ public final class WorkRecord implements AutoCloseable {
             return none;
         }
 
+        /**
+         * The project's results, opened on first use; under the mutex. A damaged file refuses each
+         * use of it, a start, a draft's picture and an ending's result, never the record itself.
+         */
+        private org.fuin.porelo.planner.store.PlanResults results() {
+            final org.fuin.porelo.planner.store.PlanResults kept = results;
+            if (kept != null) {
+                return kept;
+            }
+            final org.fuin.porelo.planner.store.PlanResults made =
+                    memory
+                            ? new org.fuin.porelo.planner.core.plan.MemoryPlanResults(
+                                    resultCodec::key)
+                            : new org.fuin.porelo.planner.store.files.FilePlanResults(
+                                    file.opened(), files, resultCodec::key);
+            results = made;
+            return made;
+        }
+
         /** The journal of one plan, opened and kept on its first use; under the mutex. */
         private PlanJournal journalOf(final String id) {
             final PlanJournal kept = journals.get(id);
@@ -1420,7 +1465,8 @@ public final class WorkRecord implements AutoCloseable {
                             store,
                             new PlanFileCodec(),
                             PlanStore.Retention.DEFAULT,
-                            java.time.Clock.systemUTC());
+                            java.time.Clock.systemUTC(),
+                            resultCodec.journal(this::results));
             try {
                 opened.open(pending);
             } catch (final PlanStore.Unavailable damaged) {

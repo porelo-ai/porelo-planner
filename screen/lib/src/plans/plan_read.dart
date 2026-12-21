@@ -264,9 +264,23 @@ class PlanRead {
   /// Reads getPlan's answer.
   factory PlanRead.from(Map<String, dynamic> json) {
     final state = _string(json, 'state');
-    final placements = [
+    // The picture draws one bar per issue: the steps beside its build stretch its issue's bar and are no bar of their
+    // own, and a kind not known is left out.
+    final read = [
       for (final placement in _list(json, 'placements', optional: true))
         PlanPlaced.from(_object(placement, 'placements[]')),
+    ];
+    final steps = [
+      for (final placed in read)
+        if (_stepKinds.contains(placed.kind) && placed.parent != null) placed,
+    ];
+    final issueOf = {for (final step in steps) step.group: step.parent!};
+    final groups = [
+      for (final placed in read)
+        if (placed.kind == 'GROUP') placed,
+    ];
+    final placements = [
+      for (final placed in groups) placed._stretchedOver(_stepsOf(placed, groups, steps))._needing(issueOf),
     ];
     return PlanRead(
       id: _string(json, 'id'),
@@ -427,6 +441,34 @@ class PlanStoryEnd {
   }
 }
 
+/// The kinds of the steps beside an issue's build, as the planner names them; another kind is not known and left out.
+const _stepKinds = {'PLAN_READING', 'CODE_READING', 'VM_RUN', 'PUSH', 'FORGE_BUILD', 'PIN_RAISE'};
+
+/// The steps whose time a group's bar takes: an issue's own, but where sub-issues are worked first its plan's reading,
+/// which its first sub-issue's bar takes instead, so no bar covers another on the issue's row.
+List<PlanPlaced> _stepsOf(PlanPlaced placed, List<PlanPlaced> groups, List<PlanPlaced> steps) {
+  bool reading(PlanPlaced step) => step.kind == 'PLAN_READING';
+  final parent = placed.parent;
+  if (parent == null) {
+    final subs = groups.any((other) => other.parent == placed.group);
+    return [
+      for (final step in steps)
+        if (step.parent == placed.group && !(subs && reading(step))) step,
+    ];
+  }
+  final siblings = [
+    for (final other in groups)
+      if (other.parent == parent && other.start != null) other,
+  ]..sort((a, b) => a.start!.compareTo(b.start!));
+  if (siblings.isEmpty || siblings.first.group != placed.group) {
+    return const [];
+  }
+  return [
+    for (final step in steps)
+      if (step.parent == parent && reading(step)) step,
+  ];
+}
+
 /// One group's place: its lane (the agent), its sub-lane (the agent's sub-agent), why it stands there and its times.
 class PlanPlaced {
   const PlanPlaced({
@@ -515,6 +557,61 @@ class PlanPlaced {
 
   /// Its issue on the tracker, where the plan names it.
   final Uri? link;
+
+  /// This group with each need of a step beside an issue's build read as a need of that issue, itself left out.
+  PlanPlaced _needing(Map<String, String> issueOf) {
+    final read = <String>{
+      for (final need in needs)
+        if ((issueOf[need] ?? need) != group && (issueOf[need] ?? need) != parent) issueOf[need] ?? need,
+    }.toList();
+    if (read.length == needs.length && read.every(needs.contains)) {
+      return this;
+    }
+    return PlanPlaced(
+      group: group,
+      lane: lane,
+      subLane: subLane,
+      repository: repository,
+      kind: kind,
+      order: order,
+      reasonCode: reasonCode,
+      reasonText: reasonText,
+      start: start,
+      end: end,
+      needs: read,
+      critical: critical,
+      unestimated: unestimated,
+      issueTitle: issueTitle,
+      parent: parent,
+      step: step,
+      size: size,
+      priority: priority,
+      link: link,
+    );
+  }
+
+  /// This issue's bar stretched over the steps beside its build, from the first one's start to the last one's end, and
+  /// on the critical path where one of them is; as it stands where it or a step has no time.
+  PlanPlaced _stretchedOver(Iterable<PlanPlaced> steps) {
+    final from = start;
+    final to = end;
+    if (from == null || to == null || steps.isEmpty || steps.any((step) => step.start == null || step.end == null)) {
+      return this;
+    }
+    var first = from;
+    var last = to;
+    for (final step in steps) {
+      first = step.start!.isBefore(first) ? step.start! : first;
+      last = step.end!.isAfter(last) ? step.end! : last;
+    }
+    return moved(
+      lane: lane,
+      subLane: subLane,
+      start: first,
+      end: last,
+      critical: critical || steps.any((step) => step.critical),
+    );
+  }
 
   /// This group on [lane] and [subLane] from [start] to [end], as the draft's drag places it.
   PlanPlaced moved({

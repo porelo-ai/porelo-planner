@@ -157,6 +157,17 @@ public final class Plans {
     }
 
     /**
+     * The calibration a release would freeze now: a draft has frozen none yet, so every answer of a
+     * draft names this one, as its placed picture uses it.
+     *
+     * @return the project's current calibration
+     * @throws PlanStore.Unavailable when the project's results cannot be read
+     */
+    public org.fuin.porelo.planner.core.plan.Calibration calibrationNow() {
+        return setup.placements().calibration();
+    }
+
+    /**
      * The plan as last computed, never waiting for a writer: the plan's file with the events the
      * work record carries that the file has not taken yet; one whose end passed reads as ended.
      *
@@ -522,7 +533,10 @@ public final class Plans {
                     }
                     final PlanDrafts.Release release =
                             PlanDrafts.release(
-                                    plan,
+                                    plan.measured(
+                                            setup.placements().calibration(),
+                                            plan.analysisOf(),
+                                            null),
                                     setup.rules().get(),
                                     board,
                                     setup.host(),
@@ -783,7 +797,10 @@ public final class Plans {
                         PlanFold.apply(
                                 draft,
                                 PlanDrafts.start(
-                                                draft,
+                                                draft.measured(
+                                                        setup.placements().calibration(),
+                                                        draft.analysisOf(),
+                                                        null),
                                                 PlanRules.of(work.plan()),
                                                 Maker.PERSON,
                                                 null,
@@ -805,7 +822,11 @@ public final class Plans {
                         started.forecasts(),
                         started.held(),
                         started.ended(),
-                        started.name());
+                        started.name(),
+                        started.saves(),
+                        started.calibration(),
+                        started.analysisOf(),
+                        started.endedAt());
         return placed(
                 copy,
                 setup.placements().placeOn(board, copy, record.latest(), setup.host(), now),
@@ -1426,11 +1447,55 @@ public final class Plans {
         for (final PlanEvent event : events) {
             record.commitPlan(id, revision -> setup.codec().line(event.withRevision(revision)));
         }
+        for (final java.util.Map.Entry<String, List<String>> run :
+                plan.scope().byRun().entrySet()) {
+            final org.fuin.porelo.planner.core.plan.Forecast forecast =
+                    plan.forecasts().get(run.getKey());
+            if (forecast != null
+                    && forecast.reached() == null
+                    && BoardStates.reviewed(run.getValue(), board, shown)) {
+                reachedReview(plan.scope(), run.getKey());
+            }
+        }
         // What a save still open moves is judged as it stood before it, as that save tells it.
         if (BoardStates.reviewed(plan, board, shown)) {
             reviewed(plan.scope());
         }
         return true;
+    }
+
+    /** A guarded write prevents two simultaneous board looks from recording two first ends. */
+    private void reachedReview(final Scope scope, final String story) {
+        try {
+            record.commitPlan(
+                    id,
+                    revision -> {
+                        final Instant now = clock.instant();
+                        final Plan current = current(record.latest(), now);
+                        final org.fuin.porelo.planner.core.plan.Forecast forecast =
+                                current == null ? null : current.forecasts().get(story);
+                        if (current == null
+                                || !current.running()
+                                || !current.scope().equals(scope)
+                                || forecast == null
+                                || forecast.reached() != null) {
+                            throw new Superseded();
+                        }
+                        return setup.codec()
+                                .line(
+                                        new PlanEvent(
+                                                revision,
+                                                now,
+                                                EventKind.REVIEW_REACHED,
+                                                Maker.PLANNER,
+                                                PlanReasons.REVIEW_REACHED,
+                                                null,
+                                                story,
+                                                java.util.Map.of()));
+                    });
+        } catch (final Superseded already) {
+            return;
+        }
     }
 
     /**

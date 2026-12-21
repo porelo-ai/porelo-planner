@@ -10,10 +10,29 @@ import org.jspecify.annotations.Nullable;
  * @param endByEstimates the end its estimates give; the plan's end while none is known
  * @param endWithEveryIssueAtP80 the end with every issue at its 80th percentile, or null where that
  *     is not measured
+ * @param reached the first time every issue stood in review or closed, or null
  * @param milestones the milestones reached, in the order reached
  */
 public record Forecast(
-        Instant endByEstimates, @Nullable Instant endWithEveryIssueAtP80, List<String> milestones) {
+        Instant endByEstimates,
+        @Nullable Instant endWithEveryIssueAtP80,
+        List<String> milestones,
+        @Nullable Instant reached) {
+
+    /**
+     * A forecast without a recorded review time.
+     *
+     * @param endByEstimates the end its estimates give; the plan's end while none is known
+     * @param endWithEveryIssueAtP80 the end with every issue at its 80th percentile, or null where
+     *     that is not measured
+     * @param milestones the milestones reached, in the order reached
+     */
+    public Forecast(
+            final Instant endByEstimates,
+            final @Nullable Instant endWithEveryIssueAtP80,
+            final List<String> milestones) {
+        this(endByEstimates, endWithEveryIssueAtP80, milestones, null);
+    }
 
     /** The story joined the plan. */
     public static final String JOINED = "JOINED";
@@ -47,6 +66,6 @@ public record Forecast(
         }
         final java.util.List<String> more = new java.util.ArrayList<>(milestones);
         more.add(milestone);
-        return new Forecast(endByEstimates, endWithEveryIssueAtP80, more);
+        return new Forecast(endByEstimates, endWithEveryIssueAtP80, more, reached);
     }
 }

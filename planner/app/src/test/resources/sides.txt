@@ -102,6 +102,7 @@ app.PlanNoteHolds planner
 app.PlanQueries planner
 app.PlanQueryController planner
 app.PlanRequests planner
+app.PlanResultCodec planner
 app.PlanService planner
 app.PlanUsages planner
 app.PlanVelocities planner
@@ -349,6 +350,7 @@ store.Judgment tracker
 store.LookFailure neutral
 store.NewIdea tracker
 store.NewIssue tracker
+store.PlanResults planner
 store.PlanStore planner
 store.PlanningStore tracker
 store.ProjectRepository tracker
@@ -388,6 +390,7 @@ store.Writes tracker
 store.Written tracker
 store.WrittenTogether tracker
 store.files.FeatureLockFile planner
+store.files.FilePlanResults planner
 store.files.FilePlanStore planner
 store.files.FileProjectLock neutral
 store.files.HostSystem neutral

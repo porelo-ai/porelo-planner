@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.plan.Steps;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StageResult;
 import org.jspecify.annotations.Nullable;
@@ -140,8 +142,8 @@ final class WorkReader {
     private static final long PLAN_TOKENS = 600_000_000L;
 
     /**
-     * The bounds of a new plan: {@code plan: {hours, tokens, owners}}, each of them optional; a
-     * wrong one is a fault and the plan takes the built-in bounds.
+     * The bounds of a new plan: {@code plan: {hours, tokens, owners, steps}}, each of them
+     * optional; a wrong one is a fault and the plan takes the built-in bounds.
      */
     private static Work.@Nullable PlanBounds plan(
             final @Nullable JsonNode plan,
@@ -151,12 +153,12 @@ final class WorkReader {
             return null;
         }
         if (!plan.isObject()) {
-            faults.add(FILE + ": plan is no mapping of hours, tokens and owners");
+            faults.add(FILE + ": plan is no mapping of hours, tokens, owners and steps");
             return null;
         }
         for (final var names = plan.fieldNames(); names.hasNext(); ) {
             final String key = names.next();
-            if (!Set.of("hours", "tokens", "owners").contains(key)) {
+            if (!Set.of("hours", "tokens", "owners", "steps").contains(key)) {
                 faults.add(FILE + ": plan: unknown key '" + key + "'");
                 return null;
             }
@@ -183,11 +185,85 @@ final class WorkReader {
         if (owners == null) {
             return null;
         }
+        final @Nullable Map<String, Map<String, Double>> steps = steps(plan.get("steps"), faults);
+        if (steps == null) {
+            return null;
+        }
         return new Work.PlanBounds(
                 hours == null ? PLAN_HOURS : hours.asInt(),
                 tokens == null ? PLAN_TOKENS : tokens.asLong(),
-                owners);
+                owners,
+                steps);
     }
+
+    /**
+     * The minutes of the steps beside an issue's build, from {@code steps: {<kind>: {<size>:
+     * minutes}}}, {@code *} standing for every size; null with a fault naming what is wrong.
+     */
+    private static @Nullable Map<String, Map<String, Double>> steps(
+            final @Nullable JsonNode node, final List<String> faults) {
+        final Map<String, Map<String, Double>> steps = new LinkedHashMap<>();
+        if (node == null || node.isNull()) {
+            return steps;
+        }
+        if (!node.isObject()) {
+            faults.add(FILE + ": plan: steps is no mapping of kinds");
+            return null;
+        }
+        final Set<String> names = new LinkedHashSet<>();
+        for (final Steps.Kind kind : Steps.Kind.values()) {
+            names.add(kind.name());
+        }
+        for (final var kinds = node.fields(); kinds.hasNext(); ) {
+            final var kind = kinds.next();
+            if (!names.contains(kind.getKey())) {
+                faults.add(
+                        FILE
+                                + ": plan: steps: unknown step kind '"
+                                + kind.getKey()
+                                + "', known are "
+                                + String.join(", ", names));
+                return null;
+            }
+            if (!kind.getValue().isObject()) {
+                faults.add(FILE + ": plan: steps: " + kind.getKey() + " is no mapping of sizes");
+                return null;
+            }
+            final Map<String, Double> sizes = new LinkedHashMap<>();
+            for (final var each = kind.getValue().fields(); each.hasNext(); ) {
+                final var size = each.next();
+                if (!size.getKey().equals(Steps.ANY) && !Steps.SIZES.contains(size.getKey())) {
+                    faults.add(
+                            FILE
+                                    + ": plan: steps: "
+                                    + kind.getKey()
+                                    + ": unknown size '"
+                                    + size.getKey()
+                                    + "'");
+                    return null;
+                }
+                if (!size.getValue().isNumber()
+                        || !(size.getValue().asDouble() >= 0)
+                        || size.getValue().asDouble() > MOST_STEP_MINUTES) {
+                    faults.add(
+                            FILE
+                                    + ": plan: steps: "
+                                    + kind.getKey()
+                                    + ": "
+                                    + size.getKey()
+                                    + " is a number of minutes from 0 to "
+                                    + MOST_STEP_MINUTES);
+                    return null;
+                }
+                sizes.put(size.getKey(), size.getValue().asDouble());
+            }
+            steps.put(kind.getKey(), sizes);
+        }
+        return steps;
+    }
+
+    /** The most minutes a step may count: a week. */
+    private static final int MOST_STEP_MINUTES = 7 * 24 * 60;
 
     /**
      * The agent responsible for each repository, from {@code owners: {<agent>: [<repository>]}}, by

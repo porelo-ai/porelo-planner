@@ -29,11 +29,23 @@ public record Work(
      * @param tokens its usage bound in tokens, above 0
      * @param owners the agent responsible for each repository, by the repository's name; a
      *     repository it does not name is a lane of its own
+     * @param steps the minutes of each step an issue takes beside its build, by the step's kind,
+     *     then the issue's size; a kind it names replaces the built-in one, none names none
      */
-    public record PlanBounds(int hours, long tokens, Map<String, String> owners) {
+    public record PlanBounds(
+            int hours,
+            long tokens,
+            Map<String, String> owners,
+            Map<String, Map<String, Double>> steps) {
 
         /** Refuses hours outside 1 to 168 and tokens below 1, and keeps the owners in order. */
         public PlanBounds {
+            final Map<String, Map<String, Double>> kept = new LinkedHashMap<>();
+            steps.forEach(
+                    (kind, sizes) ->
+                            kept.put(
+                                    kind, Collections.unmodifiableMap(new LinkedHashMap<>(sizes))));
+            steps = Collections.unmodifiableMap(kept);
             if (hours < 1 || hours > 168) {
                 throw new IllegalArgumentException("plan: hours is 1 to 168");
             }
@@ -51,6 +63,17 @@ public record Work(
          */
         public PlanBounds(final int hours, final long tokens) {
             this(hours, tokens, Map.of());
+        }
+
+        /**
+         * Bounds whose issues take the built-in steps.
+         *
+         * @param hours how long a plan runs
+         * @param tokens its usage bound in tokens
+         * @param owners the agent responsible for each repository
+         */
+        public PlanBounds(final int hours, final long tokens, final Map<String, String> owners) {
+            this(hours, tokens, owners, Map.of());
         }
     }
 

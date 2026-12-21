@@ -52,6 +52,9 @@ class ApiMatchesDescriptionTest {
             Map.ofEntries(
                     Map.entry("Health", org.fuin.porelo.planner.app.answers.Health.class),
                     Map.entry("Plan", org.fuin.porelo.planner.app.answers.Plan.class),
+                    Map.entry(
+                            "PlanCalibration",
+                            org.fuin.porelo.planner.app.answers.PlanCalibration.class),
                     Map.entry("PlanList", org.fuin.porelo.planner.app.answers.PlanList.class),
                     Map.entry("PlanListed", org.fuin.porelo.planner.app.answers.PlanListed.class),
                     Map.entry("PlanDraft", org.fuin.porelo.planner.app.answers.PlanDraft.class),

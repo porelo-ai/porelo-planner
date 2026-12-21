@@ -1180,6 +1180,27 @@ final class WritePaths {
                                 + " is a write of the outbox alone, as a held save leaving on its own"
                                 + " is."));
         all.add(
+                new Entry(
+                        "plan results retained and calibration read",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No separate API operation makes it: an ending journal write and recovery"
+                                + " keep a project result once under the record's mutex; a start or"
+                                + " draft preview reads those local results under the same mutex."
+                                + " Atomic replacement trims the latest fifty plans. The board and"
+                                + " tracker are never asked, so there are no tracker count rows."));
+        all.add(
+                new Entry(
+                        "first review reached for each plan owner",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No separate API operation makes it: Plans.noted writes one guarded"
+                                + " event per story or issue of no story to its own journal under"
+                                + " the record's mutex, using the board already read. It asks no"
+                                + " store or tracker, so there are no tracker count rows."));
+        all.add(
                 undriven(
                         "endPlan",
                         "It writes the plan's log alone, under the record's lock; then, holding"

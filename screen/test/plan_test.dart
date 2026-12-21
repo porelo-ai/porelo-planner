@@ -40,6 +40,90 @@ void main() {
       );
       expect(plan.placements.where((p) => p.critical), isNotEmpty);
     });
+
+    test('draws one bar per issue, stretched over the steps beside its build, and leaves a kind not known out', () {
+      // Harm: the picture draws each reading, VM run, push or forge Build as an issue of its own, or ends an issue's
+      // bar at its build though its steps go on.
+      final json = mockPlanJson();
+      final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+      final issue = placements.firstWhere((p) => p['step'] == null && p['start'] != null && p['end'] != null);
+      final start = DateTime.parse(issue['start'] as String);
+      final end = DateTime.parse(issue['end'] as String);
+      String at(DateTime time) => time.toUtc().toIso8601String();
+      final group = issue['group'] as String;
+      json['placements'] = [
+        ...placements,
+        {
+          ...issue,
+          'group': '$group@PLAN_READING',
+          'kind': 'PLAN_READING',
+          'subLane': 'readings',
+          'parent': group,
+          'start': at(start.subtract(const Duration(minutes: 10))),
+          'end': at(start),
+        },
+        {
+          ...issue,
+          'group': '$group@FORGE_BUILD',
+          'kind': 'FORGE_BUILD',
+          'parent': group,
+          'start': at(end),
+          'end': at(end.add(const Duration(minutes: 15))),
+        },
+        {
+          ...issue,
+          'group': '$group@SOMETHING_NEW',
+          'kind': 'SOMETHING_NEW',
+          'parent': group,
+          'end': at(end.add(const Duration(hours: 5))),
+        },
+      ];
+      final other = placements.firstWhere((p) => p['group'] != group && p['step'] == null && p['parent'] == null);
+      other['needs'] = ['$group@FORGE_BUILD'];
+      final plan = PlanRead.from(json);
+      expect(plan.placements.map((p) => p.group), isNot(contains(startsWith('$group@'))));
+      expect(plan.placements, hasLength(placements.length), reason: 'every issue still one bar');
+      final bar = plan.placements.singleWhere((p) => p.group == group);
+      expect(bar.start, start.subtract(const Duration(minutes: 10)), reason: 'from its plan reading');
+      expect(
+        bar.end,
+        end.add(const Duration(minutes: 15)),
+        reason: 'to its forge Build, a kind not known taking no time',
+      );
+      expect(plan.placements.singleWhere((p) => p.group == other['group']).needs, [
+        group,
+      ], reason: 'a need of a step is a need of its issue');
+    });
+  });
+
+  test('an issue worked after its sub-issues leaves its plan reading to its first sub-issue\'s bar', () {
+    // Harm: the issue's bar, stretched over its reading, is drawn over its own sub-issue on the same row.
+    final json = mockPlanJson();
+    final placements = (json['placements'] as List).cast<Map<String, dynamic>>();
+    final sub = placements.singleWhere((p) => p['step'] != null);
+    final parent = sub['parent'] as String;
+    final subStart = DateTime.parse(sub['start'] as String);
+    final issue = placements.singleWhere((p) => p['group'] == parent);
+    String at(DateTime time) => time.toUtc().toIso8601String();
+    json['placements'] = [
+      ...placements,
+      {
+        ...issue,
+        'group': '$parent@PLAN_READING',
+        'kind': 'PLAN_READING',
+        'subLane': 'readings',
+        'parent': parent,
+        'step': null,
+        'start': at(subStart.subtract(const Duration(minutes: 10))),
+        'end': at(subStart),
+      },
+    ];
+    final plan = PlanRead.from(json);
+    expect(plan.placements.singleWhere((p) => p.group == parent).start, DateTime.parse(issue['start'] as String));
+    expect(
+      plan.placements.singleWhere((p) => p.group == sub['group']).start,
+      subStart.subtract(const Duration(minutes: 10)),
+    );
   });
 
   group('the mock source\'s rename', () {

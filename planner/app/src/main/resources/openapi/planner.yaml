@@ -3088,7 +3088,10 @@ paths:
         and revision, its bounds (an end and a usage in tokens, from the work rules' `plan` or else the planner's
         defaults of 12 hours and 600,000,000 tokens, cache reads included), the reasons it is held, and for each story
         of its scope the baseline frozen when the story joined, the end its estimates give, the end with every issue at
-        its 80th percentile where that is measured, and the milestones reached. With `placements=true` it also names
+        its 80th percentile where that is measured, and the milestones reached. Ends use throughput measured in
+        earlier ordinary plans of the current duration model; calibration names the frozen factor and sample counts.
+        Each story or issue of no story also names its first planned end, first reached review time and offBy in
+        minutes, positive when late, null while unknown. With `placements=true` it also names
         each group's placement, its lane, kind, order and reason, whether it starts now, and its forecast start and end
         where it has a time; a reader ignores a placement kind it does not know. A plan starts from the release of its
         draft, and a Start on a story enters no plan and joins none. It ends when the person ends it
@@ -10545,6 +10548,21 @@ components:
           type: string
           format: uri
           description: The story or issue on the tracker; absent where the plan does not name it.
+        planned:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: The first end by estimates after joining, frozen once known; absent until known.
+        reached:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          format: date-time
+          description: The first time all its issues stood in review or closed; absent until reached.
+        offBy:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: number
+          format: double
+          description: Reached minus planned in minutes, positive when late; absent unless both are known.
         milestones:
           type: array
           description: The milestones the story or issue reached, in the order reached.
@@ -10553,8 +10571,8 @@ components:
             enum: [JOINED, TASK_STARTED, WORK_AT_GATE, WORK_LANDED, BUILT]
     PlanPlacement:
       description: >-
-        Where a group is placed: a group is one issue of a story or one issue of no story, or one of its sub-issues as
-        a step of it, placed on the lane of the agent that works it and, when one of the agent's sub-agents works it, on that sub-agent's
+        Where a group is placed: a group is one issue of a story or one issue of no story, one of its sub-issues as
+        a step of it, or a step the issue takes beside its build, placed on the lane of the agent that works it and, when one of the agent's sub-agents works it, on that sub-agent's
         sub-lane. A reader ignores a placement whose kind it does not know.
       type: object
       required: [group, lane, kind, order, reason]
@@ -10563,8 +10581,8 @@ components:
           type: string
           description: >-
             The group, which it keeps over the plan's life: `<story>:<issue>` for an issue of a story, `<issue>` for
-            an issue of no story, and `<story>:<issue>:<sub-issue>` or `<issue>:<sub-issue>` for a sub-issue placed as
-            a step of its issue.
+            an issue of no story, `<story>:<issue>:<sub-issue>` or `<issue>:<sub-issue>` for a sub-issue placed as
+            a step of its issue, and `<story>:<issue>@<kind>` or `<issue>@<kind>` for a step beside the issue's build.
         lane:
           type: string
           description: >-
@@ -10577,8 +10595,8 @@ components:
           minLength: 1
           maxLength: 64
           description: >-
-            The sub-lane, the agent's sub-agent that works the group, such as `sub-agent 1`; absent when the agent
-            works it itself. No two groups stand on one sub-lane at once: an issue at work that finds the agent's row
+            The sub-lane, the agent's sub-agent that works the group, such as `sub-agent 1`, or `readings` for a reading
+            of the issue's plan or code by a sub-agent of another model; absent when the agent works it itself. No two groups stand on one sub-lane at once: an issue at work that finds the agent's row
             and every sub-agent's taken by others at work stands on a further sub-lane of its own, numbered on past
             the lane's sub-agents.
         repository:
@@ -10589,7 +10607,12 @@ components:
           description: The repository whose task works the group, by its name; absent where the planner names none.
         kind:
           type: string
-          description: GROUP; a reader ignores another kind.
+          description: >-
+            GROUP for an issue's own work, its build, and for a sub-issue placed as a step of it; for a step beside the
+            build, in the order an issue takes them, PLAN_READING (the plan's reading before the build), CODE_READING
+            (the code's reading with its fixes), VM_RUN (the native build and the run on a VM), PUSH, FORGE_BUILD (the
+            forge's Build of the pushed commit) and PIN_RAISE (the raise of the issue's pin where an issue of another
+            repository waits for it). Only a GROUP starts a task. A reader ignores a kind it does not know.
         needs:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: array
@@ -10639,7 +10662,8 @@ components:
           type: string
           description: >-
             Where the group is a sub-issue placed as a step of its own: its parent issue's group, on whose row it
-            stands before the parent's remaining work. Absent for an issue's own group.
+            stands before the parent's remaining work; for a step beside an issue's build, that issue's group. Absent
+            for an issue's own group.
         step:
           x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
           type: string
@@ -10858,7 +10882,7 @@ components:
     Plan:
       description: A project's plan as last computed.
       type: object
-      required: [id, state, revision, bounds, held, stories]
+      required: [id, state, revision, bounds, held, stories, calibration]
       properties:
         id:
           type: string
@@ -10922,6 +10946,8 @@ components:
             The tokens the plan's tasks used, cache reads included, from Porelo's task records, beside the bound in
             `bounds.tokens`; absent for a draft and wherever the figure is not known whole, never 0 in its place, and
             in the answers of the plan's writes.
+        calibration:
+          $ref: '#/components/schemas/PlanCalibration'
         conversation:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
@@ -10931,6 +10957,30 @@ components:
             client; in every answer of a plan but a draft's, which has no chat, and that of a plan whose id is too long
             to name one. The plan's new tasks are in it, the readers of landed work among them; a reader of work nobody
             has reviewed is not, nor is a rework that goes on in an open pull request as a new task.
+    PlanCalibration:
+      description: Throughput frozen at start, or the calibration a draft would use now.
+      type: object
+      required: [factor, source, stories, plans]
+      properties:
+        factor:
+          type: number
+          format: double
+          minimum: 0.1
+          maximum: 10
+          description: The whole-estimate multiplier; 1 before enough measurements exist.
+        source:
+          type: string
+          enum: [MEASURED, NONE]
+        stories:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Finished stories and issues of no story with usable spans.
+        plans:
+          type: integer
+          format: int32
+          minimum: 0
+          description: Distinct ordinary plans supplying the usable spans.
     PlanLane:
       description: One lane's answer from the plan's analysis.
       type: object
@@ -11353,6 +11403,7 @@ components:
             - DRAFT_CHANGED
             - RUN_ORDERED
             - PLACED
+            - REVIEW_REACHED
             - TASK_STARTED
             - TASK_ENDED
             - TASK_STOPPED

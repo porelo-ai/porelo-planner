@@ -149,7 +149,10 @@ public record InputsChange(
                 plan.held(),
                 plan.ended(),
                 plan.name(),
-                plan.saves());
+                plan.saves(),
+                plan.calibration(),
+                plan.analysisOf(),
+                plan.endedAt());
     }
 
     private static <V> String pairs(final Map<String, V> map, final Function<V, String> text) {

@@ -17,7 +17,6 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.VarHandle;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.Locale;
 
 /**
@@ -230,7 +229,8 @@ final class LinuxFiles {
                     }
                     read += got;
                 }
-                return Arrays.copyOf(buffer.toArray(JAVA_BYTE), (int) read);
+                // Only what was read reaches the heap, never the whole buffer asked for.
+                return buffer.asSlice(0, read).toArray(JAVA_BYTE);
             } finally {
                 close(state, fd);
             }

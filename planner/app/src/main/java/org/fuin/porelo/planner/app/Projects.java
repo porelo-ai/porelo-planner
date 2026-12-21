@@ -386,7 +386,8 @@ public final class Projects implements WorkProjects, TrackerListener {
                             throw new IllegalStateException("The project is not open.");
                         },
                         ProjectRules.NONE,
-                        () -> null);
+                        () -> null,
+                        () -> org.fuin.porelo.planner.core.plan.Calibration.NONE);
         place.reads(
                 () ->
                         records.read(
@@ -552,7 +553,12 @@ public final class Projects implements WorkProjects, TrackerListener {
                                             LogText.of(why)),
                             // Its saves name the task whose call made them.
                             new CallerQueue(project, given.queue()),
-                            planSetup(project, store::board, ruled, velocities.of(project, store)),
+                            planSetup(
+                                    project,
+                                    store::board,
+                                    ruled,
+                                    velocities.of(project, store),
+                                    () -> records.calibration(project)),
                             place);
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
@@ -600,18 +606,24 @@ public final class Projects implements WorkProjects, TrackerListener {
 
     /**
      * The plan's setup of a project's runs: its events as JSON, its groups placed by the scheduler
-     * over the board as last read, the maker by the call, the bounds from the work rules as they
-     * stand now, else the built-in ones. The velocity samples are those last read outside the
-     * record's lock; until a read ended, the forecasts keep their stored 80th percentile ends.
+     * over the board as last read, the maker by the call, the bounds and the steps beside each
+     * build from the work rules as they stand now, else the built-in ones. The velocity samples are
+     * those last read outside the record's lock; until a read ended, the forecasts keep their
+     * stored 80th percentile ends.
      */
     private org.fuin.porelo.planner.core.plan.PlanSetup planSetup(
             final String project,
             final Supplier<org.fuin.porelo.planner.store.Board> board,
             final ProjectRules rules,
-            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
+            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples,
+            final Supplier<org.fuin.porelo.planner.core.plan.Calibration> calibration) {
         return org.fuin.porelo.planner.core.plan.PlanSetup.of(
                 new PlanFileCodec(),
-                new org.fuin.porelo.planner.core.plan.PlanSchedule(board, samples),
+                new org.fuin.porelo.planner.core.plan.PlanSchedule(
+                        board,
+                        samples,
+                        () -> org.fuin.porelo.planner.core.plan.Steps.of(rules.current().plan()),
+                        calibration),
                 new CallerMakers(),
                 () -> org.fuin.porelo.planner.core.plan.PlanRules.of(rules.current().plan()),
                 why ->

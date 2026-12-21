@@ -174,7 +174,9 @@ public final class PlanGroups implements Supplier<List<Placement>> {
         final WorkOrder.Task task = candidate.offered().task();
         @Nullable Placement first = null;
         for (final Placement placement : now.placements()) {
-            if (!ofTask(placement, story, task)
+            // A step beside a build is worked inside its issue's task and starts none.
+            if (!Placement.GROUP.equals(placement.kind())
+                    || !ofTask(placement, story, task)
                     // The work at its gate is the gate's person's; what it asks for goes on.
                     || placement.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())) {
                 continue;

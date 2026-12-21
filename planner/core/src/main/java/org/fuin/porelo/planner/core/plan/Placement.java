@@ -10,20 +10,23 @@ import org.jspecify.annotations.Nullable;
  * ignores a kind it does not know.
  *
  * @param group the group, {@code <story>:<issue>}, or {@code <story>:<issue>:<sub-issue>} for a
- *     step; a plan written before issues were placed one by one holds {@code <story>:<repository>}
- *     groups until its next recompute
+ *     step, or {@code <story>:<issue>@<kind>} for a step beside the issue's build; a plan written
+ *     before issues were placed one by one holds {@code <story>:<repository>} groups until its next
+ *     recompute
  * @param lane the lane, the agent responsible for the issue's repository, else the repository
- * @param subLane the agent's sub-agent that works it, {@code sub-agent <n>}, or null for the agent
+ * @param subLane the agent's sub-agent that works it, {@code sub-agent <n>}, {@link #READINGS} for
+ *     a reading by another model, or null for the agent
  * @param repository the repository whose task works it, or null in a plan written before it was
  *     named
- * @param kind {@link #GROUP}
+ * @param kind {@link #GROUP}, or for a step beside an issue's build its {@link Steps.Kind}
  * @param order its place, counted from 1
  * @param reason why it stands there: its start reason when it starts now, else its wait reason
  * @param startsNow whether its task is at work or starts now
  * @param start when the forecast starts it, or null where it has no time
  * @param end when the forecast ends it, or null where it has no time
  * @param parent for a sub-issue placed as a step of its issue, the group of that issue, on whose
- *     row it stands before the issue's remaining work; null for any other group
+ *     row it stands before the issue's remaining work, and for a step beside the build that issue's
+ *     group; null for any other group
  * @param step for such a step, the sub-issue it is, by its id; null otherwise
  * @param needs the groups whose end it waits for, a step's end being its issue's early delivery
  * @param critical whether it lies on the chain of waits that sets the plan's last end
@@ -47,11 +50,17 @@ public record Placement(
         boolean critical,
         boolean unestimated) {
 
-    /** The one kind placed now. */
+    /**
+     * The kind of an issue's own work, its build, or of a sub-issue placed as a step of it; a step
+     * beside the build carries its {@link Steps.Kind}'s name.
+     */
     public static final String GROUP = "GROUP";
 
     /** The prefix of a sub-agent's sub-lane, which its number follows. */
     public static final String SUB_AGENT = "sub-agent ";
+
+    /** The sub-lane of the sub-agent of another model that reads an issue's plan or code. */
+    public static final String READINGS = "readings";
 
     /**
      * A placement on its lane's own row that names no repository, is no step, needs no group and is

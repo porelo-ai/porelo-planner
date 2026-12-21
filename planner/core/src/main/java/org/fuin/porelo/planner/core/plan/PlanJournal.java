@@ -46,6 +46,28 @@ public final class PlanJournal {
         byte[] apply(byte @Nullable [] plan, List<PlanStore.Line> events, long oldest);
     }
 
+    /** Keeps the result of a plan that ended, beside the plan's own files. */
+    public interface Results {
+
+        /**
+         * Whether an event's line ends its plan, so that its commit keeps the plan's result.
+         *
+         * @param line the event's line
+         * @return true for the plan's end
+         */
+        boolean ends(PlanStore.Line line);
+
+        /**
+         * Keeps the plan's result unless it is kept already; a plan not ended keeps none.
+         *
+         * @param plan the plan's bytes with every event of the log applied
+         * @throws RuntimeException when the result cannot be kept now; the next open tries again
+         */
+        void keep(byte[] plan);
+    }
+
+    private static final System.Logger LOG = System.getLogger(PlanJournal.class.getName());
+
     /** The most bytes of lines one replay reads at a time. */
     private static final int REPLAY_PAGE = 1024 * 1024;
 
@@ -53,6 +75,7 @@ public final class PlanJournal {
     private final Applier applier;
     private final PlanStore.Retention retention;
     private final Clock clock;
+    private final @Nullable Results results;
 
     private byte @Nullable [] plan;
     private long taken;
@@ -74,6 +97,25 @@ public final class PlanJournal {
             final Applier applier,
             final PlanStore.Retention retention,
             final Clock clock) {
+        this(store, applier, retention, clock, null);
+    }
+
+    /**
+     * A journal that keeps a plan's result when its end is committed, and a missing one at open.
+     *
+     * @param store the plan's files
+     * @param applier reads and writes the plan's bytes
+     * @param retention how much of the log is kept below {@code taken}
+     * @param clock the time segments are judged by
+     * @param results keeps an ended plan's result once, or null to keep none
+     */
+    public PlanJournal(
+            final PlanStore store,
+            final Applier applier,
+            final PlanStore.Retention retention,
+            final Clock clock,
+            final @Nullable Results results) {
+        this.results = results;
         this.store = store;
         this.applier = applier;
         this.retention = retention;
@@ -119,7 +161,59 @@ public final class PlanJournal {
                     "The plan's files cannot be read: " + refused.getMessage(), refused);
         }
         follow();
+        // A crash between an end's commit and its result left the result missing: the open keeps
+        // it, also when the plan's file had already taken the end.
+        keepResult(false);
         return pending;
+    }
+
+    /**
+     * Whether any of the lines ends its plan; a line that cannot be told counts as one, since the
+     * keeper itself keeps nothing for a plan not ended and refuses nothing that stands.
+     */
+    private boolean ending(final List<PlanStore.Line> lines) {
+        final @Nullable Results keeper = results;
+        if (keeper == null) {
+            return false;
+        }
+        try {
+            return lines.stream().anyMatch(keeper::ends);
+        } catch (final RuntimeException untold) {
+            return true;
+        }
+    }
+
+    /**
+     * Keeps the plan's result, never failing the commit that stands already: a result that cannot
+     * be kept now is left to the next open, which keeps a missing one.
+     *
+     * @param due whether an end was just committed, so that a plan that cannot follow is told; at
+     *     open such a plan refuses its reads with the reason anyway
+     */
+    private void keepResult(final boolean due) {
+        final @Nullable Results keeper = results;
+        final byte @Nullable [] bytes = plan;
+        if (keeper == null || bytes == null) {
+            return;
+        }
+        if (damaged != null || stale != null) {
+            if (!due) {
+                return;
+            }
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "A plan's result is left to the next open: the plan cannot follow its events");
+            return;
+        }
+        try {
+            keeper.keep(bytes.clone());
+        } catch (final RuntimeException unkept) {
+            // The kind alone: the cause may name what no log line should carry.
+            LOG.log(
+                    System.Logger.Level.WARNING,
+                    "A plan's result is left to the next open: {0}",
+                    unkept.getClass().getSimpleName());
+        }
     }
 
     /** The lines a record has numbered; the rest wait for the record's next write. */
@@ -173,8 +267,12 @@ public final class PlanJournal {
      */
     public synchronized void committed(final List<PlanStore.Line> pending) {
         usable();
-        append(numbered(pending));
+        final List<PlanStore.Line> numbered = numbered(pending);
+        append(numbered);
         follow();
+        if (ending(numbered)) {
+            keepResult(true);
+        }
     }
 
     /**
@@ -184,16 +282,21 @@ public final class PlanJournal {
      * @param line builds the event's line for the revision it gets
      * @param pending the events the work record holds pending, appended first
      * @return the committed line
-     * @throws PlanStore.Unavailable when the append fails; the change is then refused
+     * @throws PlanStore.Unavailable when the append fails; the change is then refused. A result of
+     *     the plan's end that cannot be kept refuses nothing: the next open keeps it
      */
     public synchronized PlanStore.Line commit(
             final LongFunction<String> line, final List<PlanStore.Line> pending) {
         usable();
-        append(numbered(pending));
+        final List<PlanStore.Line> numbered = numbered(pending);
+        append(numbered);
         final long revision = last + 1;
         final PlanStore.Line committed = new PlanStore.Line(revision, line.apply(revision));
         append(List.of(committed));
         follow();
+        if (ending(numbered) || ending(List.of(committed))) {
+            keepResult(true);
+        }
         return committed;
     }
 

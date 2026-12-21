@@ -140,6 +140,11 @@ public final class PlanDrafts {
             final Instant now) {
         final Map<String, String> change = bounds(rules, now);
         change.put(PlanFold.SCOPE, PlanFold.scope(draft.scope()));
+        draft.calibration().write(change);
+        final @Nullable String analysis = draft.analysisOf();
+        if (analysis != null) {
+            change.put(PlanFold.ANALYSIS_OF, analysis);
+        }
         return new PlanEvent(
                 0,
                 now,

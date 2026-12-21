@@ -192,6 +192,7 @@ public final class PlanWrites {
         change.put("story", run.story());
         change.put("issues", String.join(",", issues(run)));
         change.put("run", run.id());
+        setup.placements().calibration().write(change);
         if (run.ofNoStory()) {
             change.put(PlanFold.ALONE, "true");
         }
@@ -449,9 +450,7 @@ public final class PlanWrites {
         for (final Placement gone : then.values()) {
             events.add(placed(now, gone.reason(), gone.group(), Map.of(PlanFold.REMOVED, "true")));
         }
-        if (events.isEmpty()) {
-            return events;
-        }
+        final boolean groupsMoved = !events.isEmpty();
         for (final Map.Entry<String, PlanPlacements.Ends> ends : schedule.ends().entrySet()) {
             final String story = ends.getKey();
             final @Nullable Forecast forecast = plan.forecasts().get(story);
@@ -464,12 +463,22 @@ public final class PlanWrites {
                     schedule.velocityRead()
                             ? computed.withEveryIssueAtP80()
                             : forecast.endWithEveryIssueAtP80();
-            if (sameMinute(forecast.endByEstimates(), computed.byEstimates())
-                    && sameMinute(forecast.endWithEveryIssueAtP80(), p80)) {
+            final @Nullable Baseline first = plan.baselines().get(story);
+            // The first end after joining is the promise a result measures, however close it is.
+            final boolean needsFirst = first != null && first.planned() == null;
+            final boolean moved =
+                    groupsMoved
+                            && !(sameMinute(forecast.endByEstimates(), computed.byEstimates())
+                                    && sameMinute(forecast.endWithEveryIssueAtP80(), p80));
+            if (!needsFirst && !moved) {
                 continue;
             }
             final Map<String, String> change = new LinkedHashMap<>();
             change.put(PlanFold.END_BY_ESTIMATES, computed.byEstimates().toString());
+            final @Nullable Double estimated = schedule.estimatedMinutes().get(story);
+            if (needsFirst && estimated != null) {
+                change.put(PlanFold.ESTIMATED_MINUTES, Double.toString(estimated));
+            }
             if (p80 != null) {
                 change.put(PlanFold.END_AT_P80, p80.toString());
             }

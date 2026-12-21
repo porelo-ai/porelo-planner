@@ -450,7 +450,10 @@ public final class WorkAnswers {
         }
         final List<PlanWorkGroup> groups = new java.util.ArrayList<>();
         for (final org.fuin.porelo.planner.core.plan.Placement placement : placements) {
-            if (!placement.group().startsWith(run.story() + ":")) {
+            // A step beside an issue's build is no group of the story's work.
+            if (!placement.group().startsWith(run.story() + ":")
+                    || !org.fuin.porelo.planner.core.plan.Placement.GROUP.equals(
+                            placement.kind())) {
                 continue;
             }
             // A group's sub-agents are those the order chose for its repository.

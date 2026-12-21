@@ -492,6 +492,39 @@ baselines and forecasts are kept per story, and per issue of no story.
   closed sub-issue places no step. An early delivery, such as a contract another issue needs before the whole issue is
   done, is such a sub-issue: an issue blocked by it starts at the step's end, one blocked by the issue at the issue's
   end. A sub-issue of an issue outside the plan still holds what it blocks without a time.
+- **An issue takes its steps beside its build, each placed as a group of its own**, `<story>:<issue>@<kind>`
+  (`<issue>@<kind>` for an issue of no story), in the issue's task on its agent's lane:
+  - **The order**: the plan's reading (`PLAN_READING`) before the build, then the code's reading with its fixes
+    (`CODE_READING`), the native build and the VM run (`VM_RUN`), the push (`PUSH`) and the forge's Build
+    (`FORGE_BUILD`), each straight after the step before it.
+  - **Readings**: a reading is done by a sub-agent of another model and stands on the sub-lane `readings` of its
+    task's lane, while the task holds its lane. The task starts with its plan's reading, which waits for what the issue
+    waits for; only an issue's own group starts a task. An issue worked after its sub-issues has its plan read before
+    its first sub-issue.
+  - **Time**: the readings and the VM run lie inside the issue's estimate, which keeps its build the rest, at least
+    zero; the push and the forge Build follow it.
+  - **Waits**: an issue waits for its blocker's push, and for its forge Build where the blocker lies in another
+    repository; such a blocker takes the raise of its pin (`PIN_RAISE`) after its forge Build.
+  - **Which issues**: an issue at work takes only the push, the forge Build and the pin raise; one held, without an
+    estimate, at its gate or worked elsewhere takes none.
+  - **Minutes**: each step's minutes by the issue's size come from `plan: {steps: {<kind>: {<size>: <minutes>}}}` in
+    `stories/work.yml`, `*` standing for every size; a kind named there replaces the built-in one, and a size the kind
+    does not name takes no such step. A kind not known, a size not known or minutes outside 0 to a week are a load
+    fault naming them, and the plan takes the built-in bounds. The built-in minutes:
+
+    | Step | XS | S | M | L |
+    |---|---|---|---|---|
+    | `PLAN_READING` | | | 10 | 15 |
+    | `CODE_READING` | | | 12 | 20 |
+    | `VM_RUN` | 10 | 18 | 20 | 37.5 |
+    | `PUSH` | 5 | 5 | 5 | 5 |
+    | `FORGE_BUILD` | 15 | 15 | 15 | 15 |
+    | `PIN_RAISE` | 10 | 10 | 10 | 10 |
+
+  - **Ends**: a story ends with its last step, and an issue of no story too; a plan still ends once every issue stands
+    in review, its forge Builds and pin raises then still placed, as its tasks go on.
+  - **The picture**: it draws one bar per issue, from its first step's start to its last step's end; the steps stand in
+    the plan's answer alone, and a need of a step is shown as a need of its issue.
 - **What decides**: blockers come before any order; then, among the groups a lane could take, the plan's order of its
   issues as the person set it (`issueOrder`; a step takes its issue's place, an issue the order does not name comes
   after those it names), the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
@@ -620,6 +653,29 @@ baselines and forecasts are kept per story, and per issue of no story.
   kept per project and read again on a thread of its own once five minutes old, so the plan never waits for porelod
   inside the work record's lock. A failed read keeps the samples last read; until the first read ends, a recompute
   keeps each story's stored 80th percentile end instead of dropping it.
+- **A plan freezes the throughput it starts with**: ordinary plans of the current duration model supply one sample
+  for each story or issue of no story whose first planned end and first reached review time are known. A sample is
+  the reached span divided by the planned span, both counted from joining, times the factor that plan used. Null,
+  zero and negative spans supply none. With at least three usable samples, the median is clamped to 0.1 through 10;
+  before that the factor is 1 and the source is NONE. MEASURED names the sample and distinct plan counts. The factor
+  multiplies each whole estimate and its p80 before placement; a remaining figure the person set stays as given.
+  A running plan keeps its factor when another plan ends. A draft's picture and release read the calibration then
+  available. Calibration changes alone write no event; PLAN_STARTED carries the calibration it freezes.
+- **The first promise and first review time stay**: the first end by estimates after joining is frozen even when it
+  differs from the plan bound by less than a minute or no group moved. Once every issue of a story or issue of no
+  story stands in review or later or is closed, the plan writes REVIEW_REACHED once for that owner. Rework leaves
+  that time intact. The API answers planned, reached and offBy, the reached end minus the planned end in minutes,
+  positive when late and null unless both ends are known. Calibration and offBy are not drawn in the plan picture.
+- **Finished results outlive the plans they measure**: `plan-results.jsonl` lies beside the project's `plans/`
+  directory, never in it. The result holds the plan's start, end, reason, duration model, frozen factor and kind,
+  plus each owner's joined, planned and reached times and joining estimate. Every ending except DRAFT_DELETED
+  keeps a result keyed by plan id under the work record's project lock. Open keeps a missing result again, so a
+  crash after the forced ending loses none and doubles none. Atomic replacement keeps the latest 50 results by
+  ending time, then id for a tie; replaying older plans cannot displace newer ones. Every line is validated, and a
+  damaged line refuses each use of the file (a start, a draft's picture, an ending's result), never the work record
+  itself. A PLAN_STARTED change carrying analysisOf marks temporary analysis, which supplies no
+  sample; results of another duration model supply none either. A snapshot without measurement fields reads as
+  factor 1, source NONE, with no analysis marker or first planned end.
 - **The person sets the plan's inputs** (`PATCH /projects/{project}/plans/{plan}/inputs` with the revision seen): the
   order of the stories, sub-agents per lane (at most 4), the WIP limit, the end, the usage bound and per story what the
   assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's

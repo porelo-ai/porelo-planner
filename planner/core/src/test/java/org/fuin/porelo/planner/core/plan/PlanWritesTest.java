@@ -15,6 +15,9 @@ class PlanWritesTest {
 
     private static final Instant T0 = Instant.parse("2026-01-01T09:00:00Z");
 
+    /** The calibration the project's results give now. */
+    private Calibration current = Calibration.NONE;
+
     private final PlanWrites writes =
             new PlanWrites(
                     new PlanSetup(
@@ -39,8 +42,21 @@ class PlanWritesTest {
                                     throw new AssertionError("no file is read");
                                 }
                             },
-                            (plan, work, host, now) ->
-                                    new PlanPlacements.Schedule(List.of(), Map.of(), true),
+                            new PlanPlacements() {
+                                @Override
+                                public Calibration calibration() {
+                                    return current;
+                                }
+
+                                @Override
+                                public PlanPlacements.Schedule place(
+                                        final Plan plan,
+                                        final Snapshot work,
+                                        final String host,
+                                        final Instant now) {
+                                    return new PlanPlacements.Schedule(List.of(), Map.of(), true);
+                                }
+                            },
                             work -> Maker.PERSON,
                             () -> PlanRules.DEFAULT,
                             () -> "plan-1",
@@ -59,6 +75,74 @@ class PlanWritesTest {
         final Plan plan =
                 java.util.Objects.requireNonNull(PlanFold.apply(null, started.withRevision(1)));
         assertThat(plan.scope().noStory("NN1")).as("an issue of no story").isTrue();
+    }
+
+    @Test
+    void aPlanEndedInReviewKeepsItsPinRaiseAndForgeBuildPlacedAsItsTasksGoOn() {
+        // Harm: a plan that ends once its issues stand in review drops the forge Build and the pin
+        // raise still to come, so nobody sees the work its tasks still do.
+        Plan plan =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                null,
+                                start(run("S1", "A1")).get("plan-1").getFirst().withRevision(1)));
+        final Placement forge = step("S1:A1@FORGE_BUILD", "FORGE_BUILD", 1, "S1:A1@PUSH");
+        final Placement raise = step("S1:A1@PIN_RAISE", "PIN_RAISE", 2, "S1:A1@FORGE_BUILD");
+        long revision = 2;
+        for (final PlanEvent event :
+                PlanWrites.placements(
+                        plan,
+                        new PlanPlacements.Schedule(List.of(forge, raise), Map.of(), true),
+                        0,
+                        T0)) {
+            plan =
+                    java.util.Objects.requireNonNull(
+                            PlanFold.apply(plan, event.withRevision(revision++)));
+        }
+
+        final Plan ended =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                plan,
+                                new PlanEvent(
+                                        revision,
+                                        T0.plusSeconds(60),
+                                        EventKind.PLAN_ENDED,
+                                        Maker.PLANNER,
+                                        PlanReasons.ENDED_REVIEWED,
+                                        null,
+                                        plan.id(),
+                                        Map.of())));
+
+        assertThat(ended.state()).as("ended by its review").isEqualTo(PlanState.ENDED);
+        assertThat(ended.placements())
+                .as("the steps after the push stay placed, each of its kind under its issue")
+                .extracting(Placement::group, Placement::kind, Placement::parent)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(
+                                "S1:A1@FORGE_BUILD", "FORGE_BUILD", "S1:A1"),
+                        org.assertj.core.groups.Tuple.tuple(
+                                "S1:A1@PIN_RAISE", "PIN_RAISE", "S1:A1"));
+    }
+
+    private static Placement step(
+            final String group, final String kind, final int order, final String needs) {
+        return new Placement(
+                group,
+                "alpha",
+                null,
+                "alpha",
+                kind,
+                order,
+                PlanReasons.BLOCKED_BY,
+                false,
+                T0.plusSeconds(600L * order),
+                T0.plusSeconds(600L * order + 600),
+                "S1:A1",
+                null,
+                List.of(needs),
+                false,
+                false);
     }
 
     @Test
@@ -91,6 +175,73 @@ class PlanWritesTest {
 
         assertThat(ordered.kind()).isEqualTo(EventKind.RUN_ORDERED);
         assertThat(ordered.change()).containsEntry("issues", "BB1,BB2,BB3");
+    }
+
+    // Harm: a first promise within one minute of the plan bound is never frozen.
+    @Test
+    void theFirstForecastIsKeptEvenWithoutAMovedGroupOrAMinuteOfDifference() {
+        final Plan initial =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                null,
+                                start(run("ST1", "AA1")).get("plan-1").getFirst().withRevision(1)));
+        final Instant first = initial.bounds().end().minusSeconds(30);
+        final List<PlanEvent> events =
+                PlanWrites.placements(
+                        initial,
+                        new PlanPlacements.Schedule(
+                                List.of(),
+                                Map.of("ST1", new PlanPlacements.Ends(first, null)),
+                                true,
+                                Map.of("ST1", 120.0)),
+                        0,
+                        T0);
+        assertThat(events)
+                .as("the first end is recorded despite normal movement suppression")
+                .hasSize(1);
+        final Plan frozen =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(initial, events.getFirst().withRevision(2)));
+        final Plan later =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                frozen,
+                                new PlanEvent(
+                                        3,
+                                        T0.plusSeconds(60),
+                                        EventKind.PLACED,
+                                        Maker.PLANNER,
+                                        PlanReasons.ENDS_MOVED,
+                                        null,
+                                        "ST1",
+                                        Map.of(
+                                                PlanFold.END_BY_ESTIMATES,
+                                                first.plusSeconds(3600).toString()))));
+        assertThat(later.baselines().get("ST1").planned())
+                .as("later forecasts cannot rewrite the original promise")
+                .isEqualTo(first);
+        assertThat(later.baselines().get("ST1").estimatedMinutes())
+                .as("the joining estimate is retained with that promise")
+                .isEqualTo(120.0);
+    }
+
+    // Harm: a new plan places by the uncalibrated estimates although earlier rounds were measured,
+    // or a running plan's factor moves when another plan ends.
+    @Test
+    void aRunThatStartsItsPlanFreezesTheCalibrationMeasuredThen() {
+        final Calibration measured = new Calibration(0.25, 3, 2, Calibration.Source.MEASURED);
+        current = measured;
+        final Plan plan =
+                java.util.Objects.requireNonNull(
+                        PlanFold.apply(
+                                null,
+                                start(run("ST1", "AA1")).get("plan-1").getFirst().withRevision(1)));
+        current = Calibration.NONE;
+
+        assertThat(plan.calibration())
+                .as("the plan keeps the calibration of its start")
+                .isEqualTo(measured);
+        assertThat(plan.analysisOf()).as("a run's own plan is ordinary work").isNull();
     }
 
     private Map<String, List<PlanEvent>> start(final Run run) {

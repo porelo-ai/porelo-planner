@@ -275,6 +275,9 @@ class AnswerRecordsTest {
         if (raw == Long.class) {
             return 1L;
         }
+        if (raw == Double.class) {
+            return 1.5;
+        }
         if (raw == Boolean.class) {
             return Boolean.TRUE;
         }

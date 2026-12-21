@@ -48,8 +48,20 @@ public final class BoardStates {
      */
     public static boolean reviewed(
             final Plan plan, final Board board, final Map<String, String> states) {
+        return reviewed(plan.scope().ids(), board, states);
+    }
+
+    /**
+     * Whether one run's issues have all reached the same review rule as a whole plan.
+     *
+     * @param issues the story's issues, or the issue of no story
+     * @param board the board with its review workflow
+     * @param states the observed states, with pending saves held back
+     * @return whether every issue is reviewed or closed, false for no issue
+     */
+    public static boolean reviewed(
+            final List<String> issues, final Board board, final Map<String, String> states) {
         final Optional<StoryState> rule = StoryState.of(board.workflow(), List.of());
-        final List<String> issues = plan.scope().ids();
         return !issues.isEmpty()
                 && issues.stream()
                         .allMatch(

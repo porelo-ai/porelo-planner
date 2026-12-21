@@ -29,11 +29,14 @@ public final class PlanSchedule implements PlanPlacements {
     /** How much longer a sub-agent takes for an issue than the agent itself. */
     static final double SUB_AGENT_FACTOR = 1.1;
 
+    private final Supplier<Calibration> calibration;
     private final Supplier<Board> board;
     private final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples;
+    private final Supplier<Steps> steps;
 
     /**
-     * A scheduler over a board and the velocity samples.
+     * A scheduler over a board and the velocity samples whose issues take no steps beside their
+     * build.
      *
      * @param board the board as last read
      * @param samples the velocity samples by repository, then size, or null while none was read
@@ -41,8 +44,32 @@ public final class PlanSchedule implements PlanPlacements {
     public PlanSchedule(
             final Supplier<Board> board,
             final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples) {
+        this(board, samples, () -> Steps.NONE, () -> Calibration.NONE);
+    }
+
+    /**
+     * A scheduler over a board, the velocity samples, the work rules' steps and the project's
+     * calibration.
+     *
+     * @param board the board as last read
+     * @param samples the velocity samples by repository, then size, or null while none was read
+     * @param steps the steps each issue takes beside its build, as the work rules last read give
+     * @param calibration the project's current throughput for new plans and draft previews
+     */
+    public PlanSchedule(
+            final Supplier<Board> board,
+            final Supplier<@Nullable Map<String, Map<String, List<Double>>>> samples,
+            final Supplier<Steps> steps,
+            final Supplier<Calibration> calibration) {
+        this.calibration = calibration;
         this.board = board;
         this.samples = samples;
+        this.steps = steps;
+    }
+
+    @Override
+    public Calibration calibration() {
+        return calibration.get();
     }
 
     /** Where an issue's work stands. */
@@ -76,6 +103,7 @@ public final class PlanSchedule implements PlanPlacements {
      * @param held whether a wait the person named or an issue outside the plan holds it
      * @param parent for a sub-issue of an issue of the plan, that issue's id; it is placed as a
      *     step of that issue, before the issue's remaining work; null for any other issue
+     * @param size its size on the board, which sets the steps it takes, or null where it has none
      */
     public record Item(
             String issue,
@@ -88,7 +116,50 @@ public final class PlanSchedule implements PlanPlacements {
             State state,
             @Nullable Instant since,
             boolean held,
-            @Nullable String parent) {
+            @Nullable String parent,
+            @Nullable String size) {
+
+        /**
+         * An issue of no size.
+         *
+         * @param issue its id
+         * @param story its story's id
+         * @param repository its repository
+         * @param minutes its minutes, or null
+         * @param remaining whether the minutes are what is left
+         * @param p80 its minutes at the 80th percentile, or null
+         * @param blockers the issues of the plan it waits on
+         * @param state where its work stands
+         * @param since when its task started, or null
+         * @param held whether something outside the plan holds it
+         * @param parent the issue of the plan it is a sub-issue of, or null
+         */
+        public Item(
+                final String issue,
+                final String story,
+                final String repository,
+                final @Nullable Double minutes,
+                final boolean remaining,
+                final @Nullable Double p80,
+                final List<String> blockers,
+                final State state,
+                final @Nullable Instant since,
+                final boolean held,
+                final @Nullable String parent) {
+            this(
+                    issue,
+                    story,
+                    repository,
+                    minutes,
+                    remaining,
+                    p80,
+                    blockers,
+                    state,
+                    since,
+                    held,
+                    parent,
+                    null);
+        }
 
         /**
          * An issue that is no sub-issue of the plan's.
@@ -126,6 +197,7 @@ public final class PlanSchedule implements PlanPlacements {
                     state,
                     since,
                     held,
+                    null,
                     null);
         }
 
@@ -147,7 +219,8 @@ public final class PlanSchedule implements PlanPlacements {
                     state,
                     since,
                     held,
-                    parent);
+                    parent,
+                    size);
         }
     }
 
@@ -156,13 +229,24 @@ public final class PlanSchedule implements PlanPlacements {
      *
      * @param items the plan's issues
      * @param priorities each story's priority on the board, by the story's id
+     * @param steps the steps each issue takes beside its build
      */
-    public record Facts(List<Item> items, Map<String, String> priorities) {
+    public record Facts(List<Item> items, Map<String, String> priorities, Steps steps) {
 
         /** Keeps the list and the map. */
         public Facts {
             items = List.copyOf(items);
             priorities = Map.copyOf(priorities);
+        }
+
+        /**
+         * Facts whose issues take no steps beside their build.
+         *
+         * @param items the plan's issues
+         * @param priorities each story's priority on the board, by the story's id
+         */
+        public Facts(final List<Item> items, final Map<String, String> priorities) {
+            this(items, priorities, Steps.NONE);
         }
     }
 
@@ -181,10 +265,10 @@ public final class PlanSchedule implements PlanPlacements {
             final Instant now) {
         final @Nullable Map<String, Map<String, List<Double>>> read = samples.get();
         if (read == null) {
-            return schedule(plan, PlanFacts.facts(plan, work, on, host, Map.of()), now)
+            return schedule(plan, PlanFacts.facts(plan, work, on, host, Map.of(), steps.get()), now)
                     .withVelocityUnread();
         }
-        return schedule(plan, PlanFacts.facts(plan, work, on, host, read), now);
+        return schedule(plan, PlanFacts.facts(plan, work, on, host, read, steps.get()), now);
     }
 
     /**
@@ -198,7 +282,21 @@ public final class PlanSchedule implements PlanPlacements {
      * @return the schedule
      */
     public static Schedule schedule(final Plan plan, final Facts facts, final Instant now) {
-        final List<Group> groups = groups(plan, facts);
+        return schedule(plan, facts, now, plan.calibration());
+    }
+
+    /**
+     * Places a copy with the given frozen throughput.
+     *
+     * @param plan the plan
+     * @param facts its issues
+     * @param now the placement time
+     * @param calibration the throughput to apply
+     * @return the placements and ends
+     */
+    public static Schedule schedule(
+            final Plan plan, final Facts facts, final Instant now, final Calibration calibration) {
+        final List<Group> groups = groups(plan, facts, calibration);
         final Map<String, Integer> paths = paths(groups);
         final Comparator<Group> first = first(plan, facts, paths);
         final Decider decider = (chosen, other) -> decided(plan, facts, paths, chosen, other);
@@ -218,17 +316,26 @@ public final class PlanSchedule implements PlanPlacements {
             final @Nullable Integer row = byEstimates.row.get(group.id);
             final List<String> needs = new ArrayList<>(group.blockers);
             needs.removeAll(group.steps);
+            // An issue's task starts with its plan's reading, which its sub-agent does: the issue
+            // starts and waits as its reading does.
+            final String reading = Steps.group(group.id, Steps.Kind.PLAN_READING);
+            final @Nullable String startsBy =
+                    group.kind == null && group.steps.contains(reading) ? reading : null;
+            final Steps.@Nullable Kind kind = group.kind;
             placements.add(
                     new Placement(
                             group.id,
                             group.lane,
-                            row == null || row == 0 ? null : Placement.SUB_AGENT + row,
+                            kind != null && READ.contains(kind)
+                                    ? Placement.READINGS
+                                    : row == null || row == 0 ? null : Placement.SUB_AGENT + row,
                             group.repository,
-                            Placement.GROUP,
+                            kind == null ? Placement.GROUP : kind.name(),
                             placements.size() + 1,
                             java.util.Objects.requireNonNull(
-                                    byEstimates.reasons.get(group.id), group.id),
-                            byEstimates.now.contains(group.id),
+                                    byEstimates.reasons.get(startsBy == null ? group.id : startsBy),
+                                    group.id),
+                            byEstimates.now.contains(startsBy == null ? group.id : startsBy),
                             byEstimates.start.get(group.id),
                             byEstimates.end.get(group.id),
                             group.parent,
@@ -264,7 +371,7 @@ public final class PlanSchedule implements PlanPlacements {
                 ends.put(story, new Ends(end, measured ? end80 : null));
             }
         }
-        return new Schedule(placements, ends, true);
+        return new Schedule(placements, ends, true, PlanFacts.estimates(plan, facts));
     }
 
     private static int phase(final Simulation out, final Group group) {
@@ -300,6 +407,8 @@ public final class PlanSchedule implements PlanPlacements {
         private final Set<String> steps = new TreeSet<>();
         private @Nullable String parent;
         private @Nullable String step;
+        // For a step beside an issue's build, its kind; null for an issue or a sub-issue.
+        private Steps.@Nullable Kind kind;
         private double minutes;
         private double minutes80;
         private double whole;
@@ -374,11 +483,17 @@ public final class PlanSchedule implements PlanPlacements {
      * story does not list, or which the scope holds under another owner, is a group of its own, as
      * is one the story lists that waits for its issue.
      */
-    private static List<Group> groups(final Plan plan, final Facts facts) {
+    private static List<Group> groups(
+            final Plan plan, final Facts facts, final Calibration calibration) {
         final Map<String, Item> all = new TreeMap<>();
         for (final Item item : facts.items()) {
             if (plan.scope().runs().contains(item.story())) {
-                all.put(item.issue(), item);
+                final double factor = item.remaining() ? 1 : calibration.factor();
+                all.put(
+                        item.issue(),
+                        item.withMinutes(
+                                item.minutes() == null ? null : item.minutes() * factor,
+                                item.p80() == null ? null : item.p80() * factor));
             }
         }
         // The issues each story lists as its own, and each issue of no story, which alone get a
@@ -445,11 +560,12 @@ public final class PlanSchedule implements PlanPlacements {
                         || asSteps.contains(issue)) {
                     continue;
                 }
+                final Item built = facts.steps() == Steps.NONE ? item : beside(item, facts.steps());
                 final Group group =
                         new Group(
                                 key(item.story(), issue),
                                 plan.bounds().laneOf(item.repository()),
-                                item);
+                                built);
                 groups.add(group);
                 byIssue.put(issue, group);
             }
@@ -472,10 +588,21 @@ public final class PlanSchedule implements PlanPlacements {
                 step.waiting.add(of.id);
             }
         }
-        for (final Group group : groups) {
+        final Map<String, Group> landed = steps(groups, all, facts.steps());
+        for (final Group group : List.copyOf(groups)) {
             for (final Item item : group.items) {
                 for (final String blocker : item.blockers()) {
-                    final Group by = byIssue.get(blocker);
+                    final @Nullable Group blocking = byIssue.get(blocker);
+                    // An issue waits for its blocker's push, and for its forge Build where the
+                    // blocker lies in another repository, whose pin it raises.
+                    final @Nullable Group by =
+                            blocking == null || group.kind != null
+                                    ? blocking
+                                    : landed.getOrDefault(
+                                            landedKey(
+                                                    blocking.id,
+                                                    !blocking.repository.equals(group.repository)),
+                                            blocking);
                     // A step is worked in its issue's task, so it never waits for that issue.
                     final @Nullable String of = group.parent == null ? null : item.parent();
                     if (by != null
@@ -483,6 +610,11 @@ public final class PlanSchedule implements PlanPlacements {
                             && (of == null || !leadsTo(all, blocker, of, new TreeSet<>()))) {
                         group.blockers.add(by.id);
                         by.waiting.add(group.id);
+                        if (blocking != null
+                                && group.kind == null
+                                && !blocking.repository.equals(group.repository)) {
+                            pinned(groups, landed, blocking, facts.steps());
+                        }
                     }
                 }
             }
@@ -495,7 +627,191 @@ public final class PlanSchedule implements PlanPlacements {
             group.left = duration(left, false);
             group.left80 = duration(left, true);
         }
+        readingsWait(groups);
         return groups;
+    }
+
+    /**
+     * Lets each plan's reading wait for what its issue waits for, so a blocked issue's task starts
+     * no earlier than the issue could.
+     */
+    private static void readingsWait(final List<Group> groups) {
+        final Map<String, Group> byId = new TreeMap<>();
+        groups.forEach(group -> byId.put(group.id, group));
+        for (final Group of : groups) {
+            final @Nullable Group reading =
+                    of.kind == null ? byId.get(Steps.group(of.id, Steps.Kind.PLAN_READING)) : null;
+            if (reading == null) {
+                continue;
+            }
+            for (final String blocker : of.blockers) {
+                final @Nullable Group by = byId.get(blocker);
+                if (by != null && !of.steps.contains(blocker)) {
+                    after(reading, by);
+                }
+            }
+        }
+    }
+
+    /** The kinds placed before an issue's push, inside the minutes its estimate counts. */
+    private static final Set<Steps.Kind> INSIDE =
+            Set.of(Steps.Kind.PLAN_READING, Steps.Kind.CODE_READING, Steps.Kind.VM_RUN);
+
+    /** The kinds a sub-agent of another model does, on its task's readings sub-lane. */
+    private static final Set<Steps.Kind> READ =
+            Set.of(Steps.Kind.PLAN_READING, Steps.Kind.CODE_READING);
+
+    /** Whether an issue takes the steps beside its build: estimated, open or at work, not held. */
+    private static boolean takesSteps(final Item item) {
+        return item.minutes() != null
+                && !item.held()
+                && (item.state() == State.OPEN || item.state() == State.RUNNING);
+    }
+
+    /** The kinds an issue takes, in order, without the pin raise, which only a pinned one takes. */
+    private static List<Steps.Kind> kinds(final Item item, final Steps steps) {
+        final List<Steps.Kind> kinds = new ArrayList<>();
+        if (!takesSteps(item)) {
+            return kinds;
+        }
+        for (final Steps.Kind kind : Steps.Kind.values()) {
+            // Work at its task has its readings and its VM run inside what is left of it.
+            if (kind != Steps.Kind.PIN_RAISE
+                    && steps.of(kind, item.size()) != null
+                    && (item.state() == State.OPEN || !INSIDE.contains(kind))) {
+                kinds.add(kind);
+            }
+        }
+        return kinds;
+    }
+
+    /** An open issue with the minutes of the steps inside its estimate taken off its build. */
+    private static Item beside(final Item item, final Steps steps) {
+        if (item.state() != State.OPEN || !takesSteps(item)) {
+            return item;
+        }
+        double less = 0;
+        for (final Steps.Kind kind : kinds(item, steps)) {
+            if (INSIDE.contains(kind)) {
+                less += java.util.Objects.requireNonNull(steps.of(kind, item.size()));
+            }
+        }
+        final @Nullable Double minutes = item.minutes();
+        final @Nullable Double minutes80 = item.p80();
+        final double cut = less;
+        return item.withMinutes(
+                minutes == null ? null : Math.max(0, minutes - cut),
+                minutes80 == null ? null : Math.max(0, minutes80 - cut));
+    }
+
+    /**
+     * Places the steps beside each issue's build as groups of their own, each waiting for the one
+     * before it, the plan reading before the build and the rest after it.
+     *
+     * @return the step an issue's work lands with, by {@link #landedKey}: its push, and its forge
+     *     Build for a blocker in another repository
+     */
+    private static Map<String, Group> steps(
+            final List<Group> groups, final Map<String, Item> all, final Steps steps) {
+        final Map<String, Group> landed = new TreeMap<>();
+        for (final Group of : List.copyOf(groups)) {
+            final Item item = all.get(of.issue);
+            if (of.parent != null || item == null || !item.issue().equals(of.issue)) {
+                continue;
+            }
+            @Nullable Group before = null;
+            for (final Steps.Kind kind : kinds(item, steps)) {
+                final Group step = step(of, kind, steps, item);
+                groups.add(step);
+                if (kind == Steps.Kind.PLAN_READING) {
+                    // The issue waits for its plan's reading, a part of it, not a need.
+                    of.blockers.add(step.id);
+                    of.steps.add(step.id);
+                    step.waiting.add(of.id);
+                    // Its sub-issues are worked after the reading too.
+                    for (final Group sub : groups) {
+                        if (of.id.equals(sub.parent) && sub.kind == null) {
+                            after(sub, step);
+                        }
+                    }
+                    continue;
+                }
+                after(step, before == null ? of : before);
+                before = step;
+                if (kind == Steps.Kind.PUSH) {
+                    landed.put(landedKey(of.id, false), step);
+                    landed.put(landedKey(of.id, true), step);
+                } else if (kind == Steps.Kind.FORGE_BUILD) {
+                    landed.put(landedKey(of.id, true), step);
+                }
+            }
+        }
+        return landed;
+    }
+
+    /**
+     * The key under which an issue's landing step is kept, for a waiter in its repository or not.
+     */
+    private static String landedKey(final String group, final boolean elsewhere) {
+        return group + (elsewhere ? "|elsewhere" : "|here");
+    }
+
+    /** Lets a group wait for another, which it needs. */
+    private static void after(final Group group, final Group before) {
+        group.blockers.add(before.id);
+        before.waiting.add(group.id);
+    }
+
+    /** One step of an issue: its issue's task works it, on its issue's lane. */
+    private static Group step(
+            final Group of, final Steps.Kind kind, final Steps steps, final Item item) {
+        final double minutes = java.util.Objects.requireNonNull(steps.of(kind, item.size()));
+        final Group step =
+                new Group(
+                        Steps.group(of.id, kind),
+                        of,
+                        new Item(
+                                item.issue(),
+                                item.story(),
+                                item.repository(),
+                                minutes,
+                                false,
+                                minutes,
+                                List.of(),
+                                State.OPEN,
+                                null,
+                                false));
+        step.parent = of.id;
+        step.kind = kind;
+        return step;
+    }
+
+    /**
+     * Places the raise of a blocker's pin after its forge Build, once, where an issue of another
+     * repository waits for it and the blocker takes a forge Build.
+     */
+    private static void pinned(
+            final List<Group> groups,
+            final Map<String, Group> landed,
+            final Group blocker,
+            final Steps steps) {
+        final @Nullable Group built = landed.get(landedKey(blocker.id, true));
+        final String id = Steps.group(blocker.id, Steps.Kind.PIN_RAISE);
+        final @Nullable Item item = blocker.items.isEmpty() ? null : blocker.items.getFirst();
+        if (built == null
+                || built.kind != Steps.Kind.FORGE_BUILD
+                || item == null
+                || steps.of(Steps.Kind.PIN_RAISE, item.size()) == null
+                || groups.stream().anyMatch(group -> group.id.equals(id))) {
+            return;
+        }
+        final Group raise = step(blocker, Steps.Kind.PIN_RAISE, steps, item);
+        groups.add(raise);
+        after(raise, built);
+        raise.minutes = duration(raise.items, false);
+        raise.minutes80 = duration(raise.items, true);
+        raise.whole = raise.minutes;
+        raise.whole80 = raise.minutes80;
     }
 
     /**
@@ -778,13 +1094,19 @@ public final class PlanSchedule implements PlanPlacements {
                 placed = false;
                 // An issue whose steps have ended goes on with its rest before any other group of
                 // its lane, so it stands on its steps' row and keeps its whole time.
+                // So does a step after an issue's build, which its task takes before a new issue.
                 final List<Group> inTurn = new ArrayList<>(pending);
                 inTurn.sort(
                         Comparator.comparingInt(
                                 (Group group) ->
                                         !group.steps.isEmpty()
-                                                        && group.steps.stream()
-                                                                .allMatch(out.end::containsKey)
+                                                                && group.steps.stream()
+                                                                        .allMatch(
+                                                                                out.end
+                                                                                        ::containsKey)
+                                                        || group.kind != null
+                                                                && group.kind
+                                                                        != Steps.Kind.PLAN_READING
                                                 ? 0
                                                 : 1));
                 for (final Group group : inTurn) {

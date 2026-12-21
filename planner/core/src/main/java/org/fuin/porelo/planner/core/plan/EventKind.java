@@ -23,6 +23,8 @@ public enum EventKind {
     RUN_ORDERED,
     /** A group was placed, or its placement removed. */
     PLACED,
+    /** Every issue of a story or issue of no story first stood in review or closed. */
+    REVIEW_REACHED,
     /** A task started. */
     TASK_STARTED,
     /** A task ended. */

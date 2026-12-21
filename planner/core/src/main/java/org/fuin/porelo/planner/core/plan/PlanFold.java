@@ -71,6 +71,12 @@ public final class PlanFold {
     /** The member of an item's move that names the number of the save that moved it. */
     public static final String NUMBER = "number";
 
+    /** The start key naming the plan or story this temporary plan analyzes. */
+    public static final String ANALYSIS_OF = "analysisOf";
+
+    /** The member of a first end by estimates that names the whole estimate at joining. */
+    public static final String ESTIMATED_MINUTES = "estimatedMinutes";
+
     private PlanFold() {}
 
     /**
@@ -128,15 +134,17 @@ public final class PlanFold {
             case PLAN_ENDED ->
                     next =
                             copy(
-                                    next,
-                                    PlanState.ENDED,
-                                    next.scope(),
-                                    next.bounds(),
-                                    next.placements(),
-                                    next.baselines(),
-                                    next.forecasts(),
-                                    next.held(),
-                                    event.reason());
+                                            next,
+                                            PlanState.ENDED,
+                                            next.scope(),
+                                            next.bounds(),
+                                            next.placements(),
+                                            next.baselines(),
+                                            next.forecasts(),
+                                            next.held(),
+                                            event.reason())
+                                    .measured(next.calibration(), next.analysisOf(), event.at());
+            case REVIEW_REACHED -> next = reviewed(next, event);
             case SCOPE_CHANGED -> next = scope(next, event);
             case BOUND_CHANGED -> next = bounds(next, change);
             case PLACED ->
@@ -260,22 +268,24 @@ public final class PlanFold {
                         ? plan.name()
                         : null;
         return new Plan(
-                event.subject(),
-                PlanState.RUNNING,
-                event.revision(),
-                event.at(),
-                scope,
-                new Bounds(end, tokens, Map.of(), Map.of(), owners(change.get(OWNERS))),
-                Inputs.EMPTY,
-                List.of(),
-                baselines,
-                forecasts,
-                List.of(),
-                null,
-                name,
-                change.containsKey(SAVES)
-                        ? new Plan.SavesRead(Long.parseLong(required(change, SAVES)), List.of())
-                        : null);
+                        event.subject(),
+                        PlanState.RUNNING,
+                        event.revision(),
+                        event.at(),
+                        scope,
+                        new Bounds(end, tokens, Map.of(), Map.of(), owners(change.get(OWNERS))),
+                        Inputs.EMPTY,
+                        List.of(),
+                        baselines,
+                        forecasts,
+                        List.of(),
+                        null,
+                        name,
+                        change.containsKey(SAVES)
+                                ? new Plan.SavesRead(
+                                        Long.parseLong(required(change, SAVES)), List.of())
+                                : null)
+                .measured(Calibration.read(change), change.get(ANALYSIS_OF), null);
     }
 
     /** How far the ended saves are read after a move: up to its save, where it names a newer. */
@@ -522,12 +532,52 @@ public final class PlanFold {
             return plan;
         }
         final Map<String, Forecast> forecasts = new LinkedHashMap<>(plan.forecasts());
+        final Map<String, Baseline> baselines = new LinkedHashMap<>(plan.baselines());
+        final Baseline baseline = baselines.get(event.subject());
+        // The first end by estimates after joining is the promise a result is measured against.
+        if (baseline != null && baseline.planned() == null) {
+            final @Nullable String minutes = event.change().get(ESTIMATED_MINUTES);
+            baselines.put(
+                    event.subject(),
+                    new Baseline(
+                            baseline.at(),
+                            baseline.end(),
+                            Instant.parse(required(event.change(), END_BY_ESTIMATES)),
+                            minutes == null ? null : Double.valueOf(minutes)));
+        }
         forecasts.put(
                 event.subject(),
                 new Forecast(
                         Instant.parse(required(event.change(), END_BY_ESTIMATES)),
                         instant(event.change().get(END_AT_P80)),
-                        forecast.milestones()));
+                        forecast.milestones(),
+                        forecast.reached()));
+        return copy(
+                plan,
+                plan.state(),
+                plan.scope(),
+                plan.bounds(),
+                plan.placements(),
+                baselines,
+                forecasts,
+                plan.held(),
+                plan.ended());
+    }
+
+    /** First review wins, including after rework or a restart. */
+    private static Plan reviewed(final Plan plan, final PlanEvent event) {
+        final Forecast forecast = plan.forecasts().get(event.subject());
+        if (forecast == null || forecast.reached() != null) {
+            return plan;
+        }
+        final Map<String, Forecast> forecasts = new LinkedHashMap<>(plan.forecasts());
+        forecasts.put(
+                event.subject(),
+                new Forecast(
+                        forecast.endByEstimates(),
+                        forecast.endWithEveryIssueAtP80(),
+                        forecast.milestones(),
+                        event.at()));
         return copy(
                 plan,
                 plan.state(),
@@ -593,7 +643,10 @@ public final class PlanFold {
                 plan.held(),
                 plan.ended(),
                 plan.name(),
-                plan.saves());
+                plan.saves(),
+                plan.calibration(),
+                plan.analysisOf(),
+                plan.endedAt());
     }
 
     private static Plan named(final Plan plan, final String name) {
@@ -611,7 +664,10 @@ public final class PlanFold {
                 plan.held(),
                 plan.ended(),
                 name,
-                plan.saves());
+                plan.saves(),
+                plan.calibration(),
+                plan.analysisOf(),
+                plan.endedAt());
     }
 
     private static Plan copy(
@@ -638,7 +694,10 @@ public final class PlanFold {
                 held,
                 ended,
                 plan.name(),
-                plan.saves());
+                plan.saves(),
+                plan.calibration(),
+                plan.analysisOf(),
+                plan.endedAt());
     }
 
     private static List<String> issues(final Map<String, String> change) {

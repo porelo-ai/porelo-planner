@@ -14,6 +14,15 @@ import org.jspecify.annotations.Nullable;
 public interface PlanPlacements {
 
     /**
+     * The calibration a new plan would freeze now.
+     *
+     * @return the project's current calibration
+     */
+    default Calibration calibration() {
+        return Calibration.NONE;
+    }
+
+    /**
      * The groups' placements and the stories' ends, as at a time.
      *
      * @param plan the plan
@@ -58,13 +67,33 @@ public interface PlanPlacements {
      *
      * @param placements the placements, ordered from 1
      * @param ends each story's ends, by the story's id
+     * @param estimatedMinutes whole estimates at joining, where complete
      * @param velocityRead whether the velocity was read, so an absent 80th percentile end is one
      *     not measured; while not, a reader keeps the 80th percentile ends it holds
      */
-    record Schedule(List<Placement> placements, Map<String, Ends> ends, boolean velocityRead) {
+    record Schedule(
+            List<Placement> placements,
+            Map<String, Ends> ends,
+            boolean velocityRead,
+            Map<String, Double> estimatedMinutes) {
+
+        /**
+         * A schedule without joining estimates.
+         *
+         * @param placements the placements, ordered from 1
+         * @param ends each story's ends, by the story's id
+         * @param velocityRead whether the velocity was read
+         */
+        public Schedule(
+                final List<Placement> placements,
+                final Map<String, Ends> ends,
+                final boolean velocityRead) {
+            this(placements, ends, velocityRead, Map.of());
+        }
 
         /** Keeps the list and the map in their order. */
         public Schedule {
+            estimatedMinutes = Map.copyOf(estimatedMinutes);
             placements = List.copyOf(placements);
             ends = Collections.unmodifiableMap(new LinkedHashMap<>(ends));
         }
@@ -75,7 +104,7 @@ public interface PlanPlacements {
          * @return the schedule
          */
         public Schedule withVelocityUnread() {
-            return new Schedule(placements, ends, false);
+            return new Schedule(placements, ends, false, estimatedMinutes);
         }
     }
 }

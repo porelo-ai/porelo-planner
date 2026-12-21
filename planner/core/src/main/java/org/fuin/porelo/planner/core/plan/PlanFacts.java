@@ -44,7 +44,7 @@ final class PlanFacts {
      * @param host this planner's host id: the plan works only an issue whose Plan field names this
      *     host and the plan
      * @param samples the velocity samples by repository, then size
-     * @return the facts; an issue the board does not hold is left out
+     * @return the facts, without steps beside the builds
      */
     static PlanSchedule.Facts facts(
             final Plan plan,
@@ -52,6 +52,28 @@ final class PlanFacts {
             final Board board,
             final String host,
             final Map<String, Map<String, List<Double>>> samples) {
+        return facts(plan, work, board, host, samples, Steps.NONE);
+    }
+
+    /**
+     * The facts of a plan's issues, read from the work record and the board.
+     *
+     * @param plan the plan
+     * @param work the work record
+     * @param board the board as last read
+     * @param host this planner's host id: the plan works only an issue whose Plan field names this
+     *     host and the plan
+     * @param samples the velocity samples by repository, then size
+     * @param steps the steps each issue takes beside its build
+     * @return the facts; an issue the board does not hold is left out
+     */
+    static PlanSchedule.Facts facts(
+            final Plan plan,
+            final Snapshot work,
+            final Board board,
+            final String host,
+            final Map<String, Map<String, List<Double>>> samples,
+            final Steps steps) {
         final Set<String> inPlan = new LinkedHashSet<>();
         plan.scope().byRun().values().forEach(inPlan::addAll);
         // An open sub-issue of an issue of the plan is placed as a step of that issue, so a blocker
@@ -109,7 +131,34 @@ final class PlanFacts {
                 }
             }
         }
-        return new PlanSchedule.Facts(items, priorities);
+        return new PlanSchedule.Facts(items, priorities, steps);
+    }
+
+    /**
+     * Each run's whole estimate before calibration, where every issue of it has one: what a result
+     * keeps of the story as it joined, which a partial sum would understate.
+     */
+    static Map<String, Double> estimates(final Plan plan, final PlanSchedule.Facts facts) {
+        final Map<String, PlanSchedule.Item> byIssue = new java.util.HashMap<>();
+        facts.items().forEach(item -> byIssue.putIfAbsent(item.issue(), item));
+        final Map<String, Double> estimates = new LinkedHashMap<>();
+        for (final Map.Entry<String, List<String>> run : plan.scope().byRun().entrySet()) {
+            double minutes = 0;
+            boolean complete = true;
+            for (final String issue : run.getValue()) {
+                final PlanSchedule.@Nullable Item item = byIssue.get(issue);
+                final @Nullable Double given = item == null ? null : item.minutes();
+                if (given == null) {
+                    complete = false;
+                    break;
+                }
+                minutes += given;
+            }
+            if (complete) {
+                estimates.put(run.getKey(), minutes);
+            }
+        }
+        return estimates;
     }
 
     private static PlanSchedule.Item item(
@@ -178,7 +227,8 @@ final class PlanFacts {
                 state,
                 since[0],
                 held,
-                issue.parent() != null && inPlan.contains(issue.parent()) ? issue.parent() : null);
+                issue.parent() != null && inPlan.contains(issue.parent()) ? issue.parent() : null,
+                issue.size());
     }
 
     /** Whether the building of an issue ended, as {@link #state} reads it, whatever came after. */

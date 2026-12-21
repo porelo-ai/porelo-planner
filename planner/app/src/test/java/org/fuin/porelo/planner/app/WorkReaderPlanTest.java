@@ -129,4 +129,38 @@ class WorkReaderPlanTest {
                 .contains("Core");
         assertThat(twice.rules()).as("the rules beside it").containsKey("Implementing");
     }
+
+    @Test
+    void theStepsBesideABuildAreReadAndAKindTheyNameReplacesTheBuiltInOne() {
+        // Harm: a project's own step minutes are dropped, or a kind it does not name loses its
+        // built-in minutes, so its plans forecast with times the project never set.
+        final Work work =
+                WorkReader.read(RULES + "plan: {steps: {PUSH: {'*': 2}, PLAN_READING: {L: 30}}}\n");
+
+        assertThat(work.faults()).as("the faults").isEmpty();
+        final org.fuin.porelo.planner.core.plan.Steps steps =
+                org.fuin.porelo.planner.core.plan.Steps.of(work.plan());
+        assertThat(steps.of(org.fuin.porelo.planner.core.plan.Steps.Kind.PUSH, "M"))
+                .as("the project's push")
+                .isEqualTo(2.0);
+        assertThat(steps.of(org.fuin.porelo.planner.core.plan.Steps.Kind.PLAN_READING, "M"))
+                .as("a size the project's kind does not name takes no such step")
+                .isNull();
+        assertThat(steps.of(org.fuin.porelo.planner.core.plan.Steps.Kind.VM_RUN, "S"))
+                .as("a kind the project does not name keeps its built-in minutes")
+                .isEqualTo(18.0);
+    }
+
+    @Test
+    void aStepKindNotKnownIsAFaultNamingIt() {
+        // Harm: a misspelled step is dropped unseen and the plan forecasts without it.
+        final Work work = WorkReader.read(RULES + "plan: {steps: {CODE_REVIEW: {M: 10}}}\n");
+
+        assertThat(work.faults())
+                .as("the fault names the kind")
+                .singleElement()
+                .asString()
+                .contains("unknown step kind 'CODE_REVIEW'");
+        assertThat(work.rules()).as("the rules still load").containsKey("Implementing");
+    }
 }

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.plan.Baseline;
 import org.fuin.porelo.planner.core.plan.Bounds;
+import org.fuin.porelo.planner.core.plan.Calibration;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Forecast;
 import org.fuin.porelo.planner.core.plan.Inputs;
@@ -155,6 +156,15 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         node.put("state", plan.state().name());
         node.put("revision", plan.revision());
         node.put("started", plan.started().toString());
+        final ObjectNode calibration = node.putObject("calibration");
+        calibration.put("factor", plan.calibration().factor());
+        calibration.put("source", plan.calibration().source().name());
+        calibration.put("stories", plan.calibration().stories());
+        calibration.put("plans", plan.calibration().plans());
+        putIf(node, PlanFold.ANALYSIS_OF, plan.analysisOf());
+        if (plan.endedAt() != null) {
+            node.put("endedAt", plan.endedAt().toString());
+        }
         if (plan.name() != null) {
             node.put("name", plan.name());
         }
@@ -239,11 +249,19 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         final ObjectNode baselines = node.putObject("baselines");
         plan.baselines()
                 .forEach(
-                        (story, baseline) ->
-                                baselines
-                                        .putObject(story)
-                                        .put("at", baseline.at().toString())
-                                        .put("end", baseline.end().toString()));
+                        (story, baseline) -> {
+                            final ObjectNode one = baselines.putObject(story);
+                            one.put("at", baseline.at().toString());
+                            one.put("end", baseline.end().toString());
+                            if (baseline.planned() != null) {
+                                one.put("planned", baseline.planned().toString());
+                            }
+                            if (baseline.estimatedMinutes() != null) {
+                                one.put(
+                                        "estimatedMinutes",
+                                        baseline.estimatedMinutes().doubleValue());
+                            }
+                        });
         final ObjectNode forecasts = node.putObject("forecasts");
         plan.forecasts()
                 .forEach(
@@ -255,6 +273,9 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                 one.put("endWithEveryIssueAtP80", p80.toString());
                             }
                             strings(one.putArray("milestones"), forecast.milestones());
+                            if (forecast.reached() != null) {
+                                one.put("reached", forecast.reached().toString());
+                            }
                         });
         final ArrayNode held = node.putArray("held");
         plan.held().forEach(reason -> reason(held.addObject(), reason));
@@ -352,8 +373,13 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                         e.getKey(),
                                         new Baseline(
                                                 Instant.parse(text(e.getValue().required("at"))),
-                                                Instant.parse(
-                                                        text(e.getValue().required("end"))))));
+                                                Instant.parse(text(e.getValue().required("end"))),
+                                                instant(e.getValue(), "planned"),
+                                                e.getValue().has("estimatedMinutes")
+                                                        ? e.getValue()
+                                                                .required("estimatedMinutes")
+                                                                .doubleValue()
+                                                        : null)));
         final Map<String, Forecast> forecasts = new LinkedHashMap<>();
         node.required("forecasts")
                 .properties()
@@ -366,7 +392,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                             Instant.parse(
                                                     text(e.getValue().required("endByEstimates"))),
                                             p80 == null ? null : Instant.parse(p80),
-                                            strings(e.getValue().required("milestones"))));
+                                            strings(e.getValue().required("milestones")),
+                                            instant(e.getValue(), "reached")));
                         });
         final List<Reason> held = new ArrayList<>();
         node.required("held").forEach(reason -> held.add(reason(reason)));
@@ -395,7 +422,26 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                         ? null
                         : new Plan.SavesRead(
                                 saves.required("number").longValue(),
-                                strings(saves.required("items"))));
+                                strings(saves.required("items"))),
+                calibration(node),
+                optional(node, PlanFold.ANALYSIS_OF),
+                instant(node, "endedAt"));
+    }
+
+    private static @Nullable Instant instant(final JsonNode node, final String name) {
+        final String value = optional(node, name);
+        return value == null ? null : Instant.parse(value);
+    }
+
+    private static Calibration calibration(final JsonNode plan) {
+        final JsonNode node = plan.get("calibration");
+        return node == null
+                ? Calibration.NONE
+                : new Calibration(
+                        node.required("factor").doubleValue(),
+                        node.required("stories").intValue(),
+                        node.required("plans").intValue(),
+                        Calibration.Source.valueOf(text(node.required("source"))));
     }
 
     private static Inputs inputs(final JsonNode node) {

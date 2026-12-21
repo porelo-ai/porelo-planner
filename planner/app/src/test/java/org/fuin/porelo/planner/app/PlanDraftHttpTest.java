@@ -273,6 +273,28 @@ class PlanDraftHttpTest {
                 .isEqualTo("NoPlan");
     }
 
+    // Harm: the plan's own read of a draft names no measurement while the draft's read names the
+    // measured one, so the window shows two factors for the same draft.
+    @Test
+    void aDraftReadAsAPlanNamesTheCalibrationItsReleaseWouldUseNow() throws Exception {
+        PlanCalibrationTest.finish(
+                records.open("project", "https://example.org/p/project.git", null), "measured", 3);
+        final String id = json(create(ONE), 200).path("id").asString();
+
+        final JsonNode plan = json(read(PLANS + "/" + id), 200).path("calibration");
+        final JsonNode draft = json(read(PLANS + "/" + id + "/draft"), 200).path("plan");
+
+        assertThat(plan.path("source").asString())
+                .as("the plan's read names the measurement")
+                .isEqualTo("MEASURED");
+        assertThat(plan.path("factor").asDouble())
+                .as("the factor of the three stories measured")
+                .isEqualTo(0.25);
+        assertThat(plan)
+                .as("the same calibration as the draft's read")
+                .isEqualTo(draft.path("calibration"));
+    }
+
     @Test
     void aDraftIsAnsweredWithItsPlanPlacedEmptyOrNotAndEachChangeWithTheNewOne() throws Exception {
         // Harm: the window shows no picture of a draft, or the one of another revision, or shows a
@@ -307,7 +329,14 @@ class PlanDraftHttpTest {
                 .as("the open check stops no picture")
                 .isEqualTo("NO_ESTIMATE");
         final Map<String, JsonNode> placed = new java.util.LinkedHashMap<>();
-        plan.path("placements").forEach(each -> placed.put(each.path("group").asString(), each));
+        // The steps beside each build are placements of their own kinds.
+        plan.path("placements")
+                .forEach(
+                        each -> {
+                            if (each.path("kind").asString().equals("GROUP")) {
+                                placed.put(each.path("group").asString(), each);
+                            }
+                        });
         assertThat(placed.keySet())
                 .as("both issues placed")
                 .containsExactlyInAnyOrder("ST1:AA1", "ST4:AA4");
@@ -319,13 +348,18 @@ class PlanDraftHttpTest {
         assertThat(placed.get("ST4:AA4").path("unestimated").asBoolean(false))
                 .as("AA4 marked")
                 .isTrue();
-        assertThat(
-                        json(read(PLANS + "/" + id + "/draft"), 200)
-                                .path("plan")
-                                .path("placements")
-                                .size())
-                .as("read again")
-                .isEqualTo(2);
+        final List<String> again = new java.util.ArrayList<>();
+        json(read(PLANS + "/" + id + "/draft"), 200)
+                .path("plan")
+                .path("placements")
+                .forEach(
+                        each -> {
+                            // The steps beside each build are placements of their own kinds.
+                            if (each.path("kind").asString().equals("GROUP")) {
+                                again.add(each.path("group").asString());
+                            }
+                        });
+        assertThat(again).as("read again").hasSize(2);
         final JsonNode brief = json(read(PLANS + "/" + id + "/draft?placements=false"), 200);
         assertThat(brief.path("plan").has("placements")).as("left out when asked").isFalse();
         assertThat(brief.path("checks")).as("its checks stay").hasSize(1);

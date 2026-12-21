@@ -330,6 +330,10 @@ class PlanHttpTest {
         final JsonNode placed = json(read(plan() + "?placements=true"), 200);
         assertThat(placed.path("placements").size()).as("the placements").isPositive();
         for (final JsonNode placement : placed.path("placements")) {
+            // The steps beside the build are placements of their own kinds.
+            if (!placement.path("kind").asString().equals("GROUP")) {
+                continue;
+            }
             assertThat(placement.path("reason").path("code").asString())
                     .as("a placement's reason code")
                     .isEqualTo("LANE_FREE");
