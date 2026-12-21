@@ -55,6 +55,9 @@ class WorkflowFilter {
       if (usable(filter)) filter,
   ];
 
+  /// The counts of [story]'s issues; null when they are not all known.
+  StoryIssueCounts? countsOf(BoardStory story) => _counter.story(story);
+
   /// Whether [story] has an issue [filter] keeps, counted from its issues; null when they are not all known.
   bool? matches(BoardStory story, PlanningFilter filter) {
     // Only a story as a whole is reviewed, so the filter keeps the stories standing in the review state, which

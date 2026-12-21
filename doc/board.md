@@ -15,6 +15,9 @@ Open the board in the Porelo window. Each column is one stage:
 - **Each card is one story.** It shows the story's name and priority, how many issues it has and how many of them are
   done.
 
+A bar on each card shows the states its issues stand in, and a badge with each open state's icon counts its issues.
+Below them the card says how many issues are still to build, of which sizes, and how much time that is by velocity.
+
 ## You want to know how much work is left in a story
 
 Open a story. The line under its title says:

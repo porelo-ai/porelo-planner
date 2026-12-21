@@ -17,12 +17,14 @@ const _workflow = [
   {'name': 'Finished', 'kind': 'CLOSED'},
 ];
 
-Map<String, dynamic> _issue(String id, String state, {List<String> blockedBy = const []}) => {
+Map<String, dynamic> _issue(String id, String state, {List<String> blockedBy = const [], num? minutesLeft}) => {
   'id': id,
   'repository': 'repo',
   'title': 'An issue',
   'state': state,
+  'size': 'S',
   'blockedBy': blockedBy,
+  'minutesLeft': ?minutesLeft,
 };
 
 Map<String, dynamic> _story(String id, String state, List<Map<String, dynamic>> issues, {bool whole = true}) => {
@@ -63,10 +65,10 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
   'stories': [
     _story('SB', 'Backlog', [
-      _issue('SB-1', 'Backlog', blockedBy: ['SI-1']),
+      _issue('SB-1', 'Backlog', blockedBy: ['SI-1'], minutesLeft: 30),
     ]),
     _story('SR', 'Approval', [_issue('SR-1', 'Approval'), _issue('SR-2', 'Approval')]),
-    _story('SI', 'Implementing', [_issue('SI-1', 'Implementing')]),
+    _story('SI', 'Implementing', [_issue('SI-1', 'Implementing', minutesLeft: 90)]),
     _story('SN', 'Backlog', [_issue('SN-1', 'Backlog')], whole: false),
     _story('SU', 'Backlog', [_issue('SU-1', 'Backlog')]),
   ],
@@ -246,6 +248,7 @@ void main() {
   testWidgets('a stale board tells no count as known and hides no story by it', (tester) async {
     final (source, _) = await _show(tester, place: const BoardPlace(filter: PlanningFilter.review));
     expect(_text(tester, 'planning-segment-count review'), contains('1'), reason: 'SR stands in review');
+    expect(_text(tester, 'planning-card-left SR'), isNotEmpty, reason: 'a card tells its figures');
 
     source.fail(StateError('gone'));
     await tester.pumpAndSettle();
@@ -253,7 +256,29 @@ void main() {
     for (final key in ['planning-segment-count review', 'planning-segment-count blocked']) {
       expect(_text(tester, key), isNot(matches(RegExp(r'\d'))), reason: '$key is not known now');
     }
+    expect(find.byKey(const Key('planning-card-left SR')), findsNothing, reason: 'the card tells no figure');
     expect(find.byKey(const Key('planning-card SB')), findsOneWidget, reason: 'no story is hidden by old counts');
+  });
+
+  // Harm: a card hiding where its story's issues stand and what is left, or reading 0 or no time for a story whose
+  // issues or minutes nobody knows, so the person plans on figures that are not there.
+  testWidgets('each card counts its own issues and reads unknown figures as unknown', (tester) async {
+    await _show(tester);
+    expect(find.byKey(const Key('planning-card-badge SB blocked')), findsOneWidget, reason: 'its issue is blocked');
+    expect(find.byKey(const Key('planning-card-badge SB backlog')), findsNothing, reason: 'it counts as blocked only');
+    expect(find.byKey(const Key('planning-card-badge SI implementing')), findsOneWidget, reason: 'its issue is built');
+    expect(
+      find.byKey(const Key('planning-card-badge SR review')),
+      findsOneWidget,
+      reason: 'its issues wait for review',
+    );
+    expect(_text(tester, 'planning-card-left SB'), '1 open · 1 S', reason: 'one issue of size S left');
+    expect(_text(tester, 'planning-card-time SI'), '≈ 1 h 30', reason: 'the minutes left of its issue');
+    expect(_text(tester, 'planning-card-left SR'), 'Nothing left to build', reason: 'review is not left to build');
+    expect(_text(tester, 'planning-card-time SR'), isEmpty, reason: 'nothing left to build, so no time');
+    expect(_text(tester, 'planning-card-time SU'), isNot(matches(RegExp(r'\d'))), reason: 'its minutes are unknown');
+    expect(find.byKey(const Key('planning-card-left SN')), findsNothing, reason: 'its issues are not all known');
+    expect(_text(tester, 'planning-card-open SN'), isNot(matches(RegExp(r'\d'))), reason: 'nothing told as known');
   });
 
   // Harm: a story whose issue waits in a state no work rule measures counted as being built, or a working state the

@@ -760,6 +760,8 @@ void main() {
   // Harm: Accept moves no idea, moves a story from another phase or one a warning holds, or leaves its issues behind.
   testWidgets('Accept takes a New story with its issues and no story from another phase or held', (tester) async {
     final (backend, plans) = await _showBoard(tester);
+    // Each card shows its open work, so the board needs the room to hold the cards and boxes this test reaches.
+    tester.view.physicalSize = const Size(1280, 1600);
     Map<String, dynamic> story(
       String id,
       String state, {
@@ -1279,6 +1281,8 @@ void main() {
   // Harm: an old id an older planner still sends is shown or found as if it named the item, though no call takes it.
   testWidgets('a card, its issue rows and its narrowed tile show the reference alone', (tester) async {
     final (backend, plans) = await _showBoard(tester);
+    // Each card shows its open work, so the board needs the room to hold the cards and boxes this test reaches.
+    tester.view.physicalSize = const Size(1280, 1600);
     final data = backend.boards['checkout']!;
     data['stories'] = [
       {

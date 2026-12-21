@@ -350,6 +350,9 @@ void main() {
     await tester.pumpWidget(const SizedBox());
 
     final plans = await _show(tester, source);
+    // Each card shows its open work, so the board needs the room to hold the card this test reaches.
+    tester.view.physicalSize = const Size(1280, 1600);
+    await settle(tester);
     expect(plans.boards.selected!.pending, isEmpty, reason: 'the new board sent nothing itself');
     expect(_cardText('S3', 'Saving…'), findsOneWidget, reason: 'the queued save shows on its card');
     source.endSaveWritten(source.queuedSaves.single);
