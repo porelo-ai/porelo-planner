@@ -1231,7 +1231,13 @@ class WorkAnswersTest {
 
         assertThat(
                         json.writeValueAsString(
-                                WorkAnswers.proposal(proposal, java.util.Set.of())
+                                WorkAnswers.proposal(
+                                                new org.fuin.porelo.planner.core.WorkRun.Proposed(
+                                                        proposal,
+                                                        org.fuin.porelo.planner.core.porelo
+                                                                .ReleaseRepositories.NONE,
+                                                        null),
+                                                java.util.Set.of())
                                         .repositories()
                                         .getFirst()
                                         .main()
@@ -1433,10 +1439,26 @@ class WorkAnswersTest {
                         List.of(),
                         new Revision("r1"),
                         List.of());
-        assertThat(WorkAnswers.proposal(proposal, java.util.Set.of("stub", "codex")).noModel())
+        assertThat(
+                        WorkAnswers.proposal(
+                                        new org.fuin.porelo.planner.core.WorkRun.Proposed(
+                                                proposal,
+                                                org.fuin.porelo.planner.core.porelo
+                                                        .ReleaseRepositories.NONE,
+                                                null),
+                                        java.util.Set.of("stub", "codex"))
+                                .noModel())
                 .as("the agents Porelo lists without a model flag, by name")
                 .containsExactly("codex", "stub");
-        assertThat(WorkAnswers.proposal(proposal, java.util.Set.of()).noModel())
+        assertThat(
+                        WorkAnswers.proposal(
+                                        new org.fuin.porelo.planner.core.WorkRun.Proposed(
+                                                proposal,
+                                                org.fuin.porelo.planner.core.porelo
+                                                        .ReleaseRepositories.NONE,
+                                                null),
+                                        java.util.Set.of())
+                                .noModel())
                 .as("none where Porelo could not list its agents")
                 .isEmpty();
     }

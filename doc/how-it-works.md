@@ -280,11 +280,16 @@ What it answers:
   `x.y.z~snapshot.<run>`, as the packages carry it), the commit it was built from, `null` for a build without a
   checkout, so a planner left running from an older install is seen at once, and its log file's path, absent in the
   mock mode, which keeps no log.
-- **`GET /projects/{project}/work` reads a project's running work in one answer**: each run with a task at work or
-  an issue asking the person, with its tasks, every open item asking the person with the board's reason, and the keys
-  still wanted and left: once for each running plan in `planStocks`, whose runs name the plan and no keys left of their
-  own, and on the run itself for a run in no plan. A task that ended stays named while such an item names its issue; a task no run of
-  this planner started is never named. It answers from the planner's own record and starts no read of a store.
+- **`GET /projects/{project}/work` reads a project's running work in one answer**: each run with a task at work or an
+  issue asking the person, with its tasks, every open item asking the person with the board's reason, and the keys still
+  wanted and left: once for each running plan in `planStocks`, whose runs name the plan and no keys left of their own,
+  and on the run itself for a run in no plan. Beside the keys stands what the stock's release has to name,
+  `releaseRepositories` with `wholeProject`: each repository of an offer that waits or of an open issue an agent works,
+  those held back included, with the tasks that wait for a key there, one that reads every repository and names none
+  in the project's own, and the keys left that fit it, absent while that is not known, so a repository stands there
+  before its first task is offered; a run names `issue` where its Start named that one issue alone. A task
+  that ended stays named while such an item names its issue; a task no run of this planner started is never named. It
+  answers from the planner's own record and starts no read of a store.
 
 ## The plan
 
@@ -563,27 +568,32 @@ baselines and forecasts are kept per story, and per issue of no story.
   them in `held`, an offer the plan has not placed yet among them, and the project's `getProjectWork` lists each held
   group on its run. A story's work names in `groups` each group the running plan places of it, with its lane, the
   names of its sub-agents as the order chose them for that repository, and the reason of one that waits.
-- **An offer's issues are taken on the board before its Start**, so where the planners of two persons carry one
-  project, a group is worked by one of them. Right before Porelo's Start, after the holds are read and the plan placed
-  the group, the planner moves the offer's issues that stand in a state its rule takes from to the working state, by
-  one write the store checks against the versions read just before, holding no lock of the work record; the take is
-  kept on the offer, and the record keeps that the Start is sent before it is sent. An issue that stands in the
-  working state with no take of the run on it is another planner's: the offer is voided quietly, asks nobody, and
-  the plan places the group ELSEWHERE; a take refused because an issue changed reads it anew and judges once more.
-  A store that is busy or rate-limited keeps the offer waiting for a later pass; a take that may have written in part
-  halts the run, as any save does. A Start Porelo refuses owes the take back; one it keeps waiting longer than one
-  polling period owes it back, and an offer that found no certified key takes nothing again until its stock
-  holds one. A take holds an issue only as long as the issue did not move again since: the take keeps when the
-  issue entered its working state, where the store tells it, so after a person's move back and a later take by
-  another planner, the first take neither starts, nor counts the issue as its own, nor gives it back; the person is
-  asked instead. A store that tells no such time leaves the take unmarked, and the take holds the issue by its state
-  alone. A board read with faults that lacks an issue of a take keeps the take waiting, or owed. A Start Porelo
-  answers with a wait made no task, so the record keeps it as not sent. After a restart, a take whose Start was not
-  sent is started; one whose Start was sent goes on where
-  Porelo finds the task by the offer's key, asks the person where Porelo knows none (`StartUnknown`), and waits
-  while Porelo's answer cannot be read. On a Git store the push makes a take atomic, so two planners never both
-  start one issue; GitHub checks a write against the version read just before it, so two planners whose takes fall
-  within about a second of each other can both take one.
+- **An offer's issues are taken on the board before its Start**, so where the planners of two persons carry one project,
+  a group is worked by one of them. Right before Porelo's Start, after the holds are read and the plan placed the group,
+  the planner moves the offer's issues that stand in a state its rule takes from to the working state, by one write the
+  store checks against the versions read just before, holding no lock of the work record; the take is kept on the offer,
+  and the record keeps that the Start is sent before it is sent. An issue that stands in the working state with no take
+  of the run on it is another planner's: the offer is voided quietly, asks nobody, and the plan places the group
+  ELSEWHERE; a take refused because an issue changed reads it anew and judges once more. A store that is busy or
+  rate-limited keeps the offer waiting for a later pass; a take that may have written in part halts the run, as any save
+  does. A Start Porelo refuses owes the take back; one it keeps waiting longer than one polling period owes it back, and
+  an offer that found no certified key takes nothing again until its stock holds one. An offer for which Porelo counts
+  keys left, but none whose release names its repository, or the whole project for a task that reads every repository,
+  takes nothing at all: it waits under NOT_RELEASED, asks the person after one polling period as a missing key does, and
+  starts at the next pass once a key that fits is there, while the other offers go on. A key without a release fits
+  every repository, and a stock Porelo did not count fits as well, so a Porelo whose keys name no release starts as
+  before. A Start refused as `NotReleased` waits the same way, and takes nothing again while its stock reads as it did
+  before; the rework of a standing task waits alike once its Start found no key or none released. A take holds an issue
+  only as long as the issue did not move again since: the take keeps when the issue entered its working state, where the
+  store tells it, so after a person's move back and a later take by another planner, the first take neither starts, nor
+  counts the issue as its own, nor gives it back; the person is asked instead. A store that tells no such time leaves
+  the take unmarked, and the take holds the issue by its state alone. A board read with faults that lacks an issue of a
+  take keeps the take waiting, or owed. A Start Porelo answers with a wait made no task, so the record keeps it as not
+  sent. After a restart, a take whose Start was not sent is started; one whose Start was sent goes on where Porelo finds
+  the task by the offer's key, asks the person where Porelo knows none (`StartUnknown`), and waits while Porelo's answer
+  cannot be read. On a Git store the push makes a take atomic, so two planners never both start one issue; GitHub checks
+  a write against the version read just before it, so two planners whose takes fall within about a second of each other
+  can both take one.
 - **A start never waits for another task's run to end.** The planner reads the replies to a new task's Start until
   Porelo says that its agent started, and the run goes on without it. Porelo may still refuse a run after that, so of
   a task that runs again the start is answered once Porelo's records say that it runs, asked once a second times

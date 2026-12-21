@@ -152,7 +152,8 @@ class PlanStartsTest {
                     "box",
                     new StockEnds(stocks),
                     holds,
-                    new OfferStarts.KeyAsk(Duration.ofMinutes(3), clock, (project, offer) -> {}),
+                    new OfferStarts.KeyAsk(
+                            Duration.ofMinutes(3), clock, (project, offer, on) -> {}),
                     planStarts);
 
     private @Nullable PlanUsage usage(final Plan plan) {

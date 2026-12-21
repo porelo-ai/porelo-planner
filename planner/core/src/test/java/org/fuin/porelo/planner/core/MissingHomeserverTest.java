@@ -363,7 +363,9 @@ class MissingHomeserverTest {
                         new StockEnds(new FakeKeyStocks()),
                         new FakeStartsHolds(),
                         new OfferStarts.KeyAsk(
-                                java.time.Duration.ofMinutes(1), f.clock, (project, offer) -> {}),
+                                java.time.Duration.ofMinutes(1),
+                                f.clock,
+                                (project, offer, on) -> {}),
                         starts);
         offers.pass(
                 "project",

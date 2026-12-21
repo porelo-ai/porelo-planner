@@ -16,11 +16,14 @@ import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
+import org.fuin.porelo.planner.app.answers.ReleaseRepository;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
+import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -72,8 +75,9 @@ final class ProjectWorks {
             final org.fuin.porelo.planner.app.answers.@Nullable Installation installation) {
         final List<ProjectWorkRun> runs = new ArrayList<>();
         final List<ProjectWorkNeed> needs = new ArrayList<>();
-        // The keys each running plan still wants, summed over its runs.
+        // The keys each running plan still wants, summed over its runs, and what its release names.
         final Map<String, Integer> planned = new TreeMap<>();
+        final Map<String, ReleaseRepositories> released = new TreeMap<>();
         snapshot.runs().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(Map.Entry::getValue)
@@ -85,8 +89,14 @@ final class ProjectWorks {
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
                             final int wanted = over ? 0 : wanting(run, board, work);
                             final @Nullable String shared = over ? null : run.plan();
+                            // Without a board what the release names is not known yet.
+                            final ReleaseRepositories release =
+                                    board == null || over
+                                            ? ReleaseRepositories.UNKNOWN
+                                            : ReleaseRepositories.of(run, board, work);
                             if (shared != null) {
                                 planned.merge(shared, wanted, Integer::sum);
+                                released.merge(shared, release, ReleaseRepositories::plus);
                             }
                             final List<HeldGroup> waiting =
                                     heldGroups(run, placed, snapshot.builds());
@@ -96,6 +106,12 @@ final class ProjectWorks {
                                     || !asking.isEmpty()
                                     || wanted > 0
                                     || !waiting.isEmpty()) {
+                                // The run's own stock, read once for its count and its releases.
+                                final KeyStocks.@Nullable StockLeft stock =
+                                        run.plan() == null && !run.stopped() && !run.halted()
+                                                ? stocks.left(project, StockPurposes.of(run))
+                                                : null;
+                                final boolean own = run.plan() == null && release.known();
                                 runs.add(
                                         new ProjectWorkRun(
                                                 run.story(),
@@ -104,9 +120,10 @@ final class ProjectWorks {
                                                 run.since(),
                                                 tasks,
                                                 wanted,
-                                                run.plan() == null
-                                                        ? left(stocks, project, run)
-                                                        : null,
+                                                count(stock),
+                                                own ? repositories(release, stock) : null,
+                                                own ? release.wholeProject() : null,
+                                                run.issueAlone(),
                                                 waiting.isEmpty() ? null : waiting));
                             }
                         });
@@ -123,7 +140,7 @@ final class ProjectWorks {
                 facts == null ? null : List.copyOf(facts.stories().values()),
                 facts == null ? null : List.copyOf(facts.issues().values()),
                 plan,
-                planned.isEmpty() ? null : planStocks(planned, stocks, project),
+                planned.isEmpty() ? null : planStocks(planned, released, stocks, project),
                 over.isEmpty() ? null : over,
                 installation);
     }
@@ -186,35 +203,61 @@ final class ProjectWorks {
     }
 
     /**
-     * The keys left in the run's stock; absent where Porelo did not say, never read as none, and
-     * not asked for a run that is over, whose stock is ended.
+     * The keys left in a stock; absent where Porelo did not say, never read as none, and where the
+     * stock was not asked, as for a run that is over, whose stock is ended.
      */
-    private static @Nullable Integer left(
-            final KeyStocks stocks, final String project, final Run run) {
-        if (run.stopped() || run.halted()) {
+    private static @Nullable Integer count(final KeyStocks.@Nullable StockLeft stock) {
+        return stock instanceof KeyStocks.StockLeft.Count count ? count.keys() : null;
+    }
+
+    /**
+     * What a stock's release has to name, each repository with the keys left that fit it, absent
+     * where Porelo did not say; null where what it names is not known.
+     */
+    static @Nullable List<ReleaseRepository> repositories(
+            final ReleaseRepositories release, final KeyStocks.@Nullable StockLeft stock) {
+        if (!release.known()) {
             return null;
         }
-        return left(stocks, project, StockPurposes.of(run));
+        final List<ReleaseRepository> answer = new ArrayList<>();
+        release.wanted()
+                .forEach(
+                        (repository, wanted) ->
+                                answer.add(
+                                        new ReleaseRepository(
+                                                repository,
+                                                wanted,
+                                                stock instanceof KeyStocks.StockLeft.Count count
+                                                        ? count.fitting(
+                                                                new ReleaseNeed(repository, false))
+                                                        : null)));
+        return answer;
     }
 
-    private static @Nullable Integer left(
-            final KeyStocks stocks, final String project, final String purpose) {
-        return stocks.left(project, purpose) instanceof KeyStocks.StockLeft.Count count
-                ? count.keys()
-                : null;
-    }
-
-    /** The one stock of each running plan, with the keys its runs still want together. */
+    /**
+     * The one stock of each running plan, with the keys its runs still want together and what its
+     * release has to name over them all.
+     */
     private static List<PlanStock> planStocks(
-            final Map<String, Integer> planned, final KeyStocks stocks, final String project) {
+            final Map<String, Integer> planned,
+            final Map<String, ReleaseRepositories> released,
+            final KeyStocks stocks,
+            final String project) {
         final List<PlanStock> answer = new ArrayList<>();
         planned.forEach(
-                (plan, wanted) ->
-                        answer.add(
-                                new PlanStock(
-                                        plan,
-                                        wanted,
-                                        left(stocks, project, StockPurposes.plan(plan)))));
+                (plan, wanted) -> {
+                    final KeyStocks.StockLeft stock =
+                            stocks.left(project, StockPurposes.plan(plan));
+                    final ReleaseRepositories release =
+                            released.getOrDefault(plan, ReleaseRepositories.UNKNOWN);
+                    answer.add(
+                            new PlanStock(
+                                    plan,
+                                    wanted,
+                                    count(stock),
+                                    repositories(release, stock),
+                                    release.known() ? release.wholeProject() : null));
+                });
         return answer;
     }
 
@@ -226,7 +269,7 @@ final class ProjectWorks {
 
     /**
      * The issues of a run that ask the person, one a person works only while a task does too, and
-     * none for a key once its plan ended, since nothing of it starts.
+     * none for a key or a release once its plan ended, since nothing of it starts.
      */
     private static List<ProjectWorkNeed> needs(
             final @Nullable Board board, final Run run, final boolean over) {
@@ -236,10 +279,7 @@ final class ProjectWorks {
                         entry ->
                                 entry.getValue().needsYou()
                                         && !entry.getValue().reason().equals("NONE")
-                                        && !(over
-                                                && entry.getValue()
-                                                        .reason()
-                                                        .equals(WorkRun.NO_CERTIFIED_KEY))
+                                        && !(over && WorkRun.forKey(entry.getValue().reason()))
                                         && (!manual(board, entry.getKey())
                                                 || WorkAnswers.started(run, entry.getKey())))
                 .map(

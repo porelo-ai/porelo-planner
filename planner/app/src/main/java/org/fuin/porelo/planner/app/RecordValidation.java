@@ -392,10 +392,14 @@ final class RecordValidation {
     }
 
     /**
-     * Refuses an issue held back that is no issue's id, or is named twice, and what one waited for
-     * that names no issue or one twice.
+     * Refuses an issue held back, or the one a Start named, that is no issue's id, an issue held
+     * back named twice, and what one waited for that names no issue or one twice.
      */
     private static void checkedHeldBack(final Run run) {
+        final @Nullable String named = run.issue();
+        if (named != null) {
+            Ids.issue(named);
+        }
         run.heldBack().forEach(Ids::issue);
         if (Set.copyOf(run.heldBack()).size() != run.heldBack().size()) {
             throw new IllegalArgumentException("an issue held back fails its check");

@@ -495,6 +495,21 @@ class StartOrdersTest extends WorkRunSupport {
     }
 
     @Test
+    void aProposalOfOneIssueNamesNoIssueWhileTheRunItReplacesHoldsAnotherBack() {
+        // Harm: the person releases one issue where the Start keeps another of the story held
+        // back for later, so the release names too little.
+        final Fixture f = heldBack();
+        f.order();
+        assertThat(f.run.work("ST1").heldBack())
+                .as("the blocked issue is held back")
+                .containsExactly("AA2");
+
+        assertThat(f.run.proposed("ST1", "Building", List.of("AA1")).issue())
+                .as("the work is the story's, not the one issue's")
+                .isNull();
+    }
+
+    @Test
     void aStageStartedOnAWorkflowWithoutABacklogStateHoldsNothingBack() {
         // Harm: an estimate holds back an issue a blocker holds and later starts it unasked.
         final Fixture f = heldBack();

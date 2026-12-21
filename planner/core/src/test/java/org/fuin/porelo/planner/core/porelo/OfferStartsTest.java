@@ -62,7 +62,7 @@ class OfferStartsTest {
             new OfferStarts.KeyAsk(
                     Duration.ofMinutes(3),
                     clock,
-                    (project, offer) -> asked.add(project + "/" + offer));
+                    (project, offer, on) -> asked.add(project + "/" + offer));
     private final OfferStarts rule =
             new OfferStarts(
                     starts, lookup, refused::add, "box", new StockEnds(stocks), holds, keyAsk);
@@ -448,6 +448,60 @@ class OfferStartsTest {
         assertThat(refused).as("no refusal shown").isEmpty();
     }
 
+    private static Candidate inRepository(final String key, final String repository) {
+        return new Candidate(
+                new Offered(
+                        key,
+                        new WorkOrder.Task(
+                                repository,
+                                List.of(repository + "#1"),
+                                AUTHOR,
+                                "claude",
+                                "opus",
+                                null,
+                                "UNATTENDED",
+                                "go")),
+                null,
+                "r1",
+                false);
+    }
+
+    @Test
+    void an_offer_whose_repository_is_not_released_waits_while_another_of_its_run_starts() {
+        // Harm: a start refused for a repository the release does not name is given up for good,
+        // so the person who certifies keys for it later sees nothing start.
+        starts.script()
+                .then(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NotReleased(
+                                        "p", "planner/r1", "porelo-frontend")),
+                        new PoreloStarts.Outcome.Started("task-2"));
+
+        assertThat(
+                        rule.pass(
+                                "p",
+                                List.of(
+                                        inRepository("k1", "porelo-frontend"),
+                                        inRepository("k2", "porelo"))))
+                .as("the offer not released is asked for again")
+                .isEqualTo(Next.AGAIN);
+
+        assertThat(rule.result("p", "k1"))
+                .as("it waits for a release")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.NOT_RELEASED));
+        assertThat(rule.result("p", "k2"))
+                .as("the other offer of the run starts in the same pass")
+                .isEqualTo(new StartResult.Started("task-2", "box"));
+        assertThat(refused).as("nothing is reported refused").isEmpty();
+
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        rule.pass("p", List.of(inRepository("k1", "porelo-frontend")));
+
+        assertThat(rule.result("p", "k1"))
+                .as("once a fitting key is there it starts, and the wait is gone")
+                .isEqualTo(new StartResult.Started("task-1", "box"));
+    }
+
     @Test
     void the_plan_stock_of_a_run_that_ended_is_ended_once() {
         rule.runsEnded("p", List.of("r1"));
@@ -613,7 +667,7 @@ class OfferStartsTest {
                         new OfferStarts.KeyAsk(
                                 Duration.ofMinutes(3),
                                 clock,
-                                (project, offer) -> {
+                                (project, offer, on) -> {
                                     if (failures[0]-- > 0) {
                                         throw new IllegalStateException("echo marker");
                                     }

@@ -17,7 +17,8 @@ import org.jspecify.annotations.Nullable;
  * for, and those an issue comes after in its own task, by the issue's id, since the planner removes
  * a blocker's link once the blocker is done, and which of those it saw done, so one sent back holds
  * its issue again and one a person took off holds it no more. It names the plan it belongs to, set
- * when its order made it; a run without the homeserver belongs to none.
+ * when its order made it; a run without the homeserver belongs to none. It names the one issue its
+ * Start named, where the Start named exactly one; a run of a story's work names none.
  */
 public record Run(
         String id,
@@ -40,7 +41,8 @@ public record Run(
         List<String> placeOffers,
         List<String> heldBack,
         Map<String, List<String>> waitedFor,
-        List<String> seenDone) {
+        List<String> seenDone,
+        @Nullable String issue) {
     /** Makes each published run a snapshot rather than a shared mutable object. */
     public Run {
         issueReadingRounds = List.copyOf(issueReadingRounds);
@@ -51,7 +53,7 @@ public record Run(
         placeOffers = List.copyOf(placeOffers);
         heldBack = List.copyOf(heldBack);
         final Map<String, List<String>> blockers = new HashMap<>();
-        waitedFor.forEach((issue, by) -> blockers.put(issue, List.copyOf(by)));
+        waitedFor.forEach((held, by) -> blockers.put(held, List.copyOf(by)));
         waitedFor = Map.copyOf(blockers);
         seenDone = List.copyOf(seenDone);
     }
@@ -64,6 +66,64 @@ public record Run(
      */
     public boolean ofNoStory() {
         return issues.containsKey(story) || heldBack.contains(story);
+    }
+
+    /** A run of a story's work, or one whose Start named more than one issue. */
+    public Run(
+            final String id,
+            final @Nullable String plan,
+            final String story,
+            final String to,
+            final String mode,
+            final String comment,
+            final String coordinator,
+            final int readingRounds,
+            final List<WorkProposal.IssueRounds> issueReadingRounds,
+            final List<WorkProposal.Repository> repositories,
+            final String since,
+            final List<Offer> offers,
+            final Map<String, NextStep.Progress> issues,
+            final boolean stopped,
+            final boolean halted,
+            final @Nullable PendingSave pending,
+            final Map<String, IssuePlace> places,
+            final List<String> placeOffers,
+            final List<String> heldBack,
+            final Map<String, List<String>> waitedFor,
+            final List<String> seenDone) {
+        this(
+                id,
+                plan,
+                story,
+                to,
+                mode,
+                comment,
+                coordinator,
+                readingRounds,
+                issueReadingRounds,
+                repositories,
+                since,
+                offers,
+                issues,
+                stopped,
+                halted,
+                pending,
+                places,
+                placeOffers,
+                heldBack,
+                waitedFor,
+                seenDone,
+                null);
+    }
+
+    /**
+     * The one issue the run's work is for: the one its Start named, while it holds back no other.
+     *
+     * @return the issue's id, or null for the work of a story
+     */
+    public @Nullable String issueAlone() {
+        final String named = issue;
+        return named != null && heldBack.stream().allMatch(named::equals) ? named : null;
     }
 
     /** A run that saw none of the issues its held issues waited for done. */

@@ -14,6 +14,8 @@ public sealed interface StartResult {
         STARTS_HELD,
         /** The stock of certified keys for the start is used up. */
         NO_CERTIFIED_KEY,
+        /** Keys are left in the stock, but none whose release names the start's repository. */
+        NOT_RELEASED,
         /** The plan's chat cannot be reached now. */
         CONVERSATION_UNREACHABLE
     }

@@ -256,7 +256,7 @@ class ReworkPlacesTest extends WorkRunSupport {
                                 }
                             }),
                     StartsHolds.Held.None::new,
-                    new OfferStarts.KeyAsk(PAUSE, clock, (project, offer) -> {}),
+                    new OfferStarts.KeyAsk(PAUSE, clock, (project, offer, on) -> {}),
                     null,
                     takes(work),
                     places);

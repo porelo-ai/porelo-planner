@@ -428,6 +428,9 @@ enum PlanningStartWait {
   /// No certified key is left for the start.
   noCertifiedKey,
 
+  /// Keys are left, but none is released for the start's repository.
+  notReleased,
+
   /// The plan's chat cannot be reached now.
   conversationUnreachable,
 }

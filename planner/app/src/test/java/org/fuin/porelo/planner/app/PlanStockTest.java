@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -228,6 +229,169 @@ class PlanStockTest {
                             assertThat(stock.keysWanted()).isEqualTo(1);
                             assertThat(stock.keysLeft()).isZero();
                         });
+    }
+
+    // Harm: the person releases a plan for fewer repositories than its stories need, or for a
+    // count of tasks that does not add up to the keys its stock wants.
+    @Test
+    void aPlansStockNamesEachRepositoryOfAllItsStoriesOnceWithWhatAddsUpToItsKeysWanted() {
+        final String plan = released("AA1", "BB2", "CC3", ALONE);
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.releases.put(
+                "planner/" + plan,
+                new ArrayList<>(List.of(new KeyStocks.Release(java.util.Set.of("alpha"), false))));
+
+        final org.fuin.porelo.planner.app.answers.PlanStock stock =
+                service.getProjectWork(PROJECT).planStocks().getFirst();
+
+        assertThat(stock.releaseRepositories())
+                .as("each repository of the plan once, in the order of the names")
+                .extracting(
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::repository,
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::wanted,
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::left)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("alpha", 1, 1),
+                        org.assertj.core.groups.Tuple.tuple("beta", 1, 0),
+                        org.assertj.core.groups.Tuple.tuple("delta", 1, 0),
+                        org.assertj.core.groups.Tuple.tuple("gamma", 1, 0));
+        assertThat(
+                        stock.releaseRepositories().stream()
+                                .mapToInt(
+                                        org.fuin.porelo.planner.app.answers.ReleaseRepository
+                                                ::wanted)
+                                .sum())
+                .as("the tasks wanted add up to the stock's keys wanted")
+                .isEqualTo(stock.keysWanted());
+        assertThat(stock.wholeProject()).as("no task reads every repository").isFalse();
+    }
+
+    // Harm: a story of a plan whose repository no key is released for takes its issues, is
+    // refused and gives them back at each pass, or holds back the plan's other stories.
+    @Test
+    void aStoryNotReleasedWaitsTakingNothingWhileTheOtherGoesOnAndStartsOnceReleased() {
+        final String plan = released("AA1", "BB2");
+        porelo.keys.put("planner/" + plan, 2);
+        porelo.releases.put(
+                "planner/" + plan,
+                new ArrayList<>(
+                        List.of(
+                                new KeyStocks.Release(java.util.Set.of("alpha"), false),
+                                new KeyStocks.Release(java.util.Set.of("alpha"), false))));
+
+        starter.pass(PROJECT);
+        // The plan places its next group once the record names the task just started.
+        begins("AA1");
+        starter.pass(PROJECT);
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).as("the story released starts alone").containsExactly("alpha");
+        assertThat(porelo.asked)
+                .as("no Start is sent for the other")
+                .extracting(offer -> offer.offered().task().repository())
+                .containsExactly("alpha");
+        assertThat(store.board().issue("BB2").orElseThrow().state())
+                .as("its issue stays where it stands, with no take and no give-back")
+                .isEqualTo("Backlog");
+
+        porelo.releases.put(
+                "planner/" + plan,
+                new ArrayList<>(List.of(new KeyStocks.Release(java.util.Set.of("beta"), false))));
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started)
+                .as("once a key fits it starts at the next pass, without a press")
+                .containsExactly("alpha", "beta");
+    }
+
+    // Harm: the person is asked to release a repository for a plan they ended, which starts
+    // nothing.
+    @Test
+    void anEndedPlanAsksForNoRelease() {
+        final String plan = released("AA1");
+        final WorkRun work = projects.work(PROJECT);
+        work.keyMissing("ST1", work.work("ST1").offers().getFirst().id(), WorkRun.NOT_RELEASED);
+        assertThat(service.getProjectWork(PROJECT).needsYou())
+                .as("a release is asked")
+                .isNotEmpty();
+        assertThat(service.itemsAskingPerson(PROJECT)).as("and counted").isEqualTo(1);
+
+        end(plan);
+
+        assertThat(service.getProjectWork(PROJECT).needsYou()).as("nobody is asked").isEmpty();
+        assertThat(service.itemsAskingPerson(PROJECT)).as("nor counted").isZero();
+    }
+
+    // Harm: an issue added to a released plan's story in a repository the release does not name
+    // is found missing only when its task is refused.
+    @Test
+    void anIssueAddedToAStoryInANewRepositoryIsNamedBeforeItsFirstTaskIsOffered() {
+        final String plan = released("AA1");
+        store.add("ST1", "EE5", "epsilon");
+
+        assertThat(service.getProjectWork(PROJECT).planStocks().getFirst().releaseRepositories())
+                .as("the plan's stock names the new repository, with nothing offered there yet")
+                .extracting(
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::repository,
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::wanted)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("alpha", 1),
+                        org.assertj.core.groups.Tuple.tuple("epsilon", 0));
+
+        order("ST2");
+        store.add("ST2", "FF6", "zeta");
+        final org.fuin.porelo.planner.app.answers.ProjectWorkRun own =
+                service.getProjectWork(PROJECT).runs().stream()
+                        .filter(run -> run.story().equals("ST2"))
+                        .findFirst()
+                        .orElseThrow();
+        assertThat(own.releaseRepositories())
+                .as("so does the run of a Start from the board")
+                .extracting(org.fuin.porelo.planner.app.answers.ReleaseRepository::repository)
+                .containsExactly("beta", "zeta");
+        assertThat(own.wholeProject()).isFalse();
+        assertThat(own.issue()).as("a Start of the story names no issue").isNull();
+    }
+
+    // Harm: the person reads that a whole story is released where the Start named one issue, or
+    // the other way round.
+    @Test
+    void aStartThatNamesOneIssueAnswersItInTheProposalAndTheRun() {
+        assertThat(
+                        service.proposeStoryWork(
+                                        PROJECT,
+                                        "ST2",
+                                        new PlanRequests.Proposal("Building", List.of("BB2")))
+                                .issue())
+                .as("the proposal of one issue")
+                .isEqualTo("BB2");
+        assertThat(
+                        service.proposeStoryWork(
+                                        PROJECT, "ST2", new PlanRequests.Proposal("Building", null))
+                                .issue())
+                .as("the proposal of the story")
+                .isNull();
+        assertThat(
+                        service.proposeStoryWork(
+                                        PROJECT, "ST2", new PlanRequests.Proposal("Building", null))
+                                .releaseRepositories())
+                .as("the proposal names the repository of its first task, wanted once")
+                .extracting(
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::repository,
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::wanted,
+                        org.fuin.porelo.planner.app.answers.ReleaseRepository::left)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("beta", 1, null));
+
+        order("ST2", "Building", List.of("BB2"));
+
+        assertThat(
+                        service.getProjectWork(PROJECT).runs().stream()
+                                .filter(run -> run.story().equals("ST2"))
+                                .findFirst()
+                                .orElseThrow()
+                                .issue())
+                .as("the run of that Start")
+                .isEqualTo("BB2");
     }
 
     // Harm: a start from the board spends the keys of a plan, or waits for a plan's release.
@@ -538,7 +702,7 @@ class PlanStockTest {
     void aStartFromTheBoardTakesOverAStoryWhoseEndedPlanWaitedForAKey() {
         final String plan = released("AA1");
         final WorkRun work = projects.work(PROJECT);
-        work.keyMissing("ST1", work.work("ST1").offers().getFirst().id());
+        work.keyMissing("ST1", work.work("ST1").offers().getFirst().id(), WorkRun.NO_CERTIFIED_KEY);
         assertThat(service.getProjectWork(PROJECT).needsYou()).as("a key is asked").isNotEmpty();
         end(plan);
 
@@ -899,6 +1063,10 @@ class PlanStockTest {
     }
 
     private void order(final String story, final String to) {
+        order(story, to, null);
+    }
+
+    private void order(final String story, final String to, final @Nullable List<String> issues) {
         final org.fuin.porelo.planner.core.work.@Nullable Run before =
                 projects.work(PROJECT).work(story);
         service.orderStoryWork(
@@ -916,7 +1084,7 @@ class PlanStockTest {
                                         null,
                                         1,
                                         null,
-                                        null,
+                                        issues,
                                         before == null ? null : before.id(),
                                         null,
                                         null),
@@ -927,6 +1095,10 @@ class PlanStockTest {
     /** Starts a task only for a key left in the stock the start names, and remembers both. */
     private static final class Porelo implements PoreloStarts, KeyStocks {
         final Map<String, Integer> keys = new HashMap<>();
+
+        /** The releases of the keys of a stock that carry one; the other keys fit every start. */
+        final Map<String, List<KeyStocks.Release>> releases = new HashMap<>();
+
         final List<String> started = new ArrayList<>();
         final List<String> ended = new ArrayList<>();
         Runnable atStart = () -> {};
@@ -961,6 +1133,23 @@ class PlanStockTest {
             if (left == 0) {
                 return new Outcome.Refused(new Refusal.NoCertifiedKey(PROJECT, purpose));
             }
+            final String repository = offer.offered().task().repository();
+            final List<KeyStocks.Release> released =
+                    releases.computeIfAbsent(purpose, ignored -> new ArrayList<>());
+            final ReleaseNeed need = new ReleaseNeed(repository, false);
+            if (left == released.size()) {
+                // Every key left names its release: one that covers the start is drawn.
+                final KeyStocks.Release fits =
+                        released.stream()
+                                .filter(each -> each.covers(need))
+                                .findFirst()
+                                .orElse(null);
+                if (fits == null) {
+                    return new Outcome.Refused(
+                            new Refusal.NotReleased(PROJECT, purpose, repository));
+                }
+                released.remove(fits);
+            }
             keys.put(purpose, left - 1);
             started.add(offer.offered().task().repository());
             final String task = "task-" + started.size();
@@ -986,7 +1175,8 @@ class PlanStockTest {
 
         @Override
         public synchronized StockLeft left(final String project, final String purpose) {
-            return new StockLeft.Count(keys.getOrDefault(purpose, 0));
+            return new StockLeft.Count(
+                    keys.getOrDefault(purpose, 0), releases.getOrDefault(purpose, List.of()));
         }
 
         @Override
@@ -1069,6 +1259,40 @@ class PlanStockTest {
                     Risk.ORDINARY,
                     30.0,
                     null);
+        }
+
+        /** Adds an issue of an agent to a story, in a repository the project gains with it. */
+        synchronized void add(final String story, final String id, final String repository) {
+            final List<Story> stories = new ArrayList<>();
+            for (final Story each : board.stories()) {
+                if (!each.id().equals(story)) {
+                    stories.add(each);
+                    continue;
+                }
+                final List<String> issues = new ArrayList<>(each.issues());
+                issues.add(id);
+                stories.add(
+                        new Story(
+                                each.id(),
+                                each.title(),
+                                each.state(),
+                                each.priority(),
+                                null,
+                                issues,
+                                "",
+                                null));
+            }
+            final List<Issue> issues = new ArrayList<>(board.issues());
+            issues.add(issue(id, repository));
+            final List<String> names = new ArrayList<>(board.names());
+            names.add(repository);
+            board =
+                    new Board(
+                            new Revision("board@" + id),
+                            board.workflow(),
+                            stories,
+                            issues,
+                            ProjectRepository.named(names));
         }
 
         @Override

@@ -341,7 +341,7 @@ class StartsOverCallsTest {
                         new OfferStarts.KeyAsk(
                                 Duration.ofMinutes(3),
                                 java.time.Clock.systemUTC(),
-                                (project, offer) -> {}));
+                                (project, offer, on) -> {}));
         final WorkOrder.Task order = offer(null).order();
 
         rule.pass(
@@ -379,6 +379,48 @@ class StartsOverCallsTest {
                         new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                                 .start(offer(null, "AGENT")))
                 .isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+    }
+
+    // Harm: a start refused for a repository its keys are not released for is taken as final, so
+    // the offer is given up, or a refusal for the whole project names a repository of no name.
+    @Test
+    void aStartNotReleasedIsReadWithItsRepositoryOrWithNoneForTheWholeProject() {
+        final Stream calls = new Stream();
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "NotReleased",
+                        Map.of(
+                                "project",
+                                "example",
+                                "purpose",
+                                "planner/r1",
+                                "repository",
+                                "porelo-frontend"),
+                        new RuntimeException());
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(offer("planner/r1")))
+                .as("the repository Porelo names")
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NotReleased(
+                                        "example", "planner/r1", "porelo-frontend")));
+
+        calls.failure =
+                new PoreloCalls.Refusal(
+                        "Start",
+                        "NotReleased",
+                        Map.of("project", "example", "purpose", "planner/r1"),
+                        new RuntimeException());
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(offer("planner/r1")))
+                .as("none where the whole project is not released")
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.NotReleased(
+                                        "example", "planner/r1", null)));
     }
 
     // Harm: Porelo's own refusals taken for others, so a held start is shown as refused.

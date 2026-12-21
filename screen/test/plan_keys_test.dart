@@ -767,9 +767,13 @@ void main() {
     });
 
     // Prevents the story page's lowercase list of causes from reading as a capitalized sentence among fragments.
-    test('the two reasons read as fragments in the list of causes of a story page', () {
+    test('the reasons read as fragments in the list of causes of a story page', () {
       expect(const PlanningIssueAttention('AA1', reason: 'NO_CERTIFIED_KEY', needsYou: true).causes, [
         'no certified key is left for this plan',
+        'it needs you',
+      ]);
+      expect(const PlanningIssueAttention('AA1', reason: 'NOT_RELEASED', needsYou: true).causes, [
+        'no key left is released for its repository',
         'it needs you',
       ]);
       expect(const PlanningIssueAttention('AA1', reason: 'RESULT_WAITS', needsYou: true).causes, [

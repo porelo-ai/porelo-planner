@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.work.Answer;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.IssueBuild;
@@ -647,6 +648,31 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * A proposal with what the stock of its Start has to name, read before a run exists.
+     *
+     * @param proposal the proposal
+     * @param release what the stock's release has to name
+     * @param issue the one issue the work is for: the one the Start names, where it names exactly
+     *     one and the run would hold back no other; null for the work of a story
+     */
+    public record Proposed(
+            WorkProposal proposal, ReleaseRepositories release, @Nullable String issue) {}
+
+    /**
+     * Returns a proposal as {@link #propose(String, String, List)} does, with what the stock of its
+     * Start has to name and the one issue the work is for.
+     *
+     * @param story the story
+     * @param to the working state
+     * @param issues the story's issues named, or null for its own
+     * @return the proposal and its release
+     */
+    public Proposed proposed(
+            final String story, final String to, final @Nullable List<String> issues) {
+        return parts.orders.proposed(story, to, issues);
+    }
+
+    /**
      * The issues a start with these choices reworks from outside their reading, judged as its order
      * judges it but writing nothing.
      *
@@ -805,6 +831,24 @@ public final class WorkRun implements RefusedEventResave {
      * refusal of the offer replaces it.
      */
     public static final String NO_CERTIFIED_KEY = "NO_CERTIFIED_KEY";
+
+    /**
+     * The reason an issue asks the person when its offer found keys left in its stock for one
+     * polling period, but none whose release names the offer's repository, or the whole project for
+     * an offer that reads every repository; it ends as {@link #NO_CERTIFIED_KEY} does, and the two
+     * replace each other when the cause changes.
+     */
+    public static final String NOT_RELEASED = "NOT_RELEASED";
+
+    /**
+     * Whether a reason asks for a key: none left in the stock, or none released for the offer.
+     *
+     * @param reason an issue's reason
+     * @return true for {@link #NO_CERTIFIED_KEY} and {@link #NOT_RELEASED}
+     */
+    public static boolean forKey(final String reason) {
+        return reason.equals(NO_CERTIFIED_KEY) || reason.equals(NOT_RELEASED);
+    }
 
     /**
      * The reason an issue asks the person when Porelo holds the result of its stage's task but the
@@ -1242,16 +1286,18 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
-     * Records that an offer found no certified key in its plan's stock for one polling period: each
-     * of its issues that asks nobody yet asks the person under {@link #NO_CERTIFIED_KEY}, and the
-     * offer stays offered. A call that finds the record already asking writes nothing.
+     * Records that an offer found no certified key in its plan's stock for one polling period, or
+     * none released for it: each of its issues that asks nobody yet, or asks for a key for the
+     * other cause, asks the person under the reason given, and the offer stays offered. A call that
+     * finds the record already asking so writes nothing.
      *
      * @param story the story
      * @param offer the id of the offer without a key
+     * @param reason {@link #NO_CERTIFIED_KEY} or {@link #NOT_RELEASED}
      * @return the run as written, or null when nothing was written
      */
-    public @Nullable Run keyMissing(final String story, final String offer) {
-        return parts.saves.keyMissing(story, offer);
+    public @Nullable Run keyMissing(final String story, final String offer, final String reason) {
+        return parts.saves.keyMissing(story, offer, reason);
     }
 
     /**

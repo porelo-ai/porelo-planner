@@ -869,6 +869,7 @@ void main() {
       'waiting for the vault': start('waiting', {'waitsOn': 'vaultLocked'}),
       'waiting for the hold on starts': start('waiting', {'waitsOn': 'startsHeld'}),
       'waiting for a key': start('waiting', {'waitsOn': 'noCertifiedKey'}),
+      'waiting for a release': start('waiting', {'waitsOn': 'notReleased'}),
       'refused': start('refused', {'refusal': refusal}),
       'refused with no words': start('refused', {
         'refusal': {'name': 'No', 'parameters': <String, dynamic>{}, 'detail': ''},

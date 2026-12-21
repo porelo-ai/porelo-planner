@@ -169,6 +169,9 @@ public final class PlanReasons {
                     Map.entry("START_REFUSED", "Porelo refused the start of the offer's task."),
                     Map.entry("STOP_HELD", "Porelo would not stop the task, as it holds work."),
                     Map.entry("NO_CERTIFIED_KEY", "The offer found no certified key."),
+                    Map.entry(
+                            "NOT_RELEASED",
+                            "The keys left are not released for the offer's repository."),
                     Map.entry("RESULT_WAITS", "The stage's result waits for access to the forge."));
 
     private PlanReasons() {}

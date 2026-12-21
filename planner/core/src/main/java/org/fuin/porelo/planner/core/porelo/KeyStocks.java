@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.util.List;
+import java.util.Set;
+
 /** The key stocks the person certified ahead, by project and purpose. */
 public interface KeyStocks {
 
@@ -40,19 +43,73 @@ public interface KeyStocks {
      */
     EndStock end(String project, String purpose);
 
+    /**
+     * What the release signed into a key names: the repositories its task may start in, and whether
+     * it may read the whole project.
+     *
+     * @param repositories the repositories' names
+     * @param wholeProject whether a task that reads every repository may start with it
+     */
+    record Release(Set<String> repositories, boolean wholeProject) {
+        /** Keeps the names. */
+        public Release {
+            repositories = Set.copyOf(repositories);
+        }
+
+        /**
+         * Whether a start that needs this may draw the key.
+         *
+         * @param need what the start needs released
+         * @return true where the release names its repository and, for a start that reads every
+         *     repository, the whole project
+         */
+        public boolean covers(final ReleaseNeed need) {
+            final String repository = need.repository();
+            return (!need.wholeProject() || wholeProject)
+                    && (repository == null || repositories.contains(repository));
+        }
+    }
+
     /** The keys left. */
     sealed interface StockLeft {
         /**
          * A count.
          *
          * @param keys the certified keys left, not negative
+         * @param released the releases of those keys that carry one; a key without one fits every
+         *     start
          */
-        record Count(int keys) implements StockLeft {
-            /** Refuses a negative count. */
+        record Count(int keys, List<Release> released) implements StockLeft {
+            /** Refuses a negative count and more releases than keys. */
             public Count {
                 if (keys < 0) {
                     throw new IllegalArgumentException("A stock holds no fewer than no keys");
                 }
+                released = List.copyOf(released);
+                if (released.size() > keys) {
+                    throw new IllegalArgumentException("Each release belongs to a key left");
+                }
+            }
+
+            /**
+             * Keys none of which carries a release.
+             *
+             * @param keys the certified keys left, not negative
+             */
+            public Count(final int keys) {
+                this(keys, List.of());
+            }
+
+            /**
+             * Counts the keys a start may draw.
+             *
+             * @param need what the start needs released
+             * @return the keys without a release and those whose release covers the start
+             */
+            public int fitting(final ReleaseNeed need) {
+                return keys
+                        - released.size()
+                        + (int) released.stream().filter(release -> release.covers(need)).count();
             }
         }
 

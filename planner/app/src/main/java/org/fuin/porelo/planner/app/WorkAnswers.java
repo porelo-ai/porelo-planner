@@ -122,7 +122,8 @@ public final class WorkAnswers {
                 .collect(Collectors.toCollection(LinkedHashSet::new));
     }
 
-    static StoryWorkProposal proposal(final WorkProposal proposal, final Set<String> noModel) {
+    static StoryWorkProposal proposal(final WorkRun.Proposed proposed, final Set<String> noModel) {
+        final WorkProposal proposal = proposed.proposal();
         return new StoryWorkProposal(
                 proposal.modes(),
                 proposal.repositories().stream().map(WorkAnswers::repository).toList(),
@@ -140,7 +141,12 @@ public final class WorkAnswers {
                                         new org.fuin.porelo.planner.app.answers.HeldIssue(
                                                 held.issue(), held.reason()))
                         .toList(),
-                noModel.stream().sorted().toList());
+                noModel.stream().sorted().toList(),
+                // No stock exists yet, so no key is left.
+                // A proposal counts each task in the repository its work names, so it is known.
+                Objects.requireNonNull(ProjectWorks.repositories(proposed.release(), null)),
+                proposed.release().wholeProject(),
+                proposed.issue());
     }
 
     /**
@@ -292,6 +298,7 @@ public final class WorkAnswers {
                                 case VAULT_LOCKED -> StartedTask.WaitsOnEnum.VAULT_LOCKED;
                                 case STARTS_HELD -> StartedTask.WaitsOnEnum.STARTS_HELD;
                                 case NO_CERTIFIED_KEY -> StartedTask.WaitsOnEnum.NO_CERTIFIED_KEY;
+                                case NOT_RELEASED -> StartedTask.WaitsOnEnum.NOT_RELEASED;
                                 case CONVERSATION_UNREACHABLE ->
                                         StartedTask.WaitsOnEnum.CONVERSATION_UNREACHABLE;
                             },

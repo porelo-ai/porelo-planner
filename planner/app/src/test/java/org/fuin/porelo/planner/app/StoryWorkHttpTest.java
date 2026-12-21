@@ -202,7 +202,9 @@ class StoryWorkHttpTest {
                         "revision",
                         "manual",
                         "held",
-                        "noModel");
+                        "noModel",
+                        "releaseRepositories",
+                        "wholeProject");
         assertThat(
                         proposal.get("repositories")
                                 .get(0)

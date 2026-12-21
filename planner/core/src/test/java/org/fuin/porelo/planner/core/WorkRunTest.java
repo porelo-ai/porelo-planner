@@ -1363,7 +1363,7 @@ class WorkRunTest extends WorkRunSupport {
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
 
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         final Run run = java.util.Objects.requireNonNull(f.run.work("ST1"));
         assertThat(run.issues().get("AA1").reason())
@@ -1376,9 +1376,37 @@ class WorkRunTest extends WorkRunSupport {
                 .isNull();
         final int writes = f.record.writes;
 
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         assertThat(f.record.writes).as("the ask is recorded once").isEqualTo(writes);
+    }
+
+    @Test
+    void theAskForAKeyAndTheAskForAReleaseReplaceEachOtherWhenTheCauseChanges() {
+        // Harm: the person is asked to certify more keys where keys are left for other
+        // repositories, or to release a repository where no key is left at all.
+        final Fixture f = new Fixture();
+        final Offered build = f.order().tasks().getFirst();
+
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NOT_RELEASED);
+
+        assertThat(f.run.work("ST1").issues().get("AA1").reason())
+                .as("keys came, none for its repository")
+                .isEqualTo(WorkRun.NOT_RELEASED);
+
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
+
+        assertThat(f.run.work("ST1").issues().get("AA1").reason())
+                .as("the stock was used up")
+                .isEqualTo(WorkRun.NO_CERTIFIED_KEY);
+
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NOT_RELEASED);
+        f.start(build);
+
+        assertThat(f.run.work("ST1").issues().get("AA1").needsYou())
+                .as("a start that goes through clears the ask for a release")
+                .isFalse();
     }
 
     @Test
@@ -1386,7 +1414,7 @@ class WorkRunTest extends WorkRunSupport {
         // Harm: the person is asked for a key for ever, after the start drew one.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         f.start(build);
 
@@ -1401,11 +1429,11 @@ class WorkRunTest extends WorkRunSupport {
         // Harm: a stopped run's issues ask for a key no start will ever draw.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         f.run.stop("ST1");
         final Run stopped = java.util.Objects.requireNonNull(f.run.work("ST1"));
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         assertThat(stopped.issues().get("AA1").reason())
                 .as("the stop replaces the ask")
@@ -1420,7 +1448,7 @@ class WorkRunTest extends WorkRunSupport {
         final Offered build = f.order().tasks().getFirst();
         f.run.report("task", refused(build.offer(), "UnknownForge", ""));
 
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         assertThat(f.run.work("ST1").issues().get("AA1").reason())
                 .as("the refusal stands")
@@ -1433,7 +1461,7 @@ class WorkRunTest extends WorkRunSupport {
         // the offer Porelo refused for another reason, while Porelo's words are never shown.
         final Fixture f = new Fixture();
         final Offered build = f.order().tasks().getFirst();
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         f.run.report("task", refused(build.offer(), "UnknownForge", "echo marker"));
 
@@ -1456,7 +1484,7 @@ class WorkRunTest extends WorkRunSupport {
         final CompletableFuture<Void> starting = heldStart(f, build, held);
         final Snapshot before = f.record.value;
         try {
-            assertThat(f.run.keyMissing("ST1", build.offer()))
+            assertThat(f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY))
                     .as("nothing is recorded while the run's save is at the store")
                     .isNull();
             assertThat(f.record.value).as("the record is as the save left it").isEqualTo(before);

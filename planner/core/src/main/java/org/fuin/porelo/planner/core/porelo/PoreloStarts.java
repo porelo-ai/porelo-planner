@@ -213,6 +213,22 @@ public interface PoreloStarts {
         }
 
         /**
+         * Keys are left in the stock, but none whose release covers the start.
+         *
+         * @param project the project
+         * @param purpose the stock's purpose
+         * @param repository the repository not released, or null where reading the whole project is
+         *     not
+         */
+        record NotReleased(String project, String purpose, @Nullable String repository)
+                implements Refusal {
+            @Override
+            public String name() {
+                return "NotReleased";
+            }
+        }
+
+        /**
          * The chat the start names cannot be reached now, which passes by itself.
          *
          * @param detail Porelo's words

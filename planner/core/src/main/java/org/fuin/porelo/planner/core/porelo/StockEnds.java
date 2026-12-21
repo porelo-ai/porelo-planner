@@ -25,16 +25,42 @@ public final class StockEnds {
         this.stocks = stocks;
     }
 
+    /** Whether a key left in a stock fits a start. */
+    public enum Fit {
+        /** A key fits, or Porelo did not say, which is no proof that none does. */
+        FITS,
+        /** Porelo counts no key left. */
+        EMPTY,
+        /** Keys are left, but none whose release covers the start. */
+        NOT_RELEASED
+    }
+
     /**
-     * Whether Porelo says a stock holds no certified key now.
+     * Reads the keys left in a stock.
      *
      * @param project the project's name
      * @param purpose the stock's purpose
-     * @return true only where Porelo counts none left; an answer it did not give is no proof
+     * @return the count, or not readable
      */
-    public boolean empty(final String project, final String purpose) {
-        return stocks.left(project, purpose) instanceof KeyStocks.StockLeft.Count count
-                && count.keys() == 0;
+    public KeyStocks.StockLeft left(final String project, final String purpose) {
+        return stocks.left(project, purpose);
+    }
+
+    /**
+     * Whether a key left fits a start.
+     *
+     * @param left the keys left, as Porelo said
+     * @param need what the start needs released
+     * @return whether one fits, none is left, or none is released for it
+     */
+    public static Fit fit(final KeyStocks.StockLeft left, final ReleaseNeed need) {
+        if (!(left instanceof KeyStocks.StockLeft.Count count)) {
+            return Fit.FITS;
+        }
+        if (count.keys() == 0) {
+            return Fit.EMPTY;
+        }
+        return count.fitting(need) > 0 ? Fit.FITS : Fit.NOT_RELEASED;
     }
 
     /**

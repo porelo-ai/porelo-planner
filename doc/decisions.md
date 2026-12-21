@@ -659,6 +659,22 @@ The release proposes a reserve beside the keys of the first tasks: one key for a
 each further round, a rework and its reading, as many as the reading rounds allow. A plan released without it would run
 its first tasks and then wait for a press at the first reading. The person may change the number.
 
+## A key that is not released for an offer keeps the offer waiting, and the planner judges that before the take
+
+Porelo starts a task from a stock only with a key whose release names the task's repository, or the whole project for a
+task that reads every repository, and refuses it otherwise as `NotReleased`. That refusal is a wait, not an end: the
+person can release the repository, and the offer must start then without being pressed again. The planner reads each
+key's release from `StockLeft` and judges before it takes an offer's issues whether a key left fits, since a stock with
+keys for other repositories is not empty, and a take followed by a refusal and a give-back at each pass would move the
+issues back and forth on the board. A key without a release fits every repository, and a count Porelo did not give
+proves nothing, so a planner beside a Porelo that names no release starts as before; a Start such a Porelo refuses as
+`NotReleased` waits while the stock reads as it did before the refusal, since nothing else tells the planner of a
+release. The two waits for a key, none left and none released, replace each other when the cause changes, and an ended
+plan asks for neither. What a release has to name stands beside the keys a stock wants, by repository, so the person can
+release a plan, a story or an issue in one sentence: the repositories of the offers that wait and of the open issues an
+agent works are known at the release; an issue added later in another repository waits for one press for that
+repository.
+
 ## A plan's usage bound counts what is not known as reached
 
 A plan runs while nobody watches, so its usage bound holds without the person: the planner sums the tokens Porelo

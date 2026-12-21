@@ -300,7 +300,8 @@ final class SerializationCheck {
                         List.of(REWORK, REVIEW),
                         List.of("AA3"),
                         Map.of("AA3", List.of("AA1")),
-                        List.of("AA1")));
+                        List.of("AA1"),
+                        "AA1"));
         return new WorkRecord.Document(
                 filled.version(),
                 filled.project(),

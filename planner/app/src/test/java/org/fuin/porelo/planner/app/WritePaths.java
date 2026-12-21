@@ -744,7 +744,11 @@ final class WritePaths {
                         (rig, n) -> {
                             final String offer = ordered(rig, "Building", n);
                             return () ->
-                                    rig.work().keyMissing(WritePathRig.story(storyOf(n)), offer);
+                                    rig.work()
+                                            .keyMissing(
+                                                    WritePathRig.story(storyOf(n)),
+                                                    offer,
+                                                    WorkRun.NO_CERTIFIED_KEY);
                         }));
         all.add(
                 path(
@@ -818,7 +822,7 @@ final class WritePaths {
                 path(
                         "proposeStoryWork",
                         "proposeStoryWork",
-                        "StartOrders.propose",
+                        "StartOrders.proposed",
                         (rig, n) ->
                                 () ->
                                         rig.call(

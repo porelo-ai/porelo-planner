@@ -988,7 +988,11 @@ paths:
         number and each rework raises it) and its `keysLeft` (the certified keys left in the run's stock, absent where
         Porelo did not say and for a run that is over). A run of a released plan has no stock of its own while the plan
         runs: it names its `plan`, and `planStocks` holds each such plan's one stock, which the runs of all its stories
-        and issues draw from. `stories` holds each story's recorded run as getStoryWork answers it and `issues` the work
+        and issues draw from. Beside its keys, a stock names what its release has to name: `releaseRepositories`,
+        each repository of an offer that waits or of an open issue an agent works, with the tasks that wait for a key
+        there and the keys left that fit it, and `wholeProject`, whether a task reads every repository; a run of no
+        plan names them on itself, with `issue` where its Start named that one issue alone. `stories` holds each
+        story's recorded run as getStoryWork answers it and `issues` the work
         of each issue that has any as getIssueWork answers it; a story or issue left out has none. Both are read against
         the board and are absent while the planner holds none to read them against: absent is not known yet, an empty
         list none. `plan` and `installation` are the running plan and what this computer has of what plans need. Two
@@ -7853,7 +7857,7 @@ components:
         $ref: '#/components/schemas/IssueId'
     StoryWorkProposal:
       type: object
-      required: [modes, repositories, coordinator, comment, readingRounds, issueReadingRounds, revision, manual, held, noModel]
+      required: [modes, repositories, coordinator, comment, readingRounds, issueReadingRounds, revision, manual, held, noModel, releaseRepositories, wholeProject]
       properties:
         modes:
           type: array
@@ -7906,6 +7910,25 @@ components:
             its agents.
           items:
             type: string
+        releaseRepositories:
+          type: array
+          description: >-
+            What the release of the Start's stock has to name, before a run exists, in the order of the names: each
+            repository of the first tasks the order offers and of the story's open issues an agent works, those held
+            back included, once. `wanted` counts the first tasks an unattended order starts without a press; `left`
+            is absent, as no stock exists yet. `repositories` names only the repositories whose work starts now.
+          items:
+            $ref: '#/components/schemas/ReleaseRepository'
+        wholeProject:
+          type: boolean
+          description: Whether a first task of the order reads every repository of the project.
+        issue:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            The one issue the work is for: the one the Start names, where it names exactly one and the run would hold
+            back no other issue of the story; absent for the work of a story.
+          allOf:
+            - $ref: '#/components/schemas/IssueId'
     PlanRepositoryWork:
       type: object
       additionalProperties: false
@@ -8236,11 +8259,14 @@ components:
         waitsOn:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: string
-          enum: [vaultLocked, startsHeld, noCertifiedKey, conversationUnreachable]
+          enum: [vaultLocked, startsHeld, noCertifiedKey, notReleased, conversationUnreachable]
           description: >-
             Present with waiting. vaultLocked: the Porelo-Vault is locked, so unlock it. startsHeld: the account's
             unattended starts are held and the person lifts the hold in Porelo. noCertifiedKey: the stock of keys for
-            the run (or for this pressed start) is used up, so the person certifies more in Porelo.
+            the run (or for this pressed start) is used up, so the person certifies more in Porelo. notReleased: keys
+            are left in that stock, but the release of none names the task's repository, or the whole project for a
+            task that reads every repository, so the person releases it in Porelo; the run's or the plan's stock
+            `releaseRepositories` says what the release has to name.
             conversationUnreachable: the plan's chat cannot be reached now, which passes by itself; the project's
             `planHeld` says why in Porelo's words.
         refusal:
@@ -8955,7 +8981,7 @@ components:
             by a commit or moved by hand beside a run that ended; it is shown, not raised.
         attention:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: >-
             Why the person must act, the reason the run reported; NONE when needsYou is false. BLOCKING_FINDINGS says a
             reading found what blocks the issue in a run of no running plan, or where no rework may follow; in a running
@@ -8978,6 +9004,10 @@ components:
             drawn. It ends once a start draws a key, Porelo refuses the offer for another reason, which then stands,
             or the run stops. A task the person pressed draws from the stock of its own press, which Certify more
             for the plan does not fill, so it asks nobody.
+            NOT_RELEASED says the same of an offered task that found keys left in its stock for one polling period, but
+            none whose release names the task's repository, or the whole project for a task that reads every
+            repository: it ends as NO_CERTIFIED_KEY does, and the two replace each other when the cause changes. The
+            person's release of the repository is the way out; an ended plan asks for neither.
             RESULT_WAITS says Porelo holds the result of the issue's stage task but the planner cannot take it for want
             of access to the forge; the planner takes it when the task hands it in again after access is given, which
             clears the reason. A later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE, and a
@@ -9216,6 +9246,49 @@ components:
           minimum: 0
           maximum: 2147483647
           description: The certified keys left in the stock; absent where Porelo did not say, which is never none.
+        releaseRepositories:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            What the stock's release has to name, over all the plan's runs together, in the order of the names: each
+            repository of an offer that waits or of an open issue an agent works in the plan's stories and its issues
+            of no story, those held back included, once; `wanted` adds up to `keysWanted`, a task that reads every
+            repository and names none counted in the project's own. Absent while that is not known yet, as without a
+            board or where a task's repository cannot be told: absent is not known, an empty list none.
+          items:
+            $ref: '#/components/schemas/ReleaseRepository'
+        wholeProject:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: boolean
+          description: >-
+            Whether a task that waits for a key of the stock reads every repository of the project; present with
+            `releaseRepositories`.
+    ReleaseRepository:
+      description: >-
+        One repository a stock's release has to name, so that its tasks may start there: a repository of an offer that
+        waits for a key, or of an open issue an agent works, those held back included, which stands here before its
+        first task is offered. A key without a release fits every repository.
+      type: object
+      additionalProperties: false
+      required: [repository, wanted]
+      properties:
+        repository:
+          $ref: '#/components/schemas/Name'
+        wanted:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            The tasks that wait for a key there, counted as `keysWanted` counts them, so one task that works an issue
+            with its blockers counts once; 0 for a repository whose tasks are not offered yet.
+        left:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            The certified keys left in the stock that fit the repository, those without a release among them; absent
+            where Porelo did not say, as `keysLeft` is, and before a stock exists.
     ProjectWorkRun:
       type: object
       required: [story, run, since, tasks, keysWanted]
@@ -9259,6 +9332,31 @@ components:
             The certified keys left in the run's stock; absent where Porelo did not say, which is never none, for a
             stopped or halted run, whose stock is ended, and for a run that names a `plan`, whose keys `planStocks`
             counts.
+        releaseRepositories:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            What the release of the run's stock has to name, in the order of the names: each repository of an offer
+            that waits or of an open issue an agent works in the run's story, those held back included, once, so an
+            issue added to the story in a new repository stands here before any task of it is offered; `wanted` adds
+            up to `keysWanted`, a task that reads every repository and names none counted in the project's own. Absent
+            for a run that names a `plan`, whose stock `planStocks` holds, and while it is not known yet, as without a
+            board or where a task's repository cannot be told.
+          items:
+            $ref: '#/components/schemas/ReleaseRepository'
+        wholeProject:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: boolean
+          description: >-
+            Whether a task that waits for a key of the run's stock reads every repository of the project; present
+            with `releaseRepositories`.
+        issue:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          description: >-
+            The one issue the run's work is for: the one its Start named, where it named exactly one and the run holds
+            back no other issue; absent for the work of a story.
+          allOf:
+            - $ref: '#/components/schemas/IssueId'
         held:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array
@@ -9319,7 +9417,7 @@ components:
           $ref: '#/components/schemas/StoryId'
         reason:
           type: string
-          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: The reason the board gives the issue, the values of an issue's `attention`.
         since:
           type: string
@@ -9572,7 +9670,7 @@ components:
           $ref: '#/components/schemas/IssueId'
         reason:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
           description: >-
             Why the issue needs attention, NONE if it does not; MANUAL says a person now works it by hand, so no further
             task of the run takes it, no role is bound to it and it needs nobody's attention; it is shown as the
@@ -9609,6 +9707,10 @@ components:
             once a start draws a key, which clears the reason; the run's stop replaces it, and so does START_REFUSED
             where Porelo refuses the offer for another reason. The person's Certify more for the plan is the way out,
             and a task the person pressed, which draws from the stock of its own press, asks nobody.
+            NOT_RELEASED says the same of an offered task that found keys left in its stock for one polling period, but
+            none whose release names the task's repository, or the whole project for a task that reads every
+            repository: it ends as NO_CERTIFIED_KEY does, and the two replace each other when the cause changes. The
+            person's release of the repository is the way out; an ended plan asks for neither.
             RESULT_WAITS says Porelo holds the result of the issue's stage task but the planner cannot take it for want
             of access to the forge; the planner takes it when the task hands it in again after access is given. A
             later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE; a stop, a halt or the

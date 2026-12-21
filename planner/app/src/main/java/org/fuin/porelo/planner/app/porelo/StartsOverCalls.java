@@ -425,6 +425,12 @@ public final class StartsOverCalls implements PoreloStarts {
             case "NoCertifiedKey" ->
                     new Refusal.NoCertifiedKey(
                             text(given.get("project")), text(given.get("purpose")));
+            // Absent where reading the whole project is what is not released.
+            case "NotReleased" ->
+                    new Refusal.NotReleased(
+                            text(given.get("project")),
+                            text(given.get("purpose")),
+                            given.get("repository") == null ? null : text(given.get("repository")));
             default -> {
                 final List<Parameter> named = new ArrayList<>();
                 given.forEach((name, value) -> named.add(new Parameter(name, text(value))));

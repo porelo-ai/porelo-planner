@@ -14,6 +14,7 @@ String planningReasonWords(String reason) => switch (reason) {
   'SAVE_REFUSED' => 'saving its findings was refused',
   'NEXT_STEP_UNAVAILABLE' => 'its next step is not available',
   'NO_CERTIFIED_KEY' => 'no certified key is left for this plan',
+  'NOT_RELEASED' => 'no key left is released for its repository',
   'RESULT_WAITS' => 'its result waits until the planner may reach the forge',
   _ => reason,
 };

@@ -84,6 +84,7 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.WorkFrame.class,
                     org.fuin.porelo.planner.app.answers.IssueWorkReply.class,
                     org.fuin.porelo.planner.app.answers.ProjectWorkReply.class,
+                    org.fuin.porelo.planner.app.answers.ReleaseRepository.class,
                     org.fuin.porelo.planner.app.answers.ProjectRow.class,
                     org.fuin.porelo.planner.app.answers.Plan.class,
                     org.fuin.porelo.planner.app.answers.PlanCalibration.class,

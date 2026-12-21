@@ -411,7 +411,7 @@ public class WorkService {
     public StoryWorkProposal proposeStoryWork(
             final String project, final String checked, final PlanRequests.Proposal body) {
         return WorkAnswers.proposal(
-                projects.work(project).propose(checked, body.to(), body.issues()), noModel.get());
+                projects.work(project).proposed(checked, body.to(), body.issues()), noModel.get());
     }
 
     /** Records a task event and announces its board and report. */
@@ -509,18 +509,25 @@ public class WorkService {
     }
 
     /**
-     * Records that an offer found no certified key for one polling period, so its issues ask the
-     * person.
+     * Records that an offer found no certified key for one polling period, or none released for it,
+     * so its issues ask the person.
      *
      * @param project the project's name
      * @param offer the offer's id
+     * @param on what it waits for: no key left, or none released for it
      */
-    void asksForKey(final String project, final String offer) {
+    void asksForKey(final String project, final String offer, final StartResult.WaitsOn on) {
+        final String reason =
+                switch (on) {
+                    case NO_CERTIFIED_KEY -> WorkRun.NO_CERTIFIED_KEY;
+                    case NOT_RELEASED -> WorkRun.NOT_RELEASED;
+                    default -> throw new IllegalArgumentException("No wait for a key: " + on);
+                };
         final WorkRun work = projects.work(project);
         for (final Run run : work.snapshot().runs().values()) {
             for (final Offer each : run.offers()) {
                 if (each.id().equals(offer)) {
-                    if (work.keyMissing(run.story(), offer) != null) {
+                    if (work.keyMissing(run.story(), offer, reason) != null) {
                         changes.saved(project);
                     }
                     return;
@@ -751,8 +758,8 @@ public class WorkService {
                 work.rules().current(),
                 snapshot,
                 helds.in(project),
-                // Only an ask for a key ends with its plan, so no other run's plan is read, which
-                // waits for the record's writer.
+                // Only an ask for a key or a release ends with its plan, so no other run's plan
+                // is read, which waits for the record's writer.
                 work.endedPlans(
                         snapshot.runs().values().stream()
                                 .filter(
@@ -760,10 +767,8 @@ public class WorkService {
                                                 run.issues().values().stream()
                                                         .anyMatch(
                                                                 each ->
-                                                                        each.reason()
-                                                                                .equals(
-                                                                                        WorkRun
-                                                                                                .NO_CERTIFIED_KEY)))
+                                                                        WorkRun.forKey(
+                                                                                each.reason())))
                                 .map(org.fuin.porelo.planner.core.work.Run::plan)
                                 .filter(java.util.Objects::nonNull)
                                 .collect(java.util.stream.Collectors.toSet())),

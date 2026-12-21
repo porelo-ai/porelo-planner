@@ -14,6 +14,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.work.Claim;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -81,6 +82,15 @@ final class StartOrders {
      * pass-over may start it again, which the order checks.
      */
     WorkProposal propose(final String story, final String to, final @Nullable List<String> issues) {
+        return proposed(story, to, issues).proposal();
+    }
+
+    /**
+     * Returns a proposal as {@link #propose(String, String, List)} does, with what the stock of its
+     * Start has to name and the one issue the work is for.
+     */
+    WorkRun.Proposed proposed(
+            final String story, final String to, final @Nullable List<String> issues) {
         Ids.story(story);
         // Under the lock though it writes nothing: the last settled generation hides a run whose
         // save is in flight, and a proposal judged on such a run must be refused, not offered.
@@ -94,14 +104,32 @@ final class StartOrders {
                             NoStoryRuns.with(store.board(), story, snapshot.runs().values());
                     final Work work = rules.current();
                     allowed(board, snapshot, story, to, true);
-                    return WorkProposal.propose(
-                            board,
-                            work,
-                            story,
-                            to,
-                            StartAcceptance.running(
-                                    snapshot, StartAcceptance.raised(snapshot, story, null)),
-                            issues);
+                    final WorkProposal proposal =
+                            WorkProposal.propose(
+                                    board,
+                                    work,
+                                    story,
+                                    to,
+                                    StartAcceptance.running(
+                                            snapshot,
+                                            StartAcceptance.raised(snapshot, story, null)),
+                                    issues);
+                    final @Nullable WorkRule rule =
+                            WorkRules.check(board.workflow(), work).rules().get(to);
+                    // As the order keeps it: one issue named, while the run holds back no other.
+                    final @Nullable String issue =
+                            issues != null
+                                            && issues.size() == 1
+                                            && stillHeld(snapshot.runs().get(story), to, issues)
+                                                    .isEmpty()
+                                    ? issues.getFirst()
+                                    : null;
+                    return new WorkRun.Proposed(
+                            proposal,
+                            rule == null
+                                    ? ReleaseRepositories.NONE
+                                    : ReleaseRepositories.of(board, story, proposal, rule.role()),
+                            issue);
                 });
     }
 
@@ -232,7 +260,7 @@ final class StartOrders {
         }
         draft.progress.replaceAll(
                 (issue, progress) ->
-                        progress.needsYou() && progress.reason().equals(WorkRun.NO_CERTIFIED_KEY)
+                        progress.needsYou() && WorkRun.forKey(progress.reason())
                                 ? progress.settled()
                                 : progress);
         final Map<String, Run> runs = new LinkedHashMap<>(snapshot.runs());
@@ -672,7 +700,10 @@ final class StartOrders {
                                                             || !java.util.Objects.equals(
                                                                     plan, old.plan())
                                                     ? List.of()
-                                                    : old.seenDone()));
+                                                    : old.seenDone()),
+                                    decision.issues() != null && decision.issues().size() == 1
+                                            ? decision.issues().getFirst()
+                                            : null);
                     final Snapshot next =
                             RunSaves.replace(snapshot, run)
                                     .withBuilds(

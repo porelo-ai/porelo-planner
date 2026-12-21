@@ -172,6 +172,10 @@ final class RecordCodec {
             if (run instanceof ObjectNode placed && !placed.has("seenDone")) {
                 placed.putArray("seenDone");
             }
+            // A run written before it kept the one issue its Start named is a story's work.
+            if (run instanceof ObjectNode placed && !placed.has("issue")) {
+                placed.putNull("issue");
+            }
             // A place kept before reviewers ran there names no head a reviewer was offered at.
             for (final JsonNode place : run.path("places")) {
                 if (place instanceof ObjectNode kept && !kept.has("reviewed")) {

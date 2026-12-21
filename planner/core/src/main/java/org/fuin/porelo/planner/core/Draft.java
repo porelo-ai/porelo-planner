@@ -256,6 +256,7 @@ final class Draft {
                 placeOffers,
                 heldBack,
                 waitedFor,
-                seenDone);
+                seenDone,
+                original.issue());
     }
 }

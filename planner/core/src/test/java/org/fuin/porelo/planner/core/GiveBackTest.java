@@ -258,7 +258,7 @@ class GiveBackTest extends WorkRunSupport {
         final Offered build = taken(f, true);
         final int writes = f.record.writes;
 
-        f.run.keyMissing("ST1", build.offer());
+        f.run.keyMissing("ST1", build.offer(), WorkRun.NO_CERTIFIED_KEY);
 
         assertThat(f.record.writes - writes).as("one write").isEqualTo(1);
         assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").reason())

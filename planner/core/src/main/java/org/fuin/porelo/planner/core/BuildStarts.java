@@ -549,9 +549,7 @@ final class BuildStarts {
 
     /** Whether an issue asks nobody yet, or only what a wait of its offer asks. */
     private static boolean asks(final NextStep.Progress p) {
-        return !p.needsYou()
-                || WAITS.contains(p.reason())
-                || p.reason().equals(WorkRun.NO_CERTIFIED_KEY);
+        return !p.needsYou() || WAITS.contains(p.reason()) || WorkRun.forKey(p.reason());
     }
 
     /** What becomes of a run whose offer does not start. */

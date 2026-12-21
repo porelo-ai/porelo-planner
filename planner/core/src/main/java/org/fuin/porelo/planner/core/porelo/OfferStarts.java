@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.core.Work;
@@ -105,14 +104,27 @@ public final class OfferStarts {
     }
 
     /**
-     * How an offer that finds no certified key in its stock asks the person.
+     * How an offer that finds no certified key in its stock, or none released for it, asks the
+     * person.
      *
      * @param after how long the offer waits for a key before it asks, one polling period
      * @param clock tells the time the wait is measured by
-     * @param asks takes the project's name and the offer's id of an offer that waited that long, at
-     *     each pass from then on
+     * @param asks takes each offer that waited that long, at each pass from then on
      */
-    public record KeyAsk(Duration after, Clock clock, BiConsumer<String, String> asks) {}
+    public record KeyAsk(Duration after, Clock clock, Asks asks) {}
+
+    /** Asks the person for the key an offer waits for. */
+    @FunctionalInterface
+    public interface Asks {
+        /**
+         * Asks for one offer.
+         *
+         * @param project the project's name
+         * @param offer the offer's id
+         * @param on what it waits for now: no key left, or none released for it
+         */
+        void ask(String project, String offer, StartResult.WaitsOn on);
+    }
 
     /** Whether the pass leaves something to try again. */
     public enum Next {
@@ -355,6 +367,14 @@ public final class OfferStarts {
     private final Map<List<String>, Begun> begun = new HashMap<>();
     // The offers whose last Start found no certified key.
     private final Set<List<String>> noKey = new HashSet<>();
+    // The offers whose last Start Porelo refused as not released, each with what was read of its
+    // stock before it, or null where nothing was read yet.
+    private final Map<List<String>, KeyStocks.@Nullable StockLeft> notReleased = new HashMap<>();
+    // What this pass read of each stock, by project and purpose; a start that drew from it counts
+    // one key less there.
+    private final Map<List<String>, KeyStocks.StockLeft> reads = new HashMap<>();
+    // Each project's own repository, as its last pass was told it.
+    private final Map<String, String> owns = new HashMap<>();
     // Not a monitor: a pass lets it go while its take writes to the store.
     private final java.util.concurrent.locks.ReentrantLock monitor =
             new java.util.concurrent.locks.ReentrantLock();
@@ -532,6 +552,7 @@ public final class OfferStarts {
                         takenWaits.remove(key);
                         begun.remove(key);
                         noKey.remove(key);
+                        notReleased.remove(key);
                     });
         } finally {
             monitor.unlock();
@@ -690,8 +711,35 @@ public final class OfferStarts {
             final List<Candidate> candidates,
             final Predicate<Candidate> wanted,
             final Predicate<String> ended) {
+        return pass(project, null, candidates, wanted, ended);
+    }
+
+    /**
+     * One pass as {@link #pass(String, List, Predicate, Predicate)}, which knows the project's own
+     * repository: an offer that names no repository and reads no whole project starts there.
+     *
+     * @param project the project's name
+     * @param ownRepository the project's own repository, or null where it is not known
+     * @param candidates its offers not started, in the order the runs hold them
+     * @param wanted whether an offer still waits when its turn comes, read afresh by the caller
+     * @param ended whether the plan of that id ended by now, read afresh before each Start
+     * @return whether to come back
+     */
+    public Next pass(
+            final String project,
+            final @Nullable String ownRepository,
+            final List<Candidate> candidates,
+            final Predicate<Candidate> wanted,
+            final Predicate<String> ended) {
         monitor.lock();
         try {
+            if (ownRepository == null) {
+                owns.remove(project);
+            } else {
+                owns.put(project, ownRepository);
+            }
+            // Read once a pass for each stock of the project, and counted down as starts draw.
+            reads.keySet().removeIf(stock -> stock.get(0).equals(project));
             Next next = Next.DONE;
             for (final Map.Entry<List<String>, Report> again : List.copyOf(unreported.entrySet())) {
                 if (again.getKey().get(0).equals(project)
@@ -946,16 +994,19 @@ public final class OfferStarts {
         if (lookedUp) {
             return unanswered(project, candidate);
         }
-        // An offer that found no key takes nothing while Porelo counts its stock empty, so its
-        // issues do
-        // not move back and forth while the take owed back for the missing key is given back.
-        if (takes != OfferTakes.NONE
-                && noKey.contains(key)
-                && stockEnds.empty(project, purpose(candidate))) {
-            final StartResult waits = new StartResult.Waiting(StartResult.WaitsOn.NO_CERTIFIED_KEY);
-            results.put(key, waits);
-            waitForKey(project, candidate, waits);
-            return false;
+        // Judged before the take, so an offer no key left fits takes nothing on the board, and one
+        // whose Start found no key, or found none released for it, takes nothing while its stock
+        // reads so: its issues do not move back and forth while the take owed back is given back.
+        // A rework runs its standing task again and draws from the stock only where Porelo said so.
+        final boolean found = noKey.contains(key) || notReleased.containsKey(key);
+        if (!inFlight.containsKey(key) && (candidate.rerun() == null || found)) {
+            final StartResult.@Nullable WaitsOn waits = keyWait(project, candidate, key, found);
+            if (waits != null) {
+                final StartResult result = new StartResult.Waiting(waits);
+                results.put(key, result);
+                waitForKey(project, candidate, result);
+                return false;
+            }
         }
         return decided(project, waiting, ended);
     }
@@ -1172,6 +1223,84 @@ public final class OfferStarts {
         return candidate.offered().offer();
     }
 
+    /**
+     * What the candidate waits for before its take, or null where it goes on: a stock no key left
+     * of fits, one that is empty after its Start found no key, or one that reads as it did before
+     * its Start was refused as not released.
+     */
+    private StartResult.@Nullable WaitsOn keyWait(
+            final String project,
+            final Candidate candidate,
+            final List<String> key,
+            final boolean found) {
+        final KeyStocks.StockLeft left = left(project, candidate);
+        final StockEnds.Fit fit =
+                StockEnds.fit(left, ReleaseNeed.of(candidate.offered().task(), owns.get(project)));
+        if (fit == StockEnds.Fit.NOT_RELEASED) {
+            if (notReleased.containsKey(key)) {
+                // The stock as it reads while it waits, so a change of it lets the start go on.
+                notReleased.put(key, left);
+            }
+            return StartResult.WaitsOn.NOT_RELEASED;
+        }
+        if (takes == OfferTakes.NONE || !found) {
+            return null;
+        }
+        if (fit == StockEnds.Fit.EMPTY) {
+            return StartResult.WaitsOn.NO_CERTIFIED_KEY;
+        }
+        if (notReleased.containsKey(key)) {
+            // A Porelo whose stock names no release refuses the start alike until it changes.
+            final KeyStocks.@Nullable StockLeft before = notReleased.get(key);
+            if (before == null) {
+                notReleased.put(key, left);
+                return StartResult.WaitsOn.NOT_RELEASED;
+            }
+            if (before.equals(left)) {
+                return StartResult.WaitsOn.NOT_RELEASED;
+            }
+            notReleased.remove(key);
+        }
+        return null;
+    }
+
+    /**
+     * The keys left in the candidate's stock, read from Porelo once a pass and outside the monitor,
+     * as the starter's other calls to Porelo are.
+     */
+    private KeyStocks.StockLeft left(final String project, final Candidate candidate) {
+        final List<String> stock = List.of(project, purpose(candidate));
+        final KeyStocks.@Nullable StockLeft read = reads.get(stock);
+        if (read != null) {
+            return read;
+        }
+        final KeyStocks.StockLeft left = outside(() -> stockEnds.left(project, stock.get(1)));
+        final KeyStocks.@Nullable StockLeft raced = reads.putIfAbsent(stock, left);
+        return raced == null ? left : raced;
+    }
+
+    /**
+     * Counts one key less in what this pass read of a stock a start drew from: one without a
+     * release where the stock holds such a key, else one whose release covers the start.
+     */
+    private void drawn(final String project, final String purpose, final Candidate candidate) {
+        final List<String> stock = List.of(project, purpose);
+        if (!(reads.get(stock) instanceof KeyStocks.StockLeft.Count count) || count.keys() == 0) {
+            return;
+        }
+        final List<KeyStocks.Release> released = new ArrayList<>(count.released());
+        if (released.size() == count.keys()) {
+            final ReleaseNeed need = ReleaseNeed.of(candidate.offered().task(), owns.get(project));
+            final int at =
+                    java.util.stream.IntStream.range(0, released.size())
+                            .filter(each -> released.get(each).covers(need))
+                            .findFirst()
+                            .orElse(0);
+            released.remove(at);
+        }
+        reads.put(stock, new KeyStocks.StockLeft.Count(count.keys() - 1, released));
+    }
+
     /** The purpose of the stock a start of the candidate draws its key from. */
     private static String purpose(final Candidate candidate) {
         if (candidate.pressed()) {
@@ -1317,6 +1446,13 @@ public final class OfferStarts {
         } else {
             noKey.remove(key);
         }
+        if (result instanceof StartResult.Waiting waiting
+                && waiting.on() == StartResult.WaitsOn.NOT_RELEASED) {
+            // What this pass read of the stock before the Start, if it read it.
+            notReleased.put(key, reads.get(List.of(project, purpose)));
+        } else {
+            notReleased.remove(key);
+        }
         if (taken && result instanceof StartResult.Waiting) {
             // Porelo made no task, so a restart starts it again instead of asking the person.
             if (!outside(() -> takes.unsent(project, key(candidate)))
@@ -1345,6 +1481,10 @@ public final class OfferStarts {
         final boolean settledNow = result instanceof StartResult.Started;
         waitForKey(project, candidate, result);
         if (settledNow) {
+            // The key drawn may have been the last that fits; a rework draws none.
+            if (candidate.rerun() == null) {
+                drawn(project, purpose, candidate);
+            }
             settled.add(key);
             begun.put(key, new Begun(candidate, keyAsk.clock().instant()));
             pressing.remove(key);
@@ -1437,18 +1577,19 @@ public final class OfferStarts {
     }
 
     /**
-     * Counts how long an offer has found no certified key; from one polling period on the person is
-     * asked at each pass, which the record answers by writing nothing where it asks already, so a
-     * cleared ask is made again and an ask that failed is not lost. A pressed offer draws from the
-     * stock of its own press, which the person's Certify more for the plan does not fill, so it
-     * asks nobody: the press's answer says it waits for a key.
+     * Counts how long an offer has found no certified key, or none released for it; from one
+     * polling period on the person is asked at each pass under what it waits for now, which the
+     * record answers by writing nothing where it asks so already, so a cleared ask is made again,
+     * an ask that failed is not lost, and one reason replaces the other when the cause changes. A
+     * pressed offer draws from the stock of its own press, which the person's Certify more for the
+     * plan does not fill, so it asks nobody: the press's answer says what it waits for.
      */
     private void waitForKey(
             final String project, final Candidate candidate, final StartResult result) {
         final List<String> key = List.of(project, key(candidate));
         if (candidate.pressed()
                 || !(result instanceof StartResult.Waiting waiting)
-                || waiting.on() != StartResult.WaitsOn.NO_CERTIFIED_KEY) {
+                || !forKey(waiting.on())) {
             keyless.remove(key);
             return;
         }
@@ -1456,7 +1597,17 @@ public final class OfferStarts {
         if (keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))) {
             return;
         }
-        keyAsk.asks().accept(project, key(candidate));
+        keyAsk.asks().ask(project, key(candidate), waiting.on());
+    }
+
+    /**
+     * Whether a wait is one for a key: none left, or none released for the start.
+     *
+     * @param on what a start waits on
+     * @return true for either
+     */
+    public static boolean forKey(final StartResult.WaitsOn on) {
+        return on == StartResult.WaitsOn.NO_CERTIFIED_KEY || on == StartResult.WaitsOn.NOT_RELEASED;
     }
 
     private StartResult resultOf(
@@ -1483,6 +1634,8 @@ public final class OfferStarts {
                                         unreachable.detail());
                         // What the key stands for is not known yet.
                         case PoreloStarts.Refusal.CallerKeyUsed used -> new StartResult.Starting();
+                        case PoreloStarts.Refusal.NotReleased missing ->
+                                new StartResult.Waiting(StartResult.WaitsOn.NOT_RELEASED);
                         case PoreloStarts.Refusal.Other other ->
                                 throw new IllegalStateException("handled before");
                     };

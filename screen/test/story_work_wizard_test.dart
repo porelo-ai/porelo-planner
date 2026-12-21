@@ -376,6 +376,11 @@ void main() {
       'Waiting: Porelo holds the starts on this machine',
     ),
     ('waiting for a key', {'state': 'waiting', 'waitsOn': 'noCertifiedKey'}, 'Waiting for your key'),
+    (
+      'waiting for a release',
+      {'state': 'waiting', 'waitsOn': 'notReleased'},
+      'Waiting: no key is released for its repository',
+    ),
   ]) {
     testWidgets('a start that is $name is said in the words of its state under its task', (tester) async {
       // Tall enough that the review lists every task, which the list builds only as far as it is shown.

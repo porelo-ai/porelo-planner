@@ -34,7 +34,7 @@ public final class StartRule {
         return notOurs(offered.task().role(), offered.task().mode(), pressed);
     }
 
-    private static @Nullable String notOurs(
+    static @Nullable String notOurs(
             final @Nullable Role role, final String mode, final boolean pressed) {
         if (role == null) {
             return "The task has no role, so the person starts it.";

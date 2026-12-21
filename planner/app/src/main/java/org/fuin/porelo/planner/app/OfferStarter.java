@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanGroups;
 import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -35,6 +36,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -472,12 +474,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             plans = Set.copyOf(named);
         }
         final Set<String> endedPlans = work.endedPlans(plans);
+        final Board board = projects.store(project).board();
         final OfferStarts.Waiting waiting =
-                OfferStarts.waiting(
-                        snapshot,
-                        projects.store(project).board(),
-                        work.rules().current(),
-                        endedPlans);
+                OfferStarts.waiting(snapshot, board, work.rules().current(), endedPlans);
         waiting.skipped()
                 .forEach(
                         line ->
@@ -533,6 +532,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         final OfferStarts.Next next =
                 rule.pass(
                         project,
+                        ReleaseRepositories.ownRepository(board),
                         candidates,
                         candidate -> wanted(project, candidate),
                         named -> startsNothing(work, named));

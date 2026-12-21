@@ -677,18 +677,22 @@ final class RunSaves {
     }
 
     /**
-     * Records that an offer found no certified key for one polling period: each issue of the offer
-     * that asks nobody yet asks the person under {@link WorkRun#NO_CERTIFIED_KEY}, and the offer
-     * stays offered with no refusal, so it is started once a start draws a key. What the offer took
-     * on the board is owed back in the same write.
+     * Records that an offer found no certified key for one polling period, or none released for it:
+     * each issue of the offer that asks nobody yet, or asks for a key for the other cause, asks the
+     * person under the reason given, and the offer stays offered with no refusal, so it is started
+     * once a start draws a key. What the offer took on the board is owed back in the same write.
      *
      * @param story the story
      * @param offer the id of the offer without a key
+     * @param reason {@link WorkRun#NO_CERTIFIED_KEY} or {@link WorkRun#NOT_RELEASED}
      * @return the run as written, or null when nothing was written: no run, an offer no longer
-     *     offered, a run stopped, halted or with a save in flight, or every issue asking already
+     *     offered, a run stopped, halted or with a save in flight, or every issue asking so already
      */
-    @Nullable Run keyMissing(final String story, final String offer) {
+    @Nullable Run keyMissing(final String story, final String offer, final String reason) {
         Ids.story(story);
+        if (!WorkRun.forKey(reason)) {
+            throw new IllegalArgumentException("An offer asks for a key by a key's reason alone");
+        }
         return record.locked(
                         session -> {
                             final Snapshot snapshot = read(session);
@@ -719,10 +723,12 @@ final class RunSaves {
                                                             id,
                                                             (key, p) ->
                                                                     p.needsYou()
+                                                                                    && !WorkRun
+                                                                                            .forKey(
+                                                                                                    p
+                                                                                                            .reason())
                                                                             ? p
-                                                                            : p.attention(
-                                                                                    WorkRun
-                                                                                            .NO_CERTIFIED_KEY)));
+                                                                            : p.attention(reason)));
                             // The wait for a key ran out: what the offer took goes back meanwhile.
                             final Claim taken = known.claim();
                             if (taken != null && !taken.owedBack()) {

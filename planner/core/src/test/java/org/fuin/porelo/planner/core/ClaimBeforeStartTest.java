@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StandingTaskRule;
+import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
@@ -48,6 +49,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         TaskLookup.Found found = new TaskLookup.Found.NotFound();
         java.time.Instant now = java.time.Instant.parse("2026-01-01T00:00:00Z");
         int keys = 1;
+        List<KeyStocks.Release> released = List.of();
         final OfferStarts starts;
 
         Planner(final Fixture f, final Memory record) {
@@ -65,7 +67,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                     new KeyStocks() {
                         @Override
                         public StockLeft left(final String project, final String purpose) {
-                            return new StockLeft.Count(keys);
+                            return new StockLeft.Count(keys, released);
                         }
 
                         @Override
@@ -106,7 +108,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                             return now;
                                         }
                                     },
-                                    (p, o) -> {}),
+                                    (p, o, on) -> {}),
                             null,
                             takes(run));
         }
@@ -127,6 +129,14 @@ class ClaimBeforeStartTest extends WorkRunSupport {
             return starts.pass(
                     "alpha",
                     List.of(new OfferStarts.Candidate(offered, null, standing.id(), true)));
+        }
+
+        /** Passes over the offer as the rework of a standing task, which runs that task again. */
+        OfferStarts.Next rerun(final Offered offered) {
+            final Run standing = Objects.requireNonNull(run.work("ST1"));
+            return starts.pass(
+                    "alpha",
+                    List.of(new OfferStarts.Candidate(offered, "task-0", standing.id(), true)));
         }
 
         Offer offer(final Offered offered) {
@@ -414,7 +424,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                     }
                                 }),
                         StartsHolds.Held.None::new,
-                        new OfferStarts.KeyAsk(Duration.ofMinutes(3), f.clock, (p, o) -> {}),
+                        new OfferStarts.KeyAsk(Duration.ofMinutes(3), f.clock, (p, o, on) -> {}),
                         null,
                         takes(f.run));
 
@@ -601,6 +611,160 @@ class ClaimBeforeStartTest extends WorkRunSupport {
 
         assertThat(planner.calls).as("with a key in the stock it is taken and started").hasSize(2);
         assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void anOfferNoKeyLeftIsReleasedForTakesNothingOverSeveralPassesAndStartsOnceOneFits() {
+        // Harm: an offer whose repository no key left is released for takes its issues, is
+        // refused and gives them back at each pass, so they move back and forth on the board.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.released = List.of(new KeyStocks.Release(java.util.Set.of("elsewhere"), false));
+        final String before = state(f);
+        final int saves = f.store.saves;
+
+        for (int pass = 0; pass < 3; pass++) {
+            planner.pass(offered);
+            planner.now = planner.now.plus(Duration.ofMinutes(2));
+        }
+
+        assertThat(f.store.saves).as("no take and no give-back is written").isEqualTo(saves);
+        assertThat(state(f)).as("the issue stays where it stands").isEqualTo(before);
+        assertThat(planner.calls).as("no Start is sent").isEmpty();
+        assertThat(planner.starts.result("alpha", offered.offer()))
+                .as("it waits for a release")
+                .isEqualTo(
+                        new org.fuin.porelo.planner.core.porelo.StartResult.Waiting(
+                                org.fuin.porelo.planner.core.porelo.StartResult.WaitsOn
+                                        .NOT_RELEASED));
+
+        planner.released = List.of();
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("with a key that fits it is started").hasSize(1);
+        assertThat(state(f)).as("and its issue taken").isEqualTo("Building");
+    }
+
+    /** Writes the give-back of the offer's take, as the store does once it is owed. */
+    private static void givenBack(final Fixture f) {
+        f.store.current = moved(f.store.current, "AA1", "Backlog");
+        final Run given = Objects.requireNonNull(f.run.work("ST1"));
+        f.record.value =
+                withRun(
+                        f.record.value,
+                        withOffers(
+                                given,
+                                given.offers().stream().map(o -> o.withClaim(null)).toList()));
+    }
+
+    @Test
+    void aReworkThatFoundNoKeyTakesNothingAgainUntilItsStockHoldsOne() {
+        // Harm: the rework of a standing task without a key takes its issues, owes them back and
+        // takes them again at each pass, so they move back and forth on the board.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.NoCertifiedKey("alpha", "planner"));
+        planner.keys = 0;
+        planner.rerun(offered);
+        givenBack(f);
+        final int saves = f.store.saves;
+
+        planner.rerun(offered);
+        planner.rerun(offered);
+
+        assertThat(f.store.saves).as("no take is written while no key is there").isEqualTo(saves);
+        assertThat(planner.calls).as("nor is the Start sent again").hasSize(1);
+
+        planner.keys = 1;
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.rerun(offered);
+
+        assertThat(planner.calls).as("with a key in the stock it is taken and started").hasSize(2);
+        assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void aReworkRefusedAsNotReleasedTakesNothingAgainUntilAKeyFits() {
+        // Harm: the rework of a standing task whose repository no key is released for takes its
+        // issues, is refused and gives them back at each pass.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.NotReleased("alpha", "planner", "alpha"));
+        planner.released = List.of(new KeyStocks.Release(java.util.Set.of("elsewhere"), false));
+        planner.rerun(offered);
+        givenBack(f);
+        final int saves = f.store.saves;
+
+        planner.rerun(offered);
+        planner.rerun(offered);
+
+        assertThat(f.store.saves).as("no take is written while no key fits").isEqualTo(saves);
+        assertThat(planner.calls).as("nor is the Start sent again").hasSize(1);
+
+        planner.released = List.of();
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.rerun(offered);
+
+        assertThat(planner.calls).as("with a key that fits it is taken and started").hasSize(2);
+        assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void aStartRefusedAsNotReleasedWhileTheStockNamesNoReleaseTakesNothingUntilTheStockChanges() {
+        // Harm: a Porelo that refuses a start as not released but names no release in its stock
+        // has the offer take its issues, be refused and give them back at each period.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.NotReleased("alpha", "planner", "alpha"));
+        planner.pass(offered);
+        givenBack(f);
+        final int saves = f.store.saves;
+
+        for (int pass = 0; pass < 3; pass++) {
+            planner.now = planner.now.plus(Duration.ofMinutes(2));
+            planner.pass(offered);
+        }
+
+        assertThat(f.store.saves)
+                .as("no take is written while the stock reads the same")
+                .isEqualTo(saves);
+        assertThat(planner.calls).as("nor is the Start sent again").hasSize(1);
+        assertThat(planner.starts.result("alpha", offered.offer()))
+                .as("it waits for a release")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.NOT_RELEASED));
+
+        planner.keys = 2;
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("once the stock changed it is taken and started").hasSize(2);
+        assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void aKeyWithoutAReleaseLetsAnOfferStartBesideKeysReleasedElsewhere() {
+        // Harm: a key certified without a release, which fits every repository, is not used
+        // because other keys of the stock are released for other repositories.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.keys = 2;
+        planner.released = List.of(new KeyStocks.Release(java.util.Set.of("elsewhere"), false));
+
+        planner.pass(offered);
+
+        assertThat(planner.calls).as("the Start is sent").hasSize(1);
+        assertThat(state(f)).as("and its issue taken").isEqualTo("Building");
     }
 
     @Test

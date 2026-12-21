@@ -727,7 +727,7 @@ final class ReportIntake {
                                     draft.progress.computeIfPresent(
                                             id,
                                             (key, p) ->
-                                                    p.reason().equals(WorkRun.NO_CERTIFIED_KEY)
+                                                    WorkRun.forKey(p.reason())
                                                                     || wasRefused
                                                                             && (p.reason()
                                                                                             .equals(
@@ -1028,8 +1028,7 @@ final class ReportIntake {
                         known.judged()));
         for (final String id : known.binding().issues()) {
             final NextStep.Progress before = draft.progress.get(id);
-            if (before == null
-                    || before.needsYou() && !before.reason().equals(WorkRun.NO_CERTIFIED_KEY)) {
+            if (before == null || before.needsYou() && !WorkRun.forKey(before.reason())) {
                 // The person is already asked for another reason, which stands; the refusal
                 // stands on the offer. The ask for a key yields: Porelo's refusal is the cause.
                 continue;
@@ -1062,8 +1061,7 @@ final class ReportIntake {
                         .withClaim(owedBack(known)));
         for (final String id : known.binding().issues()) {
             final NextStep.Progress before = draft.progress.get(id);
-            if (before != null
-                    && (!before.needsYou() || before.reason().equals(WorkRun.NO_CERTIFIED_KEY))) {
+            if (before != null && (!before.needsYou() || WorkRun.forKey(before.reason()))) {
                 draft.unavailable(id, before, "its start was not made: " + refusal.detail());
             }
         }
@@ -1106,7 +1104,7 @@ final class ReportIntake {
 
     /**
      * Whether an offer has issues and each asks the person already, for whatever reason but the
-     * missing key, which Porelo's refusal replaces.
+     * missing key or release, which Porelo's refusal replaces.
      */
     private static boolean asksAlready(final Run run, final Offer offer) {
         return !offer.binding().issues().isEmpty()
@@ -1116,7 +1114,7 @@ final class ReportIntake {
                                     final NextStep.Progress progress = run.issues().get(id);
                                     return progress != null
                                             && progress.needsYou()
-                                            && !progress.reason().equals(WorkRun.NO_CERTIFIED_KEY);
+                                            && !WorkRun.forKey(progress.reason());
                                 });
     }
 

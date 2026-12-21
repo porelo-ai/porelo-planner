@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.KeyStocks.EndStock;
 import org.fuin.porelo.planner.core.porelo.KeyStocks.StockLeft;
+import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.junit.jupiter.api.Test;
 
 /** How Porelo's StockLeft and EndStock are answered to the planner's rules. */
@@ -38,6 +41,70 @@ class PoreloKeyStocksTest {
         assertThat(left(Map.of("left", List.of())))
                 .as("none named is none left, which is an answer")
                 .isEqualTo(new StockLeft.Count(0));
+    }
+
+    // Harm: a key released for other repositories is taken for one that fits, so an offer takes
+    // its issues and is refused, or a key without a release is taken for none that fits.
+    @Test
+    void eachKeysReleaseIsReadAndAKeyWithoutOneFitsEveryRepository() {
+        final StockLeft left =
+                left(
+                        Map.of(
+                                "left",
+                                List.of(
+                                        Map.of(
+                                                "name",
+                                                "a",
+                                                "until",
+                                                "2030-01-01T00:00:00Z",
+                                                "release",
+                                                Map.of(
+                                                        "work",
+                                                        "plan “Round 13”",
+                                                        "repositories",
+                                                        List.of("porelo", "porelo-planner"),
+                                                        "wholeProject",
+                                                        false)),
+                                        Map.of("name", "b", "until", "2030-01-01T00:00:00Z"))));
+
+        assertThat(left)
+                .as("two keys, one of them with its release")
+                .isEqualTo(
+                        new StockLeft.Count(
+                                2,
+                                List.of(
+                                        new KeyStocks.Release(
+                                                Set.of("porelo", "porelo-planner"), false))));
+        final StockLeft.Count count = (StockLeft.Count) left;
+        assertThat(count.fitting(new ReleaseNeed("porelo-frontend", false)))
+                .as("only the key without a release fits a repository the other does not name")
+                .isEqualTo(1);
+        assertThat(count.fitting(new ReleaseNeed("porelo", false)))
+                .as("both fit a repository the release names")
+                .isEqualTo(2);
+        assertThat(count.fitting(new ReleaseNeed(null, true)))
+                .as("only the key without a release fits a start that reads the whole project")
+                .isEqualTo(1);
+    }
+
+    // Harm: a release that cannot be read is taken for one, so an offer waits for ever or takes
+    // what it cannot start.
+    @Test
+    void aReleaseThatCannotBeReadIsNoAnswer() {
+        assertThat(
+                        left(
+                                Map.of(
+                                        "left",
+                                        List.of(
+                                                Map.of(
+                                                        "name",
+                                                        "a",
+                                                        "until",
+                                                        "2030-01-01T00:00:00Z",
+                                                        "release",
+                                                        Map.of("repositories", "porelo"))))))
+                .as("a release without its list and its whole project")
+                .isInstanceOf(StockLeft.NotReadable.class);
     }
 
     // Harm: an answer that was not one read as none left.
