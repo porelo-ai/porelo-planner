@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:porelo_planning/src/fake/key_certifier.dart';
 import 'package:porelo_planning/src/plans/analysis_models.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
+import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/shared/hooks.dart';
 
 /// The planner's analyses as a test sets them, keeping each call in order.
@@ -21,12 +24,23 @@ class _Source implements AnalysisSource {
   /// What [calls] held when [startAnalysis] came, so a test sees what went before it.
   List<String>? beforeStart;
 
+  /// What a read anew answers, where it differs from [live].
+  AnalysisRead? fresh;
+
+  /// Holds each call that writes until it completes, so a test can press twice while the first is under way.
+  Completer<void>? gate;
+
+  /// What sending a block's answers fails with, or null to make it succeed.
+  Object? questionsFail;
+
+  Future<void> _through() async => gate?.future;
+
   @override
   Future<AnalysisMadeRead> makeAnalysis(String project, List<String> stories, Map<String, String> seen) =>
       throw UnimplementedError();
 
   @override
-  Future<AnalysisRead> readAnalysis(String project, String analysis) async => live.value!;
+  Future<AnalysisRead> readAnalysis(String project, String analysis) async => fresh ?? live.value!;
 
   @override
   ValueListenable<AnalysisRead?> watchAnalysis(String project, String analysis) => live;
@@ -37,6 +51,7 @@ class _Source implements AnalysisSource {
   @override
   Future<void> startAnalysis(String project, String analysis) async {
     calls.add('start $analysis');
+    await _through();
   }
 
   @override
@@ -48,6 +63,17 @@ class _Source implements AnalysisSource {
     String? reason,
   }) async {
     calls.add('answer $point ${answer.name}${reason == null ? '' : ' $reason'}');
+    await _through();
+    return live.value!;
+  }
+
+  @override
+  Future<AnalysisRead> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers) async {
+    calls.add(
+      'questions ${answers.map((answer) => '${answer.question}:${answer.choice ?? ''}:${answer.words ?? ''}').join(' ')}',
+    );
+    await _through();
+    if (questionsFail case final failure?) throw failure;
     return live.value!;
   }
 
@@ -60,12 +86,14 @@ class _Source implements AnalysisSource {
   @override
   Future<AnalysisRead> acceptAnalysis(String project, String analysis) async {
     calls.add('accept');
+    await _through();
     return live.value!;
   }
 
   @override
   Future<void> analyzeAgain(String project, String analysis) async {
     calls.add('again');
+    await _through();
   }
 
   @override
@@ -131,6 +159,7 @@ AnalysisRead _analysis({
   AnalysisBound? stoppedBy,
   int revision = 1,
   List<AnalysisChange> changes = const [],
+  List<AnalysisQuestionRead> questions = const [],
 }) => AnalysisRead(
   id: '7f3a',
   stories: const ['o/s#545'],
@@ -199,7 +228,7 @@ AnalysisRead _analysis({
           text: 'The plan reads no size limit.',
         ),
       ],
-  questions: const [],
+  questions: questions,
   between: const [],
   changes: changes,
 );
@@ -223,8 +252,10 @@ Future<void> _show(
   Object? window,
   DateTime Function()? now,
   String? title,
+  double width = 1280,
+  String machine = 'here',
 }) async {
-  tester.view.physicalSize = const Size(1280, 1600);
+  tester.view.physicalSize = Size(width, 1600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
@@ -236,7 +267,7 @@ Future<void> _show(
             project: 'porelo',
             analysis: '7f3a',
             board: title == null ? _Board() : _Board(title),
-            machine: 'here',
+            machine: machine,
             provider: 'planner',
             window: window,
             certifier: certifier,
@@ -246,6 +277,64 @@ Future<void> _show(
       ),
     ),
   );
+  await tester.pump();
+}
+
+/// [read] with its release ending at [until].
+AnalysisRead _withUntil(AnalysisRead read, DateTime until) => AnalysisRead(
+  id: read.id,
+  stories: read.stories,
+  chat: read.chat,
+  revision: read.revision,
+  state: read.state,
+  stoppedBy: read.stoppedBy,
+  hours: read.hours,
+  bound: read.bound,
+  release: AnalysisReleaseRead(
+    stock: read.release.stock,
+    tasksWanted: read.release.tasksWanted,
+    repositories: read.release.repositories,
+    wholeProject: read.release.wholeProject,
+    until: until,
+  ),
+  agents: read.agents,
+  points: read.points,
+  questions: read.questions,
+  between: read.between,
+  changes: read.changes,
+);
+
+const _taskMcp = AnalysisTaskRef(machine: 'here', project: 'porelo-mcp', name: 'analysis-7f3a-c');
+
+/// A question of Agent MCP about [issues], with two choices, the first recommended.
+AnalysisQuestionRead _question(
+  String key, {
+  List<String> issues = const ['o/p#1'],
+  AnalysisQuestionStanding standing = AnalysisQuestionStanding.open,
+  AnalysisQuestionAnswer? answer,
+}) => AnalysisQuestionRead(
+  key: key,
+  agent: 'Agent MCP',
+  task: _taskMcp,
+  text: 'Question $key?',
+  example: 'Example of $key.',
+  issues: issues,
+  choices: const [
+    AnalysisChoiceRead(id: 'no', text: 'No, refuse it', line: 'The agent is told the limit.', recommended: true),
+    AnalysisChoiceRead(id: 'yes', text: 'Yes, up to 50 MB', line: 'Larger logs fit.'),
+  ],
+  standing: standing,
+  answer: answer,
+);
+
+Future<void> _openQuestions(WidgetTester tester) async {
+  await tester.tap(find.byKey(const Key('analysis-tab-questions')));
+  await tester.pump();
+}
+
+Future<void> _tap(WidgetTester tester, String key) async {
+  await tester.ensureVisible(find.byKey(Key(key)));
+  await tester.tap(find.byKey(Key(key)));
   await tester.pump();
 }
 
@@ -269,7 +358,7 @@ void main() {
     expect(call.purpose, 'planner/analysis/7f3a');
     expect(call.count, 3);
     expect(call.until, _until);
-    final release = call.release!;
+    final release = call.release;
     expect(release.purpose, 'planner/analysis/7f3a');
     expect(release.tasks, 3);
     expect(release.until, _until);
@@ -347,7 +436,7 @@ void main() {
     await tester.pump();
 
     expect(certifier.calls.single.until, latest);
-    expect(certifier.calls.single.release!.until, latest);
+    expect(certifier.calls.single.release.until, latest);
   });
 
   testWidgets('words past 300 code points release nothing and start no agent', (tester) async {
@@ -533,6 +622,475 @@ void main() {
     await tester.pump();
 
     expect(source.calls, ['answer p1 reject too large']);
+  });
+
+  test('a question is read with its asking agent, example, choices, standing and answer', () {
+    final read = AnalysisRead.from({
+      'analysis': '7f3a',
+      'stories': ['o/s#545'],
+      'chat': 'analysis-7f3a',
+      'revision': 1,
+      'state': 'RUNNING',
+      'bound': 1,
+      'release': {
+        'stock': 'planner/analysis/7f3a',
+        'tasksWanted': 1,
+        'releaseRepositories': [
+          {'repository': 'porelo-mcp', 'wanted': 1},
+        ],
+        'wholeProject': false,
+        'until': '2026-12-21T23:00:00Z',
+      },
+      'agents': <Object>[],
+      'points': <Object>[],
+      'between': <Object>[],
+      'changes': <Object>[],
+      'questions': [
+        {
+          'key': 'q1',
+          'agent': 'Agent MCP',
+          'task': {'machine': 'here', 'project': 'porelo-mcp', 'name': 'analysis-7f3a-c'},
+          'text': 'May an agent attach a file larger than 10 MB?',
+          'example': 'A 40 MB log.',
+          'issues': ['o/p#1'],
+          'choices': [
+            {'id': 'no', 'text': 'No', 'line': 'Refused.', 'recommended': true},
+            {'id': 'yes', 'text': 'Yes', 'line': '', 'recommended': false},
+          ],
+          'standing': 'ANSWERED',
+          'answer': {'question': 'q1', 'choice': 'no', 'words': 'Logs as text.'},
+        },
+      ],
+    });
+
+    final question = read.questions.single;
+    expect(question.agent, 'Agent MCP');
+    expect(question.task, _taskMcp);
+    expect(question.example, 'A 40 MB log.');
+    expect(question.issues, ['o/p#1']);
+    expect([for (final choice in question.choices) (choice.id, choice.recommended)], [('no', true), ('yes', false)]);
+    expect(question.standing, AnalysisQuestionStanding.answered);
+    expect(question.open, isFalse);
+    expect(question.answer, const AnalysisQuestionAnswer(question: 'q1', choice: 'no', words: 'Logs as text.'));
+    expect(question.answer!.toJson(), {'question': 'q1', 'choice': 'no', 'words': 'Logs as text.'});
+  });
+
+  test("the blocks hold at most four questions of one issue in the board's order, then those of several issues", () {
+    final questions = [
+      _question('a', issues: ['o/p#2']),
+      _question('b', issues: ['o/p#2']),
+      _question('x', issues: ['o/p#1', 'o/p#2']),
+      _question('c', issues: ['o/p#2']),
+      _question('d', issues: ['o/p#2']),
+      _question('e', issues: ['o/p#2']),
+      _question('f', issues: ['o/p#1']),
+      _question('y', issues: const []),
+    ];
+
+    final blocks = analysisQuestionBlocks(questions, const ['o/p#1', 'o/p#2']);
+
+    expect(
+      [for (final block in blocks) (block.group, block.questions.map((question) => question.key).join())],
+      [('o/p#1', 'f'), ('o/p#2', 'abcd'), ('o/p#2', 'e'), (analysisAcross, 'xy')],
+    );
+  });
+
+  testWidgets('a question shows who asks, its example, its choices with the recommended one marked and its tab count', (
+    tester,
+  ) async {
+    await _show(
+      tester,
+      _Source(
+        _analysis(
+          questions: [
+            _question('q1'),
+            _question('q2'),
+            _question('q3', standing: AnalysisQuestionStanding.answered),
+          ],
+        ),
+      ),
+    );
+    final tab = find.byKey(const Key('analysis-tab-questions'));
+    expect(find.descendant(of: tab, matching: find.text('2')), findsOneWidget);
+    await _openQuestions(tester);
+
+    expect(find.text('Block 1 of 1'), findsOneWidget);
+    expect(find.text('o/p#1 Issue o/p#1'), findsOneWidget);
+    expect(find.text('1 of 3 answered'), findsOneWidget);
+    expect(find.text('asked by Agent MCP'), findsOneWidget);
+    expect(find.text('Question q1?'), findsOneWidget);
+    expect(find.text('Example: Example of q1.'), findsOneWidget);
+    expect(find.text('No, refuse it (Recommended)'), findsOneWidget);
+    expect(find.text('Yes, up to 50 MB'), findsOneWidget);
+    expect(find.text('Or in your own words, also as an addition to your choice'), findsOneWidget);
+    expect(_enabled(tester, 'analysis-question-back'), isFalse);
+  });
+
+  testWidgets(
+    'Submit sends only the block\'s answered questions, a choice with words beside it, and leaves the rest open',
+    (tester) async {
+      final source = _Source(
+        _analysis(questions: [_question('q1'), _question('q2'), _question('q3'), _question('q4')]),
+      );
+      await _show(tester, source);
+      await _openQuestions(tester);
+
+      await _tap(tester, 'analysis-question-choice q1 no');
+      await tester.enterText(find.byKey(const Key('analysis-question-words q1')), '  Logs only as text.  ');
+      await _tap(tester, 'analysis-question-next');
+      await _tap(tester, 'analysis-question-next');
+      await tester.enterText(find.byKey(const Key('analysis-question-words q3')), 'Name it in the text.');
+      await _tap(tester, 'analysis-question-next');
+      await _tap(tester, 'analysis-question-next');
+
+      expect(find.text('Your answers in this block'), findsOneWidget);
+      expect(find.text('No, refuse it, and: Logs only as text.'), findsOneWidget);
+      expect(find.text('Name it in the text.'), findsOneWidget);
+      expect(find.text('not answered: asked again later'), findsNWidgets(2));
+      expect(source.calls, isEmpty);
+      await _tap(tester, 'analysis-question-submit');
+
+      expect(source.calls, ['questions q1:no:Logs only as text. q3::Name it in the text.']);
+    },
+  );
+
+  testWidgets('Change in the review goes back to its question with its answer kept', (tester) async {
+    final source = _Source(_analysis(questions: [_question('q1'), _question('q2')]));
+    await _show(tester, source);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-choice q1 yes');
+    await _tap(tester, 'analysis-question-bullet submit');
+
+    await _tap(tester, 'analysis-question-change q1');
+    expect(find.text('Question q1?'), findsOneWidget);
+    await _tap(tester, 'analysis-question-choice q1 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+
+    expect(source.calls, ['questions q1:no:']);
+  });
+
+  testWidgets('after Submit the next open block follows, and the list says what stays open once all are through', (
+    tester,
+  ) async {
+    final source = _Source(
+      _analysis(
+        questions: [
+          for (final key in ['q1', 'q2', 'q3', 'q4', 'q5']) _question(key),
+          _question('q6', issues: ['o/p#2'], standing: AnalysisQuestionStanding.answered),
+          _question('q7', issues: ['o/p#1', 'o/p#2']),
+        ],
+      ),
+    );
+    await _show(tester, source);
+    await _openQuestions(tester);
+    expect(find.text('Block 1 of 4'), findsOneWidget);
+
+    await _tap(tester, 'analysis-question-choice q1 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+    expect(find.text('Block 2 of 4'), findsOneWidget);
+
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+    expect(find.text('Block 4 of 4'), findsOneWidget);
+    expect(find.text(analysisAcross), findsOneWidget);
+
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+
+    expect(source.calls, ['questions q1:no:']);
+    expect(find.text('The blocks are through; 6 questions are still open.'), findsOneWidget);
+    expect(find.byKey(const Key('analysis-question-open 3')), findsOneWidget);
+    await _tap(tester, 'analysis-question-open 2');
+    expect(find.text('Block 2 of 4'), findsOneWidget);
+  });
+
+  testWidgets("Discuss in console answers DISCUSS and shows the asking agent's console", (tester) async {
+    final source = _Source(_analysis(questions: [_question('q1')]));
+    final window = _Window();
+    await _show(tester, source, window: window);
+    await _openQuestions(tester);
+
+    await _tap(tester, 'analysis-question-discuss q1');
+
+    expect(source.calls, ['answer q1 discuss']);
+    expect(window.shown, [('here', 'porelo-mcp', 'analysis-7f3a-c', 'Agent MCP')]);
+  });
+
+  testWidgets('a question answered on the planner shows its answer, is not changed and is not sent again', (
+    tester,
+  ) async {
+    final source = _Source(
+      _analysis(
+        questions: [
+          _question(
+            'q1',
+            standing: AnalysisQuestionStanding.answered,
+            answer: const AnalysisQuestionAnswer(question: 'q1', choice: 'yes'),
+          ),
+          _question('q2'),
+        ],
+      ),
+    );
+    await _show(tester, source);
+    await _openQuestions(tester);
+
+    expect(find.text('Question q2?'), findsOneWidget);
+    await _tap(tester, 'analysis-question-choice q2 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    expect(find.text('Yes, up to 50 MB'), findsOneWidget);
+    expect(find.byKey(const Key('analysis-question-change q1')), findsNothing);
+    await _tap(tester, 'analysis-question-submit');
+
+    expect(source.calls, ['questions q2:no:']);
+  });
+
+  testWidgets('the sub line says an analysis without a plan sets no order and no Release', (tester) async {
+    await _show(tester, _Source(_analysis()));
+
+    expect(find.text('1 story · 2 issues · no plan, so no order and no Release · chat analysis-7f3a'), findsOneWidget);
+  });
+
+  testWidgets("a point's Accept and Reject sit right under its plan line, as drawn", (tester) async {
+    await _show(tester, _Source(_analysis()));
+    await tester.tap(find.byKey(const Key('analysis-group o/p#1')));
+    await tester.pump();
+
+    final plan = tester.getBottomLeft(find.textContaining('the attach call goes through the adapter'));
+    final accept = tester.getTopLeft(
+      find.descendant(of: find.byKey(const Key('analysis-point-accept p1')), matching: find.text('Accept')),
+    );
+    // The design: 4 between the lines, then a row of 26 around a 13 high label.
+    expect(accept.dy - plan.dy, lessThanOrEqualTo(4 + (26 - 13) / 2 + 1));
+  });
+
+  testWidgets('Open chat shows the two bubbles the design draws', (tester) async {
+    await _show(tester, _Source(_analysis()), window: _Window());
+
+    final chat = find.byKey(const Key('analysis-chat'));
+    expect(find.descendant(of: chat, matching: find.byIcon(Icons.forum_outlined)), findsOneWidget);
+  });
+
+  testWidgets('below 640 wide the state stands beside a title that leaves room for it', (tester) async {
+    // The test font draws each glyph as wide as it is high, so only a bare title leaves the state room beside it.
+    await _show(tester, _Source(_analysis()), title: '', width: 639);
+
+    final chip = tester.getCenter(find.byKey(const Key('analysis-state')));
+    final title = tester.getCenter(find.text('Analysis of o/s#545'));
+    expect((chip.dy - title.dy).abs(), lessThan(8));
+    expect(chip.dx, greaterThan(title.dx));
+  });
+
+  testWidgets('Start and Analyze again release until the end of a read made right before certify', (tester) async {
+    final later = DateTime.utc(2026, 12, 22, 4);
+    final certifier = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
+    final made = _Source(_analysis(state: AnalysisState.made));
+    made.fresh = _withUntil(_analysis(state: AnalysisState.made), later);
+    await _show(tester, made, certifier: certifier);
+    await _tap(tester, 'analysis-start');
+    expect(certifier.calls.single.until, later);
+    expect(certifier.calls.single.release.until, later);
+
+    final stopped = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time));
+    stopped.fresh = _withUntil(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time), later);
+    final again = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
+    await tester.pumpWidget(const SizedBox());
+    await _show(tester, stopped, certifier: again);
+    await _tap(tester, 'analysis-again');
+    expect(again.calls.single.until, later);
+    expect(stopped.calls, ['again']);
+  });
+
+  testWidgets('a stopped analysis offers no Discuss in console, for points or questions', (tester) async {
+    final source = _Source(
+      _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time, questions: [_question('q1')]),
+    );
+    await _show(tester, source, window: _Window());
+    await _tap(tester, 'analysis-group o/p#1');
+    expect(find.byKey(const Key('analysis-point-discuss p1')), findsNothing);
+
+    await _openQuestions(tester);
+    expect(find.byKey(const Key('analysis-question-discuss q1')), findsNothing);
+  });
+
+  testWidgets('Analyze again has the line above it that says what it releases', (tester) async {
+    await _show(tester, _Source(_analysis()), certifier: FakeKeyCertifier());
+
+    expect(
+      find.text('Analyzing again releases keys for 2 agents in porelo-mcp and porelo-planner until the analysis ends.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Discuss shows no console once the view is gone', (tester) async {
+    final source = _Source(_analysis())..gate = Completer<void>();
+    final window = _Window();
+    await _show(tester, source, window: window);
+    await _tap(tester, 'analysis-group o/p#1');
+    await tester.tap(find.byKey(const Key('analysis-point-discuss p1')));
+
+    await tester.pumpWidget(const SizedBox());
+    source.gate!.complete();
+    await tester.pump();
+
+    expect(source.calls, ['answer p1 discuss']);
+    expect(window.shown, isEmpty);
+  });
+
+  testWidgets('the reason takes at most 2000 UTF-16 code units, as the contract counts', (tester) async {
+    await _show(tester, _Source(_analysis()));
+    await _tap(tester, 'analysis-group o/p#1');
+    await _tap(tester, 'analysis-point-reject p1');
+
+    await tester.enterText(find.byKey(const Key('analysis-reject-reason p1')), '${'a' * 1999}\u{1F600}');
+    await tester.pump();
+
+    final field = tester.widget<TextField>(find.byKey(const Key('analysis-reject-reason p1')));
+    expect(field.controller!.text, 'a' * 1999);
+  });
+
+  testWidgets('own words take at most 4000 UTF-16 code units, and longer ones are not sent', (tester) async {
+    final source = _Source(_analysis(questions: [_question('q1')]));
+    await _show(tester, source);
+    await _openQuestions(tester);
+
+    await tester.enterText(find.byKey(const Key('analysis-question-words q1')), '${'a' * 3999}\u{1F600}');
+    await tester.pump();
+    final field = tester.widget<TextField>(find.byKey(const Key('analysis-question-words q1')));
+    expect(field.controller!.text, 'a' * 3999);
+
+    field.controller!.text = 'a' * 4001;
+    await tester.pump();
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+
+    expect(source.calls, isEmpty);
+    expect(find.byKey(const Key('analysis-problem')), findsOneWidget);
+    expect(find.text('Your answers in this block'), findsOneWidget);
+  });
+
+  testWidgets('Extend takes no more tokens per issue than the contract holds', (tester) async {
+    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time));
+    final certifier = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
+    await _show(tester, source, certifier: certifier);
+    await _tap(tester, 'analysis-extend');
+    await tester.enterText(
+      find.descendant(of: find.byKey(const Key('analysis-extend-tokens')), matching: find.byType(TextField)),
+      '9223372036855',
+    );
+    await tester.pump();
+
+    expect(_enabled(tester, 'analysis-extend-go'), isFalse);
+    expect(source.calls, isEmpty);
+    expect(certifier.calls, isEmpty);
+  });
+
+  testWidgets('own words given in the console show in the question once it is answered', (tester) async {
+    final source = _Source(_analysis(questions: [_question('q1'), _question('q2')]));
+    await _show(tester, source);
+    await _openQuestions(tester);
+
+    source.live.value = _analysis(
+      questions: [
+        _question(
+          'q1',
+          standing: AnalysisQuestionStanding.answered,
+          answer: const AnalysisQuestionAnswer(question: 'q1', words: 'Said in the console.'),
+        ),
+        _question('q2'),
+      ],
+    );
+    await tester.pump();
+    await _tap(tester, 'analysis-question-bullet 1');
+
+    final field = tester.widget<TextField>(find.byKey(const Key('analysis-question-words q1')));
+    expect(field.controller!.text, 'Said in the console.');
+  });
+
+  testWidgets('Analyze again closes the consoles of the agents it replaces', (tester) async {
+    final source = _Source(_analysis());
+    final window = _Window();
+    await _show(tester, source, window: window, certifier: FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25));
+
+    await _tap(tester, 'analysis-again');
+
+    expect(source.calls, ['again']);
+    expect(window.closed, [
+      ('here', 'porelo-planner', 'analysis-7f3a-a'),
+      ('here', 'porelo-planner', 'analysis-7f3a-b'),
+    ]);
+  });
+
+  testWidgets('a window that names no machine releases nothing and says so', (tester) async {
+    final source = _Source(_analysis(state: AnalysisState.made));
+    final certifier = FakeKeyCertifier();
+    await _show(tester, source, certifier: certifier, machine: '');
+
+    await _tap(tester, 'analysis-start');
+
+    expect(certifier.calls, isEmpty);
+    expect(source.calls, isEmpty);
+    expect(find.byKey(const Key('analysis-problem')), findsOneWidget);
+  });
+
+  testWidgets('a second press on Start, Submit answers or Accept analysis while the first is under way sends nothing', (
+    tester,
+  ) async {
+    final start = _Source(_analysis(state: AnalysisState.made))..gate = Completer<void>();
+    final certifier = FakeKeyCertifier();
+    await _show(tester, start, certifier: certifier);
+    await tester.tap(find.byKey(const Key('analysis-start')));
+    await tester.tap(find.byKey(const Key('analysis-start')));
+    await tester.pump();
+    start.gate!.complete();
+    await tester.pump();
+    expect(start.calls, ['start 7f3a']);
+    expect(certifier.calls, hasLength(1));
+
+    final submit = _Source(_analysis(questions: [_question('q1')]))..gate = Completer<void>();
+    await tester.pumpWidget(const SizedBox());
+    await _show(tester, submit);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-choice q1 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    await tester.tap(find.byKey(const Key('analysis-question-submit')));
+    await tester.tap(find.byKey(const Key('analysis-question-submit')));
+    await tester.pump();
+    submit.gate!.complete();
+    await tester.pump();
+    expect(submit.calls, ['questions q1:no:']);
+
+    final accept = _Source(_analysis(points: const []))..gate = Completer<void>();
+    await tester.pumpWidget(const SizedBox());
+    await _show(tester, accept);
+    await tester.tap(find.byKey(const Key('analysis-accept')));
+    await tester.tap(find.byKey(const Key('analysis-accept')));
+    await tester.pump();
+    accept.gate!.complete();
+    await tester.pump();
+    expect(accept.calls, ['accept']);
+  });
+
+  testWidgets('a failed Submit keeps the block and its answers, and sends them again on the next press', (
+    tester,
+  ) async {
+    final source = _Source(_analysis(questions: [_question('q1'), _question('q2')]))
+      ..questionsFail = const PlanningRefusal('Unreachable', {}, 'The planner cannot be reached.');
+    await _show(tester, source);
+    await _openQuestions(tester);
+    await _tap(tester, 'analysis-question-choice q1 no');
+    await _tap(tester, 'analysis-question-bullet submit');
+    await _tap(tester, 'analysis-question-submit');
+
+    expect(find.byKey(const Key('analysis-problem')), findsOneWidget);
+    expect(find.text('Your answers in this block'), findsOneWidget);
+    expect(find.text('No, refuse it'), findsOneWidget);
+    expect(find.text('not answered: asked again later'), findsOneWidget);
+
+    source.questionsFail = null;
+    await _tap(tester, 'analysis-question-submit');
+    expect(source.calls, ['questions q1:no:', 'questions q1:no:']);
   });
 
   test("the window's host passes a console on to the block host", () {

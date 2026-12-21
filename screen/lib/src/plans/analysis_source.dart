@@ -38,6 +38,9 @@ abstract interface class AnalysisSource {
     String? reason,
   });
 
+  /// Sends the person's [answers] to one block of the agents' questions; a question left out stays open.
+  Future<AnalysisRead> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers);
+
   /// Accepts every point not yet accepted or rejected.
   Future<AnalysisRead> acceptAll(String project, String analysis);
 
@@ -146,6 +149,15 @@ class HttpAnalysisSource implements AnalysisSource {
       'reason': ?reason,
     }, revision: false),
   );
+
+  @override
+  Future<AnalysisRead> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers) async =>
+      _read(
+        project,
+        await connection.calls.write(project, _path(analysis, 'questions'), {
+          'answers': [for (final answer in answers) answer.toJson()],
+        }, revision: false),
+      );
 
   @override
   Future<AnalysisRead> acceptAll(String project, String analysis) async =>

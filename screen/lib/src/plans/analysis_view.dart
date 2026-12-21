@@ -11,6 +11,8 @@ import 'analysis_release.dart';
 import 'analysis_source.dart';
 import 'plan_keys.dart' show KeyCertifier;
 
+part 'analysis_questions.dart';
+
 /// What the view reads of the board: the stories' titles, their issues in the board's order and the issues' titles.
 abstract interface class AnalysisBoard {
   /// The story's title, or null where the board does not hold it.
@@ -45,6 +47,15 @@ abstract final class AnalysisColors {
   static const blockingSoft = Color(0xFFFCE4F1);
 }
 
+/// The most UTF-16 code units a rejection's reason takes, as the contract counts them.
+const analysisReasonMost = 2000;
+
+/// The most UTF-16 code units the person's own words to a question take, as the contract counts them.
+const analysisWordsMost = 4000;
+
+/// The most million tokens per issue Extend takes: the contract's 64-bit count of tokens, in millions.
+const analysisMostMillionTokens = 9223372036854;
+
 /// Below this width the head's buttons stand under its lines and a group's summary under its title.
 const analysisNarrow = 640.0;
 
@@ -52,6 +63,9 @@ const analysisNarrow = 640.0;
 enum AnalysisTab {
   /// The points to decide.
   issues,
+
+  /// The agents' questions to the person.
+  questions,
 
   /// The agents.
   agents,
@@ -162,6 +176,7 @@ class _AnalysisViewState extends State<AnalysisView> {
   void dispose() {
     _live.removeListener(_changed);
     _reason.dispose();
+    _walk.dispose();
     _hours.dispose();
     _tokens.dispose();
     super.dispose();
@@ -214,6 +229,13 @@ class _AnalysisViewState extends State<AnalysisView> {
   /// Releases the keys the analysis's release names until [wanted], kept within the window's latest end, and runs
   /// [then] once the window signed them.
   Future<void> _released(AnalysisRead read, DateTime wanted, Future<void> Function() then) async {
+    if (widget.machine.isEmpty) {
+      throw const PlanningRefusal(
+        'NoMachine',
+        {},
+        "This window names no machine for the agents' keys, so nothing is released.",
+      );
+    }
     final certifier = widget.certifier;
     if (certifier == null) {
       throw const PlanningRefusal('NoCertify', {}, 'This window cannot release keys, so no agent is started.');
@@ -243,11 +265,29 @@ class _AnalysisViewState extends State<AnalysisView> {
   String _work(AnalysisRead read) =>
       analysisWorkWords([for (final story in read.stories) (story, widget.board.storyTitle(story))]);
 
-  void _start(AnalysisRead read) =>
-      _act(() => _released(read, read.release.until, () => widget.source.startAnalysis(widget.project, read.id)));
+  /// Reads the analysis anew, so the release ends where the planner's answer of now says, and releases it as
+  /// [_released] does.
+  Future<void> _releasedAnew(AnalysisRead read, Future<void> Function(AnalysisRead fresh) then) async {
+    final fresh = await widget.source.readAnalysis(widget.project, read.id);
+    await _released(fresh, fresh.release.until, () => then(fresh));
+  }
 
-  void _again(AnalysisRead read) =>
-      _act(() => _released(read, read.release.until, () => widget.source.analyzeAgain(widget.project, read.id)));
+  void _start(AnalysisRead read) =>
+      _act(() => _releasedAnew(read, (fresh) => widget.source.startAnalysis(widget.project, fresh.id)));
+
+  void _again(AnalysisRead read) => _act(
+    () => _releasedAnew(read, (fresh) async {
+      await widget.source.analyzeAgain(widget.project, fresh.id);
+      // The agents it replaces have ended; their consoles close.
+      final window = widget.window;
+      if (window is! PlanningConsole) return;
+      for (final agent in fresh.agents) {
+        if (agent.task case final task?) {
+          window.closeConsole(machine: task.machine, project: task.project, task: task.name);
+        }
+      }
+    }),
+  );
 
   int? get _hoursEntered {
     final value = int.tryParse(_hours.text.trim());
@@ -256,7 +296,7 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   int? get _tokensEntered {
     final value = int.tryParse(_tokens.text.trim());
-    return value != null && value >= 1 ? value : null;
+    return value != null && value >= 1 && value <= analysisMostMillionTokens ? value : null;
   }
 
   void _extend(AnalysisRead read) {
@@ -281,6 +321,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     final console = _console;
     _act(() async {
       await widget.source.answerPoint(widget.project, widget.analysis, point.key, AnalysisAnswer.discuss);
+      if (!mounted) return;
       if (task != null && console != null) {
         console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: point.agent);
       }
@@ -301,6 +342,36 @@ class _AnalysisViewState extends State<AnalysisView> {
   }
 
   void _redraw() => setState(() {});
+
+  final _walk = _QuestionWalk();
+
+  Widget _questions(AnalysisRead read, bool narrow) => _QuestionsTab(
+    read: read,
+    board: widget.board,
+    walk: _walk,
+    narrow: narrow,
+    busy: _busy,
+    // A stopped analysis's agents have no task to discuss in; the planner refuses it then.
+    canDiscuss: _console != null && read.state != AnalysisState.stopped,
+    refuse: (problem) => setState(() => _problem = problem),
+    submit: (answers, sent) => _act(() async {
+      await widget.source.answerQuestions(widget.project, widget.analysis, answers);
+      if (mounted) sent();
+    }),
+    discuss: _discussQuestion,
+  );
+
+  void _discussQuestion(AnalysisQuestionRead question) {
+    final task = question.task;
+    final console = _console;
+    _act(() async {
+      await widget.source.answerPoint(widget.project, widget.analysis, question.key, AnalysisAnswer.discuss);
+      if (!mounted) return;
+      if (task != null && console != null) {
+        console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: question.agent);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -347,6 +418,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                 _tabs(read),
                 switch (_tab) {
                   AnalysisTab.issues => _issues(read, narrow),
+                  AnalysisTab.questions => _questions(read, narrow),
                   AnalysisTab.agents => _agents(read),
                   AnalysisTab.between => _betweens(read),
                 },
@@ -376,7 +448,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       [final first, final second] => '$first and $second',
       final many => '${many.sublist(0, many.length - 1).join(', ')} and ${many.last}',
     };
-    return '$stories · $issues issue${issues == 1 ? '' : 's'} · no plan · chat ${read.chat}';
+    return '$stories · $issues issue${issues == 1 ? '' : 's'} · no plan, so no order and no Release · chat ${read.chat}';
   }
 
   /// What still holds the acceptance, in the design's words; empty where nothing does.
@@ -437,16 +509,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     final lines = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (narrow) ...[
-          title,
-          if (chipWidget != null) ...[const SizedBox(height: 4), chipWidget],
-        ] else
-          Wrap(
-            spacing: 10,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [title, ?chipWidget],
-          ),
+        Wrap(spacing: 10, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [title, ?chipWidget]),
         const SizedBox(height: 6),
         Text(_sub(read), style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
         if (why != null)
@@ -487,7 +550,7 @@ class _AnalysisViewState extends State<AnalysisView> {
         if (widget.window is PlanningConversation)
           _outlined(
             'Open chat',
-            icon: Icons.chat_outlined,
+            icon: Icons.forum_outlined,
             key: const Key('analysis-chat'),
             onPressed: () => _openChat(read.chat),
           ),
@@ -507,16 +570,21 @@ class _AnalysisViewState extends State<AnalysisView> {
           ),
       ],
     );
-    // Made, the line saying what the start releases stands above the buttons, where Accept analysis stands later.
-    final right = read.state == AnalysisState.made
+    // The line saying what Start analysis or Analyze again releases stands above the buttons.
+    final (String, Key)? releaseLine = switch (read.state) {
+      AnalysisState.made => ('Starting', const Key('analysis-release-line')),
+      AnalysisState.running || AnalysisState.stopped => ('Analyzing again', const Key('analysis-again-line')),
+      AnalysisState.accepted => null,
+    };
+    final right = releaseLine != null
         ? Column(
             crossAxisAlignment: narrow ? CrossAxisAlignment.start : CrossAxisAlignment.end,
             children: [
               ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 360),
                 child: Text(
-                  analysisReleaseLine('Starting', read.release, read.agents.length),
-                  key: const Key('analysis-release-line'),
+                  analysisReleaseLine(releaseLine.$1, read.release, read.agents.length),
+                  key: releaseLine.$2,
                   textAlign: narrow ? TextAlign.start : TextAlign.end,
                   style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
                 ),
@@ -680,6 +748,7 @@ class _AnalysisViewState extends State<AnalysisView> {
       child: Wrap(
         children: [
           tab(AnalysisTab.issues, 'Issues', count(read.toDecide, _tab == AnalysisTab.issues)),
+          tab(AnalysisTab.questions, 'Questions for you', count(read.questionsOpen, _tab == AnalysisTab.questions)),
           tab(AnalysisTab.agents, 'Agents', _AgentCounts(read)),
           tab(AnalysisTab.between, 'Questions between agents', count(read.between.length, _tab == AnalysisTab.between)),
         ],
@@ -940,7 +1009,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                         _reason.clear();
                       }),
               ),
-              if (console != null && point.task != null)
+              if (console != null && point.task != null && _shown?.state != AnalysisState.stopped)
                 _action(
                   'Discuss in console',
                   Icons.terminal,
@@ -965,6 +1034,7 @@ class _AnalysisViewState extends State<AnalysisView> {
             minLines: 3,
             maxLines: 6,
             style: const TextStyle(fontSize: 13),
+            inputFormatters: const [_CodeUnitLimit(analysisReasonMost)],
             onChanged: (_) => _redraw(),
             decoration: const InputDecoration(
               hintText: 'Your reason, the agents read it',
@@ -979,7 +1049,7 @@ class _AnalysisViewState extends State<AnalysisView> {
               _filled(
                 'Reject',
                 key: Key('analysis-reject-confirm ${point.key}'),
-                onPressed: _busy || _reason.text.trim().isEmpty
+                onPressed: _busy || _reason.text.trim().isEmpty || _reason.text.trim().length > analysisReasonMost
                     ? null
                     : () => _answer(point, AnalysisAnswer.reject, reason: _reason.text.trim()),
               ),
@@ -1163,7 +1233,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                   const SizedBox(height: 4),
                   _action(
                     'Open in chat',
-                    Icons.chat_outlined,
+                    Icons.forum_outlined,
                     key: Key('analysis-open-in-chat ${question.key}'),
                     onPressed: () => _openChat(read.chat),
                   ),
@@ -1287,10 +1357,12 @@ Widget _textButton(String label, {required VoidCallback? onPressed, Key? key}) =
 
 Widget _action(String label, IconData icon, {required VoidCallback? onPressed, Key? key}) => TextButton.icon(
   key: key,
+  // As drawn: the row sits right under the text it answers, with no padded tap target around it.
   style: TextButton.styleFrom(
     foregroundColor: AnalysisColors.tealDeep,
     padding: const EdgeInsets.symmetric(horizontal: 4),
-    minimumSize: const Size(0, 32),
+    minimumSize: const Size(0, 26),
+    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
   ),
   onPressed: onPressed,
   icon: Icon(icon, size: 16),
@@ -1328,4 +1400,25 @@ class _NumberField extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// Keeps a field within [max] UTF-16 code units, as the contract counts them, never splitting a surrogate pair.
+class _CodeUnitLimit extends TextInputFormatter {
+  const _CodeUnitLimit(this.max);
+
+  final int max;
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = newValue.text;
+    if (text.length <= max) return newValue;
+    var end = max;
+    final last = text.codeUnitAt(end - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) end--;
+    final kept = text.substring(0, end);
+    return TextEditingValue(
+      text: kept,
+      selection: TextSelection.collapsed(offset: kept.length),
+    );
+  }
 }

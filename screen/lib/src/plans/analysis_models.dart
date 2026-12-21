@@ -406,21 +406,142 @@ class AnalysisPointRead {
   List<String> get named => {?issue, ...issues}.toList();
 }
 
-/// One question of an agent to the person, as far as this view counts it.
+/// Where a question to the person stands.
+enum AnalysisQuestionStanding {
+  /// Not answered yet.
+  open,
+
+  /// Discussed in the asking agent's console, not answered yet.
+  inDiscussion,
+
+  /// Answered.
+  answered,
+}
+
+/// One choice a question offers.
+@immutable
+class AnalysisChoiceRead {
+  /// Takes the values.
+  const AnalysisChoiceRead({required this.id, required this.text, this.line = '', this.recommended = false});
+
+  /// Reads one of `AnalysisQuestion.choices`.
+  factory AnalysisChoiceRead.from(Map<String, dynamic> json) => AnalysisChoiceRead(
+    id: _text(json, 'id'),
+    text: _text(json, 'text'),
+    line: _maybeText(json, 'line') ?? '',
+    recommended: _flag(json, 'recommended'),
+  );
+
+  /// Its id, as an answer names it.
+  final String id;
+
+  /// What it says.
+  final String text;
+
+  /// The line under it; empty where it has none.
+  final String line;
+
+  /// Whether the asking agent recommends it.
+  final bool recommended;
+}
+
+/// The person's answer to one question: a choice it offers, the person's own words, or both.
+@immutable
+class AnalysisQuestionAnswer {
+  /// Takes the values.
+  const AnalysisQuestionAnswer({required this.question, this.choice, this.words});
+
+  /// Reads `AnalysisQuestionAnswer`.
+  factory AnalysisQuestionAnswer.from(Map<String, dynamic> json) => AnalysisQuestionAnswer(
+    question: _text(json, 'question'),
+    choice: _maybeText(json, 'choice'),
+    words: _maybeText(json, 'words'),
+  );
+
+  /// The question's key.
+  final String question;
+
+  /// The chosen choice's id, or null.
+  final String? choice;
+
+  /// The person's own words, or null.
+  final String? words;
+
+  /// As `AnalysisQuestionAnswer`.
+  Map<String, Object> toJson() => {'question': question, 'choice': ?choice, 'words': ?words};
+
+  @override
+  bool operator ==(Object other) =>
+      other is AnalysisQuestionAnswer && other.question == question && other.choice == choice && other.words == words;
+
+  @override
+  int get hashCode => Object.hash(question, choice, words);
+
+  @override
+  String toString() => 'AnalysisQuestionAnswer($question, $choice, $words)';
+}
+
+/// One question of an agent to the person.
 @immutable
 class AnalysisQuestionRead {
   /// Takes the values.
-  const AnalysisQuestionRead({required this.key, required this.open});
+  const AnalysisQuestionRead({
+    required this.key,
+    this.agent = '',
+    this.task,
+    this.text = '',
+    this.example = '',
+    this.issues = const [],
+    this.choices = const [],
+    this.standing = AnalysisQuestionStanding.open,
+    this.answer,
+  });
 
   /// Reads `AnalysisQuestion`.
-  factory AnalysisQuestionRead.from(Map<String, dynamic> json) =>
-      AnalysisQuestionRead(key: _text(json, 'key'), open: _text(json, 'standing') != 'ANSWERED');
+  factory AnalysisQuestionRead.from(Map<String, dynamic> json) => AnalysisQuestionRead(
+    key: _text(json, 'key'),
+    agent: _text(json, 'agent'),
+    task: _task(json, 'task'),
+    text: _text(json, 'text'),
+    example: _maybeText(json, 'example') ?? '',
+    issues: _texts(json, 'issues'),
+    choices: List.unmodifiable(_objects(json, 'choices').map(AnalysisChoiceRead.from)),
+    standing: _named(AnalysisQuestionStanding.values, json['standing'], json, 'standing'),
+    answer: switch (_maybeObject(json, 'answer')) {
+      null => null,
+      final answer => AnalysisQuestionAnswer.from(answer),
+    },
+  );
 
   /// Its key.
   final String key;
 
-  /// Whether it is still open.
-  final bool open;
+  /// The asking agent.
+  final String agent;
+
+  /// The asking agent's task, or null where it has none now.
+  final AnalysisTaskRef? task;
+
+  /// The question.
+  final String text;
+
+  /// Its example; empty where it has none.
+  final String example;
+
+  /// The issues it is about.
+  final List<String> issues;
+
+  /// The choices it offers.
+  final List<AnalysisChoiceRead> choices;
+
+  /// Where it stands.
+  final AnalysisQuestionStanding standing;
+
+  /// The person's answer, once answered.
+  final AnalysisQuestionAnswer? answer;
+
+  /// Whether it is still open: not answered, discussed or not.
+  bool get open => standing != AnalysisQuestionStanding.answered;
 }
 
 /// An open question of one agent to another.
