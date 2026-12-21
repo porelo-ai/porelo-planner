@@ -19,7 +19,6 @@ import 'plan_draft.dart';
 import 'plan_gantt.dart';
 import 'plan_list.dart';
 import 'plan_pick.dart';
-import 'plan_view.dart';
 import 'planner_source.dart';
 import 'ui/plan_keys_fields.dart';
 import 'ui/plan_keys_notice.dart';
@@ -347,7 +346,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       );
     }
     return LayoutBuilder(
-      builder: (context, box) => _page(theme, muted, draft, narrow: box.maxWidth < PlanningPlanView.narrow),
+      builder: (context, box) => _page(theme, muted, draft, narrow: box.maxWidth < PlanGantt.narrow),
     );
   }
 

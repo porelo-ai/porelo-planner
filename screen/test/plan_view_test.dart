@@ -10,6 +10,7 @@ import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
+import 'package:porelo_planning/src/plans/plan_list.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
@@ -279,6 +280,49 @@ void main() {
     await tester.tap(find.byKey(const Key('plan-panel-close')));
     await settle(tester);
     expect(find.byKey(const Key('plan-panel')), findsNothing);
+  });
+
+  // Harm: a plan turns to a list at one width and a draft at another, so between them the person sees two pictures.
+  for (final (width, list) in [(559.0, true), (560.0, false)]) {
+    testWidgets('a plan at $width is ${list ? 'a list' : 'a chart'}', (tester) async {
+      final (_, board) = await _board(tester, plan: _plan());
+      await _show(tester, board, width: width);
+      expect(find.byKey(const Key('plan-list')), list ? findsOneWidget : findsNothing);
+      expect(find.byKey(const Key('plan-gantt')), list ? findsNothing : findsOneWidget);
+    });
+  }
+
+  for (final (width, list) in [(559.0, true), (570.0, false)]) {
+    testWidgets('a draft at $width is ${list ? 'a list' : 'a chart'}, as a plan is', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const []);
+      await _show(tester, board, plan: draft.id, width: width);
+      expect(find.byKey(const Key('plan-draft-view')), findsOneWidget);
+      expect(find.byType(PlanList), list ? findsOneWidget : findsNothing);
+      expect(find.byKey(const Key('plan-gantt')), list ? findsNothing : findsOneWidget);
+    });
+  }
+
+  // Harm: in a narrow window a running plan cannot be changed, or an ended one offers changes the planner refuses.
+  testWidgets('a running plan at 390 offers its menus and counters, an ended one neither', (tester) async {
+    final running = {
+      ..._plan(),
+      'lanes': [
+        {'lane': 'Core', 'subAgentsMost': 3},
+      ],
+    };
+    final (_, board) = await _board(tester, plan: running);
+    await _show(tester, board, width: 390);
+    expect(find.byKey(const Key('plan-list')), findsOneWidget);
+    expect(find.byKey(const Key('plan-list-menu B900')), findsOneWidget);
+    expect(find.byKey(const Key('plan-sub-more Core')), findsOneWidget);
+
+    final (_, ended) = await _board(tester, plan: {...running, 'state': 'ENDED'});
+    await _show(tester, ended, width: 390);
+    expect(find.byKey(const Key('plan-list B900')), findsOneWidget);
+    expect(find.byKey(const Key('plan-list-menu B900')), findsNothing);
+    expect(find.byKey(const Key('plan-sub-more Core')), findsNothing);
+    expect(find.byKey(const Key('plan-sub-less Core')), findsNothing);
   });
 
   testWidgets('the view reads the plan\'s events and durations with the plan, and says when they could not be read', (

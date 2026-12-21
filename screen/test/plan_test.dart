@@ -341,6 +341,239 @@ void main() {
     });
   });
 
+  group('the list\'s changes', () {
+    /// Pumps the plan of [plan] at [width], 390 unless named, with what the person may change.
+    Future<void> pump(
+      WidgetTester tester,
+      PlanRead plan, {
+      double width = 390,
+      Future<void> Function(List<String> issues)? onOrder,
+      Future<void> Function(PlanInputsSet inputs)? onInputs,
+    }) async {
+      tester.view.physicalSize = Size(width, 1100);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            // Decided from the width laid out, as the plan's view decides it.
+            body: LayoutBuilder(
+              builder: (context, box) => PlanGantt(
+                plan: plan,
+                now: plan.placements.first.start!.add(const Duration(minutes: 30)),
+                onOrder: onOrder,
+                onInputs: onInputs,
+                asList: box.maxWidth < PlanGantt.narrow,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Opens the menu of [group]'s line and picks [item].
+    Future<void> pick(WidgetTester tester, String group, String item) async {
+      await tester.tap(find.byKey(Key('plan-list-menu $group')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(item)));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('an issue moved up in the list is sent as the plan\'s new order', (tester) async {
+      // Harm: in a narrow window the person cannot change what comes first, though the wide chart lets them.
+      final orders = <List<String>>[];
+      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      expect(find.byKey(const Key('plan-gantt')), findsNothing, reason: 'a list, not a chart');
+      await tester.tap(find.byKey(const Key('plan-list-menu B900')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PopupMenuItem<String>>(find.byKey(const Key('plan-list-up'))).enabled,
+        isFalse,
+        reason: 'the first issue of its lane has nothing above it',
+      );
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await pick(tester, 'ST9:A1', 'plan-list-up');
+      expect(orders, [
+        ['ST9:A1', 'B900'],
+      ]);
+    });
+
+    testWidgets('an issue moved down in the list is sent as the plan\'s new order', (tester) async {
+      // Harm: an issue can be moved up but not down, so the person must move every other one past it.
+      final orders = <List<String>>[];
+      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      await pick(tester, 'B900', 'plan-list-down');
+      expect(orders, [
+        ['ST9:A1', 'B900'],
+      ]);
+    });
+
+    testWidgets('the menu takes an issue out with its step after asking', (tester) async {
+      // Harm: in a narrow window an issue cannot leave the plan, or one others wait for goes without a word.
+      final orders = <List<String>>[];
+      await pump(tester, mockPlan(), onOrder: (issues) async => orders.add(issues));
+      await tester.tap(find.byKey(const Key('plan-list-menu ST291:B540:B540.1')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Remove issue B540 from plan, with this sub-issue'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('plan-list-remove')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('plan-remove-ask')), findsOneWidget);
+      expect(orders, isEmpty, reason: 'nothing is sent before the answer');
+      await tester.tap(find.byKey(const Key('plan-remove-sure')));
+      await tester.pumpAndSettle();
+      expect(orders.single, isNot(contains('ST291:B540')));
+      expect(orders.single, containsAll(['ST291:B541', 'ST291:B542', 'B900']));
+    });
+
+    testWidgets('the sub-agent count of a lane is sent from the list', (tester) async {
+      // Harm: in a narrow window a lane's sub-agents cannot be changed.
+      final inputs = <PlanInputsSet>[];
+      await pump(tester, PlanRead.from(smallPlanJson(mostSubAgents: 1)), onInputs: (set) async => inputs.add(set));
+      expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '0/1');
+      await tester.tap(find.byKey(const Key('plan-sub-more Core')));
+      await tester.pumpAndSettle();
+      expect(inputs.single.subAgents, {'Core': 1});
+      expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '1/1');
+      expect(find.text('Core, sub-agent 1'), findsOneWidget, reason: 'the new sub-lane is listed');
+    });
+
+    testWidgets('a refused move from the list names the move and why above the list', (tester) async {
+      // Harm: a stale revision loses the person's move without a word.
+      await pump(
+        tester,
+        PlanRead.from(smallPlanJson()),
+        onOrder: (issues) async => throw const PlanningRefusal('PlanChanged', {}, 'The plan changed.'),
+      );
+      await pick(tester, 'B900', 'plan-list-down');
+      final words = tester.widget<Text>(find.byKey(const Key('plan-order-refused'))).data!;
+      expect(words, allOf(contains('Moving B900'), contains('the plan changed since it was read')));
+      expect(
+        tester.getTopLeft(find.byKey(const Key('plan-order-refused'))).dy,
+        lessThan(tester.getTopLeft(find.byKey(const Key('plan-list B900'))).dy),
+        reason: 'above the list',
+      );
+    });
+
+    testWidgets('a move sent in the list keeps its state when the window is widened', (tester) async {
+      // Harm: widening the window while a move is sent loses its refusal, or sends a second change over it.
+      final answer = Completer<void>();
+      Future<void> order(List<String> issues) => answer.future;
+      final plan = PlanRead.from(smallPlanJson(mostSubAgents: 1));
+      await pump(tester, plan, onOrder: order, onInputs: (_) async {});
+      await pick(tester, 'B900', 'plan-list-down');
+      // While the move is sent the chart shows its progress without end, so the window is drawn once, not settled.
+      tester.view.physicalSize = const Size(1600, 1100);
+      await tester.pump();
+      expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
+      expect(
+        tester.widget<OutlinedButton>(find.byKey(const Key('plan-sub-more Core'))).onPressed,
+        isNull,
+        reason: 'still sending',
+      );
+      answer.completeError(const PlanningRefusal('PlanChanged', {}, 'The plan changed.'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(find.byKey(const Key('plan-order-refused'))).data, contains('Moving B900'));
+    });
+
+    testWidgets('a sub-issue\'s step moves past the lines of its own issue', (tester) async {
+      // Harm: moving a step down swaps it with its own issue's next line, so nothing changes, or the order sent breaks
+      // the issue apart.
+      final orders = <List<String>>[];
+      await pump(tester, mockPlan(), onOrder: (issues) async => orders.add(issues));
+      await tester.tap(find.byKey(const Key('plan-list-menu ST291:B540')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<PopupMenuItem<String>>(find.byKey(const Key('plan-list-up'))).enabled,
+        isFalse,
+        reason: 'above it stands only its own sub-issue\'s step',
+      );
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
+      await pick(tester, 'ST291:B540:B540.1', 'plan-list-down');
+      final order = orders.single;
+      expect(order.indexOf('ST291:B540'), order.indexOf('ST291:B543') + 1, reason: 'after the next issue of the lane');
+      expect(order.where((group) => group == 'ST291:B540'), hasLength(1), reason: 'the issue once');
+    });
+
+    testWidgets('a line without a time is a neighbor in the list like any other', (tester) async {
+      // Harm: an issue listed last for want of an estimate cannot be moved, or a move past it is lost.
+      final json = smallPlanJson();
+      (json['placements'] as List).add({
+        'group': 'ST9:A2',
+        'lane': 'Core',
+        'repository': 'porelo',
+        'kind': 'GROUP',
+        'order': 2,
+        'reason': {'code': 'LANE_FREE', 'text': 'Its lane is free.'},
+        'start': '2026-01-01T10:00:00Z',
+        'end': '2026-01-01T10:00:00Z',
+        'unestimated': true,
+        'title': 'An issue nobody estimated',
+      });
+      final orders = <List<String>>[];
+      await pump(tester, PlanRead.from(json), onOrder: (issues) async => orders.add(issues));
+      await pick(tester, 'ST9:A2', 'plan-list-up');
+      await pick(tester, 'ST9:A1', 'plan-list-down');
+      expect(orders, [
+        ['B900', 'ST9:A2', 'ST9:A1'],
+        ['B900', 'ST9:A2', 'ST9:A1'],
+      ]);
+    });
+
+    testWidgets('a line of a long title keeps its menu in a window 390 wide', (tester) async {
+      // Harm: a long title pushes the menu out of the window, so the issue cannot be moved there.
+      final json = smallPlanJson();
+      ((json['placements'] as List).first as Map)['title'] = 'A very long title ' * 12;
+      await pump(tester, PlanRead.from(json), onOrder: (issues) async {});
+      final menu = tester.getRect(find.byKey(const Key('plan-list-menu B900')));
+      expect(menu.left, greaterThanOrEqualTo(0));
+      expect(menu.right, lessThanOrEqualTo(390), reason: 'inside the window');
+      expect(tester.takeException(), isNull);
+    });
+
+    test('lines of one start keep the row\'s own order', () {
+      // Harm: lines that start together change places between two builds, so the list jumps under the person's hand.
+      final json = smallPlanJson();
+      json['placements'] = [
+        for (var i = 0; i < 40; i++)
+          {
+            'group': 'ST9:A$i',
+            'lane': 'Core',
+            'repository': 'porelo',
+            'kind': 'GROUP',
+            'order': i,
+            'reason': {'code': 'LANE_FREE', 'text': 'Its lane is free.'},
+            'start': i.isEven ? '2026-01-01T08:00:00Z' : '2026-01-01T09:00:00Z',
+            'end': '2026-01-01T10:00:00Z',
+            'title': 'Issue $i',
+          },
+      ];
+      final row = planRows(PlanRead.from(json)).single;
+      final expected = [for (var i = 0; i < 40; i += 2) 'ST9:A$i', for (var i = 1; i < 40; i += 2) 'ST9:A$i'];
+      for (var build = 0; build < 3; build++) {
+        expect([for (final placed in planListOrder(row)) placed.group], expected, reason: 'build $build');
+      }
+      final reversed = PlanRow(row.lane, row.subLane, row.placements.reversed.toList(), row.repository);
+      expect(
+        [for (final placed in planListOrder(reversed)) placed.group],
+        [for (var i = 38; i >= 0; i -= 2) 'ST9:A$i', for (var i = 39; i >= 1; i -= 2) 'ST9:A$i'],
+        reason: 'by the start, then in the row\'s own order',
+      );
+    });
+
+    testWidgets('an ended plan offers no change in the list', (tester) async {
+      // Harm: the person changes a plan that has ended, which the planner refuses.
+      final json = smallPlanJson(mostSubAgents: 1)..['state'] = 'ENDED';
+      await pump(tester, PlanRead.from(json));
+      expect(find.byKey(const Key('plan-list B900')), findsOneWidget);
+      expect(find.byKey(const Key('plan-list-menu B900')), findsNothing);
+      expect(find.byKey(const Key('plan-sub-more Core')), findsNothing);
+      expect(find.byKey(const Key('plan-sub-less Core')), findsNothing);
+    });
+  });
+
   group('a story to pick', () {
     test('picked issues go to a draft in the picker\'s order, each with its story or none', () {
       // Harm: an issue of no story reaches the draft under a story, or a story's issue without its story.

@@ -126,5 +126,7 @@ named "Whole plan". When the planner no longer keeps the first events, the list 
 - **No events or durations**: when the planner cannot give one of them, the line above the plan says which; without
   the events no shift names its event, without the durations no issue is marked late.
 - **A narrow window**: the plan is a list, each lane with its issues in time; a line opens its issue over the whole
-  list, and closing it brings the list back. An issue without a time stands last in its lane, with why. A draft shows
-  its plan as the same list.
+  list, and closing it brings the list back. An issue without a time stands last in its lane, with why. In a running
+  plan, a line's menu moves its issue one place up or down among the issues of its lane, or removes it, asking first
+  as the bar's menu does, and each lane's head sets its sub-agents; a refusal's words stand above the list. A draft
+  and an ended plan show the same list without these.

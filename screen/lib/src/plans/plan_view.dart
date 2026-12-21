@@ -31,7 +31,6 @@ import 'plan_draft_view.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_gantt.dart';
-import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
@@ -73,9 +72,6 @@ class PlanningPlanView extends StatefulWidget {
 
   /// Opens a story's or an issue's page on the tracker; without it no link is offered.
   final Future<void> Function(Uri link)? openLink;
-
-  /// Below this width the plan is a list, not a chart.
-  static const double narrow = 560;
 
   @override
   State<PlanningPlanView> createState() => _PlanningPlanViewState();
@@ -564,7 +560,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     }
     return LayoutBuilder(
       builder: (context, box) {
-        final narrow = box.maxWidth < PlanningPlanView.narrow;
+        final narrow = box.maxWidth < PlanGantt.narrow;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -579,49 +575,41 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
               ),
             Expanded(
-              child: narrow
-                  ? Stack(
-                      children: [
-                        Positioned.fill(
-                          child: SingleChildScrollView(
-                            key: const Key('plan-list'),
-                            child: PlanList(plan: plan, onOpen: _open, chat: _chat(plan)),
-                          ),
-                        ),
-                        if (_story != null) Positioned.fill(child: _panel(theme, box.maxWidth, narrow: true)),
-                      ],
-                    )
-                  : Stack(
-                      children: [
-                        Positioned.fill(
-                          child: PlanGantt(
-                            key: const ValueKey('plan-gantt plan'),
-                            plan: plan,
-                            now: (widget.now ?? () => DateTime.now().toUtc())(),
-                            onOpen: _open,
-                            onLink: widget.openLink,
-                            onRename: (name) => _rename(plan, name),
-                            // Only a running plan takes a change; an ended one is read, not changed.
-                            onOrder: plan.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
-                            onInputs: plan.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
-                            // Issues picked over the plan make a draft of their own, not a change of this plan.
-                            candidates: _candidates,
-                            onAdd: _newDraft,
-                            events: _events,
-                            durations: _durations,
-                            chat: _chat(plan),
-                          ),
-                        ),
-                        if (_story != null)
-                          Positioned(
-                            top: 0,
-                            bottom: 0,
-                            right: 0,
-                            width: _panelWhole ? box.maxWidth : _panelWidth.clamp(320.0, box.maxWidth - 80).toDouble(),
-                            child: _panel(theme, box.maxWidth),
-                          ),
-                      ],
+              // Below the narrow width the chart draws itself as a list, with the same changes and their state.
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: PlanGantt(
+                      key: const ValueKey('plan-gantt plan'),
+                      plan: plan,
+                      now: (widget.now ?? () => DateTime.now().toUtc())(),
+                      onOpen: _open,
+                      onLink: widget.openLink,
+                      onRename: (name) => _rename(plan, name),
+                      // Only a running plan takes a change; an ended one is read, not changed.
+                      onOrder: plan.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
+                      onInputs: plan.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
+                      // Issues picked over the plan make a draft of their own, not a change of this plan.
+                      candidates: _candidates,
+                      onAdd: _newDraft,
+                      events: _events,
+                      durations: _durations,
+                      chat: _chat(plan),
+                      asList: narrow,
                     ),
+                  ),
+                  if (_story != null && narrow)
+                    Positioned.fill(child: _panel(theme, box.maxWidth, narrow: true))
+                  else if (_story != null)
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      right: 0,
+                      width: _panelWhole ? box.maxWidth : _panelWidth.clamp(320.0, box.maxWidth - 80).toDouble(),
+                      child: _panel(theme, box.maxWidth),
+                    ),
+                ],
+              ),
             ),
           ],
         );

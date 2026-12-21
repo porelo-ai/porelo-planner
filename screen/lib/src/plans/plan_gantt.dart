@@ -22,6 +22,7 @@ import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_events_view.dart';
 import 'plan_late.dart';
+import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plan_shift.dart';
@@ -150,6 +151,7 @@ class PlanGantt extends StatefulWidget {
     this.events,
     this.durations,
     this.chat,
+    this.asList = false,
   });
 
   final PlanRead plan;
@@ -190,6 +192,10 @@ class PlanGantt extends StatefulWidget {
   /// The way to the plan's chat, shown beside its name; none where there is no way or no chat.
   final Widget? chat;
 
+  /// Whether the plan is shown as a list, as its caller decides from the width of the page it lays out, so a plan and a
+  /// draft turn to the list at the same width.
+  final bool asList;
+
   static const double axisHeight = 30;
 
   /// The height of one story's line in the story timeline.
@@ -204,6 +210,9 @@ class PlanGantt extends StatefulWidget {
   static const double labelWidth = 210;
   static double headerHeightFor(int stories, double line) => axisHeight + storiesHeightFor(stories, line);
   static const double mostZoom = 8;
+
+  /// Below this width the plan is a list, not a chart.
+  static const double narrow = 560;
 
   @override
   State<PlanGantt> createState() => _PlanGanttState();
@@ -639,19 +648,26 @@ class _PlanGanttState extends State<PlanGantt> {
     ]..sort((a, b) => (layout.barOf[a]?.left ?? 0).compareTo(layout.barOf[b]?.left ?? 0));
     final before = others.where((p) => (layout.barOf[p]?.center.dx ?? 0) > point.dx).firstOrNull;
     final after = before == null ? others.lastOrNull : null;
+    final order = before != null
+        ? _orderWith(moved, before.issueGroup, after: false)
+        : after != null
+        ? _orderWith(moved, after.issueGroup, after: true)
+        : null;
+    if (order == null) return;
+    await _sendOrder('Moving ${placed.parent == null ? placed.title : _issueOf(_plan.placements, moved)}', order);
+  }
+
+  /// The plan's issue order with [moved] taken out and put right before [beside], or right after it; null where
+  /// [beside] is not in the order or nothing changes.
+  List<String>? _orderWith(String moved, String beside, {required bool after}) {
     final order = [
       for (final group in _issueOrder)
         if (group != moved) group,
     ];
-    if (before != null) {
-      order.insert(order.indexOf(before.issueGroup), moved);
-    } else if (after != null) {
-      order.insert(order.indexOf(after.issueGroup) + 1, moved);
-    } else {
-      return;
-    }
-    if (listEquals(order, _issueOrder)) return;
-    await _sendOrder('Moving ${placed.parent == null ? placed.title : _issueOf(_plan.placements, moved)}', order);
+    final at = order.indexOf(beside);
+    if (at < 0) return null;
+    order.insert(after ? at + 1 : at, moved);
+    return listEquals(order, _issueOrder) ? null : order;
   }
 
   /// The most sub-agents [lane] takes: its agent's answer from the plan's last analysis, or the planner's bound before
@@ -764,6 +780,7 @@ class _PlanGanttState extends State<PlanGantt> {
     final height = PlanGantt.axisHeight + _timelineHeight + rows.length * PlanGantt.rowHeight + 8;
     return LayoutBuilder(
       builder: (context, constraints) {
+        if (widget.asList) return _list(theme, rows, bounded: constraints.maxHeight.isFinite);
         final full = constraints.maxWidth.isFinite ? constraints.maxWidth : 1200.0;
         final viewport = math.max(100.0, full - PlanGantt.labelWidth - 2);
         final layout = _GanttLayout(
@@ -1280,6 +1297,90 @@ class _PlanGanttState extends State<PlanGantt> {
         ),
       ],
     );
+  }
+
+  /// The plan as a list, with the changes the chart offers where it offers them; scrolled by itself where its height is
+  /// [bounded].
+  Widget _list(ThemeData theme, List<PlanRow> rows, {required bool bounded}) {
+    final small = theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12);
+    final list = PlanList(
+      plan: _plan,
+      rows: rows,
+      onOpen: widget.onOpen,
+      chat: widget.chat,
+      refused: _orderRefused,
+      laneHead: widget.onInputs == null
+          ? null
+          : (row) => SizedBox(
+              height: PlanGantt.rowHeight,
+              child: _laneLabel(rows, row, small, theme.colorScheme.onSurfaceVariant),
+            ),
+      edit: widget.onOrder == null ? null : _listMenu,
+    );
+    return bounded
+        ? SingleChildScrollView(key: const Key('plan-list'), child: list)
+        : KeyedSubtree(key: const Key('plan-list'), child: list);
+  }
+
+  /// The menu of [placed]'s line in [row]: moves its issue one place up or down among the issues of its lane, or takes
+  /// it out of the plan, a sub-issue's step with its issue.
+  Widget _listMenu(PlanRow row, PlanPlaced placed) {
+    final issue = placed.issueGroup;
+    final issueTitle = _plan.placements.where((p) => p.group == issue).firstOrNull?.title ?? placed.title;
+    final off = _analyzing || _sending;
+    return PopupMenuButton<String>(
+      key: Key('plan-list-menu ${placed.group}'),
+      tooltip: 'Change ${placed.title} in the plan',
+      enabled: !off,
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          key: const Key('plan-list-up'),
+          value: 'up',
+          enabled: _listNeighbor(row, placed, -1) != null,
+          child: const Text('Move up'),
+        ),
+        PopupMenuItem(
+          key: const Key('plan-list-down'),
+          value: 'down',
+          enabled: _listNeighbor(row, placed, 1) != null,
+          child: const Text('Move down'),
+        ),
+        PopupMenuItem(
+          key: const Key('plan-list-remove'),
+          value: 'remove',
+          child: Text(
+            placed.parent == null
+                ? 'Remove issue $issueTitle from plan'
+                : 'Remove issue $issueTitle from plan, with this sub-issue',
+          ),
+        ),
+      ],
+      onSelected: (chosen) => unawaited(switch (chosen) {
+        'up' => _moveInList(row, placed, -1),
+        'down' => _moveInList(row, placed, 1),
+        _ => _remove({issue}, issueTitle),
+      }),
+    );
+  }
+
+  /// The nearest line of another issue above [placed] in [row]'s list where [by] is negative, below it otherwise.
+  PlanPlaced? _listNeighbor(PlanRow row, PlanPlaced placed, int by) {
+    final lines = planListOrder(row);
+    final index = lines.indexOf(placed);
+    final side = by < 0 ? lines.take(index).toList().reversed : lines.skip(index + 1);
+    return side.where((p) => p.issueGroup != placed.issueGroup).firstOrNull;
+  }
+
+  /// Sends the order with [placed]'s issue moved before the issue above it in [row]'s list, or after the one below it;
+  /// the planner chooses the lane, the order says only what comes first.
+  Future<void> _moveInList(PlanRow row, PlanPlaced placed, int by) async {
+    final neighbor = _listNeighbor(row, placed, by);
+    if (neighbor == null) return;
+    final moved = placed.issueGroup;
+    final order = _orderWith(moved, neighbor.issueGroup, after: by > 0);
+    if (order == null) return;
+    final what = placed.parent == null ? placed.title : _issueOf(_plan.placements, moved);
+    await _sendOrder('Moving $what ${by < 0 ? 'up' : 'down'}', order);
   }
 
   Widget _counter(String key, String sign, VoidCallback? pressed) => SizedBox(
