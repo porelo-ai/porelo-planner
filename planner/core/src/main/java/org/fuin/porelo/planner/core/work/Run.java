@@ -18,7 +18,9 @@ import org.jspecify.annotations.Nullable;
  * a blocker's link once the blocker is done, and which of those it saw done, so one sent back holds
  * its issue again and one a person took off holds it no more. It names the plan it belongs to, set
  * when its order made it; a run without the homeserver belongs to none. It names the one issue its
- * Start named, where the Start named exactly one; a run of a story's work names none.
+ * Start named, where the Start named exactly one; a run of a story's work names none. It keeps the
+ * end of the latest release it saw in its stock when a Start was sent, so a run whose keys are used
+ * up is told from one never released, also after a restart.
  */
 public record Run(
         String id,
@@ -42,7 +44,8 @@ public record Run(
         List<String> heldBack,
         Map<String, List<String>> waitedFor,
         List<String> seenDone,
-        @Nullable String issue) {
+        @Nullable String issue,
+        @Nullable String lastReleaseEnd) {
     /** Makes each published run a snapshot rather than a shared mutable object. */
     public Run {
         issueReadingRounds = List.copyOf(issueReadingRounds);
@@ -113,7 +116,41 @@ public record Run(
                 heldBack,
                 waitedFor,
                 seenDone,
+                null,
                 null);
+    }
+
+    /**
+     * A run as before, with the end of the latest release seen in its stock.
+     *
+     * @param end the end, an ISO-8601 instant, or null for none seen
+     * @return the run with it
+     */
+    public Run withLastReleaseEnd(final @Nullable String end) {
+        return new Run(
+                id,
+                plan,
+                story,
+                to,
+                mode,
+                comment,
+                coordinator,
+                readingRounds,
+                issueReadingRounds,
+                repositories,
+                since,
+                offers,
+                issues,
+                stopped,
+                halted,
+                pending,
+                places,
+                placeOffers,
+                heldBack,
+                waitedFor,
+                seenDone,
+                issue,
+                end);
     }
 
     /**

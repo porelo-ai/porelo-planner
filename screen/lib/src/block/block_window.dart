@@ -301,6 +301,8 @@ class BlockPlanningWizards implements PlanningWizards {
     required String Function() startLabel,
     required Future<bool> Function() start,
     required bool Function() canCancel,
+    String Function()? head,
+    WidgetBuilder? lead,
   }) => window.wizard(
     context,
     title: title,
@@ -309,6 +311,8 @@ class BlockPlanningWizards implements PlanningWizards {
     startLabel: startLabel,
     start: start,
     canCancel: canCancel,
+    head: head,
+    lead: lead,
   );
 }
 

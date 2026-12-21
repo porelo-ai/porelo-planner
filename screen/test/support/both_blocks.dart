@@ -204,6 +204,8 @@ class SideHost implements BlockHost {
     required String Function() startLabel,
     required Future<bool> Function() start,
     required bool Function() canCancel,
+    String Function()? head,
+    WidgetBuilder? lead,
   }) => _window.wizard(
     context,
     title: title,
@@ -212,14 +214,25 @@ class SideHost implements BlockHost {
     startLabel: startLabel,
     start: start,
     canCancel: canCancel,
+    head: head,
+    lead: lead,
   );
 
   @override
   Future<BlockConnection> connect(String machine, BlockService service) => _window.connect(machine, service);
 
   @override
-  Stream<BlockCertifyEvent> certify(String machine, String project, String purpose, int count, DateTime until) =>
-      _window.certify(machine, project, purpose, count, until);
+  Stream<BlockCertifyEvent> certify(
+    String machine,
+    String project,
+    String purpose,
+    int count,
+    DateTime until, {
+    BlockRelease? release,
+  }) => _window.certify(machine, project, purpose, count, until, release: release);
+
+  @override
+  DateTime? latestReleaseEnd() => _window.latestReleaseEnd();
 
   @override
   BlockLimits limits(String machine) => _window.limits(machine);

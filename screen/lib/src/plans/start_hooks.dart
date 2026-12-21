@@ -41,7 +41,8 @@ abstract interface class PlanningTaskChanges {
 abstract interface class PlanningWizards {
   /// Shows [steps] and a review with a Change per step, redrawn on each of [changes], and ends with the button
   /// [startLabel] names, read on each redraw, which runs [start] and closes when it answers true; answers whether it
-  /// was started. Cancel is offered while [canCancel] answers true.
+  /// was started. Cancel is offered while [canCancel] answers true. [head] is the line under the title of every page
+  /// and [lead] what stands above the rows of the last page.
   Future<bool> show(
     BuildContext context, {
     required String title,
@@ -50,6 +51,8 @@ abstract interface class PlanningWizards {
     required String Function() startLabel,
     required Future<bool> Function() start,
     required bool Function() canCancel,
+    String Function()? head,
+    WidgetBuilder? lead,
   });
 }
 

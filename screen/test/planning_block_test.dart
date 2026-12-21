@@ -521,6 +521,7 @@ void main() {
         await work.load();
         work.chooseMode('UNATTENDED');
         work.setUntil(planEndWords(DateTime.now().add(const Duration(days: 1))));
+        work.setTasks('2');
 
         expect(await work.start(), isTrue, reason: 'the planner took the order');
         block.keys.workSeen(source, 'demo', story.id, 'r9');

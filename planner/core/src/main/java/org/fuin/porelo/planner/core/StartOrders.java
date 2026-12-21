@@ -723,7 +723,9 @@ final class StartOrders {
                                                     : old.seenDone()),
                                     decision.issues() != null && decision.issues().size() == 1
                                             ? decision.issues().getFirst()
-                                            : null);
+                                            : null,
+                                    // A new run draws from a stock of its own, released anew.
+                                    null);
                     final Snapshot next =
                             withoutEnded(
                                     RunSaves.replace(snapshot, old, run)

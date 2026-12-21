@@ -1304,6 +1304,7 @@ class WorkRecordTest {
         run.putObject("waitedFor").putArray("AA2").add("AA1");
         run.putArray("seenDone").add("AA1");
         run.put("issue", "AA1");
+        run.put("lastReleaseEnd", "2026-12-21T18:00:00Z");
         final String sound = json.writeValueAsString(document);
         Files.writeString(file, sound);
         try (WorkRecord records =
@@ -1315,6 +1316,9 @@ class WorkRecordTest {
                     .containsExactly(Map.entry("AA2", List.of("AA1")));
             assertThat(read.seenDone()).as("and which of it was done").containsExactly("AA1");
             assertThat(read.issue()).as("and the one issue its Start named").isEqualTo("AA1");
+            assertThat(read.lastReleaseEnd())
+                    .as("and the end of the release it saw")
+                    .isEqualTo("2026-12-21T18:00:00Z");
             assertThat(WorkRun.placeStarts(read))
                     .as("the freed offer read back as a start")
                     .extracting(Offered::offer)
@@ -1322,13 +1326,20 @@ class WorkRecordTest {
 
             final var older = json.readTree(sound);
             ((ObjectNode) older.path("runs").iterator().next())
-                    .remove(List.of("heldBack", "waitedFor", "seenDone", "issue"));
+                    .remove(
+                            List.of(
+                                    "heldBack",
+                                    "waitedFor",
+                                    "seenDone",
+                                    "issue",
+                                    "lastReleaseEnd"));
             Files.writeString(file, json.writeValueAsString(older));
             records.forget("project");
             assertThat(run(records).heldBack()).as("an older record holds none back").isEmpty();
             assertThat(run(records).waitedFor()).as("nor what one waited for").isEmpty();
             assertThat(run(records).seenDone()).as("nor what of it was done").isEmpty();
             assertThat(run(records).issue()).as("and is a story's work, naming no issue").isNull();
+            assertThat(run(records).lastReleaseEnd()).as("nor a release it saw").isNull();
 
             final Map<String, java.util.function.Consumer<ObjectNode>> forged =
                     new java.util.LinkedHashMap<>();
@@ -1373,6 +1384,8 @@ class WorkRecordTest {
                     at -> part(at, "arguments").putArray("readLanded").add("task"));
             forged.put("a held id that is none", at -> at.putArray("heldBack").add("not an id"));
             forged.put("a named issue that is none", at -> at.put("issue", "not an id"));
+            forged.put(
+                    "a release end that is no instant", at -> at.put("lastReleaseEnd", "tomorrow"));
             forged.put("a held id twice", at -> at.putArray("heldBack").add("AA2").add("AA2"));
             forged.put(
                     "a blocker that is no issue",

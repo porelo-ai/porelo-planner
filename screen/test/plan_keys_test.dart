@@ -22,10 +22,34 @@ PlanKeys _keys(KeyCertifier certifier, {String? machine = 'laptop'}) =>
 
 Duration _silence() => const Duration(seconds: 5);
 
+/// A run r2 with its own stock whose three tasks in `repo` find no key left.
+const _waitingRead = PlanRunKeys(
+  run: 'r2',
+  keysWanted: 3,
+  keysLeft: 0,
+  releaseRepositories: [ReleaseRepositoryRead(repository: 'repo', wanted: 3, left: 0)],
+  wholeProject: false,
+);
+
+/// What the person released for ST1: [tasks] tasks in `repo` until [_end].
+PlanRelease _rel({int tasks = 4, DateTime? until}) => PlanRelease(
+  work: 'story “A story”',
+  repositories: ['repo'],
+  wholeProject: false,
+  tasks: tasks,
+  until: until ?? _end,
+);
+
 /// A release the planner took for ST1, whose next read names run [run] with [wanted] keys wanted.
-void _taken(PlanKeys keys, {PlannerSource? source, String run = 'r2', int? wanted = 3, int reserve = 1}) {
+void _taken(PlanKeys keys, {PlannerSource? source, String run = 'r2', int? wanted = 3, int tasks = 4}) {
   final on = source ?? _src;
-  keys.released(source: on, project: 'demo', story: 'ST1', until: _end, reserve: reserve, replaces: null);
+  keys.released(
+    source: on,
+    project: 'demo',
+    story: 'ST1',
+    release: _rel(tasks: tasks),
+    replaces: null,
+  );
   keys.workSeen(on, 'demo', 'ST1', run);
   keys.keysRead(on, 'demo', PlanRunKeys(run: run, keysWanted: wanted, keysLeft: wanted));
 }
@@ -91,8 +115,16 @@ Map<String, dynamic> _board() => {
   'repositories': ['repo'],
 };
 
-Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester) async {
-  final source = MockPlanningSource()..boards['demo'] = _board();
+Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester, {bool minutes = true}) async {
+  final board0 = _board();
+  if (!minutes) {
+    for (final story in (board0['stories'] as List).cast<Map<String, dynamic>>()) {
+      for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) {
+        issue.remove('minutesLeft');
+      }
+    }
+  }
+  final source = MockPlanningSource()..boards['demo'] = board0;
   final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   addTearDown(() async {
@@ -105,14 +137,14 @@ Future<(MockPlanningSource, ProjectBoard)> _open(WidgetTester tester) async {
 void main() {
   // Prevents keys made for a plan the planner did not take, or made twice for one.
   group('a plan taken by the planner', () {
-    test('certifies once for its run with the keys wanted plus the reserve, valid until the chosen end', () async {
+    test('certifies once for its run with the tasks the person released, valid until the chosen end', () async {
       final certifier = FakeKeyCertifier();
       final keys = _keys(certifier);
       _taken(keys);
       await Future<void>.delayed(Duration.zero);
       expect(certifier.calls, hasLength(1), reason: 'the release is certified once');
       expect(certifier.calls.single.purpose, 'planner/r2', reason: 'the stock is the plan alone, by its run');
-      expect(certifier.calls.single.count, 4, reason: 'three keys wanted plus a reserve of one');
+      expect(certifier.calls.single.count, 4, reason: 'the tasks the person released');
       expect(certifier.calls.single.until, _end, reason: 'the keys hold until the end the person chose');
       expect(certifier.calls.single.machine, 'laptop', reason: 'the keys are made where the planner runs');
     });
@@ -128,15 +160,50 @@ void main() {
       expect(certifier.calls, hasLength(1), reason: 'a read, even of a raised number, certifies nothing');
     });
 
-    test('waits for a keys wanted the planner could read, never taking an unread number for none', () async {
+    // Harm: the window signs a number or a repository the person never read, because the planner's read after the
+    // press named more.
+    test(
+      'hands the window the four values of the sentence though the read names more tasks and a repository',
+      () async {
+        final certifier = FakeKeyCertifier();
+        final keys = _keys(certifier);
+        final release = _rel(tasks: 5);
+        keys.released(source: _src, project: 'demo', story: 'ST1', release: release, replaces: null);
+        keys.workSeen(_src, 'demo', 'ST1', 'r2');
+        keys.keysRead(
+          _src,
+          'demo',
+          const PlanRunKeys(
+            run: 'r2',
+            keysWanted: 9,
+            keysLeft: 0,
+            releaseRepositories: [
+              ReleaseRepositoryRead(repository: 'repo', wanted: 5),
+              ReleaseRepositoryRead(repository: 'other', wanted: 4),
+            ],
+          ),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final call = certifier.calls.single;
+        expect(call.release?.work, release.work, reason: 'the words the sentence showed');
+        expect(call.release?.tasks, 5, reason: 'the number the sentence showed, not the 9 read later');
+        expect(call.release?.repositories, ['repo'], reason: 'the repositories the sentence named, no further one');
+        expect(call.release?.until, _end, reason: 'the end the sentence showed');
+        expect(call.release?.purpose, 'planner/r2', reason: 'the run\'s own stock');
+        expect((call.count, call.until, call.purpose), (5, _end, 'planner/r2'), reason: 'beside it, equal to it');
+      },
+    );
+
+    test('waits for a read of its run, which says whether it draws on a plan\'s stock', () async {
       final certifier = FakeKeyCertifier();
       final keys = _keys(certifier);
-      _taken(keys, wanted: null);
+      keys.released(source: _src, project: 'demo', story: 'ST1', release: _rel(), replaces: null);
+      keys.workSeen(_src, 'demo', 'ST1', 'r2');
       await Future<void>.delayed(Duration.zero);
-      expect(certifier.calls, isEmpty, reason: 'an unreadable number is not zero keys');
-      keys.keysRead(_src, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 2, keysLeft: 0));
+      expect(certifier.calls, isEmpty, reason: 'no read of the run yet');
+      keys.keysRead(_src, 'demo', const PlanRunKeys(run: 'r2', plan: 'p1'));
       await Future<void>.delayed(Duration.zero);
-      expect(certifier.calls.map((call) => call.count), [3], reason: 'the number read later is certified once');
+      expect(certifier.calls, isEmpty, reason: 'a run of a plan draws on the plan\'s stock');
     });
 
     test('is not taken for the run it replaces', () async {
@@ -144,7 +211,7 @@ void main() {
       final keys = _keys(certifier);
       keys.workSeen(_src, 'demo', 'ST1', 'r1');
       keys.keysRead(_src, 'demo', const PlanRunKeys(run: 'r1', keysWanted: 2, keysLeft: 2));
-      keys.released(source: _src, project: 'demo', story: 'ST1', until: _end, reserve: 0, replaces: 'r1');
+      keys.released(source: _src, project: 'demo', story: 'ST1', release: _rel(), replaces: 'r1');
       keys.workSeen(_src, 'demo', 'ST1', 'r1');
       await Future<void>.delayed(Duration.zero);
       expect(certifier.calls, isEmpty, reason: 'a read that still names the old run shows no new plan');
@@ -158,7 +225,7 @@ void main() {
         final certifier = FakeKeyCertifier();
         final keys = _keys(certifier);
         keys.workSeen(_src, 'demo', 'ST1', 'r2');
-        keys.released(source: _src, project: 'demo', story: 'ST1', until: _end, reserve: 1, replaces: 'r1');
+        keys.released(source: _src, project: 'demo', story: 'ST1', release: _rel(), replaces: 'r1');
         keys.keysRead(_src, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 0));
         await Future<void>.delayed(Duration.zero);
         expect(certifier.calls.map((call) => call.count), [4], reason: 'one certify, for the new run');
@@ -170,7 +237,7 @@ void main() {
       final other = MockPlanningSource('other');
       final certifier = FakeKeyCertifier();
       final keys = _keys(certifier);
-      keys.released(source: _src, project: 'demo', story: 'ST1', until: _end, reserve: 0, replaces: null);
+      keys.released(source: _src, project: 'demo', story: 'ST1', release: _rel(), replaces: null);
       keys.workSeen(other, 'demo', 'ST1', 'rB');
       keys.keysRead(other, 'demo', const PlanRunKeys(run: 'rB', keysWanted: 2, keysLeft: 0));
       await Future<void>.delayed(Duration.zero);
@@ -204,6 +271,20 @@ void main() {
       expect(keys.planOf(_src, 'demo', 'r2')?.refusal, contains('no key can be made'), reason: 'the refusal is shown');
       expect(keys.planOf(_src, 'demo', 'r2')?.until, _end, reason: 'the release stands with its end');
     });
+
+    // Harm: after a refused release Needs you says the story started all the tasks released, though none was.
+    test('counts a release the window refused as none released', () async {
+      final certifier = FakeKeyCertifier()..refuses = StateError('no key can be made');
+      final keys = _keys(certifier);
+      _taken(keys);
+      await Future<void>.delayed(Duration.zero);
+      expect(keys.planOf(_src, 'demo', 'r2')?.release, isNotNull, reason: 'the refused release is kept for the press');
+      expect(
+        releaseNeedOf(keys, _src, 'demo', 'r2', 'NO_CERTIFIED_KEY'),
+        ReleaseNeed.nothing,
+        reason: 'the window released nothing, so nothing is released for this story yet',
+      );
+    });
   });
 
   // Prevents a plan that lacks keys from running on as though it had them, or a number alone from certifying.
@@ -219,8 +300,8 @@ void main() {
       expect(certifier.calls, hasLength(2), reason: 'the release and the press of Certify more, nothing else');
       expect(
         certifier.calls.last.count,
-        4,
-        reason: 'the target is the keys wanted plus the reserve, never a difference',
+        3,
+        reason: 'the target is the keys wanted, never a difference, where no release is handed',
       );
       expect(certifier.calls.last.until, _end, reason: 'the kept end stands');
     });
@@ -239,7 +320,7 @@ void main() {
         machineOf: (_, _) => 'laptop',
         now: () => _end.add(const Duration(minutes: 1)),
       );
-      late.released(source: _src, project: 'demo', story: 'ST1', until: _end, reserve: 0, replaces: null);
+      late.released(source: _src, project: 'demo', story: 'ST1', release: _rel(), replaces: null);
       late.workSeen(_src, 'demo', 'ST1', 'r2');
       late.keysRead(_src, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 1, keysLeft: 1));
       await Future<void>.delayed(Duration.zero);
@@ -286,7 +367,7 @@ void main() {
       reason: 'now plus the 30 and 20 minutes left of the issue and its sub-issue, to the quarter hour',
     );
     expect(work.canStart, isTrue, reason: 'the proposed end is a good one');
-    work.setReserve('2');
+    work.setTasks('3');
     work.setUntil('2030-01-15 09:00');
     expect(work.canStart, isFalse, reason: 'an end not later than now is refused');
     work.setUntil('2030-01-15 18:30');
@@ -298,9 +379,172 @@ void main() {
     keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r9', keysWanted: 1, keysLeft: 0));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     expect(certifier.calls, hasLength(1), reason: 'one certify for the taken order');
-    expect(certifier.calls.single.count, 3, reason: 'one key wanted plus the reserve of two');
+    expect(certifier.calls.single.count, 3, reason: 'the most tasks the person typed');
     expect(certifier.calls.single.until, _end, reason: 'the chosen end is the keys\' end');
     await tester.runAsync(source.end);
+  });
+
+  group('the step Limits', () {
+    Future<(MockPlanningSource, StoryWork, FakeKeyCertifier, PlanKeys)> opened(
+      WidgetTester tester, {
+      bool minutes = true,
+    }) async {
+      final (source, board) = await _open(tester, minutes: minutes);
+      final certifier = FakeKeyCertifier();
+      final keys = _keys(certifier);
+      final work = StoryWork(
+        board,
+        board.stories.single,
+        'Implementing',
+        press: null,
+        agentChoices: FakeAgents(),
+        keys: keys,
+      );
+      addTearDown(work.dispose);
+      await tester.runAsync(work.load);
+      return (source, work, certifier, keys);
+    }
+
+    // Harm: the window signs a number, an end or a repository the person never read.
+    testWidgets('hands the window exactly the sentence the person read, though the planner later names more', (
+      tester,
+    ) async {
+      final (source, work, certifier, keys) = await opened(tester);
+      final read = work.release!;
+      expect(read.sentence(), startsWith('Work on story “A story” may start at most '), reason: 'the story\'s words');
+      expect(read.tasks, work.tasksProposed!.tasks, reason: 'the proposal stands until a number is typed');
+      expect(await tester.runAsync(work.start), isTrue);
+      keys.workSeen(source, 'demo', 'ST1', 'r9');
+      keys.keysRead(
+        source,
+        'demo',
+        const PlanRunKeys(
+          run: 'r9',
+          keysWanted: 99,
+          keysLeft: 0,
+          releaseRepositories: [
+            ReleaseRepositoryRead(repository: 'repo', wanted: 50),
+            ReleaseRepositoryRead(repository: 'further', wanted: 49),
+          ],
+        ),
+      );
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      final release = certifier.calls.single.release!;
+      expect(
+        (release.work, release.tasks, release.until, release.wholeProject),
+        (read.work, read.tasks, read.until, read.wholeProject),
+        reason: 'the values of the sentence, and the words before them',
+      );
+      expect(release.repositories, read.repositories, reason: 'and its repositories, no further one');
+      expect(certifier.calls.single.count, read.tasks, reason: 'the count beside it equals it');
+      await tester.runAsync(source.end);
+    });
+
+    testWidgets('names the one issue a start at it serves alone', (tester) async {
+      final (source, board) = await _open(tester);
+      final work = StoryWork(
+        board,
+        board.stories.single,
+        'Implementing',
+        press: null,
+        agentChoices: FakeAgents(),
+        keys: _keys(FakeKeyCertifier()),
+        issues: const ['AA1'],
+      );
+      addTearDown(work.dispose);
+      await tester.runAsync(work.load);
+      expect(work.release!.work, 'issue AA1 “Issue AA1”', reason: 'the planner says the stock serves AA1 alone');
+      await tester.runAsync(source.end);
+    });
+
+    testWidgets('proposes the number from the rounds until the person types one, from 1 to 1000', (tester) async {
+      final (source, work, _, _) = await opened(tester);
+      final before = work.tasksProposed!.tasks;
+      work.setRounds('3');
+      expect(work.tasksMost, greaterThan(before), reason: 'the proposal follows the rounds');
+      work.setTasks('7');
+      work.setRounds('1');
+      expect(work.tasksMost, 7, reason: 'a typed number stands');
+      work.setTasks('0');
+      expect(work.untilProblem, contains('from 1 to 1000'));
+      work.setTasks('1001');
+      expect(work.untilProblem, contains('from 1 to 1000'));
+      work.setTasks('1000');
+      expect(work.untilProblem, isNull);
+      await tester.runAsync(source.end);
+    });
+
+    // Harm: the person sets the limits without reading what they release, as the box goes while the number is wrong.
+    testWidgets('keeps the box You release while the number typed is no number of tasks', (tester) async {
+      final (source, work, _, _) = await opened(tester);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+      await settle(tester);
+      while (find.byKey(const Key('story-work-until')).evaluate().isEmpty) {
+        await tester.tap(find.byKey(const Key('story-work-next')));
+        await settle(tester);
+      }
+      await tester.enterText(find.byKey(const Key('story-work-tasks')), 'x');
+      await settle(tester);
+      final box = find.byKey(const Key('release-sentence'));
+      expect(box, findsOneWidget, reason: 'the box stands while the number is wrong');
+      final spans = <TextSpan>[];
+      tester.widget<RichText>(find.descendant(of: box, matching: find.byType(RichText))).text.visitChildren((span) {
+        if (span is TextSpan) spans.add(span);
+        return true;
+      });
+      final placeholder = spans.singleWhere((span) => span.text == 'the number of tasks you set');
+      expect(placeholder.style?.fontWeight, FontWeight.bold, reason: 'it stands out as a value does');
+      await tester.runAsync(source.end);
+    });
+
+    // Harm: the window shortens a later end silently, so the person reads an end that does not hold.
+    testWidgets('refuses an end later than the window\'s latest end, and any while it is not known', (tester) async {
+      final (source, work, certifier, _) = await opened(tester);
+      certifier.latestEnd = DateTime(2030, 1, 15, 12);
+      work.setUntil('2030-01-15 18:30');
+      expect(work.untilProblem, 'The latest end can be 2030-01-15 12:00 at most.');
+      expect(work.canStart, isFalse);
+      certifier.latestEnd = null;
+      expect(work.untilProblem, 'This window does not know how long a release may hold, so nothing can be released.');
+      certifier.latestEnd = DateTime(2030, 1, 16);
+      expect(work.untilProblem, isNull);
+      await tester.runAsync(source.end);
+    });
+
+    testWidgets('leaves the end empty where the story has no minutes left, says why, and does not go on', (
+      tester,
+    ) async {
+      final (source, work, _, _) = await opened(tester, minutes: false);
+      expect(work.untilText, isEmpty, reason: 'no end is proposed');
+      expect(work.untilProblem, isNotNull, reason: 'the step does not go on without one');
+      expect(work.canStart, isFalse);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: StoryWorkWizard(work))));
+      await settle(tester);
+      while (find.byKey(const Key('story-work-until')).evaluate().isEmpty) {
+        await tester.tap(find.byKey(const Key('story-work-next')));
+        await settle(tester);
+      }
+      expect(
+        find.text('Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<FilledButton>(find.byKey(const Key('story-work-next'))).onPressed,
+        isNull,
+        reason: 'Next waits for an end',
+      );
+      // Harm: the person sets the limits without reading what they release, as the box stands only once an end does.
+      final box = find.byKey(const Key('release-sentence'));
+      expect(box, findsOneWidget, reason: 'the box You release stands without an end');
+      final spans = <TextSpan>[];
+      tester.widget<RichText>(find.descendant(of: box, matching: find.byType(RichText))).text.visitChildren((span) {
+        if (span is TextSpan) spans.add(span);
+        return true;
+      });
+      final placeholder = spans.singleWhere((span) => span.text == 'a latest end you set');
+      expect(placeholder.style?.fontWeight, FontWeight.bold, reason: 'it stands out as a value does');
+      await tester.runAsync(source.end);
+    });
   });
 
   testWidgets('a press of With you or a discussion certifies one key for the start the planner draws', (tester) async {
@@ -333,24 +577,40 @@ void main() {
     await tester.runAsync(source.end);
   });
 
-  testWidgets('a waiting plan says so and offers Certify more, which asks the end again after a restart', (
-    tester,
-  ) async {
+  testWidgets('a waiting run says so and offers its release, which asks the end again after a restart', (tester) async {
     final (source, board) = await _open(tester);
     final certifier = FakeKeyCertifier();
     final keys = _keys(certifier);
     board.runs.keys = keys;
-    keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 1));
+    keys.keysRead(
+      source,
+      'demo',
+      const PlanRunKeys(
+        run: 'r2',
+        keysWanted: 3,
+        keysLeft: 1,
+        releaseRepositories: [ReleaseRepositoryRead(repository: 'repo', wanted: 3, left: 1)],
+        wholeProject: false,
+      ),
+    );
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanKeysNotice(board: board, run: 'r2', minutes: 50),
+          body: PlanKeysNotice(board: board, run: 'r2', story: board.stories.single),
         ),
       ),
     );
-    expect(find.byKey(const Key('plan-keys-waiting')), findsOneWidget, reason: 'the plan waits for keys');
-    expect(find.textContaining('1 left of 3 wanted'), findsOneWidget, reason: 'it says how many of how many');
-    await tester.tap(find.byKey(const Key('plan-keys-more')));
+    expect(
+      tester.widget<Text>(find.byKey(const Key('plan-keys-waiting'))).data,
+      'nothing is released for this story yet',
+      reason: 'no release was seen for the run',
+    );
+    expect(
+      tester.widget<Text>(find.byKey(const Key('plan-release-sentence'))).data,
+      'Work on story “A story” may start at most 3 tasks until …, in repo.',
+      reason: 'the sentence beside the button, its end still to be asked',
+    );
+    await tester.tap(find.byKey(const Key('plan-certify-more')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('plan-keys-end')), findsOneWidget, reason: 'no end is kept, so it is asked');
     await tester.enterText(find.byKey(const Key('plan-keys-end')), '2099-01-01 12:00');
@@ -358,12 +618,13 @@ void main() {
     await tester.tap(find.byKey(const Key('plan-keys-certify')));
     await tester.pumpAndSettle();
     expect(certifier.calls, hasLength(1), reason: 'one call for one press');
-    expect(certifier.calls.single.count, 3, reason: 'the target, with no reserve kept');
+    expect(certifier.calls.single.count, 3, reason: 'the tasks the sentence said');
+    expect(certifier.calls.single.release?.repositories, ['repo'], reason: 'and its repository');
     await tester.runAsync(source.end);
   });
 
-  // Prevents a person from not knowing how many keys a release made.
-  testWidgets('a certify that ended says how many keys it made and how many the stock holds', (tester) async {
+  // Prevents a line of keys and stocks from standing on after the release ended.
+  testWidgets('a release that ended leaves no line behind', (tester) async {
     final (source, board) = await _open(tester);
     final keys = _keys(FakeKeyCertifier());
     board.runs.keys = keys;
@@ -371,16 +632,13 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanKeysNotice(board: board, run: 'r2', minutes: 50),
+          body: PlanKeysNotice(board: board, run: 'r2', story: board.stories.single),
         ),
       ),
     );
     await tester.pump();
-    expect(
-      tester.widget<Text>(find.byKey(const Key('plan-keys-certified'))).data,
-      'Made 4 keys; the stock held 4 then',
-      reason: 'the window\'s answer, in numbers',
-    );
+    expect(find.byKey(const Key('plan-keys-certified')), findsNothing, reason: 'the line after it ended goes');
+    expect(find.byKey(const Key('plan-keys-certifying')), findsNothing, reason: 'nothing is under way');
     await tester.runAsync(source.end);
   });
 
@@ -393,7 +651,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: PlanKeysNotice(board: board, run: 'r2', minutes: 50),
+          body: PlanKeysNotice(board: board, run: 'r2', story: board.stories.single),
         ),
       ),
     );
@@ -407,7 +665,7 @@ void main() {
   test('asks the window for no keys where no offer wants one and no reserve is kept', () async {
     final certifier = FakeKeyCertifier();
     final keys = _keys(certifier);
-    _taken(keys, wanted: 0, reserve: 0);
+    _taken(keys, wanted: 0, tasks: 0);
     await Future<void>.delayed(Duration.zero);
     expect(certifier.calls, isEmpty, reason: 'a count below one is wrong use, so nothing is asked');
     expect(keys.planOf(_src, 'demo', 'r2')?.refusal, isNull, reason: 'nothing to make is no refusal');
@@ -420,7 +678,7 @@ void main() {
       final keys = _keys(BlockKeyCertifier(host, silence: _silence), machine: 'm1');
       _taken(keys);
       await Future<void>.delayed(Duration.zero);
-      expect(stock.held('m1', 'demo', 'planner/r2'), 4, reason: 'three wanted plus one reserve');
+      expect(stock.held('m1', 'demo', 'planner/r2'), 4, reason: 'the four tasks released');
       await keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: _end);
       expect(stock.held('m1', 'demo', 'planner/r2'), 4, reason: 'the same count again makes nothing');
       expect(keys.planOf(_src, 'demo', 'r2')?.refusal, isNull, reason: 'the window made the keys');
@@ -479,7 +737,7 @@ void main() {
       final stock = FakeKeyStock();
       host.certifying = stock.certify;
       await keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: _end);
-      expect(stock.held('m1', 'demo', 'planner/r2'), 4, reason: 'certifying again is possible');
+      expect(stock.held('m1', 'demo', 'planner/r2'), 3, reason: 'certifying again is possible');
       expect(plan.refusal, isNull, reason: 'the answer clears the refusal');
     });
   });
@@ -539,7 +797,7 @@ void main() {
       });
       final certifier = FakeKeyCertifier();
       final keys = board.runs.keys = _keys(certifier);
-      keys.keysRead(source, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 0));
+      keys.keysRead(source, 'demo', _waitingRead);
       final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
       await tester.pumpWidget(
         MaterialApp(
@@ -551,7 +809,7 @@ void main() {
         ),
       );
 
-      expect(find.text('no certified key is left for this plan'), findsOneWidget, reason: 'the reason in words');
+      expect(find.text('nothing is released for this story yet'), findsOneWidget, reason: 'no release was seen for it');
       await tester.tap(find.byKey(const Key('plan-certify-more')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('plan-keys-end')), '2099-01-01 12:00');
@@ -591,12 +849,51 @@ void main() {
       expect(find.byKey(const Key('plan-certify-more')), findsNothing, reason: 'a key does not help here');
     });
 
+    // Harm: a person told that all released tasks started, where the window's end cut off the signing.
+    testWidgets('the row says all released tasks started only once a release was seen for the run', (tester) async {
+      final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      addTearDown(() async {
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      final keys = board.runs.keys = _keys(FakeKeyCertifier());
+      keys.keysRead(
+        source,
+        'demo',
+        PlanRunKeys(
+          run: 'r2',
+          keysWanted: 3,
+          keysLeft: 0,
+          releaseRepositories: const [ReleaseRepositoryRead(repository: 'repo', wanted: 3, left: 0)],
+          wholeProject: false,
+          lastReleaseEnd: DateTime.utc(2030, 1, 15, 8),
+        ),
+      );
+      final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
+          ),
+        ),
+      );
+      expect(find.text('this story has started all the tasks you released'), findsOneWidget);
+      expect(
+        find.text('Work on story “A story” may start at most 3 more tasks until …, in repo.'),
+        findsOneWidget,
+        reason: 'the sentence with more, beside the button',
+      );
+      expect(find.widgetWithText(TextButton, 'Release'), findsOneWidget);
+    });
+
     // Prevents the issue's own page from showing the person nothing of why its work stands.
     testWidgets('the issue page says no key is left and shows Certify more for its plan', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
       final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      board.runs.keys = _keys(FakeKeyCertifier());
+      board.runs.keys = _keys(FakeKeyCertifier())..keysRead(source, 'demo', _waitingRead);
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
@@ -636,7 +933,7 @@ void main() {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');
       final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      board.runs.keys = _keys(FakeKeyCertifier());
+      board.runs.keys = _keys(FakeKeyCertifier())..keysRead(source, 'demo', _waitingRead);
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
@@ -681,7 +978,7 @@ void main() {
       final source = MockPlanningSource()..boards['demo'] = served('NO_CERTIFIED_KEY');
       final board = ProjectBoard(source, 'demo')..runs.planner = source;
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      board.runs.keys = _keys(FakeKeyCertifier());
+      board.runs.keys = _keys(FakeKeyCertifier())..keysRead(source, 'demo', _waitingRead);
       final detail = ItemDetail(board, 'ST1', 'AA1');
       addTearDown(() async {
         detail.dispose();
@@ -762,18 +1059,18 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
 
-      expect(find.text('no certified key is left for this plan'), findsWidgets, reason: 'the reason is still said');
+      expect(find.text('it has started all the tasks you released'), findsWidgets, reason: 'the reason is still said');
       expect(find.byKey(const Key('plan-certify-more')), findsNothing, reason: 'there is nothing to certify with');
     });
 
     // Prevents the story page's lowercase list of causes from reading as a capitalized sentence among fragments.
     test('the reasons read as fragments in the list of causes of a story page', () {
       expect(const PlanningIssueAttention('AA1', reason: 'NO_CERTIFIED_KEY', needsYou: true).causes, [
-        'no certified key is left for this plan',
+        'it has started all the tasks you released',
         'it needs you',
       ]);
       expect(const PlanningIssueAttention('AA1', reason: 'NOT_RELEASED', needsYou: true).causes, [
-        'no key left is released for its repository',
+        'its repository is not released',
         'it needs you',
       ]);
       expect(const PlanningIssueAttention('AA1', reason: 'RESULT_WAITS', needsYou: true).causes, [

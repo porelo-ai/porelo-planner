@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart' show BlockRelease;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -73,9 +74,10 @@ class _Held extends FakeKeyCertifier {
     required String purpose,
     required int count,
     required DateTime until,
+    BlockRelease? release,
     void Function(int done, int count)? progress,
   }) async {
-    calls.add((machine: machine, project: project, purpose: purpose, count: count, until: until));
+    calls.add((machine: machine, project: project, purpose: purpose, count: count, until: until, release: release));
     final gate = Completer<void>();
     gates.add(gate);
     await gate.future;
@@ -296,7 +298,7 @@ void main() {
     expect(certifier.calls.map((call) => (call.purpose, call.count, call.until)), [
       ('planner/${draft.id}', 10, _end),
     ], reason: 'five wanted and the reserve of its one issue');
-    expect(find.byKey(const Key('plan-keys-certified')), findsOneWidget);
+    expect(find.byKey(const Key('plan-keys-certified')), findsNothing, reason: 'the line after it ended goes');
     await _tap(tester, 'plan-draft-show-plan');
     expect(find.byKey(const Key('plan-draft-view')), findsNothing);
     expect(find.byKey(const Key('plan-keys-waiting')), findsOneWidget, reason: 'the running plan says its keys too');
@@ -436,6 +438,11 @@ void main() {
               'tasks': <Object>[],
               'keysWanted': 3,
               if (plan == null) 'keysLeft': 0,
+              if (plan == null)
+                'releaseRepositories': [
+                  {'repository': 'repo', 'wanted': 3, 'left': 0},
+                ],
+              if (plan == null) 'wholeProject': false,
             },
           ],
         ),
@@ -448,7 +455,7 @@ void main() {
             body: SingleChildScrollView(
               child: Column(
                 children: [
-                  PlanKeysNotice(board: board, run: 'r2', minutes: 30),
+                  PlanKeysNotice(board: board, run: 'r2', story: board.stories.single),
                   StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
                 ],
               ),
@@ -461,7 +468,11 @@ void main() {
         plan == null ? findsOneWidget : findsNothing,
         reason: 'the keys of a plan are said for the plan alone',
       );
-      await _tap(tester, 'plan-certify-more');
+      // The row's own button; the run's page shows the same release beside it.
+      await tester.ensureVisible(find.byKey(const Key('plan-certify-more')).last);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('plan-certify-more')).last);
+      await settle(tester);
       expect(
         tester.widget<TextField>(find.byKey(const Key('plan-keys-end'))).controller!.text,
         plan == null ? '2030-01-15 09:45' : '2030-01-16 18:30',

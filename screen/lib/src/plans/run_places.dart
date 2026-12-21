@@ -28,7 +28,6 @@ import 'ui/plan_keys_notice.dart';
 import 'ui/planning_start.dart';
 import 'ui/run_widgets.dart';
 import 'ui/story_work_attention.dart';
-import '../board/story_issue_counts.dart';
 
 /// Fills the places of a board's pages with its runs: Start and Stop work, what a run is at, its keys and what in it
 /// needs the person.
@@ -302,7 +301,7 @@ class RunPlaces implements BoardPlaces {
             Text('Agent: ${planningValue(work.agent)} · Model: ${planningValue(work.model)}'),
             Text('Mode: ${planningWorkMode(work.mode)}'),
             if (work.since.isNotEmpty) Text('Since ${work.since}'),
-            if (work.run case final run?) PlanKeysNotice(board: board, run: run, minutes: storyMinutesLeft(story)),
+            if (work.run case final run?) PlanKeysNotice(board: board, run: run, story: story),
             for (final task in work.tasks)
               BoardTaskLink(
                 name: task.task,
@@ -414,15 +413,19 @@ class RunPlaces implements BoardPlaces {
           if (step.startRefusal case final refusal?)
             Text(planningStartRefusalWords(refusal), key: Key('planning-start-refused ${issue.id}')),
           // The two reasons that ask the person for something no task of the issue can do.
-          if (const {'NO_CERTIFIED_KEY', 'RESULT_WAITS'}.contains(step.reason))
+          if (step.reason == 'RESULT_WAITS')
             Text(planningReasonWords(step.reason), key: Key('planning-attention-reason ${issue.id}')),
-          if (step.reason == 'NO_CERTIFIED_KEY')
-            if (work.run case final run?)
-              PlanCertifyMore(
-                board: board,
-                run: run,
-                minutes: storyMinutesLeft(board.stories.where((story) => story.id == detail.storyId).firstOrNull),
+          if (const {'NO_CERTIFIED_KEY', 'NOT_RELEASED'}.contains(step.reason))
+            if ((work.run, board.stories.where((story) => story.id == detail.storyId).firstOrNull) case (
+              final run?,
+              final story?,
+            )) ...[
+              Text(
+                releaseReasonWords(board, run, step.reason, story: story, repository: issue.repository),
+                key: Key('planning-attention-reason ${issue.id}'),
               ),
+              PlanReleaseMore(board: board, run: run, story: story, reason: step.reason, repository: issue.repository),
+            ],
         ],
       ],
     ];

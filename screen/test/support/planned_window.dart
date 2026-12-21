@@ -72,6 +72,8 @@ class PlannedWindow extends FakeBlockHost {
   /// Watches one machine, `laptop`, which carries the project `demo`.
   PlannedWindow() {
     machines.value = [machineOf('laptop')];
+    // A window that knows its certificate days, so an end within them can be released.
+    latestEnd = DateTime.now().add(const Duration(days: 30));
   }
 
   /// The machine's id.

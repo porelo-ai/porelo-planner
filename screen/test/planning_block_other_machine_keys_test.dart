@@ -188,8 +188,13 @@ void main() {
       source: board.runs.planner,
       project: 'demo',
       story: 'ST1',
-      until: DateTime.now().add(const Duration(days: 1)),
-      reserve: 0,
+      release: PlanRelease(
+        work: 'story “A story”',
+        repositories: ['repo'],
+        wholeProject: false,
+        tasks: 2,
+        until: DateTime.now().add(const Duration(days: 1)),
+      ),
       replaces: null,
     );
     block.keys.workSeen(board.runs.planner, 'demo', 'ST1', 'r9');

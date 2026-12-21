@@ -9,10 +9,9 @@ import '../run_models.dart';
 import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
 import '../run_attention.dart';
-import '../../board/story_issue_counts.dart';
 import '../story_work.dart';
 import '../../board/ui/actions.dart';
-import 'plan_keys_notice.dart' show PlanCertifyMore;
+import 'plan_keys_notice.dart' show PlanReleaseMore, releaseReasonWords;
 import 'story_work_wizard.dart';
 import '../../shared/ui/style.dart';
 import '../planner_source.dart';
@@ -181,7 +180,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                 ),
             ],
             if (planReasonNeedsAttention(row.reason) && !_taskEndSaysReason)
-              Text(_reasonWords(row.reason), key: Key('story-work-attention-reason ${row.story.id}')),
+              Text(_reasonLine, key: Key('story-work-attention-reason ${row.story.id}')),
             if (_taskEndIssue case final issue?) ...[
               _taskEnd(issue),
               // A reader that failed or was blocked stopped its reading; the row still says why and opens the task.
@@ -202,9 +201,15 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                       ?.startRefusal
                   case final refusal?)
                 Text(planningStartRefusalWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
-              if (row.reason == 'NO_CERTIFIED_KEY' && !widget.resolved)
+              if (const {'NO_CERTIFIED_KEY', 'NOT_RELEASED'}.contains(row.reason) && !widget.resolved)
                 if (row.board.runs.workOf(row.story)?.run case final run?)
-                  PlanCertifyMore(board: row.board, run: run, minutes: storyMinutesLeft(row.story)),
+                  PlanReleaseMore(
+                    board: row.board,
+                    run: run,
+                    story: row.story,
+                    reason: row.reason,
+                    repository: issue.repository,
+                  ),
               if (widget.onPutAway case final putAway? when !widget.resolved)
                 if (row.putAwayOn(widget.machine) case final kept?)
                   Tooltip(
@@ -299,10 +304,25 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     return (task, changes, unavailable);
   }
 
+  /// The row's reason in words; a wait for a release says which release it waits for.
+  String get _reasonLine {
+    final row = widget.row;
+    return switch ((row.reason, row.board.runs.workOf(row.story)?.run)) {
+      ('NO_CERTIFIED_KEY' || 'NOT_RELEASED', final run?) => releaseReasonWords(
+        row.board,
+        run,
+        row.reason,
+        story: row.story,
+        repository: row.issue?.repository,
+      ),
+      _ => _reasonWords(row.reason),
+    };
+  }
+
   /// The task end that raised the issue, opened in the window, or the reason in words where it cannot be.
   Widget _taskEnd(AttentionIssue issue) {
     final row = widget.row;
-    final words = _reasonWords(row.reason);
+    final words = _reasonLine;
     final (task, changes, unavailable) = _raising(issue);
     if (task == null) return Text(words, key: Key('story-work-reason ${issue.id}'));
     return Column(

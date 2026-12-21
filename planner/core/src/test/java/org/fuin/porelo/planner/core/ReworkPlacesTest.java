@@ -446,8 +446,11 @@ class ReworkPlacesTest extends WorkRunSupport {
             }
 
             @Override
-            public boolean sent(final String project, final String offer) {
-                return run.startSent(offer);
+            public boolean sent(
+                    final String project,
+                    final String offer,
+                    final java.time.@Nullable Instant releaseEnd) {
+                return run.startSent(offer, releaseEnd);
             }
 
             @Override

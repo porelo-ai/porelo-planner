@@ -11,6 +11,7 @@ import '../board/board_models.dart';
 import 'run_models.dart';
 import '../shared/reading.dart';
 import 'plan_keys.dart';
+import 'plan_release.dart';
 import '../board/planning_board.dart';
 import '../board/story_issue_counts.dart';
 import 'story_work_order.dart';
@@ -94,8 +95,8 @@ class StoryWork extends ChangeNotifier {
   /// The latest end of the work as typed, in local time as `yyyy-MM-dd HH:mm`; proposed from the story's minutes left.
   String untilText = '';
 
-  /// The unused keys beyond the offers' own, as typed.
-  String reserveText = '0';
+  /// The most tasks the work may start, as typed; empty while the proposal stands.
+  String tasksText = '';
 
   bool _untilTyped = false;
 
@@ -237,11 +238,75 @@ class StoryWork extends ChangeNotifier {
   /// The latest end typed, or null where none is typed or it is no date and time of the form.
   DateTime? get until => planEndFrom(untilText);
 
-  /// The reserve typed, or null where it is not a whole number from 0 to 1000.
-  int? get reserve => planReserveFrom(reserveText);
+  /// The number of tasks proposed from the steps before: the first tasks, those of issues held back, and for each
+  /// open issue an agent works one reading and, for each further round, a rework and a reading.
+  ReleaseProposal? get tasksProposed {
+    final proposal = this.proposal;
+    if (proposal == null) return null;
+    final most = _rounds(rounds) ?? proposal.readingRounds ?? 2;
+    int roundsOf(String issue) => _rounds(issueRounds[issue] ?? '') ?? most;
+    return ReleaseProposal.of(
+      first: proposal.repositories.length,
+      held: proposal.held.length,
+      rounds: [
+        for (final issue in proposal.issues) roundsOf(issue.id),
+        for (final held in proposal.held) roundsOf(held.issue),
+      ],
+    );
+  }
 
-  /// Why the latest end or the reserve cannot go to the planner, in words, or null when they can or none is asked.
-  String? get untilProblem => keys?.typedProblem(untilText, reserveText);
+  /// The most tasks the work may start: as typed, else as proposed; null where the typed text is no whole number from
+  /// 1 to 1000.
+  int? get tasksMost => tasksText.trim().isEmpty ? tasksProposed?.tasks : releaseTasksFrom(tasksText);
+
+  /// The one issue the work is for, where its stock serves that issue alone, as the planner says; null for a story's.
+  String? get issueAlone => proposal?.issue;
+
+  /// The words after `Work on`: the issue's where the work is for one issue alone, else the story's.
+  String get workWords {
+    final issue = issueAlone;
+    if (issue == null) return storyWorkWords(story.title);
+    final title = story.issues.where((each) => each.id == issue).firstOrNull?.title ?? '';
+    return issueWorkWords(issue, title);
+  }
+
+  /// What the person releases with Start, or null where the end or the number are not taken yet.
+  PlanRelease? get release {
+    final (end, tasks, proposal) = (until, tasksMost, this.proposal);
+    if (end == null || tasks == null || proposal == null) return null;
+    return PlanRelease(
+      work: workWords,
+      repositories: proposal.releaseRepositories,
+      wholeProject: proposal.wholeProject,
+      tasks: tasks,
+      until: end,
+    );
+  }
+
+  /// The release as [release] forms it, while no end is set or the number typed is none: each of them that is not
+  /// set stands for none and is never shown or signed; null where the proposal is not known or [release] stands.
+  PlanRelease? get releaseUnset {
+    final proposal = this.proposal;
+    if (release != null || proposal == null) return null;
+    return PlanRelease(
+      work: workWords,
+      repositories: proposal.releaseRepositories,
+      wholeProject: proposal.wholeProject,
+      tasks: tasksMost ?? 0,
+      until: until ?? DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  /// Why the end or the number cannot be released, in words, or null when they can or none is asked.
+  String? get untilProblem {
+    final keys = this.keys;
+    if (keys == null) return null;
+    final end = until;
+    if (untilText.trim().isNotEmpty && end == null) return 'Write the latest end as year-month-day hour:minute.';
+    if (keys.releaseEndProblem(end) case final problem?) return problem;
+    if (tasksMost == null) return 'The most tasks must be a whole number from 1 to $releaseTasksMost.';
+    return release?.workProblem;
+  }
 
   /// Keeps the latest end as the person typed it.
   void setUntil(String value) {
@@ -251,10 +316,10 @@ class StoryWork extends ChangeNotifier {
     _changed();
   }
 
-  /// Keeps the reserve as the person typed it.
-  void setReserve(String value) {
+  /// Keeps the most tasks as the person typed it; empty takes the proposal again.
+  void setTasks(String value) {
     if (!current || busy) return;
-    reserveText = value;
+    tasksText = value;
     _changed();
   }
 
@@ -711,6 +776,8 @@ class StoryWork extends ChangeNotifier {
     final id = story.id;
     final generation = _generation;
     final boardGeneration = origin.generation;
+    // The values of the sentence as the person read it at the press.
+    final pressed = release;
     final request = StoryWorkRequest(
       project: name,
       story: id,
@@ -794,16 +861,10 @@ class StoryWork extends ChangeNotifier {
       if (!taken()) return false;
       handed = true;
       origin.runs.endStoryStart(source, name, id, token, accepted: true);
-      // The keys are certified for the plan the planner took, whether the form closed meanwhile or not.
-      if (until case final end? when keys != null) {
-        keys!.released(
-          source: source,
-          project: name,
-          story: id,
-          until: end,
-          reserve: reserve!,
-          replaces: request.replaces,
-        );
+      // Exactly what the person read is released for the run the planner took, whether the form closed meanwhile or
+      // not.
+      if (pressed case final release? when keys != null) {
+        keys!.released(source: source, project: name, story: id, release: release, replaces: request.replaces);
       }
       final started = List<StoryWorkTask>.unmodifiable([
         for (final (index, task) in order.tasks.indexed) StoryWorkTask(task, order.starts[index]),

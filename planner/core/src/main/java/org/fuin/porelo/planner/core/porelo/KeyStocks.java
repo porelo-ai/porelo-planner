@@ -1,7 +1,9 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /** The key stocks the person certified ahead, by project and purpose. */
 public interface KeyStocks {
@@ -78,8 +80,10 @@ public interface KeyStocks {
          * @param keys the certified keys left, not negative
          * @param released the releases of those keys that carry one; a key without one fits every
          *     start
+         * @param until the latest end of a key left, or null where none is left or none names one
          */
-        record Count(int keys, List<Release> released) implements StockLeft {
+        record Count(int keys, List<Release> released, @Nullable Instant until)
+                implements StockLeft {
             /** Refuses a negative count and more releases than keys. */
             public Count {
                 if (keys < 0) {
@@ -98,6 +102,16 @@ public interface KeyStocks {
              */
             public Count(final int keys) {
                 this(keys, List.of());
+            }
+
+            /**
+             * Keys whose ends are not told.
+             *
+             * @param keys the certified keys left, not negative
+             * @param released the releases of those keys that carry one
+             */
+            public Count(final int keys, final List<Release> released) {
+                this(keys, released, null);
             }
 
             /**

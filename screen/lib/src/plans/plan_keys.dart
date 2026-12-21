@@ -2,13 +2,15 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
-import 'package:porelo_block/porelo_block.dart' show BlockRefusal, BlockUnanswered;
+import 'package:porelo_block/porelo_block.dart' show BlockRefusal, BlockRelease, BlockUnanswered;
 
 import '../shared/client.dart';
+import '../shared/reading.dart';
 import '../board/planning_board.dart';
 import 'story_work_order.dart';
 import 'planner_source.dart';
 import 'project_work.dart';
+import 'plan_release.dart';
 import 'start_hooks.dart';
 
 /// What the window made when it certified keys: how many it made, the count asked for and until when they hold.
@@ -31,23 +33,57 @@ class KeysCertified {
 /// A refusal reaches the caller as an exception whose words are the window's.
 abstract interface class KeyCertifier {
   /// Makes keys on [machine] for [project] so that [count] unused ones stand in the stock [purpose], valid until
-  /// [until]; the same [count] again makes nothing. [progress] is told each step the window says: the keys made so
-  /// far and the keys it makes.
+  /// [until]; the same [count] again makes nothing. [release] is what the person released, whose purpose, tasks and
+  /// end equal [purpose], [count] and [until]; null for a plan of the page Plans, which hands none yet. [progress] is
+  /// told each step the window says: the keys made so far and the keys it makes.
   Future<KeysCertified> certify({
     required String machine,
     required String project,
     required String purpose,
     required int count,
     required DateTime until,
+    BlockRelease? release,
     void Function(int done, int count)? progress,
   });
+
+  /// The latest end a release may have, or null while the window does not know it.
+  DateTime? latestReleaseEnd();
+}
+
+/// One repository a stock's release has to name, as the planner reads it: the tasks that wait there and the keys left
+/// that fit it, null where unread.
+@immutable
+class ReleaseRepositoryRead {
+  /// Takes the values read.
+  const ReleaseRepositoryRead({required this.repository, required this.wanted, this.left});
+
+  /// The repository's name.
+  final String repository;
+
+  /// The tasks that wait for a key there.
+  final int wanted;
+
+  /// The keys left that fit it, or null where Porelo did not say.
+  final int? left;
+
+  /// Whether fewer keys fit it than its tasks want.
+  bool get short => left != null && left! < wanted;
 }
 
 /// The keys of one stock as the planner reads them with a project's work: how many its offers want and how many are
 /// left in it. A number the planner could not read is null, never none.
 @immutable
 class PlanRunKeys {
-  const PlanRunKeys({required this.run, this.keysWanted, this.keysLeft, this.plan});
+  const PlanRunKeys({
+    required this.run,
+    this.keysWanted,
+    this.keysLeft,
+    this.plan,
+    this.releaseRepositories,
+    this.wholeProject,
+    this.issue,
+    this.lastReleaseEnd,
+  });
 
   /// The id the stock is named by: the planner's id of the run, or the plan's for the one stock of a running plan.
   final String run;
@@ -62,8 +98,26 @@ class PlanRunKeys {
   /// The unused keys left in the plan's stock, or null where unreadable.
   final int? keysLeft;
 
-  /// Whether the plan waits for keys: both numbers are read and fewer are left than wanted.
-  bool get waiting => keysWanted != null && keysLeft != null && keysLeft! < keysWanted!;
+  /// What the release of the stock has to name, by repository, or null where the planner does not know it yet.
+  final List<ReleaseRepositoryRead>? releaseRepositories;
+
+  /// Whether a task that waits reads every repository of the project, or null where not known.
+  final bool? wholeProject;
+
+  /// The one issue the run's work is for, or null for the work of a story.
+  final String? issue;
+
+  /// The end of the latest release the planner saw for the run, or null where it saw none.
+  final DateTime? lastReleaseEnd;
+
+  /// Whether the work waits for a release: both numbers are read and fewer are left than wanted, or a repository it
+  /// needs has fewer that fit it than its tasks want.
+  bool get waiting =>
+      keysWanted != null && keysLeft != null && keysLeft! < keysWanted! ||
+      (releaseRepositories?.any((each) => each.short) ?? false);
+
+  /// The repositories whose tasks find fewer keys that fit them than they want.
+  List<ReleaseRepositoryRead> get short => [...?releaseRepositories?.where((each) => each.short)];
 }
 
 /// Reads the keys of the runs of a `getProjectWork` answer. A number that is absent, not a whole number or below
@@ -75,6 +129,14 @@ List<PlanRunKeys> planStocksOf(Map<String, dynamic> answer) => _keysIn(answer['p
 
 List<PlanRunKeys> _keysIn(Object? listed, String name) {
   int? count(Object? value) => value is int && value >= 0 ? value : null;
+  List<ReleaseRepositoryRead>? repositories(Object? value) => value is List
+      ? [
+          for (final each in value.whereType<Map<String, dynamic>>())
+            if ((each['repository'], count(each['wanted'])) case (final String repository, final int wanted)
+                when repository.isNotEmpty)
+              ReleaseRepositoryRead(repository: repository, wanted: wanted, left: count(each['left'])),
+        ]
+      : null;
   return [
     if (listed case final List<dynamic> stocks)
       for (final stock in stocks.whereType<Map<String, dynamic>>())
@@ -87,6 +149,16 @@ List<PlanRunKeys> _keysIn(Object? listed, String name) {
             },
             keysWanted: count(stock['keysWanted']),
             keysLeft: count(stock['keysLeft']),
+            releaseRepositories: repositories(stock['releaseRepositories']),
+            wholeProject: stock['wholeProject'] is bool ? stock['wholeProject'] as bool : null,
+            issue: switch (stock['issue']) {
+              final String issue when issue.isNotEmpty => issue,
+              _ => null,
+            },
+            lastReleaseEnd: switch (stock['lastReleaseEnd']) {
+              final String end => DateTime.tryParse(end),
+              _ => null,
+            },
           ),
   ];
 }
@@ -118,18 +190,21 @@ class PlanKeysState {
 
   /// What the window's last certify of the plan made, or null while none ended.
   KeysCertified? certified;
+
+  /// What the person released last for a run's own stock, or null for a plan of the page Plans and before any release
+  /// was pressed in this life of the window.
+  PlanRelease? release;
 }
 
 /// How long the key of a start the person pressed holds: the screen knows no run length of the planner's work rules,
 /// so a press is certified for a working day.
 const pressRunLength = Duration(hours: 8);
 
-/// An order the planner took, whose plan is not known yet.
+/// An order the planner took, whose run is not known yet, with what the person released for it.
 class _Release {
-  _Release(this.until, this.reserve, this.replaces);
+  _Release(this.release, this.replaces);
 
-  final DateTime until;
-  final int reserve;
+  final PlanRelease release;
   final String? replaces;
 }
 
@@ -190,6 +265,18 @@ class PlanKeys extends ChangeNotifier {
   String? endProblem(DateTime? end) {
     if (end == null) return 'Set the latest end of the work.';
     return end.isAfter(_now()) ? null : 'The latest end must be later than now.';
+  }
+
+  /// The latest end a release may have, or null while the window does not know it.
+  DateTime? latestEnd() => certifier.latestReleaseEnd();
+
+  /// Why [end] cannot be the end of a release, or null when it can: as [endProblem], and no later than the window's
+  /// latest end, which has to be known.
+  String? releaseEndProblem(DateTime? end) {
+    if (endProblem(end) case final problem?) return problem;
+    final latest = latestEnd();
+    if (latest == null) return 'This window does not know how long a release may hold, so nothing can be released.';
+    return end!.isAfter(latest) ? 'The latest end can be ${planEndWords(latest.toLocal())} at most.' : null;
   }
 
   /// Why the latest end and the reserve typed for a plan's keys cannot be taken, in words, or null when they can.
@@ -254,18 +341,17 @@ class PlanKeys extends ChangeNotifier {
   /// The id of the stock [run] draws its keys from: its running plan's, or its own.
   String stockOf(PlannerSource source, String project, String run) => keysOf(source, project, run)?.plan ?? run;
 
-  /// Notes that the planner took the order of [story] in [project] of [source], which asked for keys valid until
-  /// [until] and for [reserve] beyond the offers, and which replaced the run [replaces] the request named; the plan is
-  /// certified once the planner's reads name its run and its keys wanted.
+  /// Notes that the planner took the order of [story] in [project] of [source], for which the person pressed
+  /// [release], and which replaced the run [replaces] the request named; exactly that release goes to the window once
+  /// the planner's reads name the run, whatever they say of its keys.
   void released({
     required PlannerSource source,
     required String project,
     required String story,
-    required DateTime until,
-    required int reserve,
+    required PlanRelease release,
     required String? replaces,
   }) {
-    _pending[(source, project, story)] = _Release(until, reserve, replaces);
+    _pending[(source, project, story)] = _Release(release, replaces);
     _settle(source, project, story);
   }
 
@@ -316,22 +402,64 @@ class PlanKeys extends ChangeNotifier {
     return end != null && end.isAfter(_now()) ? end : null;
   }
 
-  /// Certifies [run] up to the keys it wants plus its reserve, valid until [until], for the press of Certify more.
+  /// Certifies [run] up to the keys it wants plus its reserve, valid until [until], for the press of Certify more of a
+  /// plan of the page Plans; a run with a stock of its own hands [release] instead, which the window gets as it is.
   Future<void> certifyMore({
     required PlannerSource source,
     required String project,
     required String run,
     required DateTime until,
+    PlanRelease? release,
   }) async {
     final wanted = keysOf(source, project, run)?.keysWanted;
-    if (wanted == null) return;
+    if (wanted == null && release == null) return;
     final plan = _plans[(source, project, run)] ??= PlanKeysState._(until, 0);
     // One certify of a plan at a time: a second press while one is out asks the person twice for one stock.
     if (plan.certifying) return;
     plan.until = until;
     // The person's press does what a release still waiting for a read would do.
     _releases.remove((source, project, run));
-    await _certify(source, project, run, plan, wanted + plan.reserve);
+    if (release != null) {
+      plan.release = release;
+      await _certify(source, project, run, plan, release.tasks, release: release);
+    } else {
+      await _certify(source, project, run, plan, wanted! + plan.reserve);
+    }
+  }
+
+  /// The release of [run]'s own stock for Needs you: the work words kept from the last press, else [work]; the
+  /// repositories, the tasks wanted and whether it reads the whole project as the planner reads them now, or only
+  /// [repository] where that one alone is missing; null where the planner names no release yet.
+  PlanRelease? releaseOf(
+    PlannerSource source,
+    String project,
+    String run, {
+    required String work,
+    required DateTime until,
+    String? repository,
+  }) {
+    final read = keysOf(source, project, run);
+    final repositories = read?.releaseRepositories;
+    final wanted = read?.keysWanted;
+    if (read == null || repositories == null || wanted == null) return null;
+    final words = planOf(source, project, run)?.release?.work ?? work;
+    if (repository != null) {
+      final named = repositories.where((each) => each.repository == repository).firstOrNull;
+      return PlanRelease(
+        work: words,
+        repositories: [repository],
+        wholeProject: false,
+        tasks: (named?.wanted ?? 1).clamp(1, releaseTasksMost),
+        until: until,
+      );
+    }
+    return PlanRelease(
+      work: words,
+      repositories: [for (final each in repositories) each.repository],
+      wholeProject: read.wholeProject ?? false,
+      tasks: wanted.clamp(1, releaseTasksMost),
+      until: until,
+    );
   }
 
   void _settle(PlannerSource source, String project, String story) {
@@ -339,17 +467,13 @@ class PlanKeys extends ChangeNotifier {
     final run = _runOf[(source, project, story)];
     if (release == null || run == null || run == release.replaces) return;
     final read = _read[(source, project, run)];
-    // A run that names a plan has no stock of its own to certify.
-    if (read?.plan != null) {
-      _pending.remove((source, project, story));
-      return;
-    }
-    final wanted = read?.keysWanted;
-    // A number the planner could not read is no number of none: the release waits for one.
-    if (wanted == null) return;
+    // The release waits for a read of the run, which says whether it draws on a plan's stock.
+    if (read == null) return;
     _pending.remove((source, project, story));
-    final plan = _plans[(source, project, run)] = PlanKeysState._(release.until, release.reserve);
-    unawaited(_certify(source, project, run, plan, wanted + release.reserve));
+    // A run that names a plan has no stock of its own to certify.
+    if (read.plan != null) return;
+    final plan = _plans[(source, project, run)] = PlanKeysState._(release.release.until, 0)..release = release.release;
+    unawaited(_certify(source, project, run, plan, release.release.tasks, release: release.release));
   }
 
   static String _noMachine(String project) => 'This window knows no machine that carries $project.';
@@ -361,7 +485,14 @@ class PlanKeys extends ChangeNotifier {
     _ => planningFailureWords(error),
   };
 
-  Future<void> _certify(PlannerSource source, String project, String run, PlanKeysState plan, int count) async {
+  Future<void> _certify(
+    PlannerSource source,
+    String project,
+    String run,
+    PlanKeysState plan,
+    int count, {
+    PlanRelease? release,
+  }) async {
     // The window refuses a count below one: with no offer wanting a key and no reserve there is nothing to make.
     if (count < 1) return;
     plan.certifying = true;
@@ -376,6 +507,7 @@ class PlanKeys extends ChangeNotifier {
         // The window refuses a stock above its limit whole, so the plan takes what one stock may hold.
         count: min(count, planKeysMost),
         until: plan.until,
+        release: release?.toBlock(planPurpose(run)),
         progress: (done, count) {
           plan.progress = (done, count);
           _changed();
@@ -395,21 +527,31 @@ class PlanKeys extends ChangeNotifier {
     if (!plan.certifying) await _readWork(source, project);
   }
 
-  /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now; a refusal is the
+  /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now, released for
+  /// the offer's [repository], or for the whole project where it names none, as a discussion; a refusal is the
   /// window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as not certified.
   Future<void> certifyPress({
     required PlannerSource source,
     required String project,
     required String offer,
     required Duration runLength,
+    String? repository,
   }) async {
+    final until = _now().add(runLength);
     try {
       await certifier.certify(
         machine: machineOf(source, project) ?? (throw PlanningRefusal('NoMachine', const {}, _noMachine(project))),
         project: project,
         purpose: pressPurpose(offer),
         count: 1,
-        until: _now().add(runLength),
+        until: until,
+        release: PlanRelease(
+          work: '',
+          repositories: [?repository],
+          wholeProject: repository == null,
+          tasks: 1,
+          until: until,
+        ).toBlock(pressPurpose(offer)),
       );
     } catch (error) {
       throw PlanningRefusal('NotCertified', const {}, 'Not certified: ${_words(error)}');
@@ -423,7 +565,13 @@ class PlanKeys extends ChangeNotifier {
       (source, project, story, order) async {
         final offer = order.offer;
         if (offer != null && (story.isEmpty || order.mode == 'AGENT')) {
-          await certifyPress(source: source, project: project, offer: offer, runLength: runLength(order));
+          await certifyPress(
+            source: source,
+            project: project,
+            offer: offer,
+            runLength: runLength(order),
+            repository: order.repository,
+          );
         }
       };
 

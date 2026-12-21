@@ -196,6 +196,10 @@ final class RecordCodec {
             if (run instanceof ObjectNode placed && !placed.has("issue")) {
                 placed.putNull("issue");
             }
+            // A run written before it kept the end of the release it saw has seen none.
+            if (run instanceof ObjectNode placed && !placed.has("lastReleaseEnd")) {
+                placed.putNull("lastReleaseEnd");
+            }
             // A place kept before reviewers ran there names no head a reviewer was offered at.
             for (final JsonNode place : run.path("places")) {
                 if (place instanceof ObjectNode kept && !kept.has("reviewed")) {

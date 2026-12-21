@@ -159,6 +159,8 @@ class _NeedsFindings extends _Kept {
 /// A window's wizard that keeps the steps it was handed and never closes on its own.
 class _Wizards implements PlanningWizards {
   List<BlockWizardStep> steps = const [];
+  String Function()? head;
+  WidgetBuilder? lead;
   final closed = Completer<bool>();
 
   @override
@@ -170,8 +172,12 @@ class _Wizards implements PlanningWizards {
     required String Function() startLabel,
     required Future<bool> Function() start,
     required bool Function() canCancel,
+    String Function()? head,
+    WidgetBuilder? lead,
   }) {
     this.steps = steps;
+    this.head = head;
+    this.lead = lead;
     return closed.future;
   }
 }
@@ -314,10 +320,65 @@ void main() {
       machines: const {},
       unavailableMachines: const [],
     );
-    expect(wizards.steps.map((step) => step.title), contains('Latest end'), reason: 'the keys need an end to hold');
+    expect(wizards.steps.map((step) => step.title), contains('Limits'), reason: 'a release needs an end and a number');
     wizards.closed.complete(false);
     await shown;
     await _answered(tester);
+  });
+
+  // Harm: a repository whose task runs with another agent is folded away, so the person starts what they never read.
+  testWidgets('Who names the setting most tasks have once and every repository that differs, seven of seven', (
+    tester,
+  ) async {
+    final (source, board) = await _open(tester);
+    board.runs.keys = PlanKeys(FakeKeyCertifier(), machineOf: (_, _) => 'laptop');
+    final proposal = source.work.call('ProposeStoryWork', {'project': 'demo', 'story': 'ST1', 'to': 'Implementing'});
+    final one = (proposal['repositories'] as List).first as Map<String, dynamic>;
+    source.work.proposals['ST1'] = {
+      ...proposal,
+      'repositories': [
+        for (var i = 0; i < 7; i++)
+          {
+            ...one,
+            'repository': 'repo$i',
+            'main': {...one['main'] as Map<String, dynamic>, 'model': 'model-$i'},
+            'subAgents': const <Object>[],
+          },
+      ],
+    };
+    final wizards = _Wizards();
+    late BuildContext context;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (each) {
+            context = each;
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    final shown = openPlanningStart(
+      context,
+      board,
+      board.stories.single,
+      board.states.firstWhere((state) => state.kind == 'WORKING'),
+      press: null,
+      agents: FakeAgents(),
+      wizards: wizards,
+      machines: const {},
+      unavailableMachines: const [],
+    );
+    await _answered(tester);
+    final who = wizards.steps.firstWhere((step) => step.title == 'Who').summary();
+    expect(who.first, 'codex · model-0 · effort high', reason: 'with a tie, the first one\'s');
+    for (var i = 1; i < 7; i++) {
+      expect(who, contains('Different: repo$i: codex · model-$i · effort high'), reason: 'nothing folds');
+    }
+    expect(wizards.head!(), 'ST1 — ${board.stories.single.title} · ${board.stories.single.state} to Implementing');
+    expect(wizards.lead, isNotNull, reason: 'the box You release stands above the rows of the last page');
+    wizards.closed.complete(false);
+    await shown;
   });
 
   // Prevents a person from facing a list with one entry, or a step passed over while the proposal is not yet there.
@@ -375,11 +436,11 @@ void main() {
       {'state': 'waiting', 'waitsOn': 'startsHeld'},
       'Waiting: Porelo holds the starts on this machine',
     ),
-    ('waiting for a key', {'state': 'waiting', 'waitsOn': 'noCertifiedKey'}, 'Waiting for your key'),
+    ('waiting for a key', {'state': 'waiting', 'waitsOn': 'noCertifiedKey'}, 'Waiting for your release'),
     (
       'waiting for a release',
       {'state': 'waiting', 'waitsOn': 'notReleased'},
-      'Waiting: no key is released for its repository',
+      'Waiting: its repository is not released',
     ),
   ]) {
     testWidgets('a start that is $name is said in the words of its state under its task', (tester) async {
@@ -1031,7 +1092,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('story-work-main-model repo')), ' typed-model ');
     await _next(tester);
     await _next(tester);
-    expect(find.text('repo: codex · typed-model · effort high'), findsOneWidget, reason: 'the review names it');
+    expect(find.text('codex · typed-model · effort high'), findsOneWidget, reason: 'the review names it');
     await tester.tap(find.byKey(const Key('story-work-start')));
     await _answered(tester);
 
@@ -1063,7 +1124,7 @@ void main() {
     expect(work.whoProblem, isNull, reason: 'no model is no problem for it');
     await _next(tester);
     await _next(tester);
-    expect(find.text('repo: codex · no model · effort high'), findsOneWidget, reason: 'the review says none');
+    expect(find.text('codex · no model · effort high'), findsOneWidget, reason: 'the review says none');
     await tester.tap(find.byKey(const Key('story-work-start')));
     await _answered(tester);
 
@@ -1126,17 +1187,19 @@ void main() {
     await _next(tester);
     expect(_title(tester), 'Start work — Review');
     for (final line in [
-      'Working state: Implementing',
       'Unattended',
-      'repo: codex · proposed-model · effort high',
-      'Most reading rounds: 2',
-      'No comment',
-      'Start the project coordinator.',
+      'codex · proposed-model · effort high',
+      'At most 2 rounds · no comment',
+      'With the project coordinator',
     ]) {
       expect(find.text(line), findsOneWidget, reason: 'the review lists $line');
     }
-    expect(find.textContaining('Runs on '), findsNothing, reason: 'one machine is no choice and is not shown');
-    expect(find.textContaining('repo helper: keep codex'), findsOneWidget, reason: 'the review names the sub-agent');
+    expect(
+      find.textContaining(RegExp(r'^Runs on .+ · working state Implementing$')),
+      findsOneWidget,
+      reason: 'Where always names the machine, also when there is only one',
+    );
+    expect(find.textContaining('Helpers: keep codex'), findsOneWidget, reason: 'the review names the helpers once');
     expect(find.byKey(const Key('story-work-change 0')), findsNothing, reason: 'nothing to change where');
 
     await tester.tap(find.byKey(const Key('story-work-change 2')));
@@ -1153,8 +1216,8 @@ void main() {
     await tester.enterText(find.byKey(const Key('story-work-comment')), 'Built by hand.');
     await settle(tester);
     await _next(tester);
-    expect(find.text('repo helper: drop'), findsOneWidget, reason: 'the review names the drop');
-    expect(find.text('Comment: Built by hand.'), findsOneWidget, reason: 'and the comment');
+    expect(find.text('Helpers: drop helper'), findsOneWidget, reason: 'the review names the drop');
+    expect(find.text('At most 2 rounds · comment: Built by hand.'), findsOneWidget, reason: 'and the comment');
     expect(source.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty, reason: 'nothing started yet');
     await tester.pumpWidget(const SizedBox.shrink());
   });

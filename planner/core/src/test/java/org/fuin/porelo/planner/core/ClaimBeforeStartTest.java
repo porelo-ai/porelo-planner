@@ -50,6 +50,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         java.time.Instant now = java.time.Instant.parse("2026-01-01T00:00:00Z");
         int keys = 1;
         List<KeyStocks.Release> released = List.of();
+        java.time.@Nullable Instant until;
         final OfferStarts starts;
 
         Planner(final Fixture f, final Memory record) {
@@ -67,7 +68,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                     new KeyStocks() {
                         @Override
                         public StockLeft left(final String project, final String purpose) {
-                            return new StockLeft.Count(keys, released);
+                            return new StockLeft.Count(keys, released, until);
                         }
 
                         @Override
@@ -472,7 +473,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         final Planner before = new Planner(f, f.record, f.run);
         final Offered offered = before.order(f);
         f.run.take(offered.offer());
-        assertThat(f.run.startSent(offered.offer())).as("the Start is kept as sent").isTrue();
+        assertThat(f.run.startSent(offered.offer(), null)).as("the Start is kept as sent").isTrue();
 
         final Planner after = new Planner(f, f.record);
         after.found = new TaskLookup.Found.NotFound();
@@ -494,7 +495,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         final Planner before = new Planner(f, f.record, f.run);
         final Offered offered = before.order(f);
         f.run.take(offered.offer());
-        f.run.startSent(offered.offer());
+        f.run.startSent(offered.offer(), null);
 
         final Planner after = new Planner(f, f.record);
         after.found = new TaskLookup.Found.Task("box-9", TaskLookup.State.RUNNING);
@@ -516,7 +517,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         final Planner before = new Planner(f, f.record, f.run);
         final Offered offered = before.order(f);
         f.run.take(offered.offer());
-        f.run.startSent(offered.offer());
+        f.run.startSent(offered.offer(), null);
 
         final Planner after = new Planner(f, f.record);
         after.found = new TaskLookup.Found.NotReadable();
@@ -749,6 +750,34 @@ class ClaimBeforeStartTest extends WorkRunSupport {
 
         assertThat(planner.calls).as("once the stock changed it is taken and started").hasSize(2);
         assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void theRunKeepsTheLatestReleaseEndItsStockHeldWhenAStartWasSent() {
+        // Harm: a story whose released keys are used up is told as never released, so the person
+        // is asked for a first release instead of for more tasks.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.until = java.time.Instant.parse("2026-12-21T18:00:00Z");
+
+        planner.pass(offered);
+
+        assertThat(f.run.work("ST1").lastReleaseEnd())
+                .as("the end of the release seen with the Start")
+                .isEqualTo("2026-12-21T18:00:00Z");
+    }
+
+    @Test
+    void aRunWhoseStockShowedNoKeyEndKeepsNoReleaseEnd() {
+        // Harm: a story never released is told as one whose release is used up.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+
+        planner.pass(offered);
+
+        assertThat(f.run.work("ST1").lastReleaseEnd()).as("none seen").isNull();
     }
 
     @Test
@@ -1033,8 +1062,11 @@ class ClaimBeforeStartTest extends WorkRunSupport {
             }
 
             @Override
-            public boolean sent(final String project, final String offer) {
-                return run.startSent(offer);
+            public boolean sent(
+                    final String project,
+                    final String offer,
+                    final java.time.@Nullable Instant releaseEnd) {
+                return run.startSent(offer, releaseEnd);
             }
 
             @Override

@@ -302,7 +302,8 @@ final class SerializationCheck {
                         List.of("AA3"),
                         Map.of("AA3", List.of("AA1")),
                         List.of("AA1"),
-                        "AA1"));
+                        "AA1",
+                        WHEN.toString()));
         runs.put(
                 "ST1",
                 new Run(

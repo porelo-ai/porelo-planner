@@ -659,6 +659,14 @@ The release proposes a reserve beside the keys of the first tasks: one key for a
 each further round, a rework and its reading, as many as the reading rounds allow. A plan released without it would run
 its first tasks and then wait for a press at the first reading. The person may change the number.
 
+Start work from the board releases its own stock by one sentence, which says which story's or issue's work may start at
+most how many tasks, until when and in which repositories; the window signs exactly those values, whatever the planner
+reads after the press. The number is the first tasks, and one reading and, for each further round, a rework and a
+reading of each open issue an agent works, held back ones included; the person may change it from 1 to 1000. A number
+added after the order to what the planner wanted would be one the person never read. The planner keeps the end of the
+latest release it saw with each run, so a run whose released tasks all started is told from one never released, also
+after a restart.
+
 ## A key that is not released for an offer keeps the offer waiting, and the planner judges that before the take
 
 Porelo starts a task from a stock only with a key whose release names the task's repository, or the whole project for a

@@ -257,6 +257,7 @@ final class Draft {
                 heldBack,
                 waitedFor,
                 seenDone,
-                original.issue());
+                original.issue(),
+                original.lastReleaseEnd());
     }
 }

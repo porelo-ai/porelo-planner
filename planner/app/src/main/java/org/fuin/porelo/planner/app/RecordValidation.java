@@ -402,6 +402,15 @@ final class RecordValidation {
         if (named != null) {
             Ids.issue(named);
         }
+        // An end that is no instant would be shown to the person as one.
+        final @Nullable String end = run.lastReleaseEnd();
+        if (end != null) {
+            try {
+                java.time.Instant.parse(end);
+            } catch (final java.time.format.DateTimeParseException noTime) {
+                throw new IllegalArgumentException("a run's release end fails its check", noTime);
+            }
+        }
         run.heldBack().forEach(Ids::issue);
         if (Set.copyOf(run.heldBack()).size() != run.heldBack().size()) {
             throw new IllegalArgumentException("an issue held back fails its check");

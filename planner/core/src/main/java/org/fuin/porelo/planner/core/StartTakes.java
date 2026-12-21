@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.core;
 
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -699,7 +700,7 @@ final class StartTakes {
      * Keeps that the offer's Start is sent now; false where its take is not standing or its run's
      * save is in flight, so the Start waits.
      */
-    boolean sent(final String offer) {
+    boolean sent(final String offer, final @Nullable Instant releaseEnd) {
         return Boolean.TRUE.equals(
                 record.locked(
                         session -> {
@@ -720,9 +721,20 @@ final class StartTakes {
                             }
                             final Draft draft = new Draft(found.run());
                             draft.set(found.offer().withClaim(claim.sent()));
-                            session.write(RunSaves.replace(snapshot, draft.freeze()));
+                            session.write(
+                                    RunSaves.replace(
+                                            snapshot, released(draft.freeze(), releaseEnd)));
                             return true;
                         }));
+    }
+
+    /** The run with the later of the release end it keeps and [seen]. */
+    private static Run released(final Run run, final @Nullable Instant seen) {
+        final @Nullable String kept = run.lastReleaseEnd();
+        if (seen == null || kept != null && !Instant.parse(kept).isBefore(seen)) {
+            return run;
+        }
+        return run.withLastReleaseEnd(seen.toString());
     }
 
     /**

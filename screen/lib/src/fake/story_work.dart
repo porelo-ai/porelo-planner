@@ -475,6 +475,12 @@ class MockStoryWork {
       if (repositories.isEmpty) repositories.add('porelo-project');
       return {
         'manual': manual,
+        // The proposal's own repositories are those of the release; the mock holds no issue back.
+        'releaseRepositories': [
+          for (final repo in repositories) {'repository': repo, 'wanted': 1},
+        ],
+        'wholeProject': false,
+        if (chosen != null && chosen.length == 1) 'issue': chosen.single,
         'modes': ['UNATTENDED', 'AGENT'],
         'comment': '',
         'readingRounds': 2,

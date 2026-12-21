@@ -35,9 +35,11 @@ class PoreloKeyStocksTest {
                                                         "name",
                                                         "b",
                                                         "until",
-                                                        "2030-01-01T00:00:00Z")))))
-                .as("two keys named")
-                .isEqualTo(new StockLeft.Count(2));
+                                                        "2030-02-01T00:00:00Z")))))
+                .as("two keys named, with the latest end of them")
+                .isEqualTo(
+                        new StockLeft.Count(
+                                2, List.of(), java.time.Instant.parse("2030-02-01T00:00:00Z")));
         assertThat(left(Map.of("left", List.of())))
                 .as("none named is none left, which is an answer")
                 .isEqualTo(new StockLeft.Count(0));
@@ -74,7 +76,8 @@ class PoreloKeyStocksTest {
                                 2,
                                 List.of(
                                         new KeyStocks.Release(
-                                                Set.of("porelo", "porelo-planner"), false))));
+                                                Set.of("porelo", "porelo-planner"), false)),
+                                java.time.Instant.parse("2030-01-01T00:00:00Z")));
         final StockLeft.Count count = (StockLeft.Count) left;
         assertThat(count.fitting(new ReleaseNeed("porelo-frontend", false)))
                 .as("only the key without a release fits a repository the other does not name")

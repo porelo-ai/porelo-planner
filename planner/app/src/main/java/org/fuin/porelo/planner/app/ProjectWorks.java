@@ -124,6 +124,7 @@ final class ProjectWorks {
                                                 own ? repositories(release, stock) : null,
                                                 own ? release.wholeProject() : null,
                                                 run.issueAlone(),
+                                                run.lastReleaseEnd(),
                                                 waiting.isEmpty() ? null : waiting));
                             }
                         });

@@ -688,8 +688,11 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
             }
 
             @Override
-            public boolean sent(final String name, final String offer) {
-                return projects.work(project).startSent(offer);
+            public boolean sent(
+                    final String name,
+                    final String offer,
+                    final java.time.@Nullable Instant releaseEnd) {
+                return projects.work(project).startSent(offer, releaseEnd);
             }
 
             @Override

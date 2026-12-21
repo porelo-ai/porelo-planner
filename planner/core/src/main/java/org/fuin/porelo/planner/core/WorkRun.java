@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -1263,11 +1264,13 @@ public final class WorkRun implements RefusedEventResave {
      * it by the offer's key instead of starting it twice.
      *
      * @param offer the offer's id
+     * @param releaseEnd the latest end of a key in the stock the Start draws from, kept on the run
+     *     where it is later than the one kept, or null where none was read
      * @return whether the Start may be sent: false where its take does not stand or its run's save
      *     is in flight
      */
-    public boolean startSent(final String offer) {
-        return takes.sent(offer);
+    public boolean startSent(final String offer, final @Nullable Instant releaseEnd) {
+        return takes.sent(offer, releaseEnd);
     }
 
     /**

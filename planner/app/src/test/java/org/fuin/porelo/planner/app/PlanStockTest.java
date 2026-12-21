@@ -266,6 +266,50 @@ class PlanStockTest {
         assertThat(stock.wholeProject()).as("no task reads every repository").isFalse();
     }
 
+    // Harm: a story whose released tasks all started is told as one never released, so the person
+    // is
+    // asked for a first release instead of for more; the record keeps the end over a restart, as
+    // WorkRecordTest reads it back.
+    @Test
+    void theEndOfTheReleaseARunSawStandsInItsAnswer() {
+        order("ST2");
+        final String run = projects.work(PROJECT).work("ST2").id();
+        assertThat(runOf("ST2").lastReleaseEnd()).as("none seen before a Start").isNull();
+        porelo.keys.put("planner/" + run, 1);
+        porelo.ends.put("planner/" + run, java.time.Instant.parse("2026-12-21T18:00:00Z"));
+        starter.pass(PROJECT);
+        assertThat(porelo.started).as("its task started").containsExactly("beta");
+
+        assertThat(runOf("ST2").lastReleaseEnd())
+                .as("the end it saw when it sent the Start")
+                .isEqualTo("2026-12-21T18:00:00Z");
+        assertThat(projects.work(PROJECT).work("ST2").lastReleaseEnd())
+                .as("kept with the run in the work record")
+                .isEqualTo("2026-12-21T18:00:00Z");
+    }
+
+    private org.fuin.porelo.planner.app.answers.ProjectWorkRun runOf(final String story) {
+        return service.getProjectWork(PROJECT).runs().stream()
+                .filter(run -> run.story().equals(story))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    // Harm: while the planner holds no board, the person reads that a plan's release names no
+    // repository at all, where it is only not known yet.
+    @Test
+    void aPlansStockNamesNoRepositoriesWhileNoBoardIsHeldRatherThanNone() {
+        final String plan = released("AA1", "BB2");
+        store.holdsNone = true;
+
+        final org.fuin.porelo.planner.app.answers.PlanStock stock =
+                service.getProjectWork(PROJECT).planStocks().getFirst();
+
+        assertThat(stock.plan()).isEqualTo(plan);
+        assertThat(stock.releaseRepositories()).as("not known, never none").isNull();
+        assertThat(stock.wholeProject()).as("nor whether a task reads them all").isNull();
+    }
+
     // Harm: a story of a plan whose repository no key is released for takes its issues, is
     // refused and gives them back at each pass, or holds back the plan's other stories.
     @Test
@@ -514,7 +558,7 @@ class PlanStockTest {
         final WorkRun work = projects.work(PROJECT);
         final String offer = work.work("ST1").offers().getFirst().id();
         work.take(offer);
-        work.startSent(offer);
+        work.startSent(offer, null);
         lookup.script().then(new TaskLookup.Found.Task("task-1", TaskLookup.State.RUNNING));
         end(plan);
 
@@ -1129,6 +1173,9 @@ class PlanStockTest {
     private static final class Porelo implements PoreloStarts, KeyStocks {
         final Map<String, Integer> keys = new HashMap<>();
 
+        /** The latest end of a key of each stock, where the test names one. */
+        final Map<String, java.time.Instant> ends = new HashMap<>();
+
         /** The releases of the keys of a stock that carry one; the other keys fit every start. */
         final Map<String, List<KeyStocks.Release>> releases = new HashMap<>();
 
@@ -1209,7 +1256,9 @@ class PlanStockTest {
         @Override
         public synchronized StockLeft left(final String project, final String purpose) {
             return new StockLeft.Count(
-                    keys.getOrDefault(purpose, 0), releases.getOrDefault(purpose, List.of()));
+                    keys.getOrDefault(purpose, 0),
+                    releases.getOrDefault(purpose, List.of()),
+                    ends.get(purpose));
         }
 
         @Override
@@ -1338,9 +1387,12 @@ class PlanStockTest {
             return board;
         }
 
+        /** Whether the store holds no board, as before its first read. */
+        volatile boolean holdsNone;
+
         @Override
         public Optional<Revision> held() {
-            return Optional.of(board().revision());
+            return holdsNone ? Optional.empty() : Optional.of(board().revision());
         }
 
         @Override

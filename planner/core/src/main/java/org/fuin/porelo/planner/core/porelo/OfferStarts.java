@@ -1082,7 +1082,9 @@ public final class OfferStarts {
                     // Not sent, its take is owed back at the next pass; sent, only its task counts.
                     yield taken.sent() && unanswered(project, candidate);
                 }
-                if (!taken.sent() && !outside(() -> takes.sent(project, key(candidate)))) {
+                // Read under the monitor: the pass's reads change while it is let go.
+                final @Nullable Instant end = releaseEnd(project, candidate);
+                if (!taken.sent() && !outside(() -> takes.sent(project, key(candidate), end))) {
                     yield false;
                 }
                 sentHere.add(key);
@@ -1264,6 +1266,14 @@ public final class OfferStarts {
         return null;
     }
 
+    /** The latest end of a key this pass read in the candidate's stock, or null for none read. */
+    private @Nullable Instant releaseEnd(final String project, final Candidate candidate) {
+        return reads.get(List.of(project, purpose(candidate)))
+                        instanceof KeyStocks.StockLeft.Count count
+                ? count.until()
+                : null;
+    }
+
     /**
      * The keys left in the candidate's stock, read from Porelo once a pass and outside the monitor,
      * as the starter's other calls to Porelo are.
@@ -1298,7 +1308,7 @@ public final class OfferStarts {
                             .orElse(0);
             released.remove(at);
         }
-        reads.put(stock, new KeyStocks.StockLeft.Count(count.keys() - 1, released));
+        reads.put(stock, new KeyStocks.StockLeft.Count(count.keys() - 1, released, count.until()));
     }
 
     /** The purpose of the stock a start of the candidate draws its key from. */

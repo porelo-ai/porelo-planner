@@ -375,7 +375,17 @@ class StoryWorkProposal {
       revision = readText(map, 'revision'),
       manual = readStrings(map['manual']),
       held = _heldOnce(readRecords(map['held'], StoryWorkHeld.from)),
-      noModel = readStrings(map['noModel']);
+      noModel = readStrings(map['noModel']),
+      releaseRepositories = [
+        if (map['releaseRepositories'] case final List<dynamic> listed)
+          for (final each in listed.whereType<Map<String, dynamic>>())
+            if (each['repository'] case final String name when name.isNotEmpty) name,
+      ],
+      wholeProject = map['wholeProject'] == true,
+      issue = switch (map['issue']) {
+        final String issue when issue.isNotEmpty => issue,
+        _ => null,
+      };
 
   /// The modes reported by the daemon.
   final List<String> modes;
@@ -401,6 +411,15 @@ class StoryWorkProposal {
 
   /// The agents of the planner's machine that take no model: Porelo refuses any model for them, so none is asked.
   final List<String> noModel;
+
+  /// The repositories the release of the Start's stock has to name, held back issues' included.
+  final List<String> releaseRepositories;
+
+  /// Whether a first task of the order reads every repository of the project.
+  final bool wholeProject;
+
+  /// The one issue the work is for, where its stock serves that issue alone; null for the work of a story.
+  final String? issue;
 
   /// The proposed issue identities grouped by repository.
   List<StoryWorkIssue> get issues => [

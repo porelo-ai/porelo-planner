@@ -21,11 +21,12 @@ class BlockKeyCertifier implements KeyCertifier {
     required String purpose,
     required int count,
     required DateTime until,
+    BlockRelease? release,
     void Function(int done, int count)? progress,
   }) async {
     BlockCertified? done;
     final steps = host
-        .certify(machine, project, purpose, count, until)
+        .certify(machine, project, purpose, count, until, release: release)
         .timeout(
           silence(),
           onTimeout: (sink) {
@@ -40,4 +41,7 @@ class BlockKeyCertifier implements KeyCertifier {
     if (done == null) throw const BlockUnanswered('The window ended the certify without saying what it made.');
     return KeysCertified(made: done.made, count: done.count, validBefore: done.validBefore);
   }
+
+  @override
+  DateTime? latestReleaseEnd() => host.latestReleaseEnd();
 }

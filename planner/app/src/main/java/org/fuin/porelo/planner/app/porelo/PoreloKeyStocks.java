@@ -1,6 +1,8 @@
 package org.fuin.porelo.planner.app.porelo;
 
 import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -38,9 +40,16 @@ public final class PoreloKeyStocks implements KeyStocks {
                 return new StockLeft.NotReadable();
             }
             final List<KeyStocks.Release> released = new ArrayList<>();
+            @Nullable Instant until = null;
             for (final Object key : keys) {
                 if (!(key instanceof Map<?, ?> named)) {
                     return new StockLeft.NotReadable();
+                }
+                // The end of a key, which tells that a release was seen; one not readable tells
+                // nothing of it.
+                final Instant end = end(named.get("until"));
+                if (end != null && (until == null || end.isAfter(until))) {
+                    until = end;
                 }
                 // A key without a release fits every repository.
                 final Object release = named.get("release");
@@ -52,9 +61,21 @@ public final class PoreloKeyStocks implements KeyStocks {
                     released.add(read);
                 }
             }
-            return new StockLeft.Count(keys.size(), released);
+            return new StockLeft.Count(keys.size(), released, until);
         } catch (final TaskRecords.Unanswered unknown) {
             return new StockLeft.NotReadable();
+        }
+    }
+
+    /** A key's end as Porelo names it, an ISO-8601 instant, or null where it cannot be read. */
+    private static @Nullable Instant end(final @Nullable Object until) {
+        if (!(until instanceof String text)) {
+            return null;
+        }
+        try {
+            return Instant.parse(text);
+        } catch (final DateTimeParseException notAnInstant) {
+            return null;
         }
     }
 

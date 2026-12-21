@@ -767,7 +767,7 @@ final class WritePaths {
                         (rig, n) -> {
                             final String offer = ordered(rig, "Building", n);
                             rig.work().take(offer);
-                            return () -> rig.work().startSent(offer);
+                            return () -> rig.work().startSent(offer, null);
                         }));
         all.add(
                 path(
@@ -1591,7 +1591,7 @@ final class WritePaths {
     private static String taken(final WritePathRig rig, final int n) throws Exception {
         final String offer = ordered(rig, "Building", n);
         rig.work().take(offer);
-        rig.work().startSent(offer);
+        rig.work().startSent(offer, null);
         return offer;
     }
 

@@ -1,5 +1,8 @@
 package org.fuin.porelo.planner.core.porelo;
 
+import java.time.Instant;
+import org.jspecify.annotations.Nullable;
+
 /**
  * The planner's take of an offer's issues on the board, written right before Porelo's Start: the
  * issues move to their working state by one write the store checks against the versions read just
@@ -16,7 +19,10 @@ public interface OfferTakes {
                 }
 
                 @Override
-                public boolean sent(final String project, final String offer) {
+                public boolean sent(
+                        final String project,
+                        final String offer,
+                        final @Nullable Instant releaseEnd) {
                     return true;
                 }
 
@@ -46,10 +52,12 @@ public interface OfferTakes {
      *
      * @param project the project's name
      * @param offer the offer's id
+     * @param releaseEnd the latest end of a key its stock held as read before the Start, kept on
+     *     its run where it is later than the one kept, or null where none was read
      * @return whether the record keeps it; false where the record could not be written now, so the
      *     Start waits for a later pass
      */
-    boolean sent(String project, String offer);
+    boolean sent(String project, String offer, @Nullable Instant releaseEnd);
 
     /**
      * Whether the work record keeps a Start of the offer whose answer is not known, as after a

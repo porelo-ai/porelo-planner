@@ -11,7 +11,8 @@ import '../story_work.dart';
 import '../story_work_order.dart';
 import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
-import 'plan_keys_fields.dart';
+import '../plan_release.dart';
+import 'release_box.dart';
 import 'run_widgets.dart';
 import '../../shared/task_role.dart';
 
@@ -30,14 +31,17 @@ Future<bool> showStoryWork(BuildContext context, StoryWork work, {PlanningWizard
     return started ?? false;
   }
   unawaited(work.load());
+  final parts = _StoryWorkSteps(work);
   return wizards.show(
     context,
     title: 'Start work',
-    steps: _StoryWorkSteps(work).steps,
+    steps: parts.steps,
     changes: work,
     startLabel: () => work.startLabel,
     start: work.start,
     canCancel: () => _canCancel(work),
+    head: parts.headLine,
+    lead: work.keys == null ? null : parts.lead,
   );
 }
 
@@ -102,7 +106,7 @@ class _StoryWorkSteps {
       words: 'The machine the work runs on and the planner’s proposal for it.',
       panel: _where,
       check: _whereProblem,
-      summary: () => [if (_machineChoice) 'Runs on ${_said(_machine)}', 'Working state: ${_said(work.to)}'],
+      summary: () => ['Runs on ${_said(_machine)} · working state ${_said(work.to)}'],
       shown: () => _machineChoice || _targets.length > 1 || _whereProblem() != null,
     ),
     BlockWizardStep(
@@ -126,25 +130,37 @@ class _StoryWorkSteps {
       panel: (context) => _proposed(context, _reading),
       check: () => work.readingProblem,
       summary: () => [
-        'Most reading rounds: ${work.rounds.isEmpty ? 'not given' : _said(work.rounds)}',
+        '${work.rounds.isEmpty ? 'Reading rounds not given' : 'At most ${_said(work.rounds)} rounds'} · '
+            '${work.comment.trim().isEmpty ? 'no comment' : 'comment: ${_said(work.comment)}'}',
         for (final each in work.issueRounds.entries)
           if (each.value.isNotEmpty) 'Reading rounds of ${_said(each.key)}: ${_said(each.value)}',
-        work.comment.trim().isEmpty ? 'No comment' : 'Comment: ${_said(work.comment, multiline: true)}',
       ],
     ),
-    // Only a window that certifies keys asks for an end to hold them until.
+    // Only a window that releases tasks asks until when and how many; it stays last, as the number follows the rounds.
     if (work.keys != null)
       BlockWizardStep(
-        title: planKeysTitle,
-        words: planKeysWords,
-        panel: (context) => _proposed(context, _until),
+        title: 'Limits',
+        panel: (context) => _proposed(context, _limits),
         check: () => work.untilProblem,
         summary: () => [
-          'Latest end: ${work.until == null ? 'not set' : planEndWords(work.until!)}',
-          'Reserve of keys: ${work.reserve ?? 'not a number'}',
+          '${work.tasksMost ?? 'No number of'} task${work.tasksMost == 1 ? '' : 's'}, '
+              'until ${work.until == null ? 'not set' : planEndWords(work.until!)}',
         ],
       ),
   ];
+
+  /// The line under the title of every page: the story and its move.
+  String headLine() =>
+      '${_said(work.story.id)} — ${_said(work.story.title)} · ${_said(work.story.state)} to ${_said(work.to)}';
+
+  /// What stands above the rows of the last page: the box `You release`, the same as on Limits.
+  Widget lead(BuildContext context) => ListenableBuilder(
+    listenable: work,
+    builder: (context, _) => switch (work.release) {
+      final release? => ReleaseBox(release),
+      null => const SizedBox.shrink(),
+    },
+  );
 
   bool get _enabled => work.current && !work.busy && work.tasks.isEmpty;
 
@@ -176,23 +192,12 @@ class _StoryWorkSteps {
     return modes.contains(work.mode) ? null : 'Choose how to work.';
   }
 
-  /// The story and its move, heading every step.
-  Widget _head() => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text('${_said(work.story.id)} — ${_said(work.story.title)}'),
-      Text('${_said(work.story.state)} to ${_said(work.to)}'),
-      const SizedBox(height: Space.normal),
-    ],
-  );
-
   /// A panel drawn from the proposal, its fields started again when another proposal arrives.
   Widget _proposed(BuildContext context, Widget Function(BuildContext, StoryWorkProposal) panel) {
     final proposal = work.proposal;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _head(),
         if (proposal == null)
           const Text('The planner has not proposed the work yet.')
         else
@@ -204,7 +209,6 @@ class _StoryWorkSteps {
   Widget _where(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      _head(),
       if (_machineChoice)
         _labeled(
           'Runs on',
@@ -313,29 +317,69 @@ class _StoryWorkSteps {
     final other => 'Coordinator: ${_said(other ?? '')}',
   };
 
-  String _effortSaid(String? effort) => effort == null ? 'the agent’s default effort' : 'effort ${_said(effort)}';
+  /// An effort as Who's summary says it.
+  String _effortShort(String? effort) => effort == null ? 'default effort' : 'effort ${_said(effort)}';
 
+  /// The setting of the task of [repo], in words.
+  String? _mainSaid(RunRepositoryWork repo) => switch (work.repositories[repo.repository]) {
+    final main? => '${_said(main.agent)} · ${_modelSaid(main.agent, main.model)} · ${_effortShort(main.effort)}',
+    null => null,
+  };
+
+  /// The settings of the helpers of [repo], in words, each once; empty where it has none.
+  String _helpersSaid(RunRepositoryWork repo) => {
+    for (final sub in repo.subAgents)
+      if (work.choices[(repo.repository, sub.id)] case final chosen?)
+        switch (chosen.choice) {
+          'KEEP' => 'keep ${_said(sub.agent)} · ${_modelSaid(sub.agent, sub.model)} · ${_effortShort(sub.effort)}',
+          'CHANGE' =>
+            'change to ${_said(chosen.agent ?? '')} · ${_modelSaid(chosen.agent, chosen.model ?? '')} · '
+                '${_effortShort(chosen.effort)}',
+          _ => 'drop ${_said(sub.name)}',
+        },
+  }.join(', ');
+
+  /// The value most of [values] have; with a tie, the first of them.
+  static String? _most(List<String?> values) {
+    final counts = <String?, int>{};
+    for (final value in values) {
+      counts[value] = (counts[value] ?? 0) + 1;
+    }
+    String? most;
+    var top = 0;
+    for (final value in values) {
+      if (counts[value]! > top) (most, top) = (value, counts[value]!);
+    }
+    return most;
+  }
+
+  /// Who in short: the setting most tasks have, that of their helpers, and one line for each repository that differs.
   List<String> _whoSummary() {
     final proposal = work.proposal;
     if (proposal == null) return const ['The planner has not proposed the work yet.'];
+    final repos = proposal.repositories;
+    final mains = [for (final repo in repos) _mainSaid(repo)];
+    final helpers = [for (final repo in repos) _helpersSaid(repo)];
+    final main = _most(mains);
+    final helper = _most(helpers);
     return [
-      for (final repo in proposal.repositories) ...[
-        if (work.repositories[repo.repository] case final main?)
-          '${_said(repo.repository)}: ${_said(main.agent)} · ${_modelSaid(main.agent, main.model)} · ${_effortSaid(main.effort)}',
-        for (final sub in repo.subAgents)
-          if (work.choices[(repo.repository, sub.id)] case final chosen?)
-            '${_said(repo.repository)} ${_said(sub.name)}: ${switch (chosen.choice) {
-              'KEEP' => 'keep ${_said(sub.agent)} · ${_modelSaid(sub.agent, sub.model)} · ${_effortSaid(sub.effort)}',
-              'CHANGE' => 'change to ${_said(chosen.agent ?? '')} · ${_modelSaid(chosen.agent, chosen.model ?? '')} · '
-                  '${_effortSaid(chosen.effort)}',
-              _ => 'drop',
-            }}',
-      ],
+      ?main,
+      if (helper != null && helper.isNotEmpty) 'Helpers: $helper',
+      for (final (index, repo) in repos.indexed)
+        if (mains[index] != main || helpers[index] != helper)
+          'Different: ${_said(repo.repository)}: ${[if (mains[index] != main) ?mains[index], if (helpers[index] != helper) 'helpers ${helpers[index].isEmpty ? 'none' : helpers[index]}'].join('; ')}',
+      _coordinatorShort,
       if (proposal.manual.isNotEmpty) 'Worked by a person, with no task: ${proposal.manual.join(', ')}',
       if (proposal.held.isNotEmpty) 'Stays behind: ${proposal.held.map((held) => _said(held.issue)).join(', ')}',
-      _coordinator,
     ];
   }
+
+  /// The project coordinator, as Who's summary says it.
+  String get _coordinatorShort => switch (work.proposal?.coordinator) {
+    'START' => 'With the project coordinator',
+    'TELL' => 'Tells the running project coordinator',
+    final other => 'Coordinator: ${_said(other ?? '')}',
+  };
 
   Widget _who(BuildContext context, StoryWorkProposal proposal) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -343,7 +387,7 @@ class _StoryWorkSteps {
       for (final repo in proposal.repositories) ...[
         const SizedBox(height: Space.normal),
         Text(
-          repo.repository,
+          releaseUnbroken(repo.repository),
           key: Key('story-work-task ${repo.repository}'),
           style: Theme.of(context).textTheme.titleSmall,
         ),
@@ -381,7 +425,10 @@ class _StoryWorkSteps {
       ],
       if (proposal.manual.isNotEmpty) ...[
         const SizedBox(height: Space.normal),
-        Text('Worked by a person, with no task: ${proposal.manual.join(', ')}', key: const Key('story-work-manual')),
+        Text(
+          'Worked by a person, with no task: ${proposal.manual.map(releaseUnbroken).join(', ')}',
+          key: const Key('story-work-manual'),
+        ),
       ],
       if (proposal.held.isNotEmpty) ...[
         const SizedBox(height: Space.normal),
@@ -550,17 +597,58 @@ class _StoryWorkSteps {
     );
   }
 
-  Widget _until(BuildContext context, StoryWorkProposal proposal) => PlanKeysFields(
-    name: 'story-work',
-    until: work.untilText,
-    untilHelp: storyMinutesLeft(work.story) == null
-        ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
-        : 'Year-month-day hour:minute, local time. Proposed: now plus the minutes left.',
-    reserve: work.reserveText,
-    enabled: _enabled,
-    onUntil: work.setUntil,
-    onReserve: work.setReserve,
-  );
+  /// Until when and how many: two boxes side by side, one above the other in a narrow window, and below them the box
+  /// `You release`, redrawn with each key typed, which stands also before an end is set.
+  Widget _limits(BuildContext context, StoryWorkProposal proposal) {
+    final until = _LimitBox(
+      question: 'Until when may it start tasks?',
+      field: TextFormField(
+        key: const Key('story-work-until'),
+        initialValue: work.untilText,
+        enabled: _enabled,
+        decoration: InputDecoration(
+          border: const OutlineInputBorder(),
+          helperText: storyMinutesLeft(work.story) == null
+              ? 'Year-month-day hour:minute, local time. The story has no minutes left to propose one from.'
+              : 'Year-month-day hour:minute, local time',
+          helperMaxLines: 3,
+        ),
+        onChanged: work.setUntil,
+      ),
+    );
+    final tasks = _LimitBox(
+      question: 'How many tasks at most?',
+      field: _TasksField(work: work, enabled: _enabled),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.normal,
+      children: [
+        if (MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth) ...[
+          until,
+          tasks,
+        ] else
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.normal,
+              children: [
+                Expanded(child: until),
+                Expanded(child: tasks),
+              ],
+            ),
+          ),
+        if (work.release case final release?)
+          ReleaseBox(release)
+        else if (work.releaseUnset case final release?)
+          ReleaseBox(
+            release,
+            endShown: work.until == null ? 'a latest end you set' : null,
+            tasksShown: work.tasksMost == null ? 'the number of tasks you set' : null,
+          ),
+      ],
+    );
+  }
 
   Widget _findings(BuildContext context) => TextFormField(
     key: const Key('story-work-findings'),
@@ -677,6 +765,9 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
     super.dispose();
   }
 
+  /// The number of the page at [index] among those shown, the review last.
+  int _place(int index) => [for (final step in _steps.take(index)) step.shown()].where((shown) => shown).length + 1;
+
   int _next(int from) {
     for (var index = from + 1; index < _steps.length; index++) {
       if (_steps[index].shown()) return index;
@@ -704,7 +795,29 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
       canPop: canCancel,
       child: AlertDialog(
         key: const Key('story-work-dialog'),
-        title: Text(review ? 'Start work — Review' : 'Start work — ${step!.title}'),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Wrap(
+              spacing: Space.small,
+              crossAxisAlignment: WrapCrossAlignment.end,
+              children: [
+                Text(review ? 'Start work — Review' : 'Start work — ${step!.title}'),
+                Text(
+                  'Step ${_place(index)} of ${_place(_steps.length)}',
+                  key: const Key('story-work-step-number'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+            Text(
+              _parts.headLine(),
+              key: const Key('story-work-head'),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
         content: SizedBox(
           width: PlanningStyle.dialog,
           child: SingleChildScrollView(
@@ -769,7 +882,7 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _parts._head(),
+        if (work.keys != null) ...[_parts.lead(context), const SizedBox(height: Space.normal)],
         for (final (index, step) in _steps.indexed)
           // A step with nothing to choose and nothing to say, as findings no issue needs, is left off the review.
           if (step.shown() || step.summary().isNotEmpty) ...[
@@ -817,6 +930,76 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
   }
 }
 
+/// One question of the step Limits, in a box of its own.
+class _LimitBox extends StatelessWidget {
+  const _LimitBox({required this.question, required this.field});
+
+  final String question;
+  final Widget field;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(Space.normal),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(Space.normal),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Space.small,
+        children: [Text(question), field],
+      ),
+    ),
+  );
+}
+
+/// The most tasks: the proposal, which follows the steps before it until the person types a number, with its parts
+/// under it.
+class _TasksField extends StatefulWidget {
+  const _TasksField({required this.work, required this.enabled});
+
+  final StoryWork work;
+  final bool enabled;
+
+  @override
+  State<_TasksField> createState() => _TasksFieldState();
+}
+
+class _TasksFieldState extends State<_TasksField> {
+  late final _typed = TextEditingController(text: _shown);
+
+  String get _shown =>
+      widget.work.tasksText.isNotEmpty ? widget.work.tasksText : widget.work.tasksProposed?.tasks.toString() ?? '';
+
+  @override
+  void didUpdateWidget(_TasksField old) {
+    super.didUpdateWidget(old);
+    // Until the person types a number, the field shows the proposal as the steps before it change it.
+    if (widget.work.tasksText.isEmpty && _typed.text != _shown) _typed.text = _shown;
+  }
+
+  @override
+  void dispose() {
+    _typed.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: const Key('story-work-tasks'),
+    controller: _typed,
+    keyboardType: TextInputType.number,
+    enabled: widget.enabled,
+    decoration: InputDecoration(
+      border: const OutlineInputBorder(),
+      helperText: widget.work.tasksProposed?.words,
+      helperMaxLines: 3,
+    ),
+    onChanged: widget.work.setTasks,
+  );
+}
+
 /// How the planner's start of a task stands, in words.
 String _startWords(PlanningStartedTask start) => switch (start) {
   PlanningStartedTask(state: PlanningStartState.started, :final container, :final machine) =>
@@ -825,8 +1008,8 @@ String _startWords(PlanningStartedTask start) => switch (start) {
   PlanningStartedTask(state: PlanningStartState.waiting, :final waitsOn) => switch (waitsOn) {
     PlanningStartWait.vaultLocked => 'Waiting: the Porelo-Vault is locked',
     PlanningStartWait.startsHeld => 'Waiting: Porelo holds the starts on this machine',
-    PlanningStartWait.noCertifiedKey => 'Waiting for your key',
-    PlanningStartWait.notReleased => 'Waiting: no key is released for its repository',
+    PlanningStartWait.noCertifiedKey => 'Waiting for your release',
+    PlanningStartWait.notReleased => 'Waiting: its repository is not released',
     PlanningStartWait.conversationUnreachable => 'Waiting: the plan\'s chat cannot be reached',
     null => 'Waiting',
   },

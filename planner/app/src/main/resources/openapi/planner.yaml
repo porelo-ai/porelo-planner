@@ -9385,6 +9385,14 @@ components:
             back no other issue; absent for the work of a story.
           allOf:
             - $ref: '#/components/schemas/IssueId'
+        lastReleaseEnd:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: string
+          format: date-time
+          description: >-
+            The end of the latest release the planner saw in the run's stock when it sent a Start, kept with the run
+            so it holds after a restart: a run that waits for a key with an end here used up what was released,
+            one without was never released. Absent while the planner saw no release for the run.
         held:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array
