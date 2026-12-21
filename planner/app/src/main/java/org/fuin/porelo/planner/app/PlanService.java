@@ -593,17 +593,25 @@ public class PlanService {
      * @param id the plan's checked id
      * @param seen the revision the person saw
      * @param scope the issues chosen
+     * @param modes the work mode chosen for each story and issue of no story, by its id, judged
+     *     against the work rules before anything is written
      * @return the draft with its open checks, its plan placed
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
-     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code
-     *     WorkRecordUnavailable} when the plan's log cannot be written
+     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code InvalidSettings}
+     *     for a mode its story or issue cannot take, {@code WorkRecordUnavailable} when the plan's
+     *     log cannot be written
      */
     public PlanDraft setDraft(
-            final String project, final String id, final long seen, final Scope scope) {
+            final String project,
+            final String id,
+            final long seen,
+            final Scope scope,
+            final Map<String, String> modes) {
         refuseMockDraft(project);
         try {
             final WorkRun work = projects.work(project);
-            return draft(work.releases().set(plans(project, id), seen, scope, project), true);
+            return draft(
+                    work.releases().set(plans(project, id), seen, scope, modes, project), true);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -718,6 +726,15 @@ public class PlanService {
                                                                         PlanDraftSettle.fromValue(
                                                                                 settle.name()))
                                                         .toList()))
+                        .toList(),
+                draft.release().modes().stream()
+                        .map(
+                                modes ->
+                                        new org.fuin.porelo.planner.app.answers.PlanDraftModes(
+                                                modes.run(),
+                                                modes.offered(),
+                                                modes.chosen(),
+                                                modes.picked()))
                         .toList(),
                 answer(plan, placements, facts(draft.board())),
                 release(draft.release()));

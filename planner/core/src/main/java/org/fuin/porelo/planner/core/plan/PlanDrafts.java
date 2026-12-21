@@ -116,8 +116,36 @@ public final class PlanDrafts {
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
+        return drafted(id, scope, Map.of(), rules, maker, reason, now);
+    }
+
+    /**
+     * The event that sets a draft's scope and the work modes chosen, and makes the draft when it is
+     * the first: its bounds are those the work rules give now, set anew at its release. The modes
+     * are kept as given; which a run may take is judged before, where its work rule is read.
+     *
+     * @param id the draft's plan id
+     * @param scope its issues, each with its story
+     * @param modes the mode chosen for each story and issue of no story, by its id
+     * @param rules the work rules' bounds
+     * @param maker who drafts
+     * @param reason the reason the maker gave, or null for none
+     * @param now the time
+     * @return the event, not yet numbered
+     */
+    public static PlanEvent drafted(
+            final String id,
+            final Scope scope,
+            final Map<String, String> modes,
+            final PlanRules rules,
+            final Maker maker,
+            final @Nullable Reason reason,
+            final Instant now) {
         final Map<String, String> change = bounds(rules, Given.of(rules, now));
         change.put(PlanFold.SCOPE, PlanFold.scope(scope));
+        if (!modes.isEmpty()) {
+            change.put(PlanFold.MODES, PlanFold.pairs(modes));
+        }
         return new PlanEvent(
                 0,
                 now,
@@ -193,6 +221,9 @@ public final class PlanDrafts {
         final Map<String, String> change = bounds(rules, given);
         change.put(PlanFold.SCOPE, PlanFold.scope(draft.scope()));
         draft.calibration().write(change);
+        if (!draft.modes().isEmpty()) {
+            change.put(PlanFold.MODES, PlanFold.pairs(draft.modes()));
+        }
         final @Nullable String analysis = draft.analysisOf();
         if (analysis != null) {
             change.put(PlanFold.ANALYSIS_OF, analysis);

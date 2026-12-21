@@ -537,4 +537,57 @@ class PlanFileCodecTest {
                                 + "{\"issue\":\"BB1\"}]");
         assertThat(codec.file(codec.file(file))).as("written again").isEqualTo(file);
     }
+
+    @Test
+    void theModesChosenInADraftAndItsReleaseReadBackAsWrittenAndAnOlderFileNamesNone() {
+        // Harm: a restart between a release and its orders reads no choice, and orders a story in
+        // another mode than the person chose.
+        final Scope drafted =
+                new Scope(List.of(new Scope.Entry("AA1", "ST1"), new Scope.Entry("BB1", null)));
+        final PlanEvent draft =
+                PlanDrafts.drafted(
+                                "plan-2",
+                                drafted,
+                                java.util.Map.of("ST1", "AGENT", "BB1", "UNATTENDED"),
+                                PlanRules.DEFAULT,
+                                Maker.PERSON,
+                                null,
+                                AT)
+                        .withRevision(1);
+        final byte[] drafts =
+                codec.apply(null, List.of(new PlanStore.Line(1, codec.line(draft))), 1);
+        final PlanFile file = codec.file(drafts);
+        final PlanEvent release =
+                PlanDrafts.start(
+                                file.plan(),
+                                PlanRules.DEFAULT,
+                                PlanDrafts.Given.of(PlanRules.DEFAULT, AT),
+                                Maker.PERSON,
+                                null,
+                                AT)
+                        .withRevision(2);
+
+        final PlanFile released =
+                codec.file(
+                        codec.apply(
+                                drafts, List.of(new PlanStore.Line(2, codec.line(release))), 1));
+
+        assertThat(file.plan().modes())
+                .as("the draft's")
+                .containsExactlyInAnyOrderEntriesOf(
+                        java.util.Map.of("ST1", "AGENT", "BB1", "UNATTENDED"));
+        assertThat(released.plan().state()).as("released").isEqualTo(PlanState.RUNNING);
+        assertThat(released.plan().modes())
+                .as("the released plan's")
+                .isEqualTo(file.plan().modes());
+        assertThat(codec.file(codec.file(released))).as("written again").isEqualTo(released);
+        final PlanEvent none =
+                PlanDrafts.drafted("plan-3", drafted, PlanRules.DEFAULT, Maker.PERSON, null, AT)
+                        .withRevision(1);
+        final byte[] older = codec.apply(null, List.of(new PlanStore.Line(1, codec.line(none))), 1);
+        assertThat(new String(older, java.nio.charset.StandardCharsets.UTF_8))
+                .as("no member where none was chosen")
+                .doesNotContain("\"modes\"");
+        assertThat(codec.file(older).plan().modes()).as("none").isEmpty();
+    }
 }

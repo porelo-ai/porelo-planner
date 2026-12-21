@@ -1256,7 +1256,8 @@ final class WritePaths {
                         "putDraft",
                         "It writes one event to the plan's log alone, under the record's lock, reads"
                                 + " the board as last read for the draft's checks and its placement"
-                                + " and asks no store or tracker."));
+                                + " and the work rules for the modes each story may take, and asks"
+                                + " no store or tracker."));
         all.add(
                 undriven(
                         "deleteDraft",

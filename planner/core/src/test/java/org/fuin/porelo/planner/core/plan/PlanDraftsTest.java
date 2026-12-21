@@ -13,6 +13,8 @@ import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /** A plan is drafted from chosen issues and released as a running plan of its own. */
 class PlanDraftsTest {
@@ -317,5 +319,122 @@ class PlanDraftsTest {
         assertThatThrownBy(() -> PlanFold.scope("AA1;ST1;30"))
                 .as("an entry with a place more")
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** A draft of [CHOSEN] with the mode AGENT chosen for ST1, released at revision 2. */
+    private static Plan releasedWithModes() {
+        final Plan draft =
+                fold(
+                        null,
+                        PlanDrafts.drafted(
+                                "plan-2",
+                                CHOSEN,
+                                Map.of("ST1", "AGENT"),
+                                PlanRules.DEFAULT,
+                                Maker.PERSON,
+                                null,
+                                T0),
+                        1);
+        return fold(
+                draft,
+                PlanDrafts.start(
+                        draft,
+                        PlanRules.DEFAULT,
+                        PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
+                        Maker.PERSON,
+                        null,
+                        T1),
+                2);
+    }
+
+    @Test
+    void
+            aDraftKeepsTheModesChosenThroughItsRenameAndItsReleaseAndForgetsThemWhenAChangeNamesNone() {
+        // Harm: a release, or a stop between it and its orders, orders a story in another mode
+        // than the person chose.
+        final Plan draft =
+                fold(
+                        null,
+                        PlanDrafts.drafted(
+                                "plan-2",
+                                CHOSEN,
+                                Map.of("ST1", "AGENT", "NN1", "UNATTENDED"),
+                                PlanRules.DEFAULT,
+                                Maker.PERSON,
+                                null,
+                                T0),
+                        1);
+        assertThat(draft.modes())
+                .as("the draft's")
+                .containsExactlyInAnyOrderEntriesOf(Map.of("ST1", "AGENT", "NN1", "UNATTENDED"));
+        final Plan renamed =
+                fold(
+                        draft,
+                        new PlanEvent(
+                                0,
+                                T1,
+                                EventKind.PLAN_RENAMED,
+                                Maker.PERSON,
+                                PlanReasons.DRAFTED,
+                                null,
+                                "plan-2",
+                                Map.of("name", "Plan 06")),
+                        2);
+        assertThat(renamed.modes()).as("after a rename").isEqualTo(draft.modes());
+        assertThat(releasedWithModes().modes())
+                .as("the released plan's")
+                .containsExactlyEntriesOf(Map.of("ST1", "AGENT"));
+        assertThat(
+                        fold(
+                                        renamed,
+                                        PlanDrafts.drafted(
+                                                "plan-2",
+                                                CHOSEN,
+                                                PlanRules.DEFAULT,
+                                                Maker.PERSON,
+                                                null,
+                                                T1),
+                                        3)
+                                .modes())
+                .as("a change that names none")
+                .isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = EventKind.class,
+            mode = EnumSource.Mode.EXCLUDE,
+            names = {"PLAN_STARTED", "DRAFT_CHANGED"})
+    void theModesOfAReleasedPlanStayThroughEachLaterEvent(final EventKind kind) {
+        // Harm: an event after the release drops the person's modes, so the orders a stop left are
+        // made in another mode.
+        final Map<String, String> change = new java.util.LinkedHashMap<>();
+        change.put("name", "Plan 06");
+        change.put("story", "ST1");
+        change.put("issues", "AA1");
+        change.put("lane", "lane-1");
+        change.put("kind", "build");
+        change.put("order", "1");
+        change.put("end", T1.plus(Duration.ofHours(30)).toString());
+        change.put("tokens", "5000000");
+        change.put("held", "X");
+
+        final Plan after =
+                fold(
+                        releasedWithModes(),
+                        new PlanEvent(
+                                0,
+                                T1,
+                                kind,
+                                Maker.PERSON,
+                                PlanReasons.RELEASED,
+                                null,
+                                "plan-2",
+                                change),
+                        3);
+
+        assertThat(after.modes())
+                .as("after %s", kind)
+                .containsExactlyEntriesOf(Map.of("ST1", "AGENT"));
     }
 }

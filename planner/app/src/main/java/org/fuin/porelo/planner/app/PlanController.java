@@ -109,13 +109,19 @@ public class PlanController {
         plans.requireInstallation(name);
         final String id = id(plan, name);
         final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
+        final tools.jackson.databind.@Nullable JsonNode modes = body.get("modes");
         if (!body.isObject()
-                || body.size() != 2
+                || body.size() != (modes == null ? 2 : 3)
                 || body.get("issues") == null
                 || body.get("seen") == null) {
             throw draftRefused();
         }
-        return plans.setDraft(name, id, revision(body.get("seen")), scope(body.get("issues")));
+        return plans.setDraft(
+                name,
+                id,
+                revision(body.get("seen")),
+                scope(body.get("issues")),
+                modes == null ? Map.of() : modes(modes));
     }
 
     /**
@@ -221,6 +227,49 @@ public class PlanController {
             }
         }
         return new Scope(entries);
+    }
+
+    /**
+     * The work modes a draft's request names, by the story's or the issue's id, in its order; their
+     * fit to the work rules is judged where those are read.
+     *
+     * @param modes the request's member
+     * @return the modes chosen
+     * @throws WorkRefusal {@code InvalidSettings} for a member of any other shape, more than
+     *     {@value #MOST_DRAFT} of them, or a run named twice
+     */
+    static Map<String, String> modes(final tools.jackson.databind.JsonNode modes) {
+        if (!modes.isArray() || modes.size() > MOST_DRAFT) {
+            throw modesRefused();
+        }
+        final Map<String, String> chosen = new java.util.LinkedHashMap<>();
+        for (final tools.jackson.databind.JsonNode each : modes) {
+            if (!each.isObject()
+                    || each.size() != 2
+                    || !(each.get("run") instanceof final tools.jackson.databind.JsonNode run)
+                    || !(each.get("mode") instanceof final tools.jackson.databind.JsonNode mode)
+                    || !run.isString()
+                    || !mode.isString()) {
+                throw modesRefused();
+            }
+            final String runId = run.stringValue();
+            final String modeName = mode.stringValue();
+            if (runId.isEmpty()
+                    || runId.length() > 256
+                    || modeName.isEmpty()
+                    || modeName.length() > 128
+                    || chosen.put(runId, modeName) != null) {
+                throw modesRefused();
+            }
+        }
+        return chosen;
+    }
+
+    private static WorkRefusal modesRefused() {
+        return WorkRefusal.invalidSettings(
+                "A draft's modes name at most "
+                        + MOST_DRAFT
+                        + " stories and issues of no story, each once, each with one mode.");
     }
 
     /** Whether a member is one a draft's issue names. */

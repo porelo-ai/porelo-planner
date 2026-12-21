@@ -22,6 +22,7 @@ import 'plan_pick.dart';
 import 'planner_source.dart';
 import 'ui/plan_release_dialog.dart';
 import 'ui/plan_keys_notice.dart';
+import 'work_mode_words.dart';
 
 /// The draft [plan] of [project], read and changed through [source].
 class PlanDraftView extends StatefulWidget {
@@ -139,23 +140,37 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     }
   }
 
-  /// Sends [issues] as the draft's issues on the revision seen and shows the draft the planner answers; a draft
-  /// changed since is read anew, and every refusal is said.
-  Future<void> _put(List<PlanDraftIssue> issues) async {
+  /// Sends [issues] as the draft's issues on the revision seen, with the work mode the person chose for each story and
+  /// issue of no story they still name and [chosen] beside them, and shows the draft the planner answers; a draft
+  /// changed since, or a mode the rules no longer take, is read anew, and every refusal is said. A story or issue of no story taken out
+  /// sends no mode, so taken in again it has none.
+  Future<void> _put(List<PlanDraftIssue> issues, {Map<String, String> chosen = const {}}) async {
     final draft = _draft;
     if (draft == null || _busy) return;
+    final runs = {for (final issue in issues) issue.story ?? issue.issue};
+    // Only the person's own choices and the one just made: a default is never sent, so it keeps following the rules.
+    // A choice the rules no longer offer is not sent back, so the draft can still change; it takes the default then.
+    final modes = {
+      for (final each in draft.modes)
+        if (runs.contains(each.run) && each.picked && each.offered.contains(each.chosen)) each.run: each.chosen,
+      for (final MapEntry(key: run, value: mode) in chosen.entries)
+        if (runs.contains(run)) run: mode,
+    };
     setState(() {
       _busy = true;
       _said = null;
       _refusedChecks = const [];
     });
     try {
-      final answer = await widget.source.putDraft(widget.project, draft.id, issues, draft.revision);
+      final answer = await widget.source.putDraft(widget.project, draft.id, issues, draft.revision, modes: modes);
       _reads++;
       if (mounted) setState(() => _draft = answer);
     } on PlanningRefusal catch (refusal) {
       if (mounted) setState(() => _said = 'The draft was not changed: ${_why(refusal)}');
-      if (refusal.name == 'PlanChanged' || refusal.plansNeedHomeserver) await _read();
+      // A mode refused as the rules changed since the read is read anew too, so the person chooses among those offered.
+      if (refusal.name == 'PlanChanged' || refusal.name == 'InvalidSettings' || refusal.plansNeedHomeserver) {
+        await _read();
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -175,6 +190,29 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       if (story.issues.any((each) => each.id == issue || each.id == parent)) return story.id;
     }
     return null;
+  }
+
+  /// The choice of [run]'s work mode, where its rule offers more than one; the mode chosen stays among the items even
+  /// where the rules no longer offer it, so the person sees it.
+  Widget? _mode(String run) {
+    final modes = _draft?.modes.where((each) => each.run == run).firstOrNull;
+    if (modes == null || modes.offered.length < 2) return null;
+    return DropdownButton<String>(
+      key: Key('plan-draft-mode $run'),
+      value: modes.chosen,
+      isDense: true,
+      items: [
+        for (final mode in {...modes.offered, modes.chosen})
+          DropdownMenuItem(value: mode, child: Text(workModeName(mode))),
+      ],
+      onChanged: _busy || widget.board == null
+          ? null
+          : (mode) {
+              final draft = _draft;
+              if (mode == null || mode == modes.chosen || draft == null) return;
+              _put(draft.issues, chosen: {run: mode});
+            },
+    );
   }
 
   Future<void> _add() async {
@@ -538,6 +576,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
                       : theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
                 ),
               ),
+              if (story != null) ?_mode(story),
               IconButton(
                 key: Key('plan-draft-remove-story $name'),
                 tooltip: story == null ? 'Remove the issues of no story' : 'Remove the story from the draft',
@@ -572,6 +611,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
                       ],
                     ),
                   ),
+                  if (story == null) ?_mode(issue.issue),
                   IconButton(
                     key: Key('plan-draft-remove ${issue.issue}'),
                     tooltip: 'Remove from the draft',

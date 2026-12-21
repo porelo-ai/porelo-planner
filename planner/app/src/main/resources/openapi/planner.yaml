@@ -3500,12 +3500,15 @@ paths:
       summary: Set a draft's issues
       description: >-
         Sets the issues of the draft the path names as the person chose them, each with its story or none, in the
-        person's order. `seen` names the draft's revision the person saw; another revision is refused as PlanChanged
-        (409). The change is one DRAFT_CHANGED event of the person's, which sets the draft's bounds anew from the work
-        rules; nothing runs and nothing is written on the board. Answers the draft with its open checks and its plan
-        placed, as getDraft does. An issue named twice, an id of no form, or more than 500 issues are refused as
-        InvalidSettings (400). Answers NoPlan (404) for a plan the project does not hold, one that is no draft, and a
-        deleted draft; a new draft is made by createDraft. Without the Matrix homeserver it answers
+        person's order, and the work mode chosen for each story and issue of no story, which its release orders it in.
+        `seen` names the draft's revision the person saw; another revision is refused as PlanChanged (409), judged
+        before the modes. The change is one DRAFT_CHANGED event of the person's, which sets the draft's bounds anew from
+        the work rules and keeps a choice only for a run its issues still name; a run the request names no mode for
+        takes the plan's default, which follows the work rules. Nothing runs and nothing is written on the board.
+        Answers the draft with its open checks and its plan placed, as getDraft does. An issue named twice, an id of no
+        form, or more than 500 issues, and a mode for a run the issues do not name, named twice, or one its work rule
+        does not offer are refused as InvalidSettings (400). Answers NoPlan (404) for a plan the project does not hold,
+        one that is no draft, and a deleted draft; a new draft is made by createDraft. Without the Matrix homeserver it answers
         PlansNeedHomeserver (403) to the person, and while the installation cannot be read InstallationUnreadable
         (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
@@ -3586,8 +3589,8 @@ paths:
         PLAN_STARTED event of the person's with the reason RELEASED starts it as a running plan of its own beside the
         project's other plans, under its own id, with exactly the draft's issues and its name; it never joins another
         plan, nor does a later run of its stories join one. Then each story of it is ordered into it by itself, toward the
-        state its backlog leads to, in the mode UNATTENDED where its work rule offers it, else in the rule's first mode,
-        with the story's chosen issues alone; each
+        state its backlog leads to, in the mode the draft chose for it, else in the mode UNATTENDED where its work rule
+        offers it, else in the rule's first mode, with the story's chosen issues alone; each
         order is one event RUN_ORDERED of the plan written with its run, and its offers start as every offer does, an
         attended one when the person presses it. An issue whose open blockers all go into one task of its own story and
         repository goes into that task too, whose `issues` are in the order of their blockers and whose `prompt` says
@@ -3601,7 +3604,8 @@ paths:
         cannot, is held by the plan and named as IssueOfNoStory. After a stop of the planner between the release and an
         order, the planner's next opening of the project orders each story the release left, once. A revision other than
         `seen` is refused as PlanChanged (409); an end not later than now, or tokens outside 1,000,000 to
-        100,000,000,000, as InvalidSettings (400) before anything is written; a draft with an open check as
+        100,000,000,000, or a mode the draft chose that its work rule no longer offers, as InvalidSettings (400)
+        before anything is written; a draft with an open check as
         DraftNotReady (409) naming each check in `parameters.checks`, and a draft of no issue as DraftEmpty (409);
         none of them changes anything. STORY_HELD
         is judged once more where the plan's start is recorded, so of two releases over one story only the first
@@ -11240,7 +11244,9 @@ components:
           items:
             $ref: '#/components/schemas/PlanDraftIssue'
     PlanDraftRequest:
-      description: A draft's issues, in the person's order, and the draft's revision the person saw.
+      description: >-
+        A draft's issues, in the person's order, the work modes the person chose, and the draft's revision the person
+        saw.
       type: object
       additionalProperties: false
       required: [issues, seen]
@@ -11250,8 +11256,62 @@ components:
           maxItems: 500
           items:
             $ref: '#/components/schemas/PlanDraftIssue'
+        modes:
+          type: array
+          maxItems: 500
+          description: >-
+            The work mode the person chose for each story and issue of no story, whole: a run left out has no choice
+            and is ordered in the plan's default, so absent or empty clears every choice. Each run once, one the draft's
+            issues name, with a mode among the draft answer's `offered` for it; any other is refused as
+            InvalidSettings and nothing is written.
+          items:
+            $ref: '#/components/schemas/PlanDraftModeChoice'
         seen:
           $ref: '#/components/schemas/PlanSeen'
+    PlanDraftModeChoice:
+      description: The work mode the person chose for one story, or one issue of no story, of a draft.
+      type: object
+      additionalProperties: false
+      required: [run, mode]
+      properties:
+        run:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: The story's id, or the issue's id for an issue of no story.
+        mode:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: One of the modes the draft answer offers for the run.
+    PlanDraftModes:
+      description: >-
+        The work modes of one story, or one issue of no story, of a draft, as its order would be judged on the board as
+        last read.
+      type: object
+      additionalProperties: false
+      required: [run, offered, chosen, picked]
+      properties:
+        run:
+          type: string
+          description: The story's id, or the issue's id for an issue of no story.
+        offered:
+          type: array
+          minItems: 1
+          description: The modes its work rule names, in the rule's order.
+          items:
+            type: string
+        chosen:
+          type: string
+          description: >-
+            The mode its release orders it in: the person's choice, else the mode a plan takes by default, the
+            unattended mode where the rule offers it, else the rule's first.
+        picked:
+          type: boolean
+          description: >-
+            Whether `chosen` is the person's choice; else it is the plan's default, which follows the work rules and
+            which a window does not send back. A choice the rule no longer offers stays named, and the release is
+            refused as InvalidSettings (400) until another is chosen.
     PlanDraftCheckKind:
       description: What stands against an issue of a draft.
       type: string
@@ -11291,7 +11351,7 @@ components:
         A plan's draft with its open checks on the board as last read, and its plan placed on that board. Nothing of it
         runs; it is not to be acted on until the person releases it.
       type: object
-      required: [id, revision, issues, checks, plan, release]
+      required: [id, revision, issues, checks, modes, plan, release]
       properties:
         id:
           type: string
@@ -11317,6 +11377,13 @@ components:
           description: The open checks, in the draft's order and per issue in the order of their kinds; empty when it may be released.
           items:
             $ref: '#/components/schemas/PlanDraftCheck'
+        modes:
+          type: array
+          description: >-
+            The work modes of each story and issue of no story whose order would be made, in the draft's order: none
+            for a run whose issues a person works alone or whose order would be refused.
+          items:
+            $ref: '#/components/schemas/PlanDraftModes'
         plan:
           description: >-
             The plan a release now would start, in state DRAFT and at the draft's revision, with its placements unless

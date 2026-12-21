@@ -78,17 +78,39 @@ public final class PlanReleases {
      *     round
      * @param repositories the repositories its tasks may start in
      * @param byPerson the draft's issues a person works, which no order names and nothing counts
+     * @param modes the work modes of each story and issue of no story whose order would be made, in
+     *     the draft's order
      */
     public record DraftRelease(
             int firstTasks,
             int heldBack,
             int laterTasks,
             ReleaseRepositories repositories,
-            List<String> byPerson) {
+            List<String> byPerson,
+            List<RunModes> modes) {
 
-        /** Keeps the issues as they are. */
+        /** Keeps the issues and modes as they are. */
         public DraftRelease {
             byPerson = List.copyOf(byPerson);
+            modes = List.copyOf(modes);
+        }
+    }
+
+    /**
+     * The work modes of one story, or one issue of no story, of a draft.
+     *
+     * @param run the story's id, or the issue's id for an issue of no story
+     * @param offered the modes its work rule names, in the rule's order
+     * @param chosen the mode its release orders it in: the person's choice, else the mode a plan
+     *     takes by default
+     * @param picked whether the person chose it; else it is the plan's default, which follows the
+     *     work rules
+     */
+    public record RunModes(String run, List<String> offered, String chosen, boolean picked) {
+
+        /** Keeps the modes as they are. */
+        public RunModes {
+            offered = List.copyOf(offered);
         }
     }
 
@@ -183,7 +205,52 @@ public final class PlanReleases {
      *     revision is not the one seen
      */
     public Draft set(final Plans draft, final long seen, final Scope scope, final String project) {
-        return checked(draft, draft.setDraft(seen, scope, project), project);
+        return set(draft, seen, scope, Map.of(), project);
+    }
+
+    /**
+     * Sets a draft's scope and the work modes the person saw and chose. Each mode is judged here,
+     * on the board read now, before anything is written: a mode for a story or issue of no story
+     * the scope does not name, or whose order would not be made, or one its work rule does not
+     * offer, is refused.
+     *
+     * @param draft the plan's operations
+     * @param seen the draft's revision the person saw
+     * @param scope the issues chosen
+     * @param modes the mode chosen for each story and issue of no story, by its id
+     * @param project the project's name, for a refusal
+     * @return the draft with its checks
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
+     *     revision is not the one seen, judged before the modes, {@code InvalidSettings} for a mode
+     *     it cannot take
+     */
+    public Draft set(
+            final Plans draft,
+            final long seen,
+            final Scope scope,
+            final Map<String, String> modes,
+            final String project) {
+        // The revision first, so a put made on an older read is told so before its modes are
+        // judged against rules that may have changed since.
+        if (draft.draft(project).revision() != seen) {
+            throw WorkRefusal.planChanged(project);
+        }
+        if (!modes.isEmpty()) {
+            final Map<String, List<String>> offered = new java.util.HashMap<>();
+            releaseOf(scope, Map.of(), store.board(), rules.current())
+                    .modes()
+                    .forEach(each -> offered.put(each.run(), each.offered()));
+            modes.forEach(
+                    (run, mode) -> {
+                        final @Nullable List<String> its = offered.get(run);
+                        if (its == null || !its.contains(mode)) {
+                            throw WorkRefusal.invalidSettings(
+                                    "A draft's mode names a story or issue of no story it orders,"
+                                            + " with a mode its work rule offers.");
+                        }
+                    });
+        }
+        return checked(draft, draft.setDraft(seen, scope, modes, project), project);
     }
 
     /** The draft placed and checked, both on the one board the store holds now. */
@@ -208,14 +275,27 @@ public final class PlanReleases {
      * issue of no story now: a story whose order would be refused counts nothing.
      */
     static DraftRelease releaseOf(final Plan draft, final Board board, final Work work) {
+        return releaseOf(draft.scope(), draft.modes(), board, work);
+    }
+
+    /**
+     * What a release of a scope with the modes chosen has to name, as {@link #releaseOf(Plan,
+     * Board, Work)}.
+     */
+    private static DraftRelease releaseOf(
+            final Scope scope,
+            final Map<String, String> chosen,
+            final Board board,
+            final Work work) {
         int first = 0;
         int held = 0;
         int later = 0;
         ReleaseRepositories repositories = ReleaseRepositories.NONE;
         final List<String> byPerson = new ArrayList<>();
-        for (final Map.Entry<String, List<String>> run : draft.scope().byRun().entrySet()) {
+        final List<RunModes> modes = new ArrayList<>();
+        for (final Map.Entry<String, List<String>> run : scope.byRun().entrySet()) {
             final String key = run.getKey();
-            if (draft.scope().noStory(key) && !NoStoryRuns.workable(key)) {
+            if (scope.noStory(key) && !NoStoryRuns.workable(key)) {
                 continue;
             }
             final Board on = NoStoryRuns.with(board, key);
@@ -235,7 +315,7 @@ public final class PlanReleases {
                         WorkProposal.propose(on, work, key, to, story -> List.of(), agents);
                 final WorkRule rule =
                         WorkProposal.rule(on, work, WorkProposal.story(on, key), to, agents);
-                final String mode = NextStep.Settings.mode(rule, true);
+                final String mode = mode(rule, chosen.get(key));
                 final boolean drawn = StartRule.drawn(rule.role(), mode);
                 if (drawn) {
                     first += proposal.repositories().size();
@@ -266,11 +346,21 @@ public final class PlanReleases {
                 repositories =
                         repositories.plus(
                                 ReleaseRepositories.of(on, key, proposal, rule.role(), mode));
+                modes.add(new RunModes(key, rule.modes(), mode, chosen.containsKey(key)));
             } catch (final WorkRefusal refused) {
                 // A story its order would refuse starts nothing, so its release names nothing.
             }
         }
-        return new DraftRelease(first, held, later, repositories, byPerson);
+        return new DraftRelease(first, held, later, repositories, byPerson, modes);
+    }
+
+    /**
+     * The mode a story or issue of no story of a plan is ordered in: the one chosen, else the mode
+     * a plan takes by default. A choice its rule no longer offers stays named, so the draft shows
+     * it and its release is refused, never made in another mode.
+     */
+    private static String mode(final WorkRule rule, final @Nullable String chosen) {
+        return chosen != null ? chosen : NextStep.Settings.mode(rule, true);
     }
 
     /** Whether the planner starts a plan's task of the rule with no press; false for no rule. */
@@ -297,8 +387,9 @@ public final class PlanReleases {
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
      *     DraftEmpty} when it holds no issue, {@code InvalidSettings} when the end or the tokens
-     *     cannot be taken, {@code HomeserverBeingRemoved} while the homeserver is being taken out,
-     *     {@code InstallationUnreadable} when that cannot be told
+     *     cannot be taken or a mode chosen is no longer offered, {@code HomeserverBeingRemoved}
+     *     while the homeserver is being taken out, {@code InstallationUnreadable} when that cannot
+     *     be told
      * @throws StoreException when a mark was refused: the draft is not released; a mark refused as
      *     changed is told as {@code DraftNotReady} with the checks the whole board read after it
      *     opens, such as another plan holding the issue, caused by that refusal
@@ -357,6 +448,19 @@ public final class PlanReleases {
                         judged, board, host, store.keepsPlanMarks(), held(recording, judged.id()));
         if (!open.isEmpty()) {
             throw DraftRefusals.draftNotReady(project, open);
+        }
+        // A mode the person chose that the rules no longer offer is refused before any mark, so
+        // the story is never ordered in another mode nor refused at its order.
+        for (final RunModes each : releaseOf(judged, board, rules.current()).modes()) {
+            if (each.picked() && !each.offered().contains(each.chosen())) {
+                throw WorkRefusal.invalidSettings(
+                        "The mode "
+                                + each.chosen()
+                                + " chosen for "
+                                + each.run()
+                                + " is no longer offered by its work rule; choose another in the"
+                                + " draft.");
+            }
         }
         // Judged again where the start is recorded, as a plan that started meanwhile holds its
         // stories before its runs are ordered.
@@ -473,7 +577,11 @@ public final class PlanReleases {
             try {
                 ordered =
                         new Ordered(
-                                run, story, issues, orderOne(plan.id(), story, run, issues), null);
+                                run,
+                                story,
+                                issues,
+                                orderOne(plan.id(), story, run, issues, plan.modes().get(run)),
+                                null);
             } catch (final WorkRefusal refused) {
                 ordered = new Ordered(run, story, issues, null, refused);
             } catch (final RuntimeException failed) {
@@ -509,7 +617,8 @@ public final class PlanReleases {
 
     /**
      * Orders one story's chosen issues into the released plan, toward the state its backlog leads
-     * to, in the unattended mode where its work rule offers it, else in the rule's first mode; an
+     * to, in the mode the person chose, else in the unattended mode where its work rule offers it,
+     * else in the rule's first mode; a mode chosen its rule no longer offers refuses the order; an
      * issue whose blockers all go into one task goes there with them, and any other only a blocker
      * or a wait holds back waits in the run made, which makes no offer where all of them wait. An
      * issue of no story is ordered as a story of that one issue, under the issue's id, unless its
@@ -519,7 +628,8 @@ public final class PlanReleases {
             final String plan,
             final @Nullable String story,
             final String run,
-            final List<String> issues) {
+            final List<String> issues,
+            final @Nullable String chosen) {
         if (story == null && !NoStoryRuns.workable(run)) {
             throw WorkRefusal.issueOfNoStory(run);
         }
@@ -540,14 +650,7 @@ public final class PlanReleases {
                 key,
                 to,
                 new WorkOrder.Decision(
-                        NextStep.Settings.mode(rule, true),
-                        Basis.of(board),
-                        null,
-                        "",
-                        null,
-                        null,
-                        issues,
-                        null),
+                        mode(rule, chosen), Basis.of(board), null, "", null, null, issues, null),
                 Start.into(plan));
     }
 

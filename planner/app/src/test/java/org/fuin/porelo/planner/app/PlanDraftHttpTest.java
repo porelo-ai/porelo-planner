@@ -63,6 +63,13 @@ class PlanDraftHttpTest {
     private MockMvc mvc;
     private Board board;
     private Projects projects;
+    private PlanningStore store;
+
+    /** This planner's host id, which a restart keeps. */
+    private final String host = java.util.UUID.randomUUID().toString();
+
+    /** The work rules the planner reads, which a test may change. */
+    private Work rules = RULES;
 
     private final WorkRecord records = new WorkRecord(Map.of(), true);
 
@@ -110,7 +117,7 @@ class PlanDraftHttpTest {
     @BeforeEach
     void serveAFakeBoardThroughTheRealControllersAndAdvice() {
         board = startBoard();
-        final PlanningStore store =
+        store =
                 new PlanningStore() {
                     /** The board keeps the field Plan, which a release marks. */
                     @Override
@@ -150,23 +157,7 @@ class PlanDraftHttpTest {
                         return board;
                     }
                 };
-        projects =
-                TestProjects.of(
-                        Openers.ruled(() -> store, () -> RULES),
-                        records,
-                        new RunnerQueues(),
-                        PlanVelocities.NONE,
-                        new Installation() {
-                            @Override
-                            public Fact read() {
-                                return installation.get();
-                            }
-
-                            @Override
-                            public Fact readForRelease() {
-                                return installationNow.get();
-                            }
-                        });
+        projects = opened();
         projects.put("project", "https://example.org/p/project.git", null);
         records.onPlanWritten(project -> planChanges.told());
         final ChangesRegistry changes =
@@ -188,6 +179,32 @@ class PlanDraftHttpTest {
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
+    }
+
+    /** The planner's projects over the fake board and the work record, as a start opens them. */
+    private Projects opened() {
+        return opened(records);
+    }
+
+    /** The planner's projects over the fake board and the work record given. */
+    private Projects opened(final WorkRecord record) {
+        return TestProjects.of(
+                Openers.ruled(() -> store, () -> rules),
+                record,
+                new RunnerQueues(),
+                PlanVelocities.NONE,
+                new Installation() {
+                    @Override
+                    public Fact read() {
+                        return installation.get();
+                    }
+
+                    @Override
+                    public Fact readForRelease() {
+                        return installationNow.get();
+                    }
+                },
+                host);
     }
 
     @Test
@@ -853,6 +870,179 @@ class PlanDraftHttpTest {
                     .isEqualTo("InvalidSettings");
         }
         assertThat(json(read(PLANS), 200).path("plans")).as("no plan made").isEmpty();
+    }
+
+    /** The project's work rules with a building rule that offers AGENT and UNATTENDED. */
+    private static Work twoModes() {
+        final WorkRule building = RULES.rules().get("Building");
+        return new Work(
+                Map.of(
+                        "Building",
+                        new WorkRule(
+                                building.from(),
+                                building.done(),
+                                building.then(),
+                                building.blocked(),
+                                building.per(),
+                                List.of("AGENT", "UNATTENDED"),
+                                building.order(),
+                                building.models(),
+                                building.role())),
+                List.of());
+    }
+
+    @Test
+    void aDraftAnswersEachStorysModesWithTheDefaultShownAsChosenAndKeepsTheOneChosen()
+            throws Exception {
+        // Harm: the person cannot see which modes a story may take, or a choice is lost.
+        rules = twoModes();
+        final JsonNode made =
+                json(
+                        create(
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA2\",\"story\":\"ST2\"}]}"),
+                        200);
+        final String id = made.path("id").asString();
+        assertThat(made.path("modes").toString())
+                .as("each story's modes, the plan's default shown as chosen")
+                .isEqualTo(
+                        "[{\"run\":\"ST1\",\"offered\":[\"AGENT\",\"UNATTENDED\"],"
+                                + "\"chosen\":\"UNATTENDED\",\"picked\":false},"
+                                + "{\"run\":\"ST2\",\"offered\":[\"AGENT\",\"UNATTENDED\"],"
+                                + "\"chosen\":\"UNATTENDED\",\"picked\":false}]");
+
+        final JsonNode chosen =
+                json(
+                        putDraft(
+                                id,
+                                "{\"issues\":"
+                                        + made.path("issues")
+                                        + ",\"modes\":[{\"run\":\"ST1\",\"mode\":\"AGENT\"}]"
+                                        + ",\"seen\":{\"revision\":"
+                                        + made.path("revision").asLong()
+                                        + "}}"),
+                        200);
+
+        assertThat(chosen.path("modes").path(0).path("chosen").asString())
+                .as("the choice")
+                .isEqualTo("AGENT");
+        assertThat(
+                        List.of(
+                                chosen.path("modes").path(0).path("picked").asBoolean(),
+                                chosen.path("modes").path(1).path("picked").asBoolean()))
+                .as("the choice told from the default")
+                .containsExactly(true, false);
+        assertThat(chosen.path("modes").path(1).path("chosen").asString())
+                .as("the other story's default")
+                .isEqualTo("UNATTENDED");
+        assertThat(json(read(PLANS + "/" + id + "/draft"), 200).path("modes"))
+                .as("read again")
+                .isEqualTo(chosen.path("modes"));
+    }
+
+    @Test
+    void aStoryIsOrderedInTheModeChosenInItsDraftAlsoAfterARestartBetweenTheReleaseAndItsOrder(
+            @org.junit.jupiter.api.io.TempDir final java.nio.file.Path state) {
+        // Harm: a stop right after the release orders the story in another mode than the person
+        // chose, unseen.
+        rules = twoModes();
+        final Map<String, String> environment = Map.of("XDG_STATE_HOME", state.toString());
+        final String id;
+        try (WorkRecord before = new WorkRecord(environment, false)) {
+            final Projects first = opened(before);
+            first.put("project", "https://example.org/p/project.git", null);
+            final org.fuin.porelo.planner.core.WorkRun work = first.work("project");
+            final PlanReleases.Draft made =
+                    work.releases()
+                            .create(
+                                    new org.fuin.porelo.planner.core.plan.Scope(
+                                            List.of(
+                                                    new org.fuin.porelo.planner.core.plan.Scope
+                                                            .Entry("AA1", "ST1"),
+                                                    new org.fuin.porelo.planner.core.plan.Scope
+                                                            .Entry("AA2", "ST2"))),
+                                    "project");
+            id = made.plan().id();
+            final Plans plans = java.util.Objects.requireNonNull(work.plans(id), "the draft");
+            final PlanReleases.Draft chosen =
+                    work.releases()
+                            .set(
+                                    plans,
+                                    made.plan().revision(),
+                                    made.plan().scope(),
+                                    Map.of("ST1", "AGENT"),
+                                    "project");
+            // The release's marks and its own write stand, and the planner stopped before any
+            // order.
+            final String mark = host + "/" + id;
+            board = written(board, Writes.plans(Map.of("AA1", mark, "AA2", mark)));
+            plans.release(
+                    chosen.plan().revision(),
+                    new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                            java.time.Instant.parse("2099-01-01T00:00:00Z"),
+                            org.fuin.porelo.planner.core.plan.PlanRules.TOKENS),
+                    board,
+                    "project",
+                    java.util.Map::of);
+            assertThat(work.work("ST1")).as("nothing ordered yet").isNull();
+            first.forgetAll();
+        }
+
+        try (WorkRecord after = new WorkRecord(environment, false)) {
+            final Projects restarted = opened(after);
+            // Opening the project orders what the release left, as a start does.
+            restarted.put("project", "https://example.org/p/project.git", null);
+            final org.fuin.porelo.planner.core.WorkRun work = restarted.work("project");
+
+            assertThat(List.of(work.work("ST1").mode(), work.work("ST2").mode()))
+                    .as("each story's run in its mode, ordered after the restart")
+                    .containsExactly("AGENT", "UNATTENDED");
+            assertThat(work.work("ST1").plan()).as("into the released plan").isEqualTo(id);
+            restarted.forgetAll();
+        }
+    }
+
+    @Test
+    void aDraftsModesOfAnotherShapeOrNoneItsRulesOfferAreRefusedAndChangeNothing()
+            throws Exception {
+        // Harm: a mode named twice, of another shape, too long, too many or one no rule allows
+        // reaches the plan's log.
+        rules = twoModes();
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final long seen = made.path("revision").asLong();
+        final String many =
+                java.util.stream.IntStream.range(0, 501)
+                        .mapToObj(i -> "{\"run\":\"R" + i + "\",\"mode\":\"AGENT\"}")
+                        .collect(java.util.stream.Collectors.joining(",", "[", "]"));
+        for (final String modes :
+                List.of(
+                        "null",
+                        many,
+                        "[{\"run\":\"" + "S".repeat(257) + "\",\"mode\":\"AGENT\"}]",
+                        "[{\"run\":\"ST1\",\"mode\":\"" + "A".repeat(129) + "\"}]",
+                        "{}",
+                        "[{\"run\":\"ST1\"}]",
+                        "[{\"run\":\"ST1\",\"mode\":\"AGENT\",\"owner\":\"x\"}]",
+                        "[{\"run\":\"ST1\",\"mode\":1}]",
+                        "[{\"run\":\"ST1\",\"mode\":\"AGENT\"},{\"run\":\"ST1\",\"mode\":\"AGENT\"}]",
+                        "[{\"run\":\"ST1\",\"mode\":\"SHELL\"}]",
+                        "[{\"run\":\"ST2\",\"mode\":\"AGENT\"}]")) {
+            final String body =
+                    "{\"issues\":"
+                            + made.path("issues")
+                            + ",\"modes\":"
+                            + modes
+                            + ",\"seen\":{\"revision\":"
+                            + seen
+                            + "}}";
+            assertThat(json(putDraft(id, body), 400).path("title").asString())
+                    .as("%s", modes.length() > 80 ? modes.substring(0, 80) : modes)
+                    .isEqualTo("InvalidSettings");
+        }
+        assertThat(json(read(PLANS + "/" + id + "/draft"), 200).path("revision").asLong())
+                .as("nothing written")
+                .isEqualTo(seen);
     }
 
     @Test

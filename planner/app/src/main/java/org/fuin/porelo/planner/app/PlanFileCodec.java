@@ -162,6 +162,10 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         calibration.put("stories", plan.calibration().stories());
         calibration.put("plans", plan.calibration().plans());
         putIf(node, PlanFold.ANALYSIS_OF, plan.analysisOf());
+        if (!plan.modes().isEmpty()) {
+            final ObjectNode modes = node.putObject(PlanFold.MODES);
+            plan.modes().forEach(modes::put);
+        }
         if (plan.endedAt() != null) {
             node.put("endedAt", plan.endedAt().toString());
         }
@@ -425,7 +429,18 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                 strings(saves.required("items"))),
                 calibration(node),
                 optional(node, PlanFold.ANALYSIS_OF),
-                instant(node, "endedAt"));
+                instant(node, "endedAt"),
+                modes(node));
+    }
+
+    /** The work modes a plan's file names, none in a file written before they were chosen. */
+    private static Map<String, String> modes(final JsonNode plan) {
+        final Map<String, String> modes = new LinkedHashMap<>();
+        final JsonNode node = plan.get(PlanFold.MODES);
+        if (node != null) {
+            node.properties().forEach(e -> modes.put(e.getKey(), text(e.getValue())));
+        }
+        return modes;
     }
 
     private static @Nullable Instant instant(final JsonNode node, final String name) {

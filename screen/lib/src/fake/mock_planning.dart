@@ -348,6 +348,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         },
     ],
     'checks': _listedChecks(summary),
+    'modes': const <Object>[],
     'plan': {
       'id': summary['id'],
       'state': 'DRAFT',
@@ -379,20 +380,73 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       },
   ];
 
-  /// Sets the draft's issues as the planner does: a stale [seen] is refused as `PlanChanged`, an issue named twice as
-  /// `InvalidSettings`; the draft goes one revision on.
+  /// The work modes the mock's rules name for a story or an issue of no story, by its id; one not named offers
+  /// [defaultModes].
+  final Map<String, List<String>> offeredModes = {};
+
+  /// The modes the mock's rules name where [offeredModes] names none.
+  static const defaultModes = ['AGENT', 'UNATTENDED'];
+
+  /// Sets the draft's issues and work modes as the planner does: a stale [seen] is refused as `PlanChanged`, an issue
+  /// named twice or a mode of a run the draft does not order, or one its rule does not offer, as `InvalidSettings`;
+  /// the draft goes one revision on.
   @override
-  Future<PlanDraft> putDraft(String project, String plan, List<PlanDraftIssue> issues, int seen) async {
+  Future<PlanDraft> putDraft(
+    String project,
+    String plan,
+    List<PlanDraftIssue> issues,
+    int seen, {
+    Map<String, String> modes = const {},
+  }) async {
     _plansAllowed(project);
     final draft = _keptDraft(project, plan);
     if (draft['revision'] != seen) {
       throw PlanningRefusal('PlanChanged', {'project': project}, 'The draft changed since the revision seen.');
     }
     _draftIssuesAllowed(issues);
+    final offered = {
+      for (final entry in _draftModes(project, {
+        'issues': [for (final issue in issues) issue.toJson()],
+      }))
+        entry['run'] as String: entry['offered'] as List<String>,
+    };
+    for (final MapEntry(key: run, value: mode) in modes.entries) {
+      if (!(offered[run]?.contains(mode) ?? false)) {
+        throw PlanningRefusal('InvalidSettings', {'run': run}, '$run cannot take the mode $mode.');
+      }
+    }
     draft
       ..['issues'] = [for (final issue in issues) issue.toJson()]
+      ..['modes'] = Map<String, String>.of(modes)
       ..['revision'] = seen + 1;
     return _draftAnswered(project, draft);
+  }
+
+  /// The work modes of each story and issue of no story of [draft] an agent works, as the planner answers them: the
+  /// mode chosen, else the plan's default, the unattended mode where it is offered.
+  List<Map<String, dynamic>> _draftModes(String project, Map<String, dynamic> draft) {
+    final found = _boardIssues(project);
+    final chosen = (draft['modes'] as Map<String, String>?) ?? const {};
+    final runs = <String>[];
+    for (final issue in (draft['issues'] as List).cast<Map<String, dynamic>>()) {
+      final board = found[issue['issue'] as String]?.$2;
+      if (board == null || board['worker'] == 'MANUAL') continue;
+      final run = issue['story'] as String? ?? issue['issue'] as String;
+      if (!runs.contains(run)) runs.add(run);
+    }
+    return [
+      for (final run in runs)
+        {
+          'run': run,
+          'offered': offeredModes[run] ?? defaultModes,
+          'chosen':
+              chosen[run] ??
+              ((offeredModes[run] ?? defaultModes).contains('UNATTENDED')
+                  ? 'UNATTENDED'
+                  : (offeredModes[run] ?? defaultModes).first),
+          'picked': chosen.containsKey(run),
+        },
+    ];
   }
 
   /// Deletes the draft as the planner does: a stale [seen] is refused as `PlanChanged`; the machine's list leaves it
@@ -471,6 +525,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     'revision': draft['revision'],
     'issues': draft['issues'],
     'checks': _draftChecks(project, draft),
+    'modes': _draftModes(project, draft),
     'plan': {
       ..._placed(project, draft['id'] as String, [
         for (final issue in (draft['issues'] as List).cast<Map<String, dynamic>>()) PlanDraftIssue.from(issue),

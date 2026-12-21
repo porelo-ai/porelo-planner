@@ -298,15 +298,25 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
   Future<PlanDraft> readDraft(String project, String plan) async =>
       _draft(await _calls.read(project, ['plans', plan, 'draft'], revision: false));
 
-  /// Sends `PUT /projects/{project}/plans/{plan}/draft` with the draft's issues and the revision seen, which answers
-  /// the draft and no revision.
+  /// Sends `PUT /projects/{project}/plans/{plan}/draft` with the draft's issues, the work mode chosen for each story
+  /// and issue of no story, and the revision seen, which answers the draft and no revision.
   @override
-  Future<PlanDraft> putDraft(String project, String plan, List<PlanDraftIssue> issues, int seen) async => _draft(
+  Future<PlanDraft> putDraft(
+    String project,
+    String plan,
+    List<PlanDraftIssue> issues,
+    int seen, {
+    Map<String, String> modes = const {},
+  }) async => _draft(
     await _calls.write(
       project,
       ['plans', plan, 'draft'],
       {
         'issues': [for (final issue in issues) issue.toJson()],
+        if (modes.isNotEmpty)
+          'modes': [
+            for (final MapEntry(key: run, value: mode) in modes.entries) {'run': run, 'mode': mode},
+          ],
         'seen': {'revision': seen},
       },
       revision: false,

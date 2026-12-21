@@ -112,6 +112,7 @@ class PlanDraft {
     required this.revision,
     required this.issues,
     required this.checks,
+    this.modes = const [],
     required this.plan,
     required this.release,
   });
@@ -123,6 +124,7 @@ class PlanDraft {
     revision: _int(json, 'revision'),
     issues: [for (final issue in _list(json, 'issues')) PlanDraftIssue.from(_object(issue, 'issues[]'))],
     checks: [for (final check in _list(json, 'checks')) PlanDraftCheck.from(_object(check, 'checks[]'))],
+    modes: [for (final modes in _list(json, 'modes')) PlanDraftModes.from(_object(modes, 'modes[]'))],
     plan: _placedPlan(_object(json['plan'], 'plan')),
     release: PlanDraftRelease.from(_object(json['release'], 'release')),
   );
@@ -140,6 +142,9 @@ class PlanDraft {
 
   /// Its open checks; empty when it may be released.
   final List<PlanDraftCheck> checks;
+
+  /// The work modes of each story and issue of no story whose order a release would make, in the draft's order.
+  final List<PlanDraftModes> modes;
 
   /// The plan a release now would start, as the planner placed it on the same board as the checks.
   final PlanRead plan;
@@ -169,6 +174,36 @@ class PlanDraft {
     built: 0,
     checks: [for (final check in checks) PlanSummaryReason(code: check.kind, text: check.words)],
   );
+}
+
+/// The work modes of one story, or one issue of no story, of a draft.
+@immutable
+class PlanDraftModes {
+  const PlanDraftModes({required this.run, required this.offered, required this.chosen, required this.picked});
+
+  /// Reads one entry of a draft's `modes`.
+  factory PlanDraftModes.from(Map<String, dynamic> json) => PlanDraftModes(
+    run: _string(json, 'run'),
+    offered: [for (final mode in _list(json, 'offered')) _text(mode, 'offered[]')],
+    chosen: _string(json, 'chosen'),
+    picked: switch (json['picked']) {
+      final bool picked => picked,
+      _ => throw const FormatException('picked is not true or false'),
+    },
+  );
+
+  /// The story's id, or the issue's id for an issue of no story.
+  final String run;
+
+  /// The modes its work rule names, in the rule's order.
+  final List<String> offered;
+
+  /// The mode its release orders it in: the person's choice, else the plan's default.
+  final String chosen;
+
+  /// Whether [chosen] is the person's choice; else it is the plan's default, which follows the work rules and is never
+  /// sent back.
+  final bool picked;
 }
 
 /// What the release of a draft has to name, as the planner counts it by the rules its orders follow.

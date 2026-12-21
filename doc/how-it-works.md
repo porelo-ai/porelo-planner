@@ -343,6 +343,14 @@ baselines and forecasts are kept per story, and per issue of no story.
   those held back, one reading and, for each further round, a rework and a reading of each issue an agent works, the
   repositories and the issues a person works. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
   draft.
+- **The person chooses each story's work mode in the draft.** The draft answers, for each story and issue of no story
+  whose order would be made, the modes its work rule names and the one chosen: the person's choice, else the mode a
+  plan takes by default, the unattended mode where the rule offers it, else its first. A put names the choices whole,
+  each checked against the work rules before anything is written; one for a run the draft does not hold or a mode its
+  rule does not offer is refused as InvalidSettings. The choices stand in the DRAFT_CHANGED that sets them and in the
+  release's PLAN_STARTED, so a stop between the release and an order makes the order in the mode chosen; a run taken
+  out of the draft loses its choice. The release counts and orders each in its mode; a choice the rules no longer
+  offer stays shown and refuses its order, never made in another mode.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
   id; `GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/draft` read it with its checks over the board as last

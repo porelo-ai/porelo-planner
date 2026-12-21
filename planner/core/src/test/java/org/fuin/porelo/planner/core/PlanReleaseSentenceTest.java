@@ -460,4 +460,198 @@ class PlanReleaseSentenceTest {
                 .as("seven first tasks")
                 .isEqualTo(42);
     }
+
+    /** Sets the draft's scope as it stands and the modes given, as the person's put does. */
+    private PlanReleases.Draft choose(
+            final PlanReleases.Draft draft, final Map<String, String> modes) {
+        return run.releases()
+                .set(
+                        Objects.requireNonNull(run.plans(draft.plan().id()), "the draft"),
+                        draft.plan().revision(),
+                        draft.plan().scope(),
+                        modes,
+                        "project");
+    }
+
+    private static final PlanDrafts.Given GIVEN =
+            new PlanDrafts.Given(NOW.plus(Duration.ofHours(30)), 50_000_000L);
+
+    @Test
+    void aStoryIsOrderedInTheModeChosenAndItsSentenceCountsAsThatModeStarts() {
+        // Harm: the person chose to work a story with the agents, and the release starts it
+        // unattended, or proposes keys for tasks the person starts by a press.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.AGENT)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+
+        final PlanReleases.Draft chosen = choose(draft(two), Map.of("ST1", "AGENT"));
+
+        assertThat(chosen.release().modes())
+                .as("each story's modes, the choice and the default shown as chosen")
+                .containsExactly(
+                        new PlanReleases.RunModes(
+                                "ST1", List.of("AGENT", "UNATTENDED"), "AGENT", true),
+                        new PlanReleases.RunModes(
+                                "ST2", List.of("AGENT", "UNATTENDED"), "UNATTENDED", false));
+        assertThat(chosen.release().firstTasks())
+                .as("the unattended story's first task alone is drawn")
+                .isEqualTo(1);
+        final PlanReleases.Released released = release(chosen, GIVEN);
+        assertThat(released.orders())
+                .as("each story in its mode")
+                .extracting(
+                        o ->
+                                Objects.requireNonNull(o.order(), "ordered")
+                                        .tasks()
+                                        .getFirst()
+                                        .task()
+                                        .mode())
+                .containsExactly("AGENT", "UNATTENDED");
+    }
+
+    @Test
+    void aModeItsRuleDoesNotOfferOrOfAStoryTheDraftDoesNotHoldIsRefusedWritingNothing() {
+        // Harm: a mode no rule allows is kept and the release refuses the story only then.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final PlanReleases.Draft draft = draft(oneStory());
+
+        for (final Map<String, String> modes :
+                List.of(Map.of("ST1", "SHELL"), Map.of("ST9", "AGENT"))) {
+            assertThatThrownBy(() -> choose(draft, modes))
+                    .as("%s", modes)
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+        }
+        assertThat(
+                        run.releases()
+                                .read(
+                                        Objects.requireNonNull(
+                                                run.plans(draft.plan().id()), "the draft"),
+                                        "project")
+                                .plan()
+                                .revision())
+                .as("nothing written")
+                .isEqualTo(draft.plan().revision());
+    }
+
+    @Test
+    void aChangeOfTheModesAloneIsARevisionAndAStaleOneIsRefused() {
+        // Harm: two windows choose a story's mode and the later overwrites what it never saw.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final PlanReleases.Draft draft = draft(oneStory());
+
+        final PlanReleases.Draft chosen = choose(draft, Map.of("ST1", "AGENT"));
+
+        assertThat(chosen.plan().revision())
+                .as("a new revision")
+                .isGreaterThan(draft.plan().revision());
+        assertThatThrownBy(() -> choose(draft, Map.of("ST1", "UNATTENDED")))
+                .as("the revision seen before")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("PlanChanged"));
+    }
+
+    @Test
+    void aPutWithoutModesClearsTheChoiceAndAStoryTakenOutAndInAgainHasNone() {
+        // Harm: a story left out and taken in again starts in a mode chosen for it before.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final PlanReleases.Draft draft = draft(oneStory());
+        final PlanReleases.Draft chosen = choose(draft, Map.of("ST1", "AGENT"));
+
+        final PlanReleases.Draft cleared = choose(chosen, Map.of());
+        assertThat(cleared.release().modes().getFirst().chosen())
+                .as("no choice: the default")
+                .isEqualTo("UNATTENDED");
+
+        final PlanReleases.Draft again = choose(cleared, Map.of("ST1", "AGENT"));
+        final org.fuin.porelo.planner.core.Plans plans =
+                Objects.requireNonNull(run.plans(draft.plan().id()), "the draft");
+        final PlanReleases.Draft out =
+                run.releases()
+                        .set(plans, again.plan().revision(), Scope.EMPTY, Map.of(), "project");
+        assertThat(out.plan().modes()).as("taken out, no choice is kept").isEmpty();
+        final PlanReleases.Draft in =
+                run.releases().set(plans, out.plan().revision(), draft.plan().scope(), "project");
+        assertThat(in.release().modes().getFirst().chosen())
+                .as("taken in again: no choice")
+                .isEqualTo("UNATTENDED");
+    }
+
+    @Test
+    void aStoryNotChosenFollowsTheRulesDefaultAfterTheyChange() {
+        // Harm: a default the person never chose is kept as a choice, so a later change of the
+        // rules no longer applies to it and its order is refused.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.AGENT)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+        final PlanReleases.Draft chosen = choose(draft(two), Map.of("ST1", "AGENT"));
+        buildingModes(List.of("AGENT", "SHELL"));
+
+        final PlanReleases.Draft read =
+                run.releases()
+                        .read(
+                                Objects.requireNonNull(run.plans(chosen.plan().id()), "the draft"),
+                                "project");
+
+        assertThat(read.release().modes())
+                .as("the choice kept, the other story on the rules' default now")
+                .containsExactly(
+                        new PlanReleases.RunModes("ST1", List.of("AGENT", "SHELL"), "AGENT", true),
+                        new PlanReleases.RunModes(
+                                "ST2", List.of("AGENT", "SHELL"), "AGENT", false));
+    }
+
+    @Test
+    void aPutOnAnOlderRevisionIsRefusedAsChangedBeforeItsModesAreJudged() {
+        // Harm: a window whose read is older than a change of the rules is told its mode is
+        // refused, and puts it again forever, never told that it must read the draft anew.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final PlanReleases.Draft draft = draft(oneStory());
+        choose(draft, Map.of("ST1", "UNATTENDED"));
+        buildingModes(List.of("UNATTENDED"));
+
+        assertThatThrownBy(() -> choose(draft, Map.of("ST1", "AGENT")))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("PlanChanged"));
+    }
+
+    @Test
+    void aChoiceTheRulesNoLongerOfferIsShownAndRefusesTheReleaseWritingNothing() {
+        // Harm: a story chosen to be worked with the person starts unattended after the rules
+        // changed, unseen.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final PlanReleases.Draft chosen = choose(draft(oneStory()), Map.of("ST1", "AGENT"));
+        buildingModes(List.of("UNATTENDED"));
+
+        final PlanReleases.Draft read =
+                run.releases()
+                        .read(
+                                Objects.requireNonNull(run.plans(chosen.plan().id()), "the draft"),
+                                "project");
+        assertThat(read.release().modes())
+                .as("the choice still named beside what the rule offers now")
+                .containsExactly(
+                        new PlanReleases.RunModes("ST1", List.of("UNATTENDED"), "AGENT", true));
+        assertThatThrownBy(() -> release(read, GIVEN))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("InvalidSettings");
+                            assertThat(refused.getMessage()).contains("AGENT", "ST1");
+                        });
+        final PlanReleases.Draft after =
+                run.releases()
+                        .read(
+                                Objects.requireNonNull(run.plans(read.plan().id()), "the draft"),
+                                "project");
+        assertThat(after.plan().revision()).as("still the draft").isEqualTo(read.plan().revision());
+        assertThat(f.store.board().issue("AA1").orElseThrow().plan())
+                .as("no mark written")
+                .isNull();
+    }
 }

@@ -74,6 +74,13 @@ public final class PlanFold {
     /** The start key naming the plan or story this temporary plan analyzes. */
     public static final String ANALYSIS_OF = "analysisOf";
 
+    /**
+     * The member of a draft's change and of its release that names the work mode the person chose
+     * for each story and issue of no story, {@code <run>=<mode>} joined by commas; absent where
+     * none was chosen.
+     */
+    public static final String MODES = "modes";
+
     /** The member of a first end by estimates that names the whole estimate at joining. */
     public static final String ESTIMATED_MINUTES = "estimatedMinutes";
 
@@ -285,7 +292,8 @@ public final class PlanFold {
                                 ? new Plan.SavesRead(
                                         Long.parseLong(required(change, SAVES)), List.of())
                                 : null)
-                .measured(Calibration.read(change), change.get(ANALYSIS_OF), null);
+                .measured(Calibration.read(change), change.get(ANALYSIS_OF), null)
+                .withModes(owners(change.get(MODES)));
     }
 
     /** How far the ended saves are read after a move: up to its save, where it names a newer. */
@@ -314,24 +322,25 @@ public final class PlanFold {
     private static Plan drafted(final @Nullable Plan plan, final PlanEvent event) {
         final Map<String, String> change = event.change();
         return new Plan(
-                event.subject(),
-                PlanState.DRAFT,
-                event.revision(),
-                plan == null ? event.at() : plan.started(),
-                scope(required(change, SCOPE)),
-                new Bounds(
-                        Instant.parse(required(change, "end")),
-                        Long.parseLong(required(change, "tokens")),
+                        event.subject(),
+                        PlanState.DRAFT,
+                        event.revision(),
+                        plan == null ? event.at() : plan.started(),
+                        scope(required(change, SCOPE)),
+                        new Bounds(
+                                Instant.parse(required(change, "end")),
+                                Long.parseLong(required(change, "tokens")),
+                                Map.of(),
+                                Map.of(),
+                                owners(change.get(OWNERS))),
+                        Inputs.EMPTY,
+                        List.of(),
                         Map.of(),
                         Map.of(),
-                        owners(change.get(OWNERS))),
-                Inputs.EMPTY,
-                List.of(),
-                Map.of(),
-                Map.of(),
-                List.of(),
-                null,
-                plan == null ? null : plan.name());
+                        List.of(),
+                        null,
+                        plan == null ? null : plan.name())
+                .withModes(owners(change.get(MODES)));
     }
 
     /**
@@ -646,7 +655,8 @@ public final class PlanFold {
                 plan.saves(),
                 plan.calibration(),
                 plan.analysisOf(),
-                plan.endedAt());
+                plan.endedAt(),
+                plan.modes());
     }
 
     private static Plan named(final Plan plan, final String name) {
@@ -667,7 +677,8 @@ public final class PlanFold {
                 plan.saves(),
                 plan.calibration(),
                 plan.analysisOf(),
-                plan.endedAt());
+                plan.endedAt(),
+                plan.modes());
     }
 
     private static Plan copy(
@@ -697,7 +708,8 @@ public final class PlanFold {
                 plan.saves(),
                 plan.calibration(),
                 plan.analysisOf(),
-                plan.endedAt());
+                plan.endedAt(),
+                plan.modes());
     }
 
     private static List<String> issues(final Map<String, String> change) {

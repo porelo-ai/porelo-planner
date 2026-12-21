@@ -732,6 +732,77 @@ void main() {
       expect(source.board('demo')['stories'], isNotEmpty, reason: 'the board is left as it is');
     });
 
+    // Harm: the person cannot choose how a story of the plan is worked, or a choice is lost when the draft changes.
+    testWidgets('each story and issue of no story chooses its work mode, kept as the draft changes', (tester) async {
+      final (source, board) = await _board(tester);
+      source.offeredModes['ST296'] = const ['UNATTENDED'];
+      final draft = await source.createDraft('demo', const [
+        PlanDraftIssue(issue: 'F444', story: 'ST292'),
+        PlanDraftIssue(issue: 'F445', story: 'ST292'),
+        PlanDraftIssue(issue: 'B871', story: 'ST296'),
+        PlanDraftIssue(issue: 'B900'),
+      ]);
+      await _show(tester, board, at: at, plan: draft.id);
+
+      final story = find.byKey(const Key('plan-draft-mode ST292'));
+      expect(story, findsOneWidget);
+      expect(
+        find.descendant(of: story, matching: find.text('Unattended')),
+        findsOneWidget,
+        reason: 'the default',
+      );
+      expect(find.byKey(const Key('plan-draft-mode ST296')), findsNothing, reason: 'one mode alone is no choice');
+      expect(find.byKey(const Key('plan-draft-mode B900')), findsOneWidget, reason: 'an issue of no story has its own');
+      await tester.ensureVisible(story);
+      await tester.tap(story);
+      await settle(tester);
+      await tester.tap(find.text('With you').last);
+      await _answered(tester);
+      expect(source.drafts.values.single['modes'], {'ST292': 'AGENT'}, reason: 'one pick sends one choice');
+      expect(
+        find.descendant(of: story, matching: find.text('With you')),
+        findsOneWidget,
+        reason: 'the choice shown',
+      );
+
+      await tester.tap(find.byKey(const Key('plan-draft-remove F445')));
+      await _answered(tester);
+      expect(source.drafts.values.single['modes'], {'ST292': 'AGENT'}, reason: 'kept as the draft changes, alone');
+      await tester.tap(find.byKey(const Key('plan-draft-mode B900')));
+      await settle(tester);
+      await tester.tap(find.text('With you').last);
+      await _answered(tester);
+      await tester.tap(find.byKey(const Key('plan-draft-remove B900')));
+      await _answered(tester);
+      expect(source.drafts.values.single['modes'], {'ST292': 'AGENT'}, reason: 'an issue taken out takes its own');
+    });
+
+    // Harm: a mode the rules stopped offering after the draft was read is refused at every put, so the draft is stuck.
+    testWidgets('a mode refused as the rules changed reads the draft anew, which then takes a mode offered', (
+      tester,
+    ) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: 'ST292')]);
+      await _show(tester, board, at: at, plan: draft.id);
+      source.offeredModes['ST292'] = const ['UNATTENDED', 'SHELL'];
+
+      final story = find.byKey(const Key('plan-draft-mode ST292'));
+      await tester.ensureVisible(story);
+      await tester.tap(story);
+      await settle(tester);
+      await tester.tap(find.text('With you').last);
+      await _answered(tester);
+      expect(source.drafts.values.single['modes'], isNull, reason: 'refused, nothing kept');
+      expect(find.textContaining('The draft was not changed'), findsOneWidget);
+
+      await tester.tap(story);
+      await settle(tester);
+      expect(find.text('With you'), findsNothing, reason: 'read anew: the modes offered now');
+      await tester.tap(find.text('Shell').last);
+      await _answered(tester);
+      expect(source.drafts.values.single['modes'], {'ST292': 'SHELL'}, reason: 'the draft changes again');
+    });
+
     // Harm: a step leaves the draft while its issue stays, so the draft holds half an issue.
     testWidgets('a step removed takes its issue with it, and the rest stays', (tester) async {
       final (source, board) = await _board(tester);

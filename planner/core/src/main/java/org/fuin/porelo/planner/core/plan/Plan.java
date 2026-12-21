@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  * @param calibration the throughput frozen at start
  * @param analysisOf the analyzed plan or story, or null for ordinary work
  * @param endedAt when the plan ended, or null while it has not
+ * @param modes the work mode the person chose for each story and issue of no story, by the story's
+ *     or the issue's id; one not named is ordered in the mode a plan takes by default
  * @param saves how far it read the project's ended saves, or null for a plan started before they
  *     were numbered
  */
@@ -47,7 +49,8 @@ public record Plan(
         @Nullable SavesRead saves,
         Calibration calibration,
         @Nullable String analysisOf,
-        @Nullable Instant endedAt) {
+        @Nullable Instant endedAt,
+        Map<String, String> modes) {
 
     private static final Pattern ID = Pattern.compile("[a-z0-9-]{1,64}");
 
@@ -60,6 +63,7 @@ public record Plan(
         baselines = Collections.unmodifiableMap(new LinkedHashMap<>(baselines));
         forecasts = Collections.unmodifiableMap(new LinkedHashMap<>(forecasts));
         held = List.copyOf(held);
+        modes = Collections.unmodifiableMap(new LinkedHashMap<>(modes));
     }
 
     /**
@@ -114,7 +118,8 @@ public record Plan(
                 saves,
                 Calibration.NONE,
                 null,
-                null);
+                null,
+                Map.of());
     }
 
     /**
@@ -144,7 +149,8 @@ public record Plan(
                 saves,
                 used,
                 analysis,
-                end);
+                end,
+                modes);
     }
 
     /**
@@ -280,7 +286,36 @@ public record Plan(
                 read,
                 calibration,
                 analysisOf,
-                endedAt);
+                endedAt,
+                modes);
+    }
+
+    /**
+     * This plan with the work modes the person chose.
+     *
+     * @param chosen the mode of each story and issue of no story chosen, by its id
+     * @return the plan
+     */
+    public Plan withModes(final Map<String, String> chosen) {
+        return new Plan(
+                id,
+                state,
+                revision,
+                started,
+                scope,
+                bounds,
+                inputs,
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended,
+                name,
+                saves,
+                calibration,
+                analysisOf,
+                endedAt,
+                chosen);
     }
 
     /**

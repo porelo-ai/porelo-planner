@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import org.fuin.porelo.planner.core.plan.BoardStates;
@@ -438,6 +439,36 @@ public final class Plans {
      *     plan already, {@code PlanChanged} when its revision is not the one seen
      */
     public Plan setDraft(final @Nullable Long seen, final Scope scope, final String project) {
+        return setDraft(seen, scope, Map.of(), project);
+    }
+
+    /**
+     * Sets the draft's scope and the work modes as the person chose them, as one event of the
+     * person's; a plan of no event yet becomes a draft with it. A mode of a story or issue of no
+     * story the scope does not hold is dropped, so one taken out and in again has no choice. Which
+     * modes a run may take is not judged here but where its work rule is read, before this.
+     *
+     * @param seen the draft's revision the person saw, or null for a new draft
+     * @param scope the issues chosen, each with its story or none
+     * @param modes the mode chosen for each story and issue of no story, by its id
+     * @param project the project's name, for a refusal
+     * @return the draft as it then stands
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft, or a new draft's id names a
+     *     plan already, {@code PlanChanged} when its revision is not the one seen
+     */
+    public Plan setDraft(
+            final @Nullable Long seen,
+            final Scope scope,
+            final Map<String, String> modes,
+            final String project) {
+        final Map<String, String> kept = new java.util.LinkedHashMap<>();
+        final java.util.Set<String> runs = scope.byRun().keySet();
+        modes.forEach(
+                (run, mode) -> {
+                    if (runs.contains(run)) {
+                        kept.put(run, mode);
+                    }
+                });
         final Plan[] drafted = new Plan[1];
         record.commitPlan(
                 id,
@@ -457,6 +488,7 @@ public final class Plans {
                             PlanDrafts.drafted(
                                             id,
                                             scope,
+                                            kept,
                                             setup.rules().get(),
                                             Maker.PERSON,
                                             null,
@@ -851,7 +883,8 @@ public final class Plans {
                         started.saves(),
                         started.calibration(),
                         started.analysisOf(),
-                        started.endedAt());
+                        started.endedAt(),
+                        started.modes());
         return placed(
                 copy,
                 setup.placements().placeOn(board, copy, record.latest(), setup.host(), now),

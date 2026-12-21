@@ -131,10 +131,17 @@ abstract interface class PlannerSource {
   /// deleted draft are refused as `NoPlan`.
   Future<PlanDraft> readDraft(String project, String plan);
 
-  /// Makes [issues] the issues of the draft [plan] of [project], in the person's order, on the draft's revision [seen],
-  /// and answers the draft with its open checks. A stale [seen] is refused as `PlanChanged`, an issue named twice as
-  /// `InvalidSettings`, a draft that is gone as `NoPlan`.
-  Future<PlanDraft> putDraft(String project, String plan, List<PlanDraftIssue> issues, int seen);
+  /// Makes [issues] the issues of the draft [plan] of [project], in the person's order, and [modes] the work mode chosen
+  /// for each story and issue of no story, by its id, on the draft's revision [seen], and answers the draft with its
+  /// open checks. A run [modes] leaves out has no choice. A stale [seen] is refused as `PlanChanged`, an issue named
+  /// twice or a mode the run's rule does not offer as `InvalidSettings`, a draft that is gone as `NoPlan`.
+  Future<PlanDraft> putDraft(
+    String project,
+    String plan,
+    List<PlanDraftIssue> issues,
+    int seen, {
+    Map<String, String> modes = const {},
+  });
 
   /// Deletes the draft [plan] of [project] seen at its revision [seen]; nothing on the board changes. A stale [seen] is
   /// refused as `PlanChanged`, a draft that is gone as `NoPlan`.

@@ -9,6 +9,7 @@ import '../../board/planning_board.dart';
 import '../../board/story_issue_counts.dart';
 import '../story_work.dart';
 import '../story_work_order.dart';
+import '../work_mode_words.dart';
 import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
 import '../plan_release.dart';
@@ -72,8 +73,6 @@ Widget _waiting(String words) => Row(
 List<String> _modes(StoryWork work) =>
     work.proposal?.modes.where((mode) => ['UNATTENDED', 'AGENT'].contains(mode)).toSet().toList() ?? const [];
 
-String _modeName(String mode) => mode == 'UNATTENDED' ? 'Unattended' : 'With you';
-
 String _modeWords(String mode) =>
     mode == 'AGENT' ? 'Work with the agents in the terminal.' : 'The agents work unattended.';
 
@@ -114,7 +113,7 @@ class _StoryWorkSteps {
       words: 'Whether the agents work unattended or with you.',
       panel: (context) => _proposed(context, _how),
       check: _howProblem,
-      summary: () => [if (_modes(work).contains(work.mode)) _modeName(work.mode!) else 'No mode chosen'],
+      summary: () => [if (_modes(work).contains(work.mode)) workModeName(work.mode!) else 'No mode chosen'],
       shown: () => _modes(work).length > 1 || _howProblem() != null,
     ),
     BlockWizardStep(
@@ -276,7 +275,7 @@ class _StoryWorkSteps {
     final modes = _modes(work);
     if (modes.isEmpty) return const Text('The planner offered no supported modes.');
     if (modes.length == 1) {
-      return Text('${_modeName(modes.single)}: ${_modeWords(modes.single)}', key: const Key('story-work-mode-name'));
+      return Text('${workModeName(modes.single)}: ${_modeWords(modes.single)}', key: const Key('story-work-mode-name'));
     }
     final cards = [for (final mode in modes) _mode(context, mode)];
     return MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth
@@ -301,7 +300,7 @@ class _StoryWorkSteps {
               children: [
                 Icon(work.mode == mode ? Icons.radio_button_checked : Icons.radio_button_unchecked),
                 const SizedBox(width: Space.small),
-                Flexible(child: Text(_modeName(mode))),
+                Flexible(child: Text(workModeName(mode))),
               ],
             ),
             Text(_modeWords(mode)),

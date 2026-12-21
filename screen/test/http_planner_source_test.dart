@@ -162,6 +162,14 @@ void main() {
           'settles': ['TAKE_IN', 'LEAVE_OUT'],
         },
       ],
+      'modes': [
+        {
+          'run': 'ST1',
+          'offered': ['AGENT', 'UNATTENDED'],
+          'chosen': 'UNATTENDED',
+          'picked': false,
+        },
+      ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
       'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
     };
@@ -228,6 +236,55 @@ void main() {
     expect(planner.targets.last, 'DELETE /projects/demo/plans/d1/draft?seen=2');
   });
 
+  // Harm: the person's choice of a story's work mode is not sent, or the draft's modes are misread.
+  test("a draft's work modes are read, and the modes chosen go with its issues", () async {
+    final (planner, source) = await startedSources();
+    final draft = {
+      'id': 'd1',
+      'revision': 1,
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+        {'issue': 'B9'},
+      ],
+      'checks': <Object>[],
+      'modes': [
+        {
+          'run': 'ST1',
+          'offered': ['AGENT', 'UNATTENDED'],
+          'chosen': 'AGENT',
+          'picked': true,
+        },
+        {
+          'run': 'B9',
+          'offered': ['SHELL'],
+          'chosen': 'SHELL',
+          'picked': false,
+        },
+      ],
+      'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
+      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+    };
+    planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(200, draft);
+    planner.routes['PUT /projects/demo/plans/d1/draft'] = () => HttpReply(200, {...draft, 'revision': 2});
+
+    final read = await source.planner.readDraft('demo', 'd1');
+    expect(
+      [for (final modes in read.modes) '${modes.run} ${modes.offered.join(',')} ${modes.chosen} ${modes.picked}'],
+      ['ST1 AGENT,UNATTENDED AGENT true', 'B9 SHELL SHELL false'],
+    );
+    await source.planner.putDraft('demo', 'd1', read.issues, 1, modes: const {'ST1': 'AGENT'});
+    expect(jsonDecode(planner.calls.last.body), {
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+        {'issue': 'B9'},
+      ],
+      'modes': [
+        {'run': 'ST1', 'mode': 'AGENT'},
+      ],
+      'seen': {'revision': 1},
+    });
+  });
+
   // Harm: a release refused for open checks names none of them, so the person cannot tell what to settle.
   test('a release refused as not ready names each open check', () async {
     final (planner, source) = await startedSources();
@@ -270,6 +327,7 @@ void main() {
           'settles': ['SOME_LATER_WAY', 'LEAVE_OUT'],
         },
       ],
+      'modes': <Object>[],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
       'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
     });

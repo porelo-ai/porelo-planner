@@ -190,6 +190,7 @@ void _repositoriesChecked() {
         'revision': 2,
         'issues': <Object>[],
         'checks': <Object>[],
+        'modes': <Object>[],
         'plan': {
           'id': 'p1',
           'state': 'DRAFT',
