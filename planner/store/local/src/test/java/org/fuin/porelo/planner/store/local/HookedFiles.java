@@ -29,6 +29,10 @@ final class HookedFiles implements PrivateFiles {
 
     private volatile @Nullable Step onRead;
 
+    private volatile @Nullable String everyReadName;
+
+    private volatile @Nullable Step onEveryRead;
+
     private volatile int newFileCall;
 
     private volatile @Nullable Step onNewFile;
@@ -45,6 +49,17 @@ final class HookedFiles implements PrivateFiles {
     void beforeReadOf(final String name, final Step step) {
         readName = name;
         onRead = step;
+    }
+
+    /**
+     * Runs a step right before each read of the item file of the name, until it is given none.
+     *
+     * @param name the file's name
+     * @param step the step, or null for none
+     */
+    void beforeEachReadOf(final String name, final @Nullable Step step) {
+        everyReadName = name;
+        onEveryRead = step;
     }
 
     /**
@@ -102,6 +117,10 @@ final class HookedFiles implements PrivateFiles {
         if (step != null && file.getFileName().toString().equals(readName)) {
             onRead = null;
             run(step);
+        }
+        final Step every = onEveryRead;
+        if (every != null && file.getFileName().toString().equals(everyReadName)) {
+            run(every);
         }
         return files.readItemFile(file, most);
     }

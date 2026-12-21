@@ -24,6 +24,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Board;
@@ -35,6 +38,7 @@ import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Reads the items directory: only regular files of an item's name, none followed through a link,
@@ -57,19 +61,78 @@ final class LocalReader {
             Pattern.compile("([A-Za-z0-9][A-Za-z0-9._-]{0,99})-([1-9][0-9]{0,8})\\.md");
 
     /**
+     * One item file as one look found it.
+     *
+     * @param parts what of it goes into the board's revision: its size, time and digest, or why it
+     *     was not read
+     * @param content its bytes, where it may be read
+     * @param fault why it is left out, where it is
+     * @param unsettled whether it was written, emptied or replaced while the look read it
+     */
+    record Look(
+            List<String> parts,
+            byte @Nullable [] content,
+            @Nullable String fault,
+            boolean unsettled) {
+
+        /** Copies the parts. */
+        Look {
+            parts = List.copyOf(parts);
+        }
+    }
+
+    /**
      * What one look at the directory found.
      *
-     * @param revision the digest of the project's files and the item files
-     * @param contents each item file's bytes, by its name, for those that may be read
-     * @param faults each item file left out, and why
+     * @param commit the project's files' commit
+     * @param marks what the look found of the directory as a whole, such as too many files
+     * @param files each item file as the look found it, by its name, in the order of the names
+     * @param faults what is left out of the directory as a whole, and why
      * @param numbers the highest number of each repository among the item files' names, by the
      *     repository's name in lower case
      */
     record Scan(
-            Revision revision,
-            Map<String, byte[]> contents,
+            String commit,
+            List<String> marks,
+            SortedMap<String, Look> files,
             List<String> faults,
-            Map<String, Integer> numbers) {}
+            Map<String, Integer> numbers) {
+
+        /** Copies the collections. */
+        Scan {
+            marks = List.copyOf(marks);
+            files = Collections.unmodifiableSortedMap(new TreeMap<>(files));
+            faults = List.copyOf(faults);
+            numbers = Map.copyOf(numbers);
+        }
+
+        /**
+         * The names of the item files written, emptied or replaced while the look read them.
+         *
+         * @return the names
+         */
+        Set<String> unsettled() {
+            final Set<String> names = new TreeSet<>();
+            files.forEach(
+                    (name, look) -> {
+                        if (look.unsettled()) {
+                            names.add(name);
+                        }
+                    });
+            return names;
+        }
+
+        /**
+         * The digest of the project's files and of each item file as this look found it.
+         *
+         * @return the revision
+         */
+        Revision revision() {
+            final Map<String, List<String>> parts = new TreeMap<>();
+            files.forEach((name, look) -> parts.put(name, look.parts()));
+            return LocalReader.revision(commit, marks, parts);
+        }
+    }
 
     /**
      * One read of the directory.
@@ -77,13 +140,52 @@ final class LocalReader {
      * @param board the board
      * @param items every item on it, by its id
      * @param numbers the highest number of each repository among the item files' names
+     * @param parts what of each item file went into the board's revision, by its name
+     * @param kept the names of the item files still being written, whose items are those the read
+     *     before found
      */
-    record Snapshot(Board board, Map<String, LocalItem> items, Map<String, Integer> numbers) {
+    record Snapshot(
+            Board board,
+            Map<String, LocalItem> items,
+            Map<String, Integer> numbers,
+            Map<String, List<String>> parts,
+            Set<String> kept) {
 
-        /** Copies the maps. */
+        /** Copies the collections. */
         Snapshot {
             items = Collections.unmodifiableMap(new LinkedHashMap<>(items));
             numbers = Map.copyOf(numbers);
+            parts = Map.copyOf(parts);
+            kept = Set.copyOf(kept);
+        }
+
+        /**
+         * This read with the board of another whose revision is the same.
+         *
+         * @param board the board answered before
+         * @return the read over that board
+         */
+        Snapshot over(final Board board) {
+            return new Snapshot(board, items, numbers, parts, kept);
+        }
+
+        /** The item read from the file of the name, or null for none. */
+        @Nullable LocalItem ofFile(final String name) {
+            for (final LocalItem item : items.values()) {
+                if (item.fileName().equals(name)) {
+                    return item;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** A look that would hold more than one read may: none is read. */
+    private static final class TooMuch extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        TooMuch() {
+            super(null, null, false, false);
         }
     }
 
@@ -100,10 +202,10 @@ final class LocalReader {
      * @throws UncheckedIOException when the directory cannot be listed
      */
     static Scan scan(final Path directory, final PrivateFiles files, final TrackedProject project) {
-        final MessageDigest digest = digest();
-        add(digest, project.filesCommit());
+        final String commit = project.filesCommit();
         final List<Path> candidates = new ArrayList<>();
         final Map<String, Integer> numbers = new HashMap<>();
+        final SortedMap<String, Look> looks = new TreeMap<>();
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(directory)) {
             for (final Path file : entries) {
                 final Matcher name = NAME.matcher(file.getFileName().toString());
@@ -116,9 +218,9 @@ final class LocalReader {
                             Files.readAttributes(
                                     file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
                 } catch (final NoSuchFileException e) {
-                    // Removed since it was listed, as an editor's save does; the next read sees
+                    // Removed since it was listed, as an editor's save does; a look again sees
                     // what took its place.
-                    add(digest, "gone: " + name.group());
+                    looks.put(name.group(), new Look(List.of("gone"), null, null, true));
                     continue;
                 }
                 // A directory, a pipe or a device of an item's name is no item; a link is one
@@ -132,10 +234,10 @@ final class LocalReader {
                         Math::max);
                 candidates.add(file);
                 if (candidates.size() > MOST_ITEMS) {
-                    add(digest, "more than the most items");
                     return new Scan(
-                            revision(digest),
-                            Map.of(),
+                            commit,
+                            List.of("more than the most items"),
+                            new TreeMap<>(),
                             List.of(
                                     "The items directory holds more than "
                                             + MOST_ITEMS
@@ -147,119 +249,255 @@ final class LocalReader {
             throw new UncheckedIOException("The items directory cannot be listed", e);
         }
         candidates.sort(Comparator.comparing(path -> path.getFileName().toString()));
-        final Map<String, Integer> cases = new HashMap<>();
-        for (final Path file : candidates) {
-            cases.merge(file.getFileName().toString().toLowerCase(Locale.ROOT), 1, Integer::sum);
-        }
-        final Map<String, byte[]> contents = new LinkedHashMap<>();
-        final List<String> faults = new ArrayList<>();
+        final Map<String, Integer> cases = cases(candidates.stream().map(LocalReader::nameOf));
         long total = 0;
         for (final Path file : candidates) {
-            final String name = file.getFileName().toString();
-            add(digest, name);
+            final Look look;
             try {
-                final BasicFileAttributes attributes =
-                        Files.readAttributes(
-                                file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                add(digest, Long.toString(attributes.size()));
-                add(digest, attributes.lastModifiedTime().toString());
-                if (attributes.size() > MOST_BYTES) {
-                    throw new Refused("it is larger than 1 MiB");
-                }
-                if (total + attributes.size() > MOST_TOTAL) {
-                    return tooLarge(digest, numbers);
-                }
-                final byte[] content;
-                try {
-                    // Judged on the file opened itself, so the file read is the one judged.
-                    content = files.readItemFile(file, MOST_BYTES);
-                } catch (final IllegalStateException e) {
-                    throw new Refused(
-                            "it is no plain file, a link, another account's or has a second name");
-                }
-                if (content.length > MOST_BYTES) {
-                    throw new Refused("it is larger than 1 MiB");
-                }
-                final BasicFileAttributes after =
-                        Files.readAttributes(
-                                file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-                if (content.length != attributes.size()
-                        || after.size() != attributes.size()
-                        || !after.lastModifiedTime().equals(attributes.lastModifiedTime())
-                        || !Objects.equals(after.fileKey(), attributes.fileKey())) {
-                    // Written while it was read; the next read sees it whole.
-                    add(digest, "changed");
-                    continue;
-                }
-                total += content.length;
-                if (total > MOST_TOTAL) {
-                    return tooLarge(digest, numbers);
-                }
-                add(digest, HexFormat.of().formatHex(sha256(content)));
-                if (Objects.requireNonNull(cases.get(name.toLowerCase(Locale.ROOT))) > 1) {
-                    throw new Refused("another item file's name differs from it only in case");
-                }
-                contents.put(name, content);
-            } catch (final Refused e) {
-                add(digest, "refused: " + e.getMessage());
-                faults.add(name + " is left out: " + e.getMessage());
-            } catch (final NoSuchFileException e) {
-                // Removed since it was listed; the next read sees what took its place.
-                add(digest, "gone");
-            } catch (final IOException e) {
-                add(digest, "unread");
-                faults.add(name + " is left out: it cannot be read");
+                look = look(file, files, cases, total);
+            } catch (final TooMuch e) {
+                return tooLarge(commit, numbers);
+            }
+            total += look.content() == null ? 0 : look.content().length;
+            looks.put(nameOf(file), look);
+        }
+        return new Scan(commit, List.of(), looks, List.of(), numbers);
+    }
+
+    /**
+     * Looks again at the item files a look found unsettled, and at those alone: one found removed
+     * is no item file any more.
+     *
+     * @param scan the look before
+     * @param directory the items directory, checked already
+     * @param files the account's checks
+     * @return the look with those files looked at again
+     */
+    static Scan again(final Scan scan, final Path directory, final PrivateFiles files) {
+        if (!scan.marks().isEmpty()) {
+            return scan;
+        }
+        final SortedMap<String, Look> looks = new TreeMap<>(scan.files());
+        final Map<String, Integer> numbers = new HashMap<>(scan.numbers());
+        final Set<String> unsettled = scan.unsettled();
+        long total = 0;
+        for (final Map.Entry<String, Look> each : looks.entrySet()) {
+            if (!unsettled.contains(each.getKey()) && each.getValue().content() != null) {
+                total += each.getValue().content().length;
             }
         }
-        return new Scan(revision(digest), contents, faults, numbers);
+        final Map<String, Integer> cases = cases(looks.keySet().stream());
+        for (final String name : unsettled) {
+            final Path file = directory.resolve(name);
+            final BasicFileAttributes attributes;
+            try {
+                attributes =
+                        Files.readAttributes(
+                                file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (final NoSuchFileException e) {
+                looks.remove(name);
+                continue;
+            } catch (final IOException e) {
+                looks.put(name, new Look(List.of("unread"), null, unread(name), false));
+                continue;
+            }
+            if (!attributes.isRegularFile() && !attributes.isSymbolicLink()) {
+                looks.remove(name);
+                continue;
+            }
+            final Matcher matched = NAME.matcher(name);
+            if (matched.matches()) {
+                numbers.merge(
+                        matched.group(1).toLowerCase(Locale.ROOT),
+                        Integer.parseInt(matched.group(2)),
+                        Math::max);
+            }
+            final Look look;
+            try {
+                look = look(file, files, cases, total);
+            } catch (final TooMuch e) {
+                return tooLarge(scan.commit(), numbers);
+            }
+            total += look.content() == null ? 0 : look.content().length;
+            looks.put(name, look);
+        }
+        return new Scan(scan.commit(), List.of(), looks, List.of(), numbers);
+    }
+
+    /** How many of the names are each name in lower case. */
+    private static Map<String, Integer> cases(final java.util.stream.Stream<String> names) {
+        final Map<String, Integer> cases = new HashMap<>();
+        names.forEach(name -> cases.merge(name.toLowerCase(Locale.ROOT), 1, Integer::sum));
+        return cases;
+    }
+
+    private static String nameOf(final Path file) {
+        return file.getFileName().toString();
+    }
+
+    private static String unread(final String name) {
+        return name + " is left out: it cannot be read";
+    }
+
+    /**
+     * Looks at one item file: its size and time, and its bytes where it may be read.
+     *
+     * @param file the item file
+     * @param files the account's checks
+     * @param cases how many item files' names are each name in lower case
+     * @param total the bytes the look read of the other item files
+     * @return what it found
+     * @throws TooMuch when the bytes read would pass what one read may hold
+     */
+    private static Look look(
+            final Path file,
+            final PrivateFiles files,
+            final Map<String, Integer> cases,
+            final long total)
+            throws TooMuch {
+        final String name = nameOf(file);
+        final List<String> parts = new ArrayList<>();
+        try {
+            final BasicFileAttributes attributes =
+                    Files.readAttributes(
+                            file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            parts.add(Long.toString(attributes.size()));
+            parts.add(attributes.lastModifiedTime().toString());
+            if (attributes.size() > MOST_BYTES) {
+                throw new Refused("it is larger than 1 MiB");
+            }
+            if (total + attributes.size() > MOST_TOTAL) {
+                throw new TooMuch();
+            }
+            final byte[] content;
+            try {
+                // Judged on the file opened itself, so the file read is the one judged.
+                content = files.readItemFile(file, MOST_BYTES);
+            } catch (final IllegalStateException e) {
+                throw new Refused(
+                        "it is no plain file, a link, another account's or has a second name");
+            }
+            if (content.length > MOST_BYTES) {
+                throw new Refused("it is larger than 1 MiB");
+            }
+            final BasicFileAttributes after =
+                    Files.readAttributes(
+                            file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            if (content.length != attributes.size()
+                    || after.size() != attributes.size()
+                    || !after.lastModifiedTime().equals(attributes.lastModifiedTime())
+                    || !Objects.equals(after.fileKey(), attributes.fileKey())) {
+                // Written while it was read; a look again sees it whole.
+                parts.add("changed");
+                return new Look(parts, null, null, true);
+            }
+            if (content.length == 0) {
+                // Emptied, as a writer does before it writes the file anew; no item file is empty.
+                parts.add("empty");
+                return new Look(parts, null, null, true);
+            }
+            if (total + content.length > MOST_TOTAL) {
+                throw new TooMuch();
+            }
+            parts.add(HexFormat.of().formatHex(sha256(content)));
+            if (Objects.requireNonNull(cases.get(name.toLowerCase(Locale.ROOT))) > 1) {
+                throw new Refused("another item file's name differs from it only in case");
+            }
+            return new Look(parts, content, null, false);
+        } catch (final Refused e) {
+            parts.add("refused: " + e.getMessage());
+            return new Look(parts, null, name + " is left out: " + e.getMessage(), false);
+        } catch (final NoSuchFileException e) {
+            // Removed since it was listed; a look again sees what took its place.
+            parts.add("gone");
+            return new Look(parts, null, null, true);
+        } catch (final IOException e) {
+            parts.add("unread");
+            return new Look(parts, null, unread(name), false);
+        }
     }
 
     /** What a look answers when the item files hold more together than one read may hold. */
-    private static Scan tooLarge(final MessageDigest digest, final Map<String, Integer> numbers) {
-        add(digest, "more than the most bytes");
+    private static Scan tooLarge(final String commit, final Map<String, Integer> numbers) {
         return new Scan(
-                revision(digest),
-                Map.of(),
+                commit,
+                List.of("more than the most bytes"),
+                new TreeMap<>(),
                 List.of("The item files hold more than 64 MiB together; none is read"),
                 numbers);
     }
 
     /**
-     * Maps what a look found to the board, as the GitHub store maps its items.
+     * Maps what a look found to the board, as the GitHub store maps its items. An item file still
+     * being written keeps the item the read before found, once: where that read found none, or kept
+     * it already, it is a fault, and the item is left out.
      *
      * @param scan what the look found
      * @param project the project as its files name it now
+     * @param before the read before, or null for none
      * @return the board and its items
      */
-    static Snapshot read(final Scan scan, final TrackedProject project) {
+    static Snapshot read(
+            final Scan scan, final TrackedProject project, final @Nullable Snapshot before) {
         final Map<String, LocalItem> items = new LinkedHashMap<>();
         final List<String> faults = new ArrayList<>(scan.faults());
-        for (final Map.Entry<String, byte[]> file : scan.contents().entrySet()) {
-            final Matcher name = NAME.matcher(file.getKey());
+        final Map<String, List<String>> parts = new TreeMap<>();
+        final Set<String> kept = new TreeSet<>();
+        for (final Map.Entry<String, Look> file : scan.files().entrySet()) {
+            final String fileName = file.getKey();
+            final Look look = file.getValue();
+            if (look.unsettled()) {
+                final @Nullable LocalItem held =
+                        before == null || before.kept().contains(fileName)
+                                ? null
+                                : before.ofFile(fileName);
+                final @Nullable List<String> heldParts =
+                        before == null ? null : before.parts().get(fileName);
+                if (held != null && heldParts != null) {
+                    // The item as the board last held it, with the revision's part it had.
+                    items.put(held.id(), held);
+                    parts.put(fileName, heldParts);
+                    kept.add(fileName);
+                } else {
+                    parts.put(fileName, look.parts());
+                    faults.add(fileName + " is left out: it is being written");
+                }
+                continue;
+            }
+            parts.put(fileName, look.parts());
+            final byte @Nullable [] content = look.content();
+            if (look.fault() != null) {
+                faults.add(look.fault());
+            }
+            if (content == null) {
+                continue;
+            }
+            final Matcher name = NAME.matcher(fileName);
             if (!name.matches()) {
                 throw new IllegalStateException("An item file's name was not checked");
             }
             if (!org.fuin.porelo.planner.store.ProjectRepository.names(project.repositories())
                     .contains(name.group(1))) {
-                faults.add(file.getKey() + " is left out: its repository is none of the project's");
+                faults.add(fileName + " is left out: its repository is none of the project's");
                 continue;
             }
             try {
                 final String text =
                         StandardCharsets.UTF_8
                                 .newDecoder()
-                                .decode(ByteBuffer.wrap(file.getValue()))
+                                .decode(ByteBuffer.wrap(content))
                                 .toString()
                                 .replace("\r\n", "\n");
                 final LocalItem item =
                         LocalItem.read(text, name.group(1), Integer.parseInt(name.group(2)));
                 items.put(item.id(), item);
             } catch (final CharacterCodingException e) {
-                faults.add(file.getKey() + " is left out: it is not UTF-8");
+                faults.add(fileName + " is left out: it is not UTF-8");
             } catch (final IllegalArgumentException e) {
-                faults.add(file.getKey() + " is left out: " + e.getMessage());
+                faults.add(fileName + " is left out: " + e.getMessage());
             }
         }
+        final Revision revision = revision(scan.commit(), scan.marks(), parts);
         final Map<String, List<String>> listedBy = new HashMap<>();
         for (final LocalItem item : items.values()) {
             if (item.story()) {
@@ -341,7 +579,7 @@ final class LocalReader {
         // No tracker's owner: a local id must never reach a forge as an issue's reference.
         return new Snapshot(
                 new Board(
-                        scan.revision(),
+                        revision,
                         project.workflow(),
                         stories,
                         issues,
@@ -349,7 +587,9 @@ final class LocalReader {
                         faults,
                         null),
                 items,
-                scan.numbers());
+                scan.numbers(),
+                parts,
+                kept);
     }
 
     /**
@@ -366,7 +606,18 @@ final class LocalReader {
         return listing.isEmpty();
     }
 
-    private static Revision revision(final MessageDigest digest) {
+    /** The digest of the project's files' commit, the marks and each item file's parts. */
+    private static Revision revision(
+            final String commit, final List<String> marks, final Map<String, List<String>> parts) {
+        final MessageDigest digest = digest();
+        add(digest, commit);
+        marks.forEach(mark -> add(digest, mark));
+        new TreeMap<>(parts)
+                .forEach(
+                        (name, of) -> {
+                            add(digest, name);
+                            of.forEach(part -> add(digest, part));
+                        });
         return new Revision(HexFormat.of().formatHex(digest.digest()));
     }
 

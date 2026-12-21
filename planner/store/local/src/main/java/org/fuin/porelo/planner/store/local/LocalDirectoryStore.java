@@ -87,6 +87,12 @@ public final class LocalDirectoryStore implements PlanningStore {
     /** How long a call waits for another planner's read or save of the directory. */
     static final Duration LOCK_WAIT = Duration.ofSeconds(30);
 
+    /** How often a look at the directory is made again while an item file is being written. */
+    private static final int SETTLE_LOOKS = 3;
+
+    /** The pause before each look made again, under the directory's lock. */
+    private static final Duration SETTLE_PAUSE = Duration.ofMillis(25);
+
     private static final String KIND = "local";
 
     private static final String ISSUES = "issues";
@@ -936,25 +942,47 @@ public final class LocalDirectoryStore implements PlanningStore {
     /**
      * Reads the directory under the lock held, checked when the lock was taken; the board held is
      * answered when the digest did not change.
+     *
+     * <p>An item file written, emptied or replaced while it was read is looked at again, it alone,
+     * up to 3 times after a pause of 25 ms each, still under the directory's lock, so the board
+     * read holds it whole. One still being written after the last look keeps the item the board
+     * held, with that item's part of the revision, so an unchanged board keeps its revision; it is
+     * a fault where the board held none, or held it kept already.
      */
     private LocalReader.Snapshot readNow() {
         final TrackedProject now =
                 checked(CallPhases.during(CallPhases.Part.FILES, again::current));
         project = now;
-        final LocalReader.Scan scan;
+        LocalReader.Scan scan;
         try {
             scan = LocalReader.scan(directory, files, now);
+            for (int look = 0; !scan.unsettled().isEmpty() && look < SETTLE_LOOKS; look++) {
+                try {
+                    Thread.sleep(SETTLE_PAUSE);
+                } catch (final InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+                scan = LocalReader.again(scan, directory, files);
+            }
         } catch (final UncheckedIOException e) {
             throw new StoreException.Unreadable(
                     own, "the project's items directory cannot be read");
         }
         final LocalReader.Snapshot current = held;
-        if (current != null && current.board().revision().equals(scan.revision())) {
+        if (current != null
+                && current.kept().isEmpty()
+                && scan.unsettled().isEmpty()
+                && current.board().revision().equals(scan.revision())) {
             return current;
         }
-        final LocalReader.Snapshot read = LocalReader.read(scan, now);
-        held = read;
-        return read;
+        final LocalReader.Snapshot read = LocalReader.read(scan, now, current);
+        // A board whose revision did not change is the one held, so its readers see no change.
+        held =
+                current != null && current.board().revision().equals(read.board().revision())
+                        ? read.over(current.board())
+                        : read;
+        return held;
     }
 
     /**
@@ -1071,8 +1099,17 @@ public final class LocalDirectoryStore implements PlanningStore {
             this.now = now;
         }
 
-        /** The item's copy this write changes, the same one each time it is named. */
+        /**
+         * The item's copy this write changes, the same one each time it is named; an item whose
+         * file is still being written is refused as absent, so no write builds on it.
+         */
         LocalItem edit(final LocalItem item) {
+            if (now.kept().contains(item.fileName())) {
+                if (item.story()) {
+                    throw new StoreException.NoSuchStory(item.id());
+                }
+                throw new StoreException.NoSuchIssue(item.id());
+            }
             return changed.computeIfAbsent(item.id(), id -> item.copy());
         }
 

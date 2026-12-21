@@ -173,10 +173,14 @@ final class FixtureProject implements AutoCloseable {
         issueIn("Review");
     }
 
-    /** Writes the story's issue in the state given. */
+    /**
+     * Writes the story's issue in the state given, through a second file moved over it, as an
+     * editor saves: a read never finds it half written.
+     */
     private void issueIn(final String state) throws Exception {
+        final Path written = items.resolve(".porelo-store-8.md.saving");
         Files.writeString(
-                items.resolve("porelo-store-8.md"),
+                written,
                 "```json\n{\n  \"format\": \"local-item-1\",\n  \"kind\": \"issue\",\n"
                         + "  \"title\": \"Served\",\n  \"repository\": \"porelo-store\",\n"
                         + "  \"number\": 8,\n  \"parent\": \""
@@ -187,6 +191,10 @@ final class FixtureProject implements AutoCloseable {
                         + "\",\n  \"Size\": \"S\",\n  \"Priority\": \"Medium\",\n"
                         + "  \"Rank\": 1\n}\n```\n\n"
                         + "**What must be true.** It is served.\n");
+        Files.move(
+                written,
+                items.resolve("porelo-store-8.md"),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
     }
 
     /**

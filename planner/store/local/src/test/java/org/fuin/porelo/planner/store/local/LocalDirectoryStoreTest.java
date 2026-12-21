@@ -20,6 +20,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.store.Basis;
@@ -1266,9 +1267,10 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
-    void aFileGoneOrChangedWhileReadIsLeftOutOfThatReadAlone() throws Exception {
+    void aFileGoneWhileReadIsNoItemAndOneChangedWhileReadIsReadAgain() throws Exception {
         // Harm: an editor saving a file while the board is polled makes the item a fault or the
-        // whole project unreadable.
+        // whole project unreadable, or the window is shown a board with the item gone and then
+        // one with it back.
         final HookedFiles hooked = new HookedFiles();
         final LocalDirectoryStore store = store(hooked);
         issue(store);
@@ -1285,13 +1287,125 @@ class LocalDirectoryStoreTest {
                 "engine-1.md",
                 () -> Files.writeString(file, text.replace("Keep the data", "Keep all data")));
         final Board changing = store.poll();
-        assertThat(changing.issue("engine#1"))
-                .as("a file changed while read is left out")
-                .isEmpty();
-        assertThat(changing.faults()).as("a changed file is no fault").isEmpty();
-        assertThat(store.poll().issue("engine#1").orElseThrow().title())
-                .as("the next poll reads it")
+        assertThat(changing.issue("engine#1").orElseThrow().title())
+                .as("a file changed while read is read again in the same poll")
                 .isEqualTo("Keep all data");
+        assertThat(changing.faults()).as("a changed file is no fault").isEmpty();
+    }
+
+    @Test
+    void anItemWhoseFileIsWrittenThroughEveryLookKeepsWhatWasReadLastForOnePoll() throws Exception {
+        // Harm: a file written while each look of a poll reads it drops its item from the board,
+        // so the window shows the board with the issue gone and then with it back; or an item kept
+        // for good hides that its file never settles.
+        final HookedFiles hooked = new HookedFiles();
+        final LocalDirectoryStore store = store(hooked);
+        issue(store);
+        issue(store);
+        final Board before = store.board();
+        final Path file = items.resolve("engine-1.md");
+        final String text = Files.readString(file);
+        final AtomicInteger writes = new AtomicInteger();
+        hooked.beforeEachReadOf(
+                "engine-1.md",
+                () ->
+                        Files.writeString(
+                                file,
+                                text.replace(
+                                        "Keep the data",
+                                        "Keep the data " + writes.incrementAndGet())));
+        final Board written = store.poll();
+        assertThat(written.issue("engine#1").orElseThrow().title())
+                .as("the item as the read before found it")
+                .isEqualTo("Keep the data");
+        assertThat(written.issue("engine#2")).as("the others are read").isPresent();
+        assertThat(written.faults()).as("a file being written is no fault").isEmpty();
+        assertThat(written.revision())
+                .as("the board unchanged keeps its revision, so no change is told")
+                .isEqualTo(before.revision());
+        assertThat(writes.get()).as("the first look and three looks again").isEqualTo(4);
+
+        final Board still = store.poll();
+        assertThat(still.issue("engine#1")).as("not kept for a second poll").isEmpty();
+        assertThat(still.faults())
+                .as("a file still being written after a poll is a fault")
+                .containsExactly("engine-1.md is left out: it is being written");
+
+        hooked.beforeEachReadOf("engine-1.md", null);
+        assertThat(store.poll().issue("engine#1").orElseThrow().title())
+                .as("the next poll reads it once it is whole")
+                .isEqualTo("Keep the data " + writes.get())
+                .isEqualTo("Keep the data 8");
+    }
+
+    @Test
+    void aFileBeingWrittenAtTheFirstReadIsAFault() throws Exception {
+        // Harm: the first read after a start drops an item without a word, so the person never
+        // learns why the issue is missing.
+        final HookedFiles hooked = new HookedFiles();
+        final LocalDirectoryStore first = store(hooked);
+        issue(first);
+        issue(first);
+        final Path file = items.resolve("engine-1.md");
+        final String text = Files.readString(file);
+        final HookedFiles writing = new HookedFiles();
+        writing.beforeEachReadOf("engine-1.md", () -> Files.writeString(file, text + "more\n"));
+        final Board read = store(writing).board();
+        assertThat(read.issue("engine#1")).as("no read before holds it").isEmpty();
+        assertThat(read.issue("engine#2")).as("the others are read").isPresent();
+        assertThat(read.faults())
+                .as("named as a fault")
+                .containsExactly("engine-1.md is left out: it is being written");
+    }
+
+    @Test
+    void anEmptiedFileIsLookedAtAgainAndKeepsItsItemWhileItIsEmpty() throws Exception {
+        // Harm: a writer that empties a file before it writes it anew drops the item as one that
+        // cannot be read, and no look again sees it whole.
+        final HookedFiles hooked = new HookedFiles();
+        final LocalDirectoryStore store = store(hooked);
+        issue(store);
+        issue(store);
+        final Path file = items.resolve("engine-1.md");
+        final String text = Files.readString(file);
+        hooked.beforeReadOf("engine-1.md", () -> Files.writeString(file, ""));
+        final Board emptied = store.poll();
+        assertThat(emptied.issue("engine#1").orElseThrow().title())
+                .as("the item kept while its file is empty")
+                .isEqualTo("Keep the data");
+        assertThat(emptied.faults()).as("no fault for a file being written").isEmpty();
+
+        hooked.beforeReadOf(
+                "engine-1.md",
+                () -> {
+                    Files.writeString(file, "");
+                    hooked.beforeReadOf(
+                            "engine-1.md",
+                            () -> Files.writeString(file, text.replace("Keep the", "Keep our")));
+                });
+        assertThat(store.poll().issue("engine#1").orElseThrow().title())
+                .as("emptied, then written whole while the poll looks again")
+                .isEqualTo("Keep our data");
+    }
+
+    @Test
+    void aWriteOverAnItemWhoseFileIsBeingWrittenIsRefusedAndLeavesTheFile() throws Exception {
+        // Harm: a save built on the item the board kept writes the old item over the person's
+        // file being written, so the person's edit is lost.
+        final HookedFiles hooked = new HookedFiles();
+        final LocalDirectoryStore store = store(hooked);
+        final NewIssue.Added added = issue(store);
+        issue(store);
+        final Revision seen = store.board().revision();
+        final Path file = items.resolve("engine-1.md");
+        final String text = Files.readString(file);
+        final String persons = text.replace("Keep the data", "Keep the person's data");
+        hooked.beforeEachReadOf("engine-1.md", () -> Files.writeString(file, persons));
+        assertThatThrownBy(() -> store.save(seen, new Writes(Map.of(added.id(), "Done"), Map.of())))
+                .as("refused as an item the board does not hold")
+                .isInstanceOf(StoreException.NoSuchIssue.class);
+        hooked.beforeEachReadOf("engine-1.md", null);
+        assertThat(Files.readString(file)).as("the person's file stands").isEqualTo(persons);
     }
 
     @Test

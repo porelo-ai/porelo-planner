@@ -1,0 +1,2 @@
+title: A board read from a local directory keeps an item whose file is being written at that moment, so the window never shows the issue gone and then back.
+type: fixed
