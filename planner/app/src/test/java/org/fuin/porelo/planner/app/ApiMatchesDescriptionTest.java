@@ -65,6 +65,9 @@ class ApiMatchesDescriptionTest {
                             "PlanDraftCheck",
                             org.fuin.porelo.planner.app.answers.PlanDraftCheck.class),
                     Map.entry(
+                            "PlanDraftRelease",
+                            org.fuin.porelo.planner.app.answers.PlanDraftRelease.class),
+                    Map.entry(
                             "PlanReleased", org.fuin.porelo.planner.app.answers.PlanReleased.class),
                     Map.entry("PlanOrder", org.fuin.porelo.planner.app.answers.PlanOrder.class),
                     Map.entry("PlanBounds", org.fuin.porelo.planner.app.answers.PlanBounds.class),

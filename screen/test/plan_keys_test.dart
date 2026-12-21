@@ -185,11 +185,11 @@ void main() {
         );
         await Future<void>.delayed(Duration.zero);
         final call = certifier.calls.single;
-        expect(call.release?.work, release.work, reason: 'the words the sentence showed');
-        expect(call.release?.tasks, 5, reason: 'the number the sentence showed, not the 9 read later');
-        expect(call.release?.repositories, ['repo'], reason: 'the repositories the sentence named, no further one');
-        expect(call.release?.until, _end, reason: 'the end the sentence showed');
-        expect(call.release?.purpose, 'planner/r2', reason: 'the run\'s own stock');
+        expect(call.release.work, release.work, reason: 'the words the sentence showed');
+        expect(call.release.tasks, 5, reason: 'the number the sentence showed, not the 9 read later');
+        expect(call.release.repositories, ['repo'], reason: 'the repositories the sentence named, no further one');
+        expect(call.release.until, _end, reason: 'the end the sentence showed');
+        expect(call.release.purpose, 'planner/r2', reason: 'the run\'s own stock');
         expect((call.count, call.until, call.purpose), (5, _end, 'planner/r2'), reason: 'beside it, equal to it');
       },
     );
@@ -257,8 +257,8 @@ void main() {
       keys.keysRead(_src, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 0));
       await Future<void>.delayed(Duration.zero);
       final before = certifier.calls.length;
-      final first = keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: _end);
-      final second = keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: _end);
+      final first = keys.certifyMore(source: _src, project: 'demo', run: 'r2', release: _rel(tasks: 3));
+      final second = keys.certifyMore(source: _src, project: 'demo', run: 'r2', release: _rel(tasks: 3));
       await Future.wait([first, second]);
       expect(certifier.calls.length - before, 1, reason: 'the second press came while the first was out');
     });
@@ -296,13 +296,14 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       keys.keysRead(_src, 'demo', const PlanRunKeys(run: 'r2', keysWanted: 3, keysLeft: 1));
       expect(keys.waiting(_src, 'demo', 'r2'), isTrue, reason: 'fewer keys are left than wanted');
-      await keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: keys.endOf(_src, 'demo', 'r2')!);
-      expect(certifier.calls, hasLength(2), reason: 'the release and the press of Certify more, nothing else');
-      expect(
-        certifier.calls.last.count,
-        3,
-        reason: 'the target is the keys wanted, never a difference, where no release is handed',
+      await keys.certifyMore(
+        source: _src,
+        project: 'demo',
+        run: 'r2',
+        release: _rel(tasks: 3, until: keys.endOf(_src, 'demo', 'r2')),
       );
+      expect(certifier.calls, hasLength(2), reason: 'the release and the press of Certify more, nothing else');
+      expect(certifier.calls.last.count, 3, reason: 'the tasks of the release handed');
       expect(certifier.calls.last.until, _end, reason: 'the kept end stands');
     });
 
@@ -429,7 +430,7 @@ void main() {
         ),
       );
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      final release = certifier.calls.single.release!;
+      final release = certifier.calls.single.release;
       expect(
         (release.work, release.tasks, release.until, release.wholeProject),
         (read.work, read.tasks, read.until, read.wholeProject),
@@ -619,7 +620,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(certifier.calls, hasLength(1), reason: 'one call for one press');
     expect(certifier.calls.single.count, 3, reason: 'the tasks the sentence said');
-    expect(certifier.calls.single.release?.repositories, ['repo'], reason: 'and its repository');
+    expect(certifier.calls.single.release.repositories, ['repo'], reason: 'and its repository');
     await tester.runAsync(source.end);
   });
 
@@ -662,7 +663,7 @@ void main() {
   });
 
   // Prevents a window's certify from being asked for no keys, which it refuses as wrong use.
-  test('asks the window for no keys where no offer wants one and no reserve is kept', () async {
+  test('asks the window for no keys where the release names no task', () async {
     final certifier = FakeKeyCertifier();
     final keys = _keys(certifier);
     _taken(keys, wanted: 0, tasks: 0);
@@ -679,7 +680,7 @@ void main() {
       _taken(keys);
       await Future<void>.delayed(Duration.zero);
       expect(stock.held('m1', 'demo', 'planner/r2'), 4, reason: 'the four tasks released');
-      await keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: _end);
+      await keys.certifyMore(source: _src, project: 'demo', run: 'r2', release: _rel(tasks: 3));
       expect(stock.held('m1', 'demo', 'planner/r2'), 4, reason: 'the same count again makes nothing');
       expect(keys.planOf(_src, 'demo', 'r2')?.refusal, isNull, reason: 'the window made the keys');
     });
@@ -736,7 +737,7 @@ void main() {
       expect(plan.refusal, contains('did not answer'), reason: 'the person is told');
       final stock = FakeKeyStock();
       host.certifying = stock.certify;
-      await keys.certifyMore(source: _src, project: 'demo', run: 'r2', until: _end);
+      await keys.certifyMore(source: _src, project: 'demo', run: 'r2', release: _rel(tasks: 3));
       expect(stock.held('m1', 'demo', 'planner/r2'), 3, reason: 'certifying again is possible');
       expect(plan.refusal, isNull, reason: 'the answer clears the refusal');
     });

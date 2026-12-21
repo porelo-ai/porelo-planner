@@ -111,6 +111,7 @@ final class BoundTypes {
                     org.fuin.porelo.planner.app.answers.PlanDraft.class,
                     org.fuin.porelo.planner.app.answers.PlanDraftIssue.class,
                     org.fuin.porelo.planner.app.answers.PlanDraftCheck.class,
+                    org.fuin.porelo.planner.app.answers.PlanDraftRelease.class,
                     org.fuin.porelo.planner.app.answers.PlanReleased.class,
                     org.fuin.porelo.planner.app.answers.PlanOrder.class);
 

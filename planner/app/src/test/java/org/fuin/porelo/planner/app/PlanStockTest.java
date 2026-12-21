@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.app.answers.PlanStock;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlanReleases;
@@ -358,15 +359,76 @@ class PlanStockTest {
                 org.fuin.porelo.planner.core.work.RunKeys.of(work.work("ST1")),
                 work.work("ST1").offers().getFirst().id(),
                 WorkRun.NOT_RELEASED);
-        assertThat(service.getProjectWork(PROJECT).needsYou())
-                .as("a release is asked")
-                .isNotEmpty();
+        assertThat(service.getProjectWork(PROJECT).planStocks())
+                .as("a release is asked for the plan")
+                .extracting(PlanStock::needsYou)
+                .containsExactly(true);
         assertThat(service.itemsAskingPerson(PROJECT)).as("and counted").isEqualTo(1);
 
         end(plan);
 
         assertThat(service.getProjectWork(PROJECT).needsYou()).as("nobody is asked").isEmpty();
         assertThat(service.itemsAskingPerson(PROJECT)).as("nor counted").isZero();
+    }
+
+    // Harm: eight issues of one plan without a released task are eight rows, each with its own
+    // press, where the person releases the plan once.
+    @Test
+    void theIssuesOfOnePlanWaitingForAKeyAreOneItemAndTwoPlansAreTwo() {
+        for (int each = 1; each <= 3; each++) {
+            store.add("ST1", "AA" + (4 + each), "alpha");
+            store.add("ST2", "BB" + (4 + each), "beta");
+        }
+        final PlanReleases releases = projects.work(PROJECT).releases();
+        final PlanReleases.Draft draft =
+                releases.create(
+                        scope("AA1", "AA5", "AA6", "AA7", "BB2", "BB5", "BB6", "BB7"), PROJECT);
+        final String plan = draft.plan().id();
+        assertThat(
+                        releases.release(
+                                        plans(plan),
+                                        draft.plan().revision(),
+                                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                                draft.plan().bounds().end(),
+                                                draft.plan().bounds().tokens()),
+                                        PROJECT)
+                                .orders())
+                .as("one order for each of its two stories")
+                .hasSize(2)
+                .allSatisfy(order -> assertThat(order.refused()).isNull());
+        final WorkRun work = projects.work(PROJECT);
+        for (final String story : List.of("ST1", "ST2")) {
+            for (final var offer : work.work(story).offers()) {
+                work.keyMissing(
+                        org.fuin.porelo.planner.core.work.RunKeys.of(work.work(story)),
+                        offer.id(),
+                        WorkRun.NO_CERTIFIED_KEY);
+            }
+        }
+
+        final ProjectWorkReply answer = service.getProjectWork(PROJECT);
+
+        assertThat(answer.needsYou())
+                .as("no issue of the plan is an item of its own")
+                .noneMatch(need -> need.reason().getValue().equals(WorkRun.NO_CERTIFIED_KEY));
+        assertThat(answer.planStocks())
+                .as("the plan asks once")
+                .extracting(PlanStock::plan, PlanStock::needsYou)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple(plan, true));
+        assertThat(service.itemsAskingPerson(PROJECT)).as("counted once").isEqualTo(1);
+        assertThat(planListed(plan)).as("the plan list counts it once").isEqualTo(1);
+
+        final String other = released("CC3");
+        work.keyMissing(
+                org.fuin.porelo.planner.core.work.RunKeys.of(work.work("ST3")),
+                work.work("ST3").offers().getFirst().id(),
+                WorkRun.NO_CERTIFIED_KEY);
+
+        assertThat(service.itemsAskingPerson(PROJECT)).as("two plans, two items").isEqualTo(2);
+        assertThat(service.getProjectWork(PROJECT).planStocks())
+                .as("each plan asks once")
+                .extracting(PlanStock::plan)
+                .containsExactlyInAnyOrder(plan, other);
     }
 
     // Harm: an issue added to a released plan's story in a repository the release does not name
@@ -469,7 +531,14 @@ class PlanStockTest {
         List.of("AA1", "BB2").forEach(issue -> marks.put(issue, projects.host() + "/" + plan));
         store.save(store.board().revision(), Writes.plans(marks));
         // The release's own write stands, and the planner stopped before any order.
-        plans(plan).release(draft.plan().revision(), store.board(), PROJECT, java.util.Map::of);
+        plans(plan)
+                .release(
+                        draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        store.board(),
+                        PROJECT,
+                        java.util.Map::of);
         porelo.keys.put("planner/" + plan, 2);
 
         assertThat(releases.resume(PROJECT)).as("each story left is ordered").hasSize(2);
@@ -780,7 +849,9 @@ class PlanStockTest {
                 org.fuin.porelo.planner.core.work.RunKeys.of(work.work("ST1")),
                 work.work("ST1").offers().getFirst().id(),
                 WorkRun.NO_CERTIFIED_KEY);
-        assertThat(service.getProjectWork(PROJECT).needsYou()).as("a key is asked").isNotEmpty();
+        assertThat(service.itemsAskingPerson(PROJECT))
+                .as("a key is asked, once for the plan")
+                .isOne();
         end(plan);
 
         order("ST1");
@@ -1040,6 +1111,16 @@ class PlanStockTest {
                 .containsOnlyOnce("chat plan-" + next);
     }
 
+    /** How many items the list of every plan counts for the plan. */
+    private int planListed(final String plan) {
+        return new PlanListService(projects, (project, since) -> tasks.since(project, since))
+                .list().plans().stream()
+                        .filter(each -> each.id().equals(plan))
+                        .findFirst()
+                        .orElseThrow()
+                        .needsYou();
+    }
+
     private String state(final String issue) {
         return store.board().issue(issue).orElseThrow().state();
     }
@@ -1051,7 +1132,12 @@ class PlanStockTest {
         assertThat(draft.checks()).as("the draft may be released").isEmpty();
         final String id = draft.plan().id();
         final PlanReleases.Released released =
-                releases.release(plans(id), draft.plan().revision(), PROJECT);
+                releases.release(
+                        plans(id),
+                        draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        PROJECT);
         assertThat(released.orders())
                 .as("every order was taken")
                 .hasSize(issues.length)
@@ -1367,7 +1453,10 @@ class PlanStockTest {
             final List<Issue> issues = new ArrayList<>(board.issues());
             issues.add(issue(id, repository));
             final List<String> names = new ArrayList<>(board.names());
-            names.add(repository);
+            // A board names each repository once.
+            if (!names.contains(repository)) {
+                names.add(repository);
+            }
             board =
                     new Board(
                             new Revision("board@" + id),

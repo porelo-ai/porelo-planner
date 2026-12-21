@@ -570,8 +570,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                 keys: widget.board.runs.keys,
                 source: source,
                 project: widget.board.project,
-                stock: plan.id,
-                proposed: () async => plan.endBound,
+                plan: plan.id,
+                name: plan.name ?? plan.id,
+                end: plan.endBound,
+                tokens: plan.tokens,
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
               ),
             Expanded(

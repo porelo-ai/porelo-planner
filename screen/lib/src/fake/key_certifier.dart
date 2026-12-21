@@ -9,7 +9,7 @@ typedef CertifyCall = ({
   String purpose,
   int count,
   DateTime until,
-  BlockRelease? release,
+  BlockRelease release,
 });
 
 /// A stand-in for the window's certify that keeps each call, for tests and rehearsals of the screen.
@@ -30,7 +30,7 @@ class FakeKeyCertifier implements KeyCertifier {
     required String purpose,
     required int count,
     required DateTime until,
-    BlockRelease? release,
+    required BlockRelease release,
     void Function(int done, int count)? progress,
   }) async {
     calls.add((machine: machine, project: project, purpose: purpose, count: count, until: until, release: release));

@@ -202,6 +202,11 @@ class PlanReleaseRecheckTest {
                                         .release(
                                                 Objects.requireNonNull(run.plans(id), "the draft"),
                                                 draft.plan().revision(),
+                                                new org.fuin.porelo.planner.core.plan.PlanDrafts
+                                                        .Given(
+                                                        draft.plan().bounds().end(),
+                                                        org.fuin.porelo.planner.core.plan.PlanRules
+                                                                .TOKENS),
                                                 "project"))
                 .as("the release refused")
                 .satisfies(thrown::add);

@@ -10,11 +10,13 @@ import java.util.Map;
 import java.util.Optional;
 import org.fuin.porelo.planner.app.answers.PlanLane;
 import org.fuin.porelo.planner.app.answers.PlanReason;
+import org.fuin.porelo.planner.app.answers.PlanStock;
 import org.fuin.porelo.planner.app.answers.PlanSummary;
 import org.fuin.porelo.planner.app.answers.PlanSummaryBounds;
 import org.fuin.porelo.planner.app.answers.PlanSummaryStory;
 import org.fuin.porelo.planner.app.answers.PlansList;
 import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
+import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.core.TaskRecord;
@@ -177,23 +179,29 @@ public class PlanListService {
                         .thenComparing(each -> each.plan().id()));
         final Snapshot snapshot = work.snapshot();
         final @Nullable Board board = held(project);
-        final List<String> asking =
+        final ProjectWorkReply answered =
                 ProjectWorks.of(
-                                board,
-                                work.rules().current(),
-                                snapshot,
-                                TaskHelds.Counts.NONE,
-                                work.endedPlans(snapshot),
-                                KeyStocks.unavailable(),
-                                project,
-                                null,
-                                null,
-                                null,
-                                null)
-                        .needsYou()
-                        .stream()
-                        .map(ProjectWorkNeed::issue)
-                        .toList();
+                        board,
+                        work.rules().current(),
+                        snapshot,
+                        TaskHelds.Counts.NONE,
+                        work.endedPlans(snapshot),
+                        KeyStocks.unavailable(),
+                        project,
+                        null,
+                        null,
+                        null,
+                        null);
+        final List<String> asking =
+                answered.needsYou().stream().map(ProjectWorkNeed::issue).toList();
+        // A plan of which an issue waits for a key asks the person once.
+        final java.util.Set<String> plansAsking = new java.util.HashSet<>();
+        final @Nullable List<PlanStock> stocks = answered.planStocks();
+        if (stocks != null) {
+            stocks.stream()
+                    .filter(PlanStock::needsYou)
+                    .forEach(stock -> plansAsking.add(stock.plan()));
+        }
         // Each log before the records, as the runs: a task started meanwhile has no record yet.
         final Map<String, java.util.@Nullable Set<String>> startedOf = new LinkedHashMap<>();
         for (final Read each : read) {
@@ -236,7 +244,7 @@ public class PlanListService {
                                     ? null
                                     : PlanList.tokensUsed(plan, snapshot.runs(), started, tasks),
                             (int) asking.stream().filter(plan.scope()::holds).count()
-                                    + (overBound ? 1 : 0),
+                                    + (overBound || plansAsking.contains(plan.id()) ? 1 : 0),
                             List.<PlanLane>of(),
                             draft && board != null
                                     ? checks(plan, board, projects.host(), marks(project), held)

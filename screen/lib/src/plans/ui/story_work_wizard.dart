@@ -600,7 +600,7 @@ class _StoryWorkSteps {
   /// Until when and how many: two boxes side by side, one above the other in a narrow window, and below them the box
   /// `You release`, redrawn with each key typed, which stands also before an end is set.
   Widget _limits(BuildContext context, StoryWorkProposal proposal) {
-    final until = _LimitBox(
+    final until = ReleaseLimitBox(
       question: 'Until when may it start tasks?',
       field: TextFormField(
         key: const Key('story-work-until'),
@@ -616,7 +616,7 @@ class _StoryWorkSteps {
         onChanged: work.setUntil,
       ),
     );
-    final tasks = _LimitBox(
+    final tasks = ReleaseLimitBox(
       question: 'How many tasks at most?',
       field: _TasksField(work: work, enabled: _enabled),
     );
@@ -928,30 +928,6 @@ class _StoryWorkWizardState extends State<StoryWorkWizard> {
       ],
     );
   }
-}
-
-/// One question of the step Limits, in a box of its own.
-class _LimitBox extends StatelessWidget {
-  const _LimitBox({required this.question, required this.field});
-
-  final String question;
-  final Widget field;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(Space.normal),
-    ),
-    child: Padding(
-      padding: const EdgeInsets.all(Space.normal),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: Space.small,
-        children: [Text(question), field],
-      ),
-    ),
-  );
 }
 
 /// The most tasks: the proposal, which follows the steps before it until the person types a number, with its parts

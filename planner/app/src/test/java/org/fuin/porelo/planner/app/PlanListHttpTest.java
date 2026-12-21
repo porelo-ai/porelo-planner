@@ -217,6 +217,7 @@ class PlanListHttpTest {
                                         Objects.requireNonNull(
                                                 PlanFold.apply(null, made.withRevision(1))),
                                         PlanRules.DEFAULT,
+                                        PlanDrafts.Given.of(PlanRules.DEFAULT, released),
                                         board,
                                         projects.host(),
                                         Maker.PERSON,

@@ -157,6 +157,15 @@ public final class Plans {
     }
 
     /**
+     * The time on this plan's clock.
+     *
+     * @return now
+     */
+    Instant now() {
+        return clock.instant();
+    }
+
+    /**
      * The calibration a release would freeze now: a draft has frozen none yet, so every answer of a
      * draft names this one, as its placed picture uses it.
      *
@@ -512,6 +521,7 @@ public final class Plans {
      * and issues are ordered after, each by itself.
      *
      * @param seen the draft's revision the person saw
+     * @param given the end and tokens the person released it with
      * @param board the board read now, on which the plan held by an issue is read from its {@code
      *     Plan} field
      * @param project the project's name, for a refusal
@@ -519,13 +529,19 @@ public final class Plans {
      *     issue of no story, so two releases over one story never both start
      * @return the plan as it started
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
-     *     revision is not the one seen, {@code DraftNotReady} with the open checks
+     *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
+     *     InvalidSettings} when the end or the tokens cannot be taken
      */
     public Plan release(
             final long seen,
+            final PlanDrafts.Given given,
             final Board board,
             final String project,
             final Supplier<java.util.Map<String, String>> held) {
+        final @Nullable String problem = given.problem(clock.instant());
+        if (problem != null) {
+            throw WorkRefusal.invalidSettings(problem);
+        }
         final Plan[] released = new Plan[1];
         record.commitPlan(
                 id,
@@ -544,6 +560,7 @@ public final class Plans {
                                             plan.analysisOf(),
                                             null),
                                     setup.rules().get(),
+                                    given,
                                     board,
                                     setup.host(),
                                     Maker.PERSON,
@@ -809,6 +826,7 @@ public final class Plans {
                                                         draft.analysisOf(),
                                                         null),
                                                 PlanRules.of(work.plan()),
+                                                PlanDrafts.Given.of(PlanRules.of(work.plan()), now),
                                                 Maker.PERSON,
                                                 null,
                                                 now)

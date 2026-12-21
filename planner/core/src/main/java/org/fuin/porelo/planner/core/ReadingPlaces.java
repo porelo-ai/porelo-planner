@@ -569,7 +569,8 @@ final class ReadingPlaces {
                         run.comment(),
                         "",
                         RunSaves.lastBuild(run, id),
-                        PlanChat.of(run.plan(), null));
+                        PlanChat.of(run.plan(), null),
+                        run.plan() != null);
         if (!planned.task().mode().equals(run.mode()) && rule.modes().contains(run.mode())) {
             // The issue is built in the run's mode where the rule allows it.
             planned =
@@ -584,7 +585,8 @@ final class ReadingPlaces {
                             run.comment(),
                             "",
                             RunSaves.lastBuild(run, id),
-                            PlanChat.of(run.plan(), null));
+                            PlanChat.of(run.plan(), null),
+                            run.plan() != null);
         }
         return RunSaves.offer(
                 new NextStep.Planned(
@@ -1313,7 +1315,8 @@ final class ReadingPlaces {
                                 run.comment(),
                                 words,
                                 RunSaves.lastBuild(run, issueId),
-                                conversation);
+                                conversation,
+                                run.plan() != null);
                 final String mode = bound.binding().mode();
                 if (!planned.task().mode().equals(mode) && rule.modes().contains(mode)) {
                     // The author goes on in its own mode where the rework allows it.
@@ -1329,7 +1332,8 @@ final class ReadingPlaces {
                                     run.comment(),
                                     words,
                                     RunSaves.lastBuild(run, issueId),
-                                    conversation);
+                                    conversation,
+                                    run.plan() != null);
                 }
                 final Offer next =
                         RunSaves.offer(
@@ -1492,7 +1496,8 @@ final class ReadingPlaces {
                                         run.comment(),
                                         place.place(),
                                         place.task(),
-                                        ReportIntake.said(place.place())),
+                                        ReportIntake.said(place.place()),
+                                        run.plan() != null),
                                 run.story());
                 draft.offers.add(next);
                 draft.placeOffers.add(next.id());
@@ -1965,7 +1970,8 @@ final class ReadingPlaces {
                                     draft.progress,
                                     draft.comment,
                                     new NextStep.Build(task, landed),
-                                    PlanChat.of(run.plan(), null));
+                                    PlanChat.of(run.plan(), null),
+                                    run.plan() != null);
                     draft.progress.putAll(next.progress());
                     draft.unavailable.putAll(next.unavailable());
                     anothers.stream()
@@ -2053,10 +2059,12 @@ final class ReadingPlaces {
             final Map<String, NextStep.Progress> progress,
             final String comment,
             final NextStep.Build build,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         final Work work = rules.current();
         try {
-            return NextStep.landed(board, work, binding, progress, comment, build, conversation);
+            return NextStep.landed(
+                    board, work, binding, progress, comment, build, conversation, plan);
         } catch (final WorkRefusal
                 | IllegalArgumentException
                 | UnsupportedOperationException cannotBuild) {

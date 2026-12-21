@@ -1,0 +1,463 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
+import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * A plan is released by one sentence: it runs with the end and the tokens the person gave, its
+ * tasks start unattended where their rule offers it, an issue a person works holds back no other,
+ * and its draft names what the release has to name.
+ */
+class PlanReleaseSentenceTest {
+
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+
+    private final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
+
+    private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+
+    private final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private final FakePlanCodec codec = new FakePlanCodec();
+
+    /** The plan bounds the work rules give, which the test changes after a release. */
+    private PlanRules rules = PlanRules.DEFAULT;
+
+    private int drawn;
+
+    private final WorkRun run =
+            new WorkRun(
+                    f.store,
+                    f.store.rules,
+                    new PlannedRecord(f.record, codec, clock),
+                    clock,
+                    told::add,
+                    f.queue,
+                    new PlanSetup(
+                            codec,
+                            new org.fuin.porelo.planner.core.plan.PlanSchedule(
+                                    f.store::board, Map::of),
+                            work -> Maker.PERSON,
+                            () -> rules,
+                            new Supplier<>() {
+
+                                @Override
+                                public String get() {
+                                    return "plan-" + ++drawn;
+                                }
+                            },
+                            told::add,
+                            "host-1"));
+
+    /** An issue of the repository alpha in Backlog with an estimate. */
+    private static Issue issue(final String id, final Worker worker) {
+        final Issue plain =
+                new Issue(
+                        id,
+                        "alpha",
+                        "Title " + id,
+                        "Backlog",
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        "**What must be true.** Preserve work.");
+        return new Issue(
+                plain.id(),
+                plain.repository(),
+                plain.title(),
+                plain.state(),
+                plain.size(),
+                plain.blockedBy(),
+                plain.parent(),
+                plain.link(),
+                plain.text(),
+                worker,
+                Risk.ORDINARY,
+                2.0,
+                plain.minutes(),
+                plain.priority(),
+                plain.warnings(),
+                plain.waitsOn(),
+                plain.version(),
+                plain.labels(),
+                plain.stateSince(),
+                plain.created());
+    }
+
+    /**
+     * The stories given, each of its issues, on the fixture's workflow with its measured states
+     * named, so a draft of them has no open check and the release orders toward Building.
+     */
+    private void board(final Map<String, List<Issue>> stories) {
+        final Board source = f.store.current;
+        final List<Story> held = new ArrayList<>();
+        final List<Issue> issues = new ArrayList<>();
+        stories.forEach(
+                (story, its) -> {
+                    held.add(
+                            new Story(
+                                    story,
+                                    "Story " + story,
+                                    "Backlog",
+                                    "High",
+                                    null,
+                                    its.stream().map(Issue::id).toList(),
+                                    "",
+                                    null));
+                    issues.addAll(its);
+                });
+        final Workflow workflow = source.workflow();
+        f.store.current =
+                new Board(
+                        source.revision(),
+                        new Workflow(
+                                        workflow.states(),
+                                        workflow.phases(),
+                                        workflow.closed(),
+                                        List.of("Building", "Reading", "Review"))
+                                .marked(workflow.working(), workflow.review()),
+                        held,
+                        issues,
+                        source.repositories());
+    }
+
+    /** The fixture's building rule with the modes given. */
+    private void buildingModes(final List<String> modes) {
+        modes("Building", modes, null);
+    }
+
+    /**
+     * Gives the rule of {@code state} its modes and, where given, a role of its own with those
+     * rights.
+     */
+    private void modes(
+            final String state,
+            final List<String> modes,
+            final @org.jspecify.annotations.Nullable List<Role.Right> rights) {
+        final WorkRule rule = f.store.work.rules().get(state);
+        final Role role = rule.role();
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        state,
+                        new WorkRule(
+                                rule.from(),
+                                rule.done(),
+                                rule.then(),
+                                rule.blocked(),
+                                rule.per(),
+                                modes,
+                                rule.order(),
+                                rule.models(),
+                                rights == null
+                                        ? role
+                                        : new Role(
+                                                // A role of its own, as the other rules keep
+                                                // theirs.
+                                                "lead",
+                                                role.end(),
+                                                role.workspace(),
+                                                role.readLanded(),
+                                                role.projectServices(),
+                                                rights)));
+    }
+
+    /** Lets every rule of the work run unattended in a plan, as a plan that asks nobody needs. */
+    private void allUnattended() {
+        for (final String state : List.of("Building", "Reading", "Reworking")) {
+            modes(state, List.of("AGENT", "UNATTENDED"), null);
+        }
+    }
+
+    private PlanReleases.Draft draft(final Map<String, List<Issue>> stories) {
+        board(stories);
+        final List<Scope.Entry> entries = new ArrayList<>();
+        stories.forEach(
+                (story, its) ->
+                        its.forEach(each -> entries.add(new Scope.Entry(each.id(), story))));
+        final PlanReleases.Draft draft = run.releases().create(new Scope(entries), "project");
+        assertThat(draft.checks()).as("a draft that may be released").isEmpty();
+        return draft;
+    }
+
+    private PlanReleases.Released release(
+            final PlanReleases.Draft draft, final PlanDrafts.Given given) {
+        return run.releases()
+                .release(
+                        Objects.requireNonNull(run.plans(draft.plan().id()), "the draft"),
+                        draft.plan().revision(),
+                        given,
+                        "project");
+    }
+
+    private Map<String, List<Issue>> oneStory() {
+        return Map.of("ST1", List.of(issue("AA1", Worker.AGENT)));
+    }
+
+    @Test
+    void aPlanRunsWithTheEndAndTokensOfItsReleaseAlsoAfterTheWorkRulesChanged() {
+        // Harm: the person reads one end and one bound on tokens and the plan runs with others.
+        final PlanReleases.Draft draft = draft(oneStory());
+        final Instant end = NOW.plus(Duration.ofHours(30));
+
+        final Plan plan = release(draft, new PlanDrafts.Given(end, 50_000_000L)).plan();
+
+        assertThat(plan.bounds().end()).as("the end of the sentence").isEqualTo(end);
+        assertThat(plan.bounds().tokens()).as("the tokens of the sentence").isEqualTo(50_000_000L);
+        rules = new PlanRules(2, 7_000_000L);
+        final Plan later = Objects.requireNonNull(run.plans(plan.id()).plan(), "the plan");
+        assertThat(later.bounds().end()).as("the end after the rules changed").isEqualTo(end);
+        assertThat(later.bounds().tokens())
+                .as("the tokens after the rules changed")
+                .isEqualTo(50_000_000L);
+    }
+
+    @Test
+    void aPlanEndsAtAnEndEarlierThanTheWorkRulesHours() {
+        final PlanReleases.Draft draft = draft(oneStory());
+        final Instant end = NOW.plus(Duration.ofHours(1));
+
+        final Plan plan = release(draft, new PlanDrafts.Given(end, 1_000_000L)).plan();
+
+        assertThat(plan.bounds().end()).as("earlier than the rules' 12 hours").isEqualTo(end);
+    }
+
+    @Test
+    void tokensOutsideTheirRangeAndAnEndNotLaterThanNowAreRefusedMarkingNothing() {
+        // Harm: 600 typed for 600 million stops the plan at its first task, unseen.
+        final Instant end = NOW.plus(Duration.ofHours(30));
+        for (final PlanDrafts.Given wrong :
+                List.of(
+                        new PlanDrafts.Given(end, 999_999L),
+                        new PlanDrafts.Given(end, 100_000_000_001L),
+                        new PlanDrafts.Given(NOW, 50_000_000L))) {
+            final PlanReleases.Draft draft = draft(oneStory());
+            assertThatThrownBy(() -> release(draft, wrong))
+                    .as("%s refused", wrong)
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refused ->
+                                    assertThat(refused.name())
+                                            .as("as invalid")
+                                            .isEqualTo("InvalidSettings"));
+            assertThat(f.store.current.issue("AA1").orElseThrow().plan())
+                    .as("no issue marked for %s", wrong)
+                    .isNull();
+            assertThat(Objects.requireNonNull(run.plans(draft.plan().id()).plan(), "draft").state())
+                    .as("still a draft")
+                    .isEqualTo(PlanState.DRAFT);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1_000_000L, 100_000_000_000L})
+    void theFewestAndTheMostTokensAreTaken(final long tokens) {
+        // Each on a project of its own: a second release over the one story is held by the first.
+        final Instant end = NOW.plus(Duration.ofHours(30));
+        final Plan plan = release(draft(oneStory()), new PlanDrafts.Given(end, tokens)).plan();
+        assertThat(plan.bounds().tokens()).as("%s taken", tokens).isEqualTo(tokens);
+    }
+
+    @Test
+    void aPlansFirstTaskTakesTheUnattendedModeWhereItsRuleOffersItSecond() {
+        // Harm: the plan waits for a press nobody makes, as its tasks run with the person.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+
+        final PlanReleases.Released released =
+                release(
+                        draft(oneStory()),
+                        new PlanDrafts.Given(NOW.plus(Duration.ofHours(30)), 50_000_000L));
+
+        final List<Offered> tasks =
+                Objects.requireNonNull(released.orders().getFirst().order(), "ordered").tasks();
+        assertThat(tasks).as("the first task offered").isNotEmpty();
+        assertThat(tasks)
+                .as("each in the unattended mode")
+                .allSatisfy(task -> assertThat(task.task().mode()).isEqualTo("UNATTENDED"));
+    }
+
+    @Test
+    void aPlansTaskWhoseRoleStartsOtherTasksRunsWithThePersonThoughItsRuleOffersUnattended() {
+        // Harm: a task that may start or stop other tasks runs with nobody watching it.
+        modes("Building", List.of("AGENT", "UNATTENDED"), List.of(Role.Right.START));
+
+        final PlanReleases.Released released =
+                release(
+                        draft(oneStory()),
+                        new PlanDrafts.Given(NOW.plus(Duration.ofHours(30)), 50_000_000L));
+
+        final List<Offered> tasks =
+                Objects.requireNonNull(released.orders().getFirst().order(), "ordered").tasks();
+        assertThat(tasks).as("the first task offered").isNotEmpty();
+        assertThat(tasks)
+                .as("each with the person")
+                .allSatisfy(task -> assertThat(task.task().mode()).isEqualTo("AGENT"));
+    }
+
+    @Test
+    void aDraftWhoseTasksRunWithThePersonProposesNoTaskThePlannerDoesNotStart() {
+        // Harm: the sentence asks for keys the plan never draws, as the person starts those tasks.
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.AGENT)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+
+        final PlanReleases.DraftRelease release = draft(two).release();
+
+        assertThat(release.firstTasks()).as("no first task the planner starts").isZero();
+        assertThat(release.heldBack()).as("none held back").isZero();
+        assertThat(release.laterTasks()).as("no reading or rework the planner starts").isZero();
+    }
+
+    @Test
+    void readingsTheirRuleLetsRunUnattendedCountWhileReworksOfARunWithThePersonDoNot() {
+        // Harm: the sentence counts reworks the person presses, so the plan holds keys it never
+        // uses.
+        modes("Reading", List.of("AGENT", "UNATTENDED"), null);
+        modes("Reworking", List.of("AGENT", "UNATTENDED"), null);
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.AGENT)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+
+        final PlanReleases.DraftRelease release = draft(two).release();
+
+        assertThat(release.firstTasks()).as("the first tasks run with the person").isZero();
+        assertThat(release.laterTasks())
+                .as("a reading and two rounds of a reading for each issue, no rework")
+                .isEqualTo(6);
+    }
+
+    @Test
+    void aReadingAndAReworkOfAPlanTakeTheUnattendedModeAndOneOfNoPlanTheFirst() {
+        final WorkRule rule =
+                new WorkRule(
+                        List.of("Building"),
+                        "Review",
+                        null,
+                        "Reworking",
+                        WorkRule.Per.REPOSITORY,
+                        List.of("AGENT", "UNATTENDED"),
+                        "Read {story}",
+                        Map.of("codex", "model"),
+                        Roles.forRule("Reworking", null));
+        final Choice choice =
+                Choice.of(
+                        "Reading",
+                        rule,
+                        f.store.current,
+                        List.of(f.store.current.issues().getFirst()));
+
+        assertThat(NextStep.Settings.of(rule, choice, null, true).mode())
+                .as("in a plan")
+                .isEqualTo("UNATTENDED");
+        assertThat(NextStep.Settings.of(rule, choice, null, false).mode())
+                .as("in no plan")
+                .isEqualTo("AGENT");
+    }
+
+    @Test
+    void aStoryOfFiveIssuesOneWorkedByAPersonOrdersTheOtherFour() {
+        // Harm: one issue a person works holds back the whole story's work.
+        final Map<String, List<Issue>> five =
+                Map.of(
+                        "ST1",
+                        List.of(
+                                issue("AA1", Worker.AGENT),
+                                issue("AA2", Worker.AGENT),
+                                issue("AA3", Worker.MANUAL),
+                                issue("AA4", Worker.AGENT),
+                                issue("AA5", Worker.AGENT)));
+
+        final PlanReleases.Draft draft = draft(five);
+        assertThat(draft.release().byPerson()).as("named, not counted").containsExactly("AA3");
+        final PlanReleases.Released released =
+                release(draft, new PlanDrafts.Given(NOW.plus(Duration.ofHours(30)), 50_000_000L));
+
+        final PlanReleases.Ordered ordered = released.orders().getFirst();
+        assertThat(ordered.refused()).as("not refused").isNull();
+        assertThat(ordered.issues()).as("the four").containsExactly("AA1", "AA2", "AA4", "AA5");
+        assertThat(released.plan().scope().ids())
+                .as("the person's issue stays in the plan")
+                .contains("AA3");
+    }
+
+    @Test
+    void aStoryAPersonWorksWhollyIsRefusedAndTheOthersRun() {
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.MANUAL)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+
+        final PlanReleases.Released released =
+                release(
+                        draft(two),
+                        new PlanDrafts.Given(NOW.plus(Duration.ofHours(30)), 50_000_000L));
+
+        assertThat(released.orders())
+                .as("the person's story refused, the other ordered")
+                .extracting(o -> o.refused() == null)
+                .containsExactly(false, true);
+    }
+
+    @Test
+    void theNumberProposedCountsFirstTasksAndTheReadingsTheRoundsAllow() {
+        // Harm: the sentence names fewer tasks than the plan starts, and it stops halfway.
+        allUnattended();
+        final Map<String, List<Issue>> two = new java.util.LinkedHashMap<>();
+        two.put("ST1", List.of(issue("AA1", Worker.AGENT)));
+        two.put("ST2", List.of(issue("BB1", Worker.AGENT)));
+
+        final PlanReleases.DraftRelease release = draft(two).release();
+
+        assertThat(release.firstTasks()).as("one first task each").isEqualTo(2);
+        assertThat(release.heldBack()).as("none held back").isZero();
+        assertThat(release.firstTasks() + release.heldBack() + release.laterTasks())
+                .as("two first tasks with one issue each, two rounds")
+                .isEqualTo(12);
+        assertThat(release.repositories().wanted())
+                .as("the repository its first tasks start in")
+                .containsEntry("alpha", 2);
+        assertThat(release.byPerson()).as("nobody's").isEmpty();
+    }
+
+    @Test
+    void sevenFirstTasksProposeFortyTwo() {
+        allUnattended();
+        final Map<String, List<Issue>> seven = new java.util.LinkedHashMap<>();
+        for (int each = 1; each <= 7; each++) {
+            seven.put("ST" + each, List.of(issue("AB" + each, Worker.AGENT)));
+        }
+
+        final PlanReleases.DraftRelease release = draft(seven).release();
+
+        assertThat(release.firstTasks() + release.heldBack() + release.laterTasks())
+                .as("seven first tasks")
+                .isEqualTo(42);
+    }
+}

@@ -715,7 +715,8 @@ final class WritePaths {
                                                 List.of(draft.id()),
                                                 "{\"seen\":{\"revision\":"
                                                         + draft.revision()
-                                                        + "}}");
+                                                        + "},\"end\":\"2099-01-01T00:00:00Z\","
+                                                        + "\"tokens\":600000000}");
                                 if (rig.work().work(story) == null) {
                                     throw new AssertionError(
                                             "The story is ordered, but: " + released);

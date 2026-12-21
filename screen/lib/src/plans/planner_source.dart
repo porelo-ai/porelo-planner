@@ -153,7 +153,7 @@ abstract interface class PlannerSource {
   /// it with what became of the order of each of its stories and issues of no story. A plan that is no draft and a
   /// draft that is gone are refused as `NoPlan`, a stale [seen] as `PlanChanged`, a draft of no issue as `DraftEmpty`,
   /// a draft with a check open as `DraftNotReady` naming its checks.
-  Future<PlanReleased> releasePlan(String project, String plan, int seen);
+  Future<PlanReleased> releasePlan(String project, String plan, int seen, {required DateTime end, required int tokens});
 
   /// The running work of [project] at this read.
   Future<ProjectWorkRead> readProjectWork(String project);

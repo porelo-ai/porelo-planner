@@ -266,7 +266,14 @@ class PlacedDraftTest {
         assertThat(draft.plan().placements()).as("the draft's picture").hasSize(3);
         final Plans plans = Objects.requireNonNull(run.plans(draft.plan().id()), "the draft");
         final PlanReleases.Released released =
-                run.releases().release(plans, draft.plan().revision(), "project");
+                run.releases()
+                        .release(
+                                plans,
+                                draft.plan().revision(),
+                                // The rig's rules name fewer tokens than a release takes.
+                                new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                        draft.plan().bounds().end(), PlanRules.TOKENS),
+                                "project");
         assertThat(released.orders())
                 .as("each ordered")
                 .hasSize(3)

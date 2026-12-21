@@ -136,7 +136,12 @@ final class StartOrders {
                             proposal,
                             rule == null
                                     ? ReleaseRepositories.NONE
-                                    : ReleaseRepositories.of(board, story, proposal, rule.role()),
+                                    : ReleaseRepositories.of(
+                                            board,
+                                            story,
+                                            proposal,
+                                            rule.role(),
+                                            NextStep.Settings.UNATTENDED),
                             issue);
                 });
     }
@@ -910,7 +915,9 @@ final class StartOrders {
                 "",
                 built,
                 new NextStep.Chosen(effort),
-                conversation);
+                conversation,
+                // A Start the person presses keeps the rule's first mode, also in a plan.
+                false);
     }
 
     private static void allowed(

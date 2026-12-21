@@ -78,6 +78,8 @@ final class ProjectWorks {
         // The keys each running plan still wants, summed over its runs, and what its release names.
         final Map<String, Integer> planned = new TreeMap<>();
         final Map<String, ReleaseRepositories> released = new TreeMap<>();
+        // The running plans of which an issue waits for a key: one item each, for the whole plan.
+        final Set<String> plansAsking = new java.util.HashSet<>();
         snapshot.runs().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .map(Map.Entry::getValue)
@@ -85,7 +87,25 @@ final class ProjectWorks {
                         run -> {
                             final boolean over = over(run, endedPlans);
                             final List<ProjectWorkNeed> asking = needs(board, run, over);
-                            needs.addAll(asking);
+                            final @Nullable String ofPlan = over ? null : run.plan();
+                            if (ofPlan != null
+                                    && asking.stream()
+                                            .anyMatch(
+                                                    need ->
+                                                            WorkRun.forKey(
+                                                                    need.reason().getValue()))) {
+                                plansAsking.add(ofPlan);
+                            }
+                            needs.addAll(
+                                    ofPlan == null
+                                            ? asking
+                                            : asking.stream()
+                                                    .filter(
+                                                            need ->
+                                                                    !WorkRun.forKey(
+                                                                            need.reason()
+                                                                                    .getValue()))
+                                                    .toList());
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
                             final int wanted = over ? 0 : wanting(run, board, work);
                             final @Nullable String shared = over ? null : run.plan();
@@ -141,7 +161,9 @@ final class ProjectWorks {
                 facts == null ? null : List.copyOf(facts.stories().values()),
                 facts == null ? null : List.copyOf(facts.issues().values()),
                 plan,
-                planned.isEmpty() ? null : planStocks(planned, released, stocks, project),
+                planned.isEmpty()
+                        ? null
+                        : planStocks(planned, released, plansAsking, stocks, project),
                 over.isEmpty() ? null : over,
                 installation);
     }
@@ -236,12 +258,13 @@ final class ProjectWorks {
     }
 
     /**
-     * The one stock of each running plan, with the keys its runs still want together and what its
-     * release has to name over them all.
+     * The one stock of each running plan, with the keys its runs still want together, what its
+     * release has to name over them all, and whether an issue of its runs waits for a key.
      */
     private static List<PlanStock> planStocks(
             final Map<String, Integer> planned,
             final Map<String, ReleaseRepositories> released,
+            final Set<String> asking,
             final KeyStocks stocks,
             final String project) {
         final List<PlanStock> answer = new ArrayList<>();
@@ -254,6 +277,7 @@ final class ProjectWorks {
                     answer.add(
                             new PlanStock(
                                     plan,
+                                    asking.contains(plan),
                                     wanted,
                                     count(stock),
                                     repositories(release, stock),

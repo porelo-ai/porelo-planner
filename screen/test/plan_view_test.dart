@@ -61,6 +61,20 @@ Future<void> _answered(WidgetTester tester) async {
   await settle(tester);
 }
 
+/// Releases from the dialog the release opened, until a day from now, with what it proposes.
+Future<void> _released(WidgetTester tester) async {
+  await _answered(tester);
+  await tester.enterText(
+    find.byKey(const Key('plan-release-until')),
+    planEndWords(DateTime.now().add(const Duration(days: 1))),
+  );
+  await settle(tester);
+  await tester.ensureVisible(find.byKey(const Key('plan-release-sure')));
+  await settle(tester);
+  await tester.tap(find.byKey(const Key('plan-release-sure')));
+  await _answered(tester);
+}
+
 /// Picks [issue] of [story] in the open picker, found by its id.
 Future<void> _pickIssue(WidgetTester tester, String issue, String story) async {
   await tester.enterText(find.byKey(const Key('plan-pick-search')), issue);
@@ -437,7 +451,7 @@ void main() {
       expect(_draftIssues(source), ['B542', 'F445', 'B900', 'F444'], reason: 'the blocker is taken in, last');
       expect(find.byKey(const Key('plan-draft-check $check')), findsNothing, reason: 'taking it in settles it');
       await tester.tap(find.byKey(const Key('plan-draft-release')));
-      await _answered(tester);
+      await _released(tester);
       expect(source.releasedPlans['demo'], hasLength(1));
       expect(
         [for (final placed in source.releasedPlans['demo']!.single['placements'] as List) (placed as Map)['group']],
@@ -896,7 +910,7 @@ void main() {
         ]);
         await _show(tester, board, width: width, at: at, plan: draft.id);
         await tester.tap(find.byKey(const Key('plan-draft-release')));
-        await _answered(tester);
+        await _released(tester);
         expect(tester.takeException(), isNull, reason: 'nothing overflows');
         for (final key in ['plan-draft-released-words', 'plan-draft-order ST296', 'plan-draft-order B900']) {
           whole(tester, find.byKey(Key(key)), width);

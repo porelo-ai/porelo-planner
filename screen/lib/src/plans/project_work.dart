@@ -118,6 +118,31 @@ class PlanHeldReason {
 
 /// A project's running work as one read of the planner answered it (`getProjectWork`).
 @immutable
+/// One usage bound of a plan that is reached: the plan's total, or a model's.
+class PlanBoundReachedRead {
+  const PlanBoundReachedRead({this.model, required this.bound, this.used});
+
+  /// The model the bound is for; null for the plan's total.
+  final String? model;
+
+  /// The bound in tokens.
+  final int bound;
+
+  /// The tokens used against it, or null where not known whole.
+  final int? used;
+}
+
+/// A running plan that reached a usage bound of its own: one item that asks the person.
+class PlanOverBoundRead {
+  const PlanOverBoundRead({required this.plan, required this.reached});
+
+  /// The plan's id.
+  final String plan;
+
+  /// The bounds it reached.
+  final List<PlanBoundReachedRead> reached;
+}
+
 class ProjectWorkRead {
   const ProjectWorkRead._(
     this.tasks,
@@ -126,6 +151,7 @@ class ProjectWorkRead {
     this.planStocks, [
     this.planHeld = const [],
     this.placedAt,
+    this.plansOverBound = const [],
   ]);
 
   /// Reads [answer]; an answer without its lists, or a task or item missing a field it must have, is no answer.
@@ -184,8 +210,38 @@ class ProjectWorkRead {
         final String at when DateTime.tryParse(at) != null => DateTime.parse(at),
         _ => throw const FormatException('the running work names its placements\' time in another form'),
       },
+      List.unmodifiable(_overBound(answer['plansOverBound'])),
     );
   }
+
+  /// The running plans that reached a usage bound of their own; none where the answer names none.
+  static List<PlanOverBoundRead> _overBound(Object? listed) {
+    if (listed == null) return const [];
+    if (listed is! List) throw const FormatException('the running work names its plans over a bound in another form');
+    return [
+      for (final each in listed)
+        if (each case {'plan': final String plan, 'reached': final List<dynamic> reached} when plan.isNotEmpty)
+          PlanOverBoundRead(
+            plan: plan,
+            reached: List.unmodifiable([
+              for (final bound in reached)
+                if (bound case {'bound': final int most})
+                  PlanBoundReachedRead(
+                    model: bound['model'] is String ? bound['model'] as String : null,
+                    bound: most,
+                    used: bound['used'] is int ? bound['used'] as int : null,
+                  )
+                else
+                  throw const FormatException('a bound of a plan over its bound names no bound'),
+            ]),
+          )
+        else
+          throw const FormatException('a plan over its bound names no plan'),
+    ];
+  }
+
+  /// Each running plan that starts nothing more as a usage bound of its own is reached, by the plan's id.
+  final List<PlanOverBoundRead> plansOverBound;
 
   /// The reasons why the plan starts nothing; none where the answer names none.
   static List<PlanHeldReason> _planHeld(Object? listed) {

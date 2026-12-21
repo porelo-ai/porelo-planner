@@ -1431,7 +1431,8 @@ final class RunSaves {
                             old.reworkComment(),
                             old.rework(),
                             build(old),
-                            PlanChat.of(draft.original.plan(), null));
+                            PlanChat.of(draft.original.plan(), null),
+                            draft.original.plan() != null);
             draft.progress.putAll(next.progress());
             draft.unavailable.putAll(next.unavailable());
             targets.putAll(next.writes().issues());
@@ -1481,7 +1482,8 @@ final class RunSaves {
             final Map<String, NextStep.Progress> progress,
             final String comment,
             final NextStep.Build ended,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         try {
             return NextStep.after(
                     board,
@@ -1491,7 +1493,8 @@ final class RunSaves {
                     progress,
                     comment,
                     ended,
-                    conversation);
+                    conversation,
+                    plan);
         } catch (final WorkRefusal
                 | IllegalArgumentException
                 | UnsupportedOperationException cannotBuild) {

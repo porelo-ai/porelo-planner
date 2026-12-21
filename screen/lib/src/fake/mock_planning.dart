@@ -324,8 +324,60 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   @override
   Future<PlanDraft> readDraft(String project, String plan) async {
     _plansAllowed(project);
+    if (drafts['$project/$plan'] == null) {
+      final listed = (machinePlans ?? const <Map<String, dynamic>>[])
+          .where((each) => each['project'] == project && each['id'] == plan && each['state'] == 'DRAFT')
+          .firstOrNull;
+      if (listed != null) return PlanDraft.from(_listedDraftAnswer(listed));
+    }
     return PlanDraft.from(_draftAnswer(project, _keptDraft(project, plan)));
   }
+
+  /// A draft the machine's list names alone, answered from its summary: as many issues as it counts, numbered in its
+  /// first story, its checks as a refused release names them, one first task for each of its stories and one reading
+  /// and two rounds of a rework and a reading for each issue, all in the repository named as its project.
+  Map<String, dynamic> _listedDraftAnswer(Map<String, dynamic> summary) => {
+    'id': summary['id'],
+    'name': ?summary['name'],
+    'revision': summary['revision'],
+    'issues': [
+      for (var each = 1; each <= (summary['issues'] as int? ?? 0); each++)
+        {
+          'issue': '${summary['id']}-$each',
+          'story': ?((summary['stories'] as List? ?? const []).firstOrNull as Map?)?['story'],
+        },
+    ],
+    'checks': _listedChecks(summary),
+    'plan': {
+      'id': summary['id'],
+      'state': 'DRAFT',
+      'revision': summary['revision'],
+      'stories': const <Object>[],
+      'placements': const <Object>[],
+      'bounds': ?summary['bounds'],
+    },
+    'release': {
+      'firstTasks': (summary['stories'] as List? ?? const []).length,
+      'heldBack': 0,
+      'laterTasks': (summary['issues'] as int? ?? 0) * 5,
+      'releaseRepositories': [
+        {'repository': summary['project'], 'wanted': (summary['stories'] as List? ?? const []).length},
+      ],
+      'wholeProject': false,
+      'byPerson': const <Object>[],
+    },
+  };
+
+  /// The checks a draft the machine's list names alone has, each as a check of the issue its words begin with, as the
+  /// planner names them.
+  static List<Map<String, dynamic>> _listedChecks(Map<String, dynamic> summary) => [
+    for (final listed in (summary['checks'] as List? ?? const []).cast<Map<String, dynamic>>())
+      {
+        'kind': listed['code'],
+        'issue': _checkIssue.firstMatch(listed['text'] as String)?.group(1) ?? listed['text'],
+        'settles': const <String>[],
+      },
+  ];
 
   /// Sets the draft's issues as the planner does: a stale [seen] is refused as `PlanChanged`, an issue named twice as
   /// `InvalidSettings`; the draft goes one revision on.
@@ -425,7 +477,46 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       ], draft['revision'] as int),
       'state': 'DRAFT',
     },
+    'release': _draftRelease(project, draft),
   };
+
+  /// What a release of [draft] has to name, counted as the planner counts it with the mock's rules: one first task for
+  /// each repository of a story, none held back, and for each open issue an agent works one reading and two rounds of
+  /// a rework and a reading; an issue a person works is named and not counted.
+  Map<String, dynamic> _draftRelease(String project, Map<String, dynamic> draft) {
+    final found = _boardIssues(project);
+    final byRun = <String, List<Map<String, dynamic>>>{};
+    final byPerson = <String>[];
+    for (final issue in (draft['issues'] as List).cast<Map<String, dynamic>>()) {
+      final id = issue['issue'] as String;
+      final board = found[id]?.$2;
+      if (board == null) continue;
+      if (board['worker'] == 'MANUAL') {
+        byPerson.add(id);
+        continue;
+      }
+      byRun.putIfAbsent(issue['story'] as String? ?? id, () => []).add(board);
+    }
+    final repositories = <String>{};
+    var first = 0;
+    var later = 0;
+    for (final issues in byRun.values) {
+      final named = {for (final issue in issues) issue['repository'] as String? ?? 'porelo'};
+      first += named.length;
+      later += issues.length * 5;
+      repositories.addAll(named);
+    }
+    return {
+      'firstTasks': first,
+      'heldBack': 0,
+      'laterTasks': later,
+      'releaseRepositories': [
+        for (final repository in repositories.toList()..sort()) {'repository': repository, 'wanted': 0},
+      ],
+      'wholeProject': false,
+      'byPerson': byPerson,
+    };
+  }
 
   /// The board's issues of [project] by their ids, each with the story that holds it, or none.
   Map<String, (String?, Map<String, dynamic>)> _boardIssues(String project) {
@@ -680,6 +771,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
 
   /// Each release asked, as `<project>/<plan>@<seen>`, and each project a new draft was made for.
   final List<String> releases = [];
+
+  /// The end and the tokens each release named, in the order of the releases.
+  final List<(DateTime, int)> releasedWith = [];
   final List<String> newPlans = [];
 
   /// Answers every plan of the machine as the planner does: while a board it holds says the homeserver is missing,
@@ -703,11 +797,23 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// whose id is no tracker reference. A draft of the machine's
   /// list that the mock keeps no issues of is released as listed, with no order.
   @override
-  Future<PlanReleased> releasePlan(String project, String plan, int seen) async {
+  Future<PlanReleased> releasePlan(
+    String project,
+    String plan,
+    int seen, {
+    required DateTime end,
+    required int tokens,
+  }) async {
     _plansAllowed(project);
     final listed = machinePlans ??= mockMachinePlans(DateTime.now().toUtc());
     final summary = listed.where((each) => each['project'] == project && each['id'] == plan).firstOrNull;
     final draft = drafts['$project/$plan'];
+    // Judged first, as the planner judges them before it writes anything.
+    if (!end.isAfter(DateTime.now()) || tokens < 1000000 || tokens > 100000000000) {
+      throw PlanningRefusal('InvalidSettings', {
+        'project': project,
+      }, "A plan's end must be later than now and its tokens from 1,000,000 to 100,000,000,000.");
+    }
     if (draft == null && summary?['state'] != 'DRAFT') {
       throw PlanningRefusal('NoPlan', {'project': project}, 'The mock keeps no draft $plan of $project.');
     }
@@ -720,18 +826,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     if (draft != null ? issues.isEmpty : summary!['issues'] == 0) {
       throw PlanningRefusal('DraftEmpty', {'project': project}, 'A draft without an issue is not released.');
     }
-    // A draft listed alone names its checks by code and words; the refusal names each as a check of its issue, which
-    // its words begin with, as the planner names them.
-    final checks = draft == null
-        ? <Map<String, dynamic>>[
-            for (final listed in (summary!['checks'] as List? ?? const []).cast<Map<String, dynamic>>())
-              {
-                'kind': listed['code'],
-                'issue': _checkIssue.firstMatch(listed['text'] as String)?.group(1) ?? listed['text'],
-                'settles': const <String>[],
-              },
-          ]
-        : _draftChecks(project, draft);
+    // A draft listed alone names its checks by code and words.
+    final checks = draft == null ? _listedChecks(summary!) : _draftChecks(project, draft);
     if (checks.isNotEmpty) {
       final count = checks.length;
       throw PlanningRefusal(
@@ -752,6 +848,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           }
         : _placed(project, plan, issues, seen + 1);
     started['conversation'] = 'plan-$plan';
+    final bounds = {'end': end.toUtc().toIso8601String(), 'tokens': tokens};
+    started['bounds'] = bounds;
+    releasedWith.add((end, tokens));
     if ((draft ?? summary)?['name'] case final String name) started['name'] = name;
     releasedPlans.putIfAbsent(project, () => []).add(started);
     drafts.remove('$project/$plan');
@@ -760,6 +859,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         ..['state'] = 'RUNNING'
         ..['revision'] = seen + 1
         ..['started'] = DateTime.now().toUtc().toIso8601String()
+        ..['bounds'] = bounds
         ..['timeUsed'] = 0
         // A plan that is no draft names no checks.
         ..remove('checks');

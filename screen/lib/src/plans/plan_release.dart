@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -28,8 +29,51 @@ String releaseUnbroken(String name) => name.replaceAll('-', '\u2011');
 /// The words after `Work on` for a story: `story “CCNG 7”`.
 String storyWorkWords(String title) => 'story “${releaseClean(title)}”';
 
+/// The words after `Work on` for a plan: `plan “Round 13”`.
+String planWorkWords(String name) => 'plan “${releaseClean(name)}”';
+
+/// The fewest tokens a plan may be released with: about one whole job of an agent.
+const releaseTokensLeast = 1000000;
+
+/// The most tokens a plan may be released with: [releaseTasksMost] tasks of 100 million tokens each.
+const releaseTokensMost = 100000000000;
+
+/// The tokens a plan proposes where the work rules name none.
+const releaseTokensProposed = 600000000;
+
+/// [value] with a comma between each three digits: `600,000,000`.
+String releaseGrouped(int value) => value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// The tokens [text] writes, commas, spaces and underscores taken, or null where they are no whole number from
+/// [releaseTokensLeast] to [releaseTokensMost].
+int? releaseTokensFrom(String text) {
+  final value = int.tryParse(text.trim().replaceAll(RegExp(r'[ ,_]'), ''));
+  return value != null && value >= releaseTokensLeast && value <= releaseTokensMost ? value : null;
+}
+
+/// [tokens] as the sentence says them: in millions where they are a whole tenth of a million, `600 million` or `1.5
+/// million`, else in full, `1,234,567`.
+String releaseTokenWords(int tokens) {
+  if (tokens % 100000 != 0) return releaseGrouped(tokens);
+  final tenths = tokens ~/ 100000;
+  final whole = releaseGrouped(tenths ~/ 10);
+  return tenths % 10 == 0 ? '$whole million' : '$whole.${tenths % 10} million';
+}
+
 /// The words after `Work on` for one issue alone: `issue #12 “Fix the button”`.
 String issueWorkWords(String id, String title) => 'issue ${releaseClean(id)} “${releaseClean(title)}”';
+
+/// The words where the planner cannot tell the repositories of a draft's tasks.
+const planRepositoriesUnknown =
+    'The planner cannot tell which repositories the tasks of this plan reach, so nothing can be released.';
+
+/// A repository's name as the window takes it in a release.
+final _releaseRepositoryName = RegExp(r'^(?=.{1,63}$)[a-z0-9]+(?:(?:-+|\.)[a-z0-9]+)*$');
+
+/// The most characters of the value the window signs for one release.
+const releaseValueMost = 2048;
+
+String _base64(String text) => base64Url.encode(utf8.encode(text)).replaceAll('=', '');
 
 /// What the person releases with one press: which work may start at most how many tasks, until when and where.
 @immutable
@@ -41,6 +85,7 @@ class PlanRelease {
     required this.wholeProject,
     required this.tasks,
     required this.until,
+    this.tokens,
   }) : repositories = List.unmodifiable(repositories.toSet().toList()..sort());
 
   /// The words after `Work on`, such as `story “CCNG 7”`; empty for a start pressed for one offer.
@@ -57,6 +102,10 @@ class PlanRelease {
 
   /// The end of the release.
   final DateTime until;
+
+  /// The most tokens a plan's tasks may use before it starts nothing more, which the planner holds and the window
+  /// does not sign; null for the work of a story.
+  final int? tokens;
 
   /// Why the window would refuse the words, or null where it takes them.
   String? get workProblem => work.runes.length > releaseWorkMost
@@ -76,8 +125,25 @@ class PlanRelease {
     (tasksShown ?? '$tasks ${more ? 'more ' : ''}task${tasks == 1 ? '' : 's'}', true),
     (' until ', false),
     (endShown ?? planEndWords(until), true),
+    if (tokens case final tokens?) ...[
+      (' or until it has used ', false),
+      ('${releaseTokenWords(tokens)} tokens', true),
+    ],
     ...releasePlaceParts(drawn ? repositories.map(releaseUnbroken).toList() : repositories, wholeProject),
   ];
+
+  /// Why the window would refuse the repositories of the release for the stock [purpose], or null where it takes them.
+  String? repositoriesProblem(String purpose) {
+    if (repositories.isEmpty && !wholeProject) return 'A release names at least one repository, or the whole project.';
+    if (!repositories.every(_releaseRepositoryName.hasMatch)) {
+      return 'A repository of a release is named by 1 to 63 of a-z, 0-9, dashes and single dots.';
+    }
+    final value =
+        'v1:${_base64(purpose)}:${_base64(work)}:${wholeProject ? 'project' : 'own'}:${repositories.join(',')}';
+    return value.length > releaseValueMost
+        ? 'This release is too large to be signed in one go. Release less of it at once.'
+        : null;
+  }
 
   /// The names that stand below the sentence, where it gives their number alone; empty where it names them.
   List<String> get namesBelow => repositories.length > releaseNamedMost ? repositories : const [];
@@ -99,10 +165,11 @@ class PlanRelease {
       listEquals(other.repositories, repositories) &&
       other.wholeProject == wholeProject &&
       other.tasks == tasks &&
-      other.until == until;
+      other.until == until &&
+      other.tokens == tokens;
 
   @override
-  int get hashCode => Object.hash(work, Object.hashAll(repositories), wholeProject, tasks, until);
+  int get hashCode => Object.hash(work, Object.hashAll(repositories), wholeProject, tasks, until, tokens);
 }
 
 /// The end of the sentence from the repositories on, in parts as [PlanRelease.parts] gives them: `, in porelo and

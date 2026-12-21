@@ -335,9 +335,13 @@ baselines and forecasts are kept per story, and per issue of no story.
   on. An open issue of a draft counts as ready to start; an open check stops no placement, and an issue that waits for
   one outside the draft, on the board or not, has no time. Nothing is written for it. The release is refused as
   DraftEmpty for a draft of no issue, and as DraftNotReady with the open checks while one is open; neither changes
-  anything. Otherwise it is one PLAN_STARTED under the draft's own id that names the whole scope and the work rules'
-  bounds from the release on, never a SCOPE_CHANGED: the released plan keeps the draft's name and never joins another
-  plan. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
+  anything. Otherwise it is one PLAN_STARTED under the draft's own id that names the whole scope and the end and the
+  bound on tokens the person released, never a SCOPE_CHANGED: the released plan keeps the draft's name and never joins
+  another plan. The release names its `end`, later than now, and its `tokens`, a whole number from 1,000,000 to
+  100,000,000,000; a release without either, or with one out of range, is refused as InvalidSettings before any mark
+  is written. The draft answers what its release has to name, computed at each read and never written: the first tasks,
+  those held back, one reading and, for each further round, a rework and a reading of each issue an agent works, the
+  repositories and the issues a person works. A plan that is no longer a draft is not released again. A DRAFT_CHANGED changes nothing of a plan that is no
   draft.
 - **The person drafts, changes, deletes and releases a draft over the plan paths.** `POST /projects/{project}/plans`
   makes a new draft under an id the planner makes, as every plan's id is made, so two windows never draft under one
@@ -354,8 +358,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   started on yet goes with its story, and the old offer of it starts nothing. A run still ends when its issue moves to
   another repository or when the story it was started for is gone.
 - **A release orders each story of the plan by itself into it.** Right after the PLAN_STARTED, each story of the
-  scope is ordered with its chosen issues alone, toward the state its backlog leads to, in the first mode its work rule
-  offers, as a Start that names the released plan; the run it makes names that plan, and the write of the run carries
+  scope is ordered with its chosen issues alone, toward the state its backlog leads to, as a Start that names the
+  released plan; an issue a person works is left out of its story's order, and a story a person works wholly is refused
+  at its order as before. A task of a plan takes the unattended mode wherever its rule offers it, else the rule's first
+  mode: at the order, at a reading and a rework after an end, at a reviewer and at a rework chosen without a mode, so
+  the plan goes on with nobody pressing. A Start the person presses from the board keeps the rule's first mode. The run an order makes names that plan, and the write of the run carries
   one RUN_ORDERED event of the plan. A story refused at its order is named with its refusal in the release's answer and
   written as one RUN_ORDERED with the reason ORDER_REFUSED; the others run. An issue of no story is ordered the same
   way, as a story of that one issue under the issue's own id: its run is keyed by the issue, and the board its run is
@@ -367,9 +374,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   a story's id: an issue of no story of a local directory, whose id cannot, is held by the plan and refused at its
   order as IssueOfNoStory. The offers start as
   every offer does, an attended one when the person presses it; all of them draw their keys from the plan's one stock,
-  `planner/<plan>`, which the window certifies at the release for every key the plan's runs want, and the person fills
-  by one press when the plan needs more. When the planner stops between the release and an
-  order, its next opening of the project orders, once, each story of a released, running plan that neither a run of
+  `planner/<plan>`, which the window signs at the release for exactly the sentence the person read: the plan, at most
+  how many tasks, until when and in which repositories. When the plan needs more, the person releases it by one press,
+  once for the whole plan: that sentence names the unused keys the stock holds after the press, the keys left among
+  them, and the window tops the stock up to that number; its issues that wait for a key are then one item of the plan
+  in `needsYou`, no item each. When the planner stops between the release and an order, its next opening of the project orders, once, each story of a released, running plan that neither a run of
   the plan nor a RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not
   written, so that opening orders it again.
 - **The release gives an issue and its blockers to one task where all of them go there**: an issue whose every open
@@ -417,9 +426,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   missing, or the installation cannot be read, no offer of a plan's run is handed to Start: it is held as NOT_PLACED,
   and one whose Start was sent before is looked up by its key. Where the window can open chats, the plan view
   has the link Open chat beside the plan's name; why a chat does not open is said by the window itself.
-- **Every plan has an end and a usage bound**: `plan: {hours, tokens}` in `stories/work.yml`, else 12 hours and
-  600,000,000 tokens, cache reads included. Hours outside 1 to 168 or tokens not above 0 are a load fault of the work
-  rules, and the plan takes the built-in bounds.
+- **Every plan has an end and a usage bound**: the draft proposes them from `plan: {hours, tokens}` in
+  `stories/work.yml`, else 12 hours and 600,000,000 tokens, cache reads included, and the person releases them. Hours
+  outside 1 to 168 or tokens not above 0 are a load fault of the work rules, and the plan takes the built-in bounds. A
+  running plan keeps the bounds it was released with; a later change of the work rules changes none of them, only
+  `setPlanInputs` does.
 - **Each repository has one responsible agent**: `plan: {owners: {<agent>: [<repository>, ...]}}` in
   `stories/work.yml` names them, and a plan keeps the owners it started with. A repository no agent is named for is a
   lane of its own, named by the repository, so a project without owners places as before. An owner naming a
@@ -736,7 +747,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   each summed up: its project, stories with their titles, issues and how many of them are built, bounds, start, end
   and why it ended, the share of its time used, and `needsYou`, the project's items asking the person whose issue
   its scope holds; a draft names its open checks as codes and words. Two running plans of one project stand side by
-  side. A running plan that reached a usage bound of its own counts as one more in `needsYou`. The tokens a plan used,
+  side. A running plan that reached a usage bound of its own counts as one more in `needsYou`, and so does a running plan
+  whose issues wait for a key, once. The tokens a plan used,
   which `getPlan` answers too, are the sum of Porelo's task records of every offer of its runs, and of those its log
   names as started, matched by the plan
   each run belongs to, cache reads included; the figure is absent, never 0, where a record holds no whole totals,

@@ -138,21 +138,46 @@ public final class NextStep {
      */
     public record Settings(String mode, String agent, String model) {
 
+        /** The mode in which a task runs with nobody at it. */
+        public static final String UNATTENDED = "UNATTENDED";
+
+        /**
+         * The mode a task of the rule takes where nobody chose one: in a plan's run the unattended
+         * mode wherever the rule offers it and the planner may start its role's tasks with no
+         * press, so the plan goes on with nobody pressing, else the rule's first mode.
+         *
+         * @param rule the rule the task works under
+         * @param plan whether the task's run belongs to a plan
+         * @return the mode
+         */
+        public static String mode(final WorkRule rule, final boolean plan) {
+            return plan
+                            && rule.modes().contains(UNATTENDED)
+                            && org.fuin.porelo.planner.core.porelo.StartRule.drawn(
+                                    rule.role(), UNATTENDED)
+                    ? UNATTENDED
+                    : rule.modes().getFirst();
+        }
+
         /**
          * The settings a task of the rule runs with.
          *
          * @param rule the rule the task works under
          * @param choice the rule's choice for the task's risk
-         * @param chosen the person's choice, or null for the rule's first mode and the risk's agent
-         *     and model
+         * @param chosen the person's choice, or null for the mode {@link #mode} names and the
+         *     risk's agent and model
+         * @param plan whether the task's run belongs to a plan
          * @return the chosen settings, or the proposed ones
          * @throws WorkRefusal {@code InvalidSettings} when the choice is not one of the rule's
          *     modes together with an agent and model the risk offers
          */
         public static Settings of(
-                final WorkRule rule, final Choice choice, final @Nullable Settings chosen) {
+                final WorkRule rule,
+                final Choice choice,
+                final @Nullable Settings chosen,
+                final boolean plan) {
             if (chosen == null) {
-                return new Settings(rule.modes().getFirst(), choice.agent(), choice.model());
+                return new Settings(mode(rule, plan), choice.agent(), choice.model());
             }
             if (!rule.modes().contains(chosen.mode())
                     || !choice.offers(chosen.agent(), chosen.model())) {
@@ -344,8 +369,9 @@ public final class NextStep {
     /**
      * Judges continuation without allowing a bad next rule to refuse the accepted end; {@code
      * ended} is the build that ended, whose work a following reader is told to read, and {@code
-     * conversation} the plan's chat the next tasks are started in, or null for none. A reader of a
-     * build whose work has not landed yet is not offered here, but by {@link #landed}.
+     * conversation} the plan's chat the next tasks are started in, or null for none; in a run of a
+     * {@code plan} the next tasks take the unattended mode where their rule offers it. A reader of
+     * a build whose work has not landed yet is not offered here, but by {@link #landed}.
      */
     public static Result after(
             final Board board,
@@ -355,7 +381,8 @@ public final class NextStep {
             final Map<String, Progress> previous,
             final String comment,
             final Build ended,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         return after(
                 board,
                 work,
@@ -367,7 +394,8 @@ public final class NextStep {
                 "",
                 null,
                 ended,
-                conversation);
+                conversation,
+                plan);
     }
 
     /**
@@ -385,7 +413,8 @@ public final class NextStep {
             final String operatorWords,
             final @Nullable Settings rework,
             final Build ended,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         final WorkEnds.Judgment judgment =
                 binding.reading()
                         ? new WorkEnds.Read(
@@ -405,7 +434,8 @@ public final class NextStep {
                 operatorWords,
                 rework,
                 ended,
-                conversation);
+                conversation,
+                plan);
     }
 
     private static Result after(
@@ -419,7 +449,8 @@ public final class NextStep {
             final String operatorWords,
             final @Nullable Settings rework,
             final Build ended,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         final Map<String, Progress> progress = new LinkedHashMap<>(previous);
         binding.issues().forEach(id -> progress.putIfAbsent(id, Progress.start(2)));
         final Optional<String> held = held(board, binding);
@@ -583,7 +614,8 @@ public final class NextStep {
                                     comment,
                                     words,
                                     ended,
-                                    conversation));
+                                    conversation,
+                                    plan));
                 } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
                     unavailable(
                             progress,
@@ -613,6 +645,8 @@ public final class NextStep {
      * @param comment the run's comment
      * @param build the build with where its work landed
      * @param conversation the plan's chat the readers are started in, or null for none
+     * @param plan whether the build's run belongs to a plan, whose readers run unattended where
+     *     their rule offers it
      * @return the readers, writing nothing
      */
     public static Result landed(
@@ -622,7 +656,8 @@ public final class NextStep {
             final Map<String, Progress> previous,
             final String comment,
             final Build build,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         final Map<String, Progress> progress = new LinkedHashMap<>(previous);
         final List<Planned> tasks = new ArrayList<>();
         final Map<String, String> unavailable = new LinkedHashMap<>();
@@ -666,7 +701,8 @@ public final class NextStep {
                                 comment,
                                 "",
                                 build,
-                                conversation));
+                                conversation,
+                                plan));
             } catch (final WorkRefusal | IllegalArgumentException cannotBuild) {
                 if (progress.containsKey(id)) {
                     unavailable(
@@ -714,7 +750,9 @@ public final class NextStep {
      * mode and the agent and model it names for the issue's risk when the planner starts it by
      * itself, always with the effort it names for that risk; a reading's order names the Porelo
      * task {@code built} whose work it reads and where that work landed, and its offer reads that
-     * task. {@code conversation} is the plan's chat the task is started in, or null for none.
+     * task. {@code conversation} is the plan's chat the task is started in, or null for none, and
+     * {@code plan} whether the task's run belongs to a plan, which takes the unattended mode where
+     * the rule offers it.
      */
     public static Planned task(
             final Board board,
@@ -726,7 +764,8 @@ public final class NextStep {
             final String comment,
             final String words,
             final Build built,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         return task(
                 board,
                 storyId,
@@ -738,7 +777,8 @@ public final class NextStep {
                 words,
                 built,
                 null,
-                conversation);
+                conversation,
+                plan);
     }
 
     /**
@@ -755,6 +795,8 @@ public final class NextStep {
      * @param place where the work waits
      * @param task the task bound there, whose work the reviewer reads
      * @param said the place in words, as the order names it
+     * @param plan whether the run belongs to a plan, whose reviewer runs unattended where its rule
+     *     offers it
      * @return the reviewer run
      * @throws WorkRefusal when its settings or order do not fit a task
      */
@@ -767,12 +809,13 @@ public final class NextStep {
             final String comment,
             final RunPlace place,
             final String task,
-            final String said) {
+            final String said,
+            final boolean plan) {
         if (!rule.role().readsAnothersWork()) {
             throw new IllegalArgumentException("The rule's role reads no other task's work");
         }
         final Choice choice = Choice.of(state, rule, board, List.of(issue));
-        final Settings settings = Settings.of(rule, choice, null);
+        final Settings settings = Settings.of(rule, choice, null, plan);
         final Story story =
                 board.story(storyId).orElseThrow(() -> WorkRefusal.noSuchStory(storyId));
         if (settings.agent().length() > 128
@@ -820,8 +863,8 @@ public final class NextStep {
 
     /**
      * Builds a single-issue task as {@link #task(Board, String, Issue, String, WorkRule, Settings,
-     * String, String, Build, String)} does, with the effort a person chose when {@code effort} is
-     * given, which is then the one the task is said to use.
+     * String, String, Build, String, boolean)} does, with the effort a person chose when {@code
+     * effort} is given, which is then the one the task is said to use.
      */
     public static Planned task(
             final Board board,
@@ -834,10 +877,11 @@ public final class NextStep {
             final String words,
             final Build built,
             final @Nullable Chosen effort,
-            final @Nullable String conversation) {
+            final @Nullable String conversation,
+            final boolean plan) {
         final Role role = rule.role();
         final Choice choice = Choice.of(state, rule, board, List.of(issue));
-        final Settings settings = Settings.of(rule, choice, chosen);
+        final Settings settings = Settings.of(rule, choice, chosen, plan);
         final Story story =
                 board.story(storyId).orElseThrow(() -> WorkRefusal.noSuchStory(storyId));
         if (settings.agent().length() > 128

@@ -1,0 +1,227 @@
+import 'package:flutter/material.dart';
+
+import '../../shared/reading.dart';
+import '../../shared/ui/style.dart';
+import '../plan_draft.dart';
+import '../plan_keys.dart';
+import '../plan_release.dart';
+import 'release_box.dart';
+
+/// Asks the person to release [draft] by one sentence: until when its plan may start tasks, how many at most and how
+/// many tokens at most, each proposed from the draft as the planner read it. [keys] holds the end to the window's
+/// latest end; null where the window signs nothing, where the end must only lie ahead. Answers what the person
+/// released, or null where they cancel.
+Future<PlanRelease?> askPlanRelease(
+  BuildContext context, {
+  required PlanKeys? keys,
+  required String project,
+  required PlanDraft draft,
+}) => showDialog<PlanRelease>(
+  context: context,
+  builder: (_) => PlanReleaseDialog(keys: keys, project: project, draft: draft),
+);
+
+/// The words under the box `You release` for the draft's issues a person works, as drawn, or null where there is
+/// none.
+String? planByPersonWords(PlanDraft draft) {
+  final issues = draft.release.byPerson;
+  if (issues.isEmpty) return null;
+  String named(String issue) {
+    final title = draft.plan.placements
+        .where((each) => each.issueGroup == issue || each.issueGroup.endsWith(':$issue'))
+        .firstOrNull
+        ?.issueTitle;
+    final id = releaseUnbroken(releaseClean(issue));
+    return title == null ? id : '$id “${releaseClean(title)}”';
+  }
+
+  return 'Not started, as a person works ${issues.length == 1 ? 'it' : 'them'}: ${issues.map(named).join(', ')}.';
+}
+
+/// The release of a plan's draft: three questions in boxes of one style, as the step Limits of Start work asks them,
+/// and below them the sentence of what is released, redrawn with each key typed.
+class PlanReleaseDialog extends StatefulWidget {
+  /// Asks for [draft] of [project], checked by [keys] where the window signs.
+  const PlanReleaseDialog({required this.keys, required this.project, required this.draft, super.key});
+
+  /// Where the end is checked against the window's latest end; null where the window signs nothing.
+  final PlanKeys? keys;
+
+  /// The project the draft belongs to.
+  final String project;
+
+  /// The draft as the planner read it before the dialog opened.
+  final PlanDraft draft;
+
+  @override
+  State<PlanReleaseDialog> createState() => _PlanReleaseDialogState();
+}
+
+class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
+  late final _until = TextEditingController(
+    text: switch (widget.draft.plan.endBound) {
+      final end? => planEndWords(end.toLocal()),
+      null => '',
+    },
+  );
+  late final _tasks = TextEditingController(text: '${_proposal.tasks}');
+  late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.tokens ?? releaseTokensProposed));
+
+  ReleaseProposal get _proposal => ReleaseProposal(
+    first: widget.draft.release.firstTasks,
+    held: widget.draft.release.heldBack,
+    readings: widget.draft.release.laterTasks,
+  );
+
+  @override
+  void dispose() {
+    _until.dispose();
+    _tasks.dispose();
+    _tokens.dispose();
+    super.dispose();
+  }
+
+  DateTime? get _end => planEndFrom(_until.text);
+
+  /// Why the end typed cannot be released, or null when it can.
+  String? get _endProblem {
+    final end = _end;
+    if (_until.text.trim().isNotEmpty && end == null) return 'Write the end as year-month-day hour:minute.';
+    if (widget.keys case final keys?) return keys.releaseEndProblem(end);
+    if (end == null) return 'Set the end of the plan.';
+    return end.isAfter(DateTime.now()) ? null : 'The end must be later than now.';
+  }
+
+  String? get _tasksProblem => releaseTasksFrom(_tasks.text) == null
+      ? 'A whole number from 1 to $releaseTasksMost; one release names no more.'
+      : null;
+
+  String? get _tokensProblem => releaseTokensFrom(_tokens.text) == null
+      ? 'A whole number from ${releaseGrouped(releaseTokensLeast)} to ${releaseGrouped(releaseTokensMost)}.'
+      : null;
+
+  /// The release as typed, or null while a value is not taken.
+  PlanRelease? get _release {
+    final (end, tasks, tokens) = (_end, releaseTasksFrom(_tasks.text), releaseTokensFrom(_tokens.text));
+    if (end == null || tasks == null || tokens == null) return null;
+    return PlanRelease(
+      work: planWorkWords(widget.draft.title),
+      repositories: widget.draft.release.repositories ?? const [],
+      wholeProject: widget.draft.release.wholeProject,
+      tasks: tasks,
+      until: end,
+      tokens: tokens,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final release = _release;
+    final repositories = widget.draft.release.repositories == null
+        ? planRepositoriesUnknown
+        : release?.repositoriesProblem(PlanKeys.planPurpose(widget.draft.id));
+    final problems = [?_endProblem, ?_tasksProblem, ?_tokensProblem, ?release?.workProblem, ?repositories];
+    final byPerson = planByPersonWords(widget.draft);
+    final boxes = [
+      ReleaseLimitBox(
+        question: 'Until when may it start tasks?',
+        field: TextField(
+          key: const Key('plan-release-until'),
+          controller: _until,
+          decoration: InputDecoration(
+            border: const OutlineInputBorder(),
+            helperText: 'Year-month-day hour:minute, local time',
+            helperMaxLines: 3,
+            errorText: _endProblem,
+            errorMaxLines: 3,
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+      ReleaseLimitBox(
+        question: 'How many tasks at most?',
+        field: TextField(
+          key: const Key('plan-release-tasks'),
+          controller: _tasks,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            border: const OutlineInputBorder(),
+            helperText: _proposal.words,
+            helperMaxLines: 3,
+            errorText: _tasksProblem,
+            errorMaxLines: 3,
+          ),
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+      ReleaseLimitBox(
+        question: 'How many tokens at most?',
+        field: TextField(
+          key: const Key('plan-release-tokens'),
+          controller: _tokens,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(border: const OutlineInputBorder(), errorText: _tokensProblem, errorMaxLines: 3),
+          onChanged: (_) => setState(() {}),
+        ),
+      ),
+    ];
+    return AlertDialog(
+      key: const Key('plan-release-dialog'),
+      scrollable: true,
+      // Held to the dialog's width, which a long name would otherwise widen.
+      title: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: PlanningStyle.dialog),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Release “${planningShown(widget.draft.title, multiline: false)}”'),
+            // Under the title as the head line of Start work stands under its own.
+            Text(
+              '${planningShown(widget.project, multiline: false)} · Draft to Running',
+              key: const Key('plan-release-head'),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+      content: SizedBox(
+        width: PlanningStyle.dialog,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: Space.normal,
+          children: [
+            // Side by side where the window is wide, as the step Limits of Start work places them.
+            if (MediaQuery.sizeOf(context).width < PlanningStyle.compactWidth)
+              ...boxes
+            else
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  spacing: Space.normal,
+                  children: [for (final box in boxes) Expanded(child: box)],
+                ),
+              ),
+            ?(release == null ? null : ReleaseBox(release)),
+            ?(byPerson == null ? null : Text(byPerson, key: const Key('plan-release-by-person'))),
+            ?(release?.workProblem == null ? null : Text(release!.workProblem!)),
+            ?(repositories == null ? null : Text(repositories, key: const Key('plan-release-repositories-problem'))),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const Key('plan-release-cancel'),
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          key: const Key('plan-release-sure'),
+          onPressed: problems.isEmpty && release != null ? () => Navigator.pop(context, release) : null,
+          child: const Text('Release'),
+        ),
+      ],
+    );
+  }
+}

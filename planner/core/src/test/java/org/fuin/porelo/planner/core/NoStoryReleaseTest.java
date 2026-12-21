@@ -150,6 +150,8 @@ class NoStoryReleaseTest {
                 .release(
                         Objects.requireNonNull(run.plans(id), "the draft"),
                         draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
                         "project");
     }
 
@@ -174,6 +176,11 @@ class NoStoryReleaseTest {
                                                 Objects.requireNonNull(
                                                         run.plans(draft.plan().id()), "the draft"),
                                                 draft.plan().revision(),
+                                                new org.fuin.porelo.planner.core.plan.PlanDrafts
+                                                        .Given(
+                                                        draft.plan().bounds().end(),
+                                                        org.fuin.porelo.planner.core.plan.PlanRules
+                                                                .TOKENS),
                                                 "project"))
                 .as("refused where its start is recorded")
                 .isInstanceOfSatisfying(

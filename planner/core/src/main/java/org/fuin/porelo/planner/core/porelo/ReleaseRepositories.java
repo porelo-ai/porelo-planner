@@ -92,12 +92,17 @@ public record ReleaseRepositories(
      * @param story the story, or the issue of no story worked as one
      * @param proposal the proposal
      * @param role the role of the proposal's rule
+     * @param mode the mode its first tasks take
      * @return what the release has to name
      */
     public static ReleaseRepositories of(
-            final Board board, final String story, final WorkProposal proposal, final Role role) {
+            final Board board,
+            final String story,
+            final WorkProposal proposal,
+            final Role role,
+            final String mode) {
         final Builder release = new Builder(board);
-        final boolean drawn = StartRule.notOurs(role, "UNATTENDED", false) == null;
+        final boolean drawn = StartRule.notOurs(role, mode, false) == null;
         for (final WorkProposal.Repository repository : proposal.repositories()) {
             final ReleaseNeed need =
                     new ReleaseNeed(

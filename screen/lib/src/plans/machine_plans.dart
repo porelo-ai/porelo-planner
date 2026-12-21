@@ -15,6 +15,22 @@ import 'story_work.dart';
 
 /// The runs and the plans of one machine beside its boards: each board's runs, the running work of each project, every
 /// plan of the machine, and what of them needs the person.
+/// A running plan that asks the person once, for the whole plan: its issues wait for a key, or it reached a usage
+/// bound of its own.
+class PlanAsking {
+  /// Names [plan] with what asks.
+  const PlanAsking(this.plan, {this.stock, this.overBound});
+
+  /// The plan's id.
+  final String plan;
+
+  /// Its stock, where its issues wait for a key.
+  final PlanRunKeys? stock;
+
+  /// The bounds it reached, where it starts nothing more for them.
+  final PlanOverBoundRead? overBound;
+}
+
 class MachinePlans extends ChangeNotifier {
   /// Makes the boards of [client]'s providers, each with the runs its planner keeps; with [agents] each can order work
   /// from its Needs you rows, on every board of the same project, through [wizards] when the window has them, and
@@ -130,14 +146,27 @@ class MachinePlans extends ChangeNotifier {
   }
 
   /// How many items of [board]'s project need the person: for the one shown, the items its Needs-you rows show, those
-  /// of its stories and those in no story, and its held saves, null while the board is not live or read whole or its
-  /// held saves are not read yet; from the planner's list for every other.
+  /// of its stories and those in no story, each running plan that asks once, and its held saves, null while the board
+  /// is not live or read whole or its held saves are not read yet; from the planner's list for every other.
   int? needsCount(ProjectBoard board) {
     if (!identical(board, boards.following)) return boards.entryOf(board)?.needsYou;
     if (!board.live || board.snapshot?.complete != true || !board.heldSavesReported) return null;
     if (!board.runs.known && board.runs.planner is! NoPlanner) return null;
-    return board.runs.needing + board.heldSaves.length;
+    return board.runs.needing + plansAsking(board).length + board.heldSaves.length;
   }
+
+  /// The items of [board]'s project that are a running plan's, one per plan, as its work was read last: a plan whose
+  /// issues wait for a key, then a plan that reached a usage bound of its own; none while its work is not read. A plan
+  /// that does both is one item with its bound alone, since it starts nothing more while it stands at the bound.
+  List<PlanAsking> plansAsking(ProjectBoard board) => switch (_works[board]?.value) {
+    ProjectWorkKnown(:final read) => [
+      for (final stock in read.planStocks)
+        if (stock.needsYou && !read.plansOverBound.any((over) => over.plan == stock.run))
+          PlanAsking(stock.run, stock: stock),
+      for (final over in read.plansOverBound) PlanAsking(over.plan, overBound: over),
+    ],
+    _ => const [],
+  };
 
   /// The runs at work over every project, one planning provider each: the shown board's own count, and each other
   /// project's `atWork` from its planner's list; unknown while any of them is.

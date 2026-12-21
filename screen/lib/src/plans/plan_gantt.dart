@@ -679,10 +679,7 @@ class _PlanGanttState extends State<PlanGantt> {
   Future<void> _editInputs() async {
     final end = _plan.endBound;
     final tokens = _plan.tokens;
-    final chosen = await showDialog<PlanInputsSet>(
-      context: context,
-      builder: (context) => _InputsDialog(end: end, tokens: tokens),
-    );
+    final chosen = await askPlanInputs(context, end: end, tokens: tokens);
     if (chosen == null || chosen.isEmpty || !mounted) return;
     await _sendInputs(
       'Setting ${[if (chosen.wip != null) 'the WIP limit', if (chosen.end != null) 'the end', if (chosen.tokens != null) 'the usage'].join(', ')}',
@@ -1981,19 +1978,30 @@ class _PlanGanttState extends State<PlanGantt> {
 String _issueOf(List<PlanPlaced> groups, String group) =>
     groups.where((p) => p.group == group).map((p) => p.title).firstOrNull ?? group;
 
-/// Asks for the plan's WIP limit, end and usage; answers those the person changed, or null when cancelled.
-class _InputsDialog extends StatefulWidget {
-  const _InputsDialog({required this.end, required this.tokens});
+/// Asks for the running plan's WIP limit, end and usage, which stand at [end] and [tokens]; answers those the person
+/// changed, or null when cancelled.
+Future<PlanInputsSet?> askPlanInputs(BuildContext context, {required DateTime? end, required int? tokens}) =>
+    showDialog<PlanInputsSet>(
+      context: context,
+      builder: (context) => PlanInputsDialog(end: end, tokens: tokens),
+    );
 
-  /// The plan's end and usage as it stands; null where the plan names none.
+/// Asks for the plan's WIP limit, end and usage; answers those the person changed, or null when cancelled.
+class PlanInputsDialog extends StatefulWidget {
+  /// Asks with the plan's [end] and [tokens] as they stand.
+  const PlanInputsDialog({required this.end, required this.tokens, super.key});
+
+  /// The plan's end as it stands; null where the plan names none.
   final DateTime? end;
+
+  /// The plan's usage as it stands; null where the plan names none.
   final int? tokens;
 
   @override
-  State<_InputsDialog> createState() => _InputsDialogState();
+  State<PlanInputsDialog> createState() => _PlanInputsDialogState();
 }
 
-class _InputsDialogState extends State<_InputsDialog> {
+class _PlanInputsDialogState extends State<PlanInputsDialog> {
   late final _wip = TextEditingController();
   late final _end = TextEditingController(text: widget.end == null ? '' : _local(widget.end!));
   late final _tokens = TextEditingController(text: widget.tokens?.toString() ?? '');

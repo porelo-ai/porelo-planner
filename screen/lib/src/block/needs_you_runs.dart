@@ -6,9 +6,12 @@ import 'package:porelo_block/porelo_block.dart';
 import '../board/planning_board.dart';
 import '../plans/board_runs.dart';
 import '../plans/machine_plans.dart';
+import '../plans/plan_keys.dart';
+import '../plans/planner_source.dart';
 import '../plans/plans_place.dart';
 import '../plans/project_work.dart';
 import '../plans/story_work.dart';
+import '../plans/ui/plan_keys_notice.dart';
 import '../plans/ui/story_work_attention.dart';
 import '../shared/reading.dart';
 import 'needs_you.dart';
@@ -149,6 +152,95 @@ class NeedsYouProjectItem extends NeedsYouPanel {
   Widget? resolved(BuildContext context) => Text(planningShown('${item.issue} no longer needs you.'));
 }
 
+/// A running plan that asks the person once, for the whole plan: its issues wait for a release, or it reached a usage
+/// bound of its own. Shown for the shown project and for the others alike.
+class NeedsYouPlan extends NeedsYouPanel {
+  /// Shows [asking] of the plan [name] in [project], read through [source] and released through [keys].
+  NeedsYouPlan({
+    required super.id,
+    required super.machine,
+    required super.provider,
+    required super.since,
+    required this.project,
+    required this.asking,
+    required this.name,
+    required this.end,
+    this.tokens,
+    required this.source,
+    required this.keys,
+  });
+
+  @override
+  final String project;
+
+  /// What the plan asks.
+  final PlanAsking asking;
+
+  /// The plan's name, or its id while the plans are not read.
+  final String name;
+
+  /// The plan's end, or null while the plans are not read.
+  final DateTime? end;
+
+  /// The plan's bound on tokens, or null while the plans are not read.
+  final int? tokens;
+
+  /// The planner the plan is read from.
+  final PlannerSource source;
+
+  /// Where a release is signed; null where the window signs none.
+  final PlanKeys? keys;
+
+  @override
+  String get title => planningShown('Plan “$name” needs you', multiline: false);
+
+  @override
+  String get words => '$name ${asking.plan} $project $provider';
+
+  @override
+  BlockUrgency get urgency => BlockUrgency.waiting;
+
+  @override
+  Object get shown => (
+    id,
+    machine,
+    since,
+    title,
+    end,
+    asking.stock?.keysLeft,
+    asking.stock?.keysWanted,
+    asking.stock?.needsYou,
+    Object.hashAll([for (final each in asking.stock?.releaseRepositories ?? const []) (each.repository, each.left)]),
+    Object.hashAll([for (final each in asking.overBound?.reached ?? const []) (each.model, each.bound, each.used)]),
+  );
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(planningShown('Plan “$name” · $project on $provider')),
+        if (asking.stock != null)
+          PlanStockNotice(
+            keys: keys,
+            source: source,
+            project: project,
+            plan: asking.plan,
+            name: name,
+            end: end,
+            tokens: tokens,
+          ),
+        if (asking.overBound case final over?)
+          PlanOverBoundNotice(source: source, project: project, name: name, over: over),
+      ],
+    ),
+  );
+
+  @override
+  Widget? resolved(BuildContext context) => Text(planningShown('Plan “$name” no longer needs you.'));
+}
+
 /// The runs that ended and the issues that wait for the person.
 class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   /// Follows the runs of [plans] and [marks].
@@ -165,6 +257,9 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
 
   bool _forgetting = false;
 
+  /// The plans read once more because a plan that asks was not among them; one still not found shows its id.
+  final _plansAsked = <String>{};
+
   @override
   Iterable<NeedsYouPanel> said() sync* {
     for (final entry in plans.needsYou) {
@@ -177,6 +272,33 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
         row: entry.attention,
         onSeen: () => _seen(entry.id, entry.machine, entry.attention),
       );
+    }
+    // A running plan that asks is one row, for the shown project and the others alike.
+    for (final board in boards.sources) {
+      final provider = boards.machineOf(board);
+      for (final asking in plans.plansAsking(board)) {
+        final id = 'plan $provider/${board.project}/${asking.plan}';
+        final summary = plans.plans.list?.plans
+            .where((each) => each.project == board.project && each.id == asking.plan)
+            .firstOrNull;
+        // Its name and end come from the plans read, asked for once where they do not name it yet.
+        if (summary == null && !plans.plans.reading && _plansAsked.add(asking.plan)) {
+          scheduleMicrotask(plans.plans.read);
+        }
+        yield NeedsYouPlan(
+          id: id,
+          machine: machineOf(id, board),
+          provider: provider,
+          since: sinceOf(id),
+          project: board.project,
+          asking: asking,
+          name: summary?.title ?? asking.plan,
+          end: summary?.end,
+          tokens: summary?.tokens,
+          source: board.runs.planner,
+          keys: plans.keys,
+        );
+      }
     }
     // A project not shown has the items its work read names, while its listed count says any.
     for (final board in boards.sources) {
@@ -227,6 +349,8 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   @override
   bool over(NeedsYouPanel old, ProjectBoard? board) {
     if (old is NeedsYouWork && _marked(old.provider, old.row)) return true;
+    // A plan's row stands while its project's work read names it.
+    if (old is NeedsYouPlan) return board == null || plans.workOf(board)?.value is ProjectWorkKnown;
     // A project not shown answers for its items by its listed count and its work read, not by a board it no longer
     // reads.
     if (board == null || board.live || old is NeedsYouWork && old.row.issue == null) return false;

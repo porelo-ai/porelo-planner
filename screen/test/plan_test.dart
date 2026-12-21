@@ -23,6 +23,12 @@ Map<String, dynamic> mockPlanJson() =>
 /// [mockPlanJson] read.
 PlanRead mockPlan() => PlanRead.from(mockPlanJson());
 
+final _until = DateTime.utc(2099);
+
+/// Releases [plan] of the project `any` seen at [seen], until [_until] and with the tokens the rules propose.
+Future<PlanReleased> _release(MockPlanningSource source, String plan, int seen) =>
+    source.releasePlan('any', plan, seen, end: _until, tokens: 600000000);
+
 void main() {
   group('the plan read', () {
     test('takes the name, the lanes\' most sub-agents and an issue\'s step with its needs', () {
@@ -235,7 +241,7 @@ void main() {
         ],
       );
       expect(draft.checks.first.settles, [PlanDraftSettle.takeIn, PlanDraftSettle.leaveOut]);
-      expect(await refusal(source.releasePlan('any', draft.id, draft.revision)), 'DraftNotReady');
+      expect(await refusal(_release(source, draft.id, draft.revision)), 'DraftNotReady');
       expect(
         await refusal(source.putDraft('any', draft.id, const [PlanDraftIssue(issue: 'B542')], draft.revision + 1)),
         'PlanChanged',
@@ -256,8 +262,8 @@ void main() {
       ], draft.revision);
       expect(settled.checks, isEmpty, reason: 'the blocker taken in settles its check');
       expect(source.machinePlans!.singleWhere((plan) => plan['id'] == draft.id)['issues'], 3);
-      expect(await refusal(source.releasePlan('any', draft.id, draft.revision)), 'PlanChanged');
-      final released = await source.releasePlan('any', draft.id, settled.revision);
+      expect(await refusal(_release(source, draft.id, draft.revision)), 'PlanChanged');
+      final released = await _release(source, draft.id, settled.revision);
       expect(released.plan.state, 'RUNNING');
       expect(released.plan.conversation, 'plan-${draft.id}', reason: 'a running plan names its chat');
       expect(released.plan.placements.map((placed) => placed.group), ['ST292:F445', 'ST292:F444', 'ST296:B871']);
@@ -273,7 +279,7 @@ void main() {
         PlanDraftIssue(issue: 'B871', story: 'ST296'),
         PlanDraftIssue(issue: 'B900'),
       ]);
-      final released = await source.releasePlan('any', draft.id, draft.revision);
+      final released = await _release(source, draft.id, draft.revision);
       expect([for (final order in released.refused) (order.run, order.refused)], [('B900', 'IssueOfNoStory')]);
       final other = await source.createDraft('any', const []);
       expect(other.releasable, isFalse, reason: 'an empty draft is not released');
@@ -315,16 +321,16 @@ void main() {
           ),
           listed('ready', 'DRAFT', checks: const []),
         ];
-      expect(await refusal(source.releasePlan('any', 'run', 2)), 'NoPlan', reason: 'a running plan is no draft');
-      expect(await refusal(source.releasePlan('any', 'empty', 2)), 'DraftEmpty');
+      expect(await refusal(_release(source, 'run', 2)), 'NoPlan', reason: 'a running plan is no draft');
+      expect(await refusal(_release(source, 'empty', 2)), 'DraftEmpty');
       try {
-        await source.releasePlan('any', 'open', 2);
+        await _release(source, 'open', 2);
         fail('a draft with a check open is released');
       } on PlanningRefusal catch (refusal) {
         expect(refusal.name, 'DraftNotReady');
         expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) check.words], ['B871 has no estimate.']);
       }
-      expect((await source.releasePlan('any', 'ready', 2)).plan.conversation, 'plan-ready');
+      expect((await _release(source, 'ready', 2)).plan.conversation, 'plan-ready');
       final running = source.machinePlans!.singleWhere((plan) => plan['id'] == 'ready');
       expect((running['state'], running.containsKey('checks')), ('RUNNING', false), reason: 'no checks once it runs');
 

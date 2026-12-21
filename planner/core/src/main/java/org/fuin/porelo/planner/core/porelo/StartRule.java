@@ -34,6 +34,18 @@ public final class StartRule {
         return notOurs(offered.task().role(), offered.task().mode(), pressed);
     }
 
+    /**
+     * Whether the planner starts a task of the role in the mode with no press, drawing a key of its
+     * run's stock.
+     *
+     * @param role the task's role
+     * @param mode the task's mode
+     * @return true where nobody presses for it
+     */
+    public static boolean drawn(final @Nullable Role role, final String mode) {
+        return notOurs(role, mode, false) == null;
+    }
+
     static @Nullable String notOurs(
             final @Nullable Role role, final String mode, final boolean pressed) {
         if (role == null) {

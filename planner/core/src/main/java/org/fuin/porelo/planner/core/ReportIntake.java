@@ -861,7 +861,8 @@ final class ReportIntake {
                                     draft.progress,
                                     draft.comment,
                                     new NextStep.Build(task, ended.landed()),
-                                    PlanChat.of(run.plan(), null));
+                                    PlanChat.of(run.plan(), null),
+                                    run.plan() != null);
                     draft.progress.putAll(next.progress());
                     draft.unavailable.putAll(next.unavailable());
                     writes = next.writes();

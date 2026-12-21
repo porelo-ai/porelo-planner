@@ -16,7 +16,7 @@ import 'plan_read.dart';
 import 'plans_need_homeserver.dart';
 import 'plans_read.dart';
 import 'planner_source.dart';
-import 'ui/plan_keys_fields.dart';
+import 'ui/plan_release_dialog.dart';
 import 'ui/plan_keys_notice.dart';
 
 /// Which plans the page lists, by their state.
@@ -600,32 +600,62 @@ class _PlansPageState extends State<_PlansView> {
     await _page.plans.read();
   }
 
+  /// The drafts whose release is being read or asked; a second press on one of them does nothing.
+  final _releasing = <String>{};
+
   Future<void> _release(PlanSummary plan) async {
+    if (!_releasing.add(plan.id)) return;
+    try {
+      await _releaseOnce(plan);
+    } finally {
+      _releasing.remove(plan.id);
+    }
+  }
+
+  Future<void> _releaseOnce(PlanSummary plan) async {
     if (plan.checks?.isNotEmpty ?? false) {
       // A draft with a check open is not sent: its checks are shown instead.
       setState(() => _unfolded.add(plan.id));
       return;
     }
     final keys = _page.keys;
-    final asked = keys == null
-        ? null
-        : await askPlanRelease(context, keys, title: plan.title, end: plan.end, issues: plan.issues);
-    if (!mounted || keys != null && asked == null) return;
+    final source = _page.plans.sourceOf();
+    if (source == null) {
+      setState(() => _said = 'The planner of $_where is not reached.');
+      return;
+    }
+    // The dialog proposes from the draft as the planner reads it now, and the release names the revision read.
+    final PlanDraft draft;
+    try {
+      draft = await source.readDraft(plan.project, plan.id);
+    } on PlanningRefusal catch (refusal) {
+      if (mounted) setState(() => _said = planningShown('Not released: ${refusal.description}', multiline: false));
+      return;
+    }
+    if (!mounted) return;
+    if (!draft.releasable) {
+      // A draft with a check open opens no dialog: the checks that wait stand in its fold, opened.
+      setState(() {
+        _refused[plan.id] = [for (final check in draft.checks) check.words];
+        _unfolded.add(plan.id);
+      });
+      return;
+    }
+    final asked = await askPlanRelease(context, keys: keys, project: plan.project, draft: draft);
+    if (!mounted || asked == null) return;
     setState(() => _refused.remove(plan.id));
     String? said;
     await _act(plan.id, (source) async {
       try {
-        final released = await source.releasePlan(plan.project, plan.id, plan.revision);
-        if (asked case (:final until, :final reserve)) {
-          unawaited(
-            keys!.planReleased(
-              source: source,
-              project: plan.project,
-              plan: released.plan.id,
-              until: until,
-              reserve: reserve,
-            ),
-          );
+        final released = await source.releasePlan(
+          plan.project,
+          plan.id,
+          draft.revision,
+          end: asked.until,
+          tokens: asked.tokens!,
+        );
+        if (keys != null) {
+          unawaited(keys.planReleased(source: source, project: plan.project, plan: released.plan.id, release: asked));
         }
         // Each story or issue of no story the planner did not order is named, beside the plan that now runs.
         said = [
@@ -766,8 +796,10 @@ class _PlanRow extends StatelessWidget {
               keys: page._page.keys,
               source: page._page.plans.sourceOf(),
               project: plan.project,
-              stock: plan.id,
-              proposed: () async => plan.end,
+              plan: plan.id,
+              name: plan.title,
+              end: plan.end,
+              tokens: plan.tokens,
               padding: const EdgeInsets.only(top: 6),
             ),
           if (narrow) ...[const SizedBox(height: 8), buttons],

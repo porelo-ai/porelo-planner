@@ -755,6 +755,45 @@ class ProjectWorkHttpTest {
         }
     }
 
+    // Harm: a plan stopped at its bound whose issue also waits for a key is two items, and the
+    // person is asked twice for one plan.
+    @Test
+    void aPlanPastItsBoundWhoseIssueWaitsForAKeyAsksOnce() throws Exception {
+        final java.util.concurrent.atomic.AtomicReference<List<TaskRecord>> used =
+                new java.util.concurrent.atomic.AtomicReference<>(List.of());
+        try (OfferStarter starter =
+                starter(
+                        offer -> new PoreloStarts.Outcome.Started("box-1"),
+                        StartsHolds.Held.None::new,
+                        () -> !used.get().isEmpty(),
+                        (project, since) -> used.get())) {
+            release(starter, "ST1");
+            final String first = offerOf("ST1");
+            used.set(List.of(record(first).withTokens(700_000_000L)));
+            starter.changed("project");
+            eventually("the item", () -> overBound().size() == 1);
+            final org.fuin.porelo.planner.core.WorkRun work = projects.work("project");
+            work.keyMissing(
+                    org.fuin.porelo.planner.core.work.RunKeys.of(work.work("ST1")),
+                    first,
+                    org.fuin.porelo.planner.core.WorkRun.NO_CERTIFIED_KEY);
+
+            final JsonNode answer = read();
+            assertThat(service.itemsAskingPerson("project"))
+                    .as("the plan asks once")
+                    .isEqualTo(answer.path("needsYou").size() + 1);
+            assertThat(
+                            new PlanListService(projects, (project, since) -> used.get())
+                                    .list().plans().stream()
+                                            .filter(each -> each.id().equals("plan-st1"))
+                                            .findFirst()
+                                            .orElseThrow()
+                                            .needsYou())
+                    .as("the plan list counts it once")
+                    .isEqualTo(1);
+        }
+    }
+
     // Harm: a plan spends on while Porelo does not say how much its tasks used.
     @Test
     void aPlanWhoseUsagePoreloDoesNotAnswerStartsNothingAndItsItemNamesNoSum() throws Exception {

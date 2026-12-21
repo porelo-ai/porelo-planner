@@ -17,6 +17,50 @@ public final class PlanDrafts {
 
     private PlanDrafts() {}
 
+    /** The fewest tokens a release may bound a plan to: about one whole job of an agent. */
+    public static final long TOKENS_LEAST = 1_000_000L;
+
+    /** The most tokens a release may bound a plan to: 1000 tasks of 100 million tokens each. */
+    public static final long TOKENS_MOST = 100_000_000_000L;
+
+    /**
+     * The end and the bound on tokens the person released a plan with, which its start writes in
+     * place of the work rules' values.
+     *
+     * @param end when the plan ends
+     * @param tokens the most tokens its tasks may use before it starts nothing more
+     */
+    public record Given(Instant end, long tokens) {
+
+        /**
+         * The end and tokens the work rules give a plan started now, as a draft proposes them.
+         *
+         * @param rules the work rules' bounds
+         * @param now the time
+         * @return the rules' values
+         */
+        public static Given of(final PlanRules rules, final Instant now) {
+            return new Given(now.plus(rules.duration()), rules.tokens());
+        }
+
+        /**
+         * Why a release cannot take these values, or null when it can: the end must be later than
+         * now, and the tokens from {@link #TOKENS_LEAST} to {@link #TOKENS_MOST}.
+         *
+         * @param now the time
+         * @return the reason in words, or null
+         */
+        public @Nullable String problem(final Instant now) {
+            if (!end.isAfter(now)) {
+                return "A plan's end must be later than now.";
+            }
+            if (tokens < TOKENS_LEAST || tokens > TOKENS_MOST) {
+                return "A plan's tokens must be a whole number from 1,000,000 to 100,000,000,000.";
+            }
+            return null;
+        }
+    }
+
     /** What a release comes to. */
     public sealed interface Release permits Started, DraftNotReady, NotADraft, EmptyDraft {}
 
@@ -72,7 +116,7 @@ public final class PlanDrafts {
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
-        final Map<String, String> change = bounds(rules, now);
+        final Map<String, String> change = bounds(rules, Given.of(rules, now));
         change.put(PlanFold.SCOPE, PlanFold.scope(scope));
         return new PlanEvent(
                 0,
@@ -87,11 +131,13 @@ public final class PlanDrafts {
 
     /**
      * Releases a draft: refused while a check over the board is open, else one start under the
-     * draft's own id that names its issues and their stories, with the bounds the work rules give
-     * now. Which plan holds an issue is read from its Plan field on the board.
+     * draft's own id that names its issues and their stories, with the end and tokens the person
+     * gave and the owners the work rules give now. Which plan holds an issue is read from its Plan
+     * field on the board.
      *
      * @param draft the draft
-     * @param rules the work rules' bounds
+     * @param rules the work rules' bounds, whose owners it takes
+     * @param given the end and tokens the person released it with
      * @param board the board read now
      * @param host this planner's host id, which with the draft's id names the draft's own mark
      * @param maker who releases
@@ -104,6 +150,7 @@ public final class PlanDrafts {
     public static Release release(
             final Plan draft,
             final PlanRules rules,
+            final Given given,
             final Board board,
             final String host,
             final Maker maker,
@@ -121,7 +168,7 @@ public final class PlanDrafts {
         if (!checks.isEmpty()) {
             return new DraftNotReady(checks);
         }
-        return new Started(start(draft, rules, maker, reason, now));
+        return new Started(start(draft, rules, given, maker, reason, now));
     }
 
     /**
@@ -129,7 +176,8 @@ public final class PlanDrafts {
      * settled, and for a draft's picture, which an open check does not stop.
      *
      * @param draft the draft
-     * @param rules the work rules' bounds
+     * @param rules the work rules' bounds, whose owners it takes
+     * @param given the plan's end and tokens
      * @param maker who releases
      * @param reason the reason the maker gave, or null for none
      * @param now the time
@@ -138,10 +186,11 @@ public final class PlanDrafts {
     public static PlanEvent start(
             final Plan draft,
             final PlanRules rules,
+            final Given given,
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
-        final Map<String, String> change = bounds(rules, now);
+        final Map<String, String> change = bounds(rules, given);
         change.put(PlanFold.SCOPE, PlanFold.scope(draft.scope()));
         draft.calibration().write(change);
         final @Nullable String analysis = draft.analysisOf();
@@ -159,11 +208,11 @@ public final class PlanDrafts {
                 change);
     }
 
-    /** The end, usage bound and owners the work rules give a plan now. */
-    private static Map<String, String> bounds(final PlanRules rules, final Instant now) {
+    /** The end and usage bound given, and the owners the work rules give a plan now. */
+    private static Map<String, String> bounds(final PlanRules rules, final Given given) {
         final Map<String, String> change = new LinkedHashMap<>();
-        change.put("end", now.plus(rules.duration()).toString());
-        change.put("tokens", Long.toString(rules.tokens()));
+        change.put("end", given.end().toString());
+        change.put("tokens", Long.toString(given.tokens()));
         if (!rules.owners().isEmpty()) {
             change.put(PlanFold.OWNERS, PlanFold.pairs(rules.owners()));
         }

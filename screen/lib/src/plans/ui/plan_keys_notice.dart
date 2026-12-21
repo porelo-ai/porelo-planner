@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 
 import '../board_runs.dart';
 import '../run_attention.dart';
+import '../plan_gantt.dart';
 import '../plan_keys.dart';
 import '../planner_source.dart';
 import '../../board/planning_board.dart';
+import '../../shared/client.dart';
 import '../../shared/reading.dart';
 import '../plan_release.dart';
+import '../project_work.dart';
 import '../../board/board_models.dart';
 import '../../board/story_issue_counts.dart';
 
@@ -97,37 +100,48 @@ class ReleaseProgress extends StatelessWidget {
   }
 }
 
-/// What the screen says of the keys of one stock: that its plan waits for more than are certified, with Certify more,
-/// and the window's words where it refused to certify.
+/// What a running plan whose issues wait for a release asks of the person, the same on the plan's row and in Needs
+/// you: why it waits, the sentence of what more is released, and its button; and how the window's release goes, or
+/// its words where it refused. The plan's [name] and [end] are its own, as the planner names them: no dialog asks for
+/// the end.
 ///
-/// It draws nothing where the window certifies no keys, where the planner named no keys of the stock, or where the
-/// keys stand as wanted.
+/// It draws nothing where the window releases nothing, where the planner named no stock of the plan, or where nothing
+/// of the plan waits and no release of it is under way or refused.
 class PlanStockNotice extends StatelessWidget {
-  /// Shows the keys of [stock] in [project] of [source]; [proposed] answers the end Certify more proposes.
+  /// Shows what the running [plan] in [project] of [source] asks.
   const PlanStockNotice({
     required this.keys,
     required this.source,
     required this.project,
-    required this.stock,
-    required this.proposed,
+    required this.plan,
+    required this.name,
+    required this.end,
+    this.tokens,
     this.padding = EdgeInsets.zero,
     super.key,
   });
 
-  /// Where the keys are certified; null where the window certifies none.
+  /// Where the release is signed; null where the window signs none.
   final PlanKeys? keys;
 
-  /// The planner the stock is read from, or null where none is reached.
+  /// The planner the plan is read from, or null where none is reached.
   final PlannerSource? source;
 
-  /// The project the stock belongs to.
+  /// The project the plan belongs to.
   final String project;
 
-  /// The id the stock is named by: a running plan's, or that of a run with its own.
-  final String stock;
+  /// The plan's id.
+  final String plan;
 
-  /// The end proposed where none is kept.
-  final Future<DateTime?> Function() proposed;
+  /// The plan's name, or its id where it has none.
+  final String name;
+
+  /// The plan's end, which a release of it holds until; null where the planner did not say.
+  final DateTime? end;
+
+  /// The plan's bound on tokens, which the sentence names and the window does not sign; null where the planner did
+  /// not say.
+  final int? tokens;
 
   /// The room around what is shown; none is taken where nothing is.
   final EdgeInsets padding;
@@ -139,78 +153,152 @@ class PlanStockNotice extends StatelessWidget {
     return ListenableBuilder(
       listenable: keys,
       builder: (context, _) {
-        final read = keys.keysOf(source, project, stock);
-        final plan = keys.planOf(source, project, stock);
-        final waiting = keys.waiting(source, project, stock);
-        if (!waiting && plan?.refusal == null && plan?.certifying != true) {
-          return const SizedBox.shrink();
-        }
+        final read = keys.keysOf(source, project, plan);
+        final kept = keys.planOf(source, project, plan);
+        final asks = read != null && (read.needsYou || read.waiting);
+        if (!asks && kept?.refusal == null && kept?.certifying != true) return const SizedBox.shrink();
+        // A repository missing is named alone, where the tasks released are not all started.
+        final missing = read != null && !_usedUp(read) && read.short.length == 1 ? read.short.single.repository : null;
+        final end = this.end;
+        final release = end == null
+            ? null
+            : keys.releaseOf(
+                source,
+                project,
+                plan,
+                work: planWorkWords(name),
+                until: end.toLocal(),
+                repository: missing,
+                tokens: tokens,
+              );
+        final busy = kept?.certifying == true;
         return Padding(
           padding: padding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ?(plan == null ? null : ReleaseProgress(plan)),
-              if (waiting)
+              ?(kept == null ? null : ReleaseProgress(kept)),
+              if (asks) ...[
                 Text(
-                  'The plan has started all the tasks you released (${read!.keysLeft} left of ${read.keysWanted} '
-                  'wanted).',
+                  missing == null
+                      ? 'this plan has started all the tasks you released'
+                      : '${releaseUnbroken(missing)} is not released for this plan',
                   key: const Key('plan-keys-waiting'),
                 ),
-              // A refused or unanswered certify is tried again from here, as a plan that waits is.
-              if (waiting || plan?.refusal != null && read != null) ...[
+                if (release == null)
+                  const Text("The plan's end is not known, so nothing more can be released from here.")
+                else if (missing != null) ...[
+                  Text(
+                    'Work on ${releaseUnbroken(release.work)} now also needs ${releaseUnbroken(missing)}.',
+                    key: const Key('plan-release-needs'),
+                  ),
+                  Text(
+                    'It may start at most ${release.tasks} task${release.tasks == 1 ? '' : 's'} there until '
+                    '${planEndWords(release.until)}.',
+                    key: const Key('plan-release-there'),
+                  ),
+                ] else ...[
+                  Text(release.sentence(more: true, drawn: true), key: const Key('plan-release-sentence')),
+                  for (final name in release.namesBelow) Text(releaseUnbroken(name)),
+                ],
+              ],
+              // A refused or unanswered release is tried again from here, as a plan that waits is.
+              if (release != null && (asks || kept?.refusal != null))
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(
                     key: const Key('plan-keys-more'),
-                    onPressed: plan?.certifying == true
+                    onPressed: busy || keys.releaseEndProblem(release.until) != null
                         ? null
-                        : () => planCertifyMore(context, keys, source, project, stock, proposed: proposed),
-                    child: const Text('Release'),
+                        : () => keys.certifyMore(source: source, project: project, run: plan, release: release),
+                    child: Text(missing == null ? 'Release' : 'Release ${releaseUnbroken(missing)}'),
                   ),
                 ),
-              ],
             ],
           ),
         );
       },
     );
   }
+
+  /// Whether the stock holds fewer keys than the plan's tasks want, whatever their repository.
+  static bool _usedUp(PlanRunKeys read) =>
+      read.keysLeft != null && read.keysWanted != null && read.keysLeft! < read.keysWanted!;
 }
 
-/// Certifies more keys for [stock] as the person asks: until the end the plan was released with while it lies ahead,
-/// else until an end the person writes, where the one [proposed] answers stands first.
-Future<void> planCertifyMore(
-  BuildContext context,
-  PlanKeys keys,
-  PlannerSource source,
-  String project,
-  String stock, {
-  required Future<DateTime?> Function() proposed,
-}) async {
-  // The end the plan was released with stands while it lies ahead; after a restart or past it, the person sets it.
-  var end = keys.endOf(source, project, stock);
-  if (end == null) {
-    final words = switch (await proposed()) {
-      final end? => planEndWords(end.toLocal()),
-      null => '',
-    };
-    if (!context.mounted) return;
-    end = await showDialog<DateTime>(context: context, builder: (_) => _EndDialog(keys, words));
-  }
-  if (end == null) return;
-  await keys.certifyMore(source: source, project: project, run: stock, until: end);
+/// The words for a usage bound [reached] of plan [name]: the bound and, where it is a model's, the model.
+String planBoundWords(String name, PlanBoundReachedRead reached) =>
+    'Plan “${releaseClean(name)}” reached its bound of ${releaseTokenWords(reached.bound)} tokens'
+    '${reached.model == null ? '' : ' for ${releaseClean(reached.model!)}'}, so it starts nothing more.';
+
+/// What a running plan that reached a usage bound of its own asks of the person: the plan and the bound, and a button
+/// to the running plan's dialog for its bounds, where the person can raise it. Tasks at work go on.
+class PlanOverBoundNotice extends StatefulWidget {
+  /// Shows [over] of plan [name] in [project] of [source].
+  const PlanOverBoundNotice({
+    required this.source,
+    required this.project,
+    required this.name,
+    required this.over,
+    super.key,
+  });
+
+  /// The planner the plan is read from.
+  final PlannerSource source;
+
+  /// The project the plan belongs to.
+  final String project;
+
+  /// The plan's name, or its id where it has none.
+  final String name;
+
+  /// The bounds the plan reached.
+  final PlanOverBoundRead over;
+
+  @override
+  State<PlanOverBoundNotice> createState() => _PlanOverBoundNoticeState();
 }
 
-/// The end of the running [plan] of [project] as the planner lists it now, or null where it does not say.
-Future<DateTime?> _planEnd(PlannerSource source, String project, String plan) async {
-  try {
-    final list = await source.readPlans();
-    return list.plans.where((each) => each.project == project && each.id == plan).firstOrNull?.end;
-  } on Object {
-    // Without an end to propose, the person writes one.
-    return null;
+class _PlanOverBoundNoticeState extends State<PlanOverBoundNotice> {
+  bool _busy = false;
+  String? _said;
+
+  Future<void> _raise() async {
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    try {
+      // The bounds dialog opens with the plan as the planner reads it now, and the change names that revision.
+      final plan = await widget.source.readPlan(widget.project, plan: widget.over.plan);
+      if (!mounted) return;
+      final chosen = await askPlanInputs(context, end: plan.endBound, tokens: plan.tokens);
+      if (chosen == null || chosen.isEmpty || !mounted) return;
+      await widget.source.setPlanInputs(widget.project, widget.over.plan, chosen, plan.revision);
+    } on PlanningRefusal catch (refusal) {
+      if (mounted) setState(() => _said = planningShown(refusal.description, multiline: false));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (final reached in widget.over.reached)
+        Text(planBoundWords(widget.name, reached), key: const Key('plan-over-bound')),
+      ?(_said == null ? null : Text(_said!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          key: const Key('plan-over-bound-raise'),
+          onPressed: _busy ? null : _raise,
+          child: const Text('Change its bounds'),
+        ),
+      ),
+    ],
+  );
 }
 
 /// Which of the three things Needs you says of a run's release.
@@ -308,26 +396,8 @@ class PlanReleaseMore extends StatelessWidget {
       builder: (context, _) {
         final stock = keys.stockOf(source, project, run);
         final busy = keys.planOf(source, project, stock)?.certifying == true;
-        // A story of a running plan offers no release of its own: what is pressed fills the plan's stock.
-        if (stock != run) {
-          return Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              key: const Key('plan-certify-more'),
-              onPressed: busy
-                  ? null
-                  : () => planCertifyMore(
-                      context,
-                      keys,
-                      source,
-                      project,
-                      stock,
-                      proposed: () => _planEnd(source, project, stock),
-                    ),
-              child: const Text('Release'),
-            ),
-          );
-        }
+        // An issue of a running plan offers no release of its own: its plan asks once, for all of them.
+        if (stock != run) return const SizedBox.shrink();
         final need = releaseNeedOf(keys, source, project, run, reason);
         final kept = keys.endOf(source, project, run);
         final named = need == ReleaseNeed.missing ? repository : null;
@@ -405,7 +475,6 @@ class PlanReleaseMore extends StatelessWidget {
       source: source,
       project: project,
       run: run,
-      until: end,
       release: PlanRelease(
         work: release.work,
         repositories: release.repositories,

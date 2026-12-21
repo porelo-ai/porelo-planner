@@ -356,15 +356,24 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
     }
   }
 
-  /// Sends `POST /projects/{project}/plans/{plan}/release` with the revision seen, which answers the plan as it
-  /// started with each order and no revision; an answer that cannot be read is the planner's `BadAnswer`.
+  /// Sends `POST /projects/{project}/plans/{plan}/release` with the revision seen, the plan's [end] and its [tokens],
+  /// which answers the plan as it started with each order and no revision; an answer that cannot be read is the
+  /// planner's `BadAnswer`.
   @override
-  Future<PlanReleased> releasePlan(String project, String plan, int seen) async {
+  Future<PlanReleased> releasePlan(
+    String project,
+    String plan,
+    int seen, {
+    required DateTime end,
+    required int tokens,
+  }) async {
     final answer = await _calls.write(
       project,
       ['plans', plan, 'release'],
       {
         'seen': {'revision': seen},
+        'end': end.toUtc().toIso8601String(),
+        'tokens': tokens,
       },
       revision: false,
     );

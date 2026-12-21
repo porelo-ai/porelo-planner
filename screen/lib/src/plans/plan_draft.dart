@@ -3,6 +3,8 @@
 /// DRAFT, named by its id; nothing of it runs until the person releases it.
 library;
 
+import 'package:flutter/foundation.dart';
+
 import '../shared/client.dart';
 import 'plan_read.dart';
 
@@ -111,6 +113,7 @@ class PlanDraft {
     required this.issues,
     required this.checks,
     required this.plan,
+    required this.release,
   });
 
   /// Reads getDraft's, putDraft's or createDraft's answer.
@@ -121,6 +124,7 @@ class PlanDraft {
     issues: [for (final issue in _list(json, 'issues')) PlanDraftIssue.from(_object(issue, 'issues[]'))],
     checks: [for (final check in _list(json, 'checks')) PlanDraftCheck.from(_object(check, 'checks[]'))],
     plan: _placedPlan(_object(json['plan'], 'plan')),
+    release: PlanDraftRelease.from(_object(json['release'], 'release')),
   );
 
   final String id;
@@ -139,6 +143,9 @@ class PlanDraft {
 
   /// The plan a release now would start, as the planner placed it on the same board as the checks.
   final PlanRead plan;
+
+  /// What its release has to name, as the planner counts it on that board.
+  final PlanDraftRelease release;
 
   /// Its name, or `Draft <id>` while it has none.
   String get title => name ?? 'Draft $id';
@@ -162,6 +169,53 @@ class PlanDraft {
     built: 0,
     checks: [for (final check in checks) PlanSummaryReason(code: check.kind, text: check.words)],
   );
+}
+
+/// What the release of a draft has to name, as the planner counts it by the rules its orders follow.
+@immutable
+class PlanDraftRelease {
+  const PlanDraftRelease({
+    required this.firstTasks,
+    required this.heldBack,
+    required this.laterTasks,
+    this.repositories,
+    this.wholeProject = false,
+    this.byPerson = const [],
+  });
+
+  /// Reads the draft's `release`.
+  factory PlanDraftRelease.from(Map<String, dynamic> json) => PlanDraftRelease(
+    firstTasks: _int(json, 'firstTasks'),
+    heldBack: _int(json, 'heldBack'),
+    laterTasks: _int(json, 'laterTasks'),
+    repositories: switch (json['releaseRepositories']) {
+      null => null,
+      final List<Object?> listed => List.unmodifiable([
+        for (final each in listed) _string(_object(each, 'releaseRepositories[]'), 'repository'),
+      ]),
+      _ => throw const FormatException('releaseRepositories is not a list'),
+    },
+    wholeProject: json['wholeProject'] == true,
+    byPerson: List.unmodifiable([for (final issue in _list(json, 'byPerson')) _text(issue, 'byPerson[]')]),
+  );
+
+  /// The first tasks the planner starts with no press.
+  final int firstTasks;
+
+  /// The first tasks of issues a blocker or a wait holds back.
+  final int heldBack;
+
+  /// The readings and reworks the reading rounds allow.
+  final int laterTasks;
+
+  /// The repositories its tasks may start in, or null where the planner cannot tell them.
+  final List<String>? repositories;
+
+  /// Whether a task of it reads every repository of the project.
+  final bool wholeProject;
+
+  /// Its issues a person works, which nothing counts and no task starts.
+  final List<String> byPerson;
 }
 
 /// A draft's plan, which always names its placements here; one without them would be drawn as an empty plan.

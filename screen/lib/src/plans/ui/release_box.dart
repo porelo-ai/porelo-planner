@@ -75,3 +75,32 @@ class ReleaseBox extends StatelessWidget {
     );
   }
 }
+
+/// One question of a release's limits, in a box of its own, as the step Limits of Start work and the release of a plan
+/// ask them.
+class ReleaseLimitBox extends StatelessWidget {
+  /// Asks [question] above [field].
+  const ReleaseLimitBox({required this.question, required this.field, super.key});
+
+  /// The question.
+  final String question;
+
+  /// The field that answers it.
+  final Widget field;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(Space.normal),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.all(Space.normal),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: Space.small,
+        children: [Text(question), field],
+      ),
+    ),
+  );
+}

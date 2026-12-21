@@ -21,7 +21,7 @@ class BlockKeyCertifier implements KeyCertifier {
     required String purpose,
     required int count,
     required DateTime until,
-    BlockRelease? release,
+    required BlockRelease release,
     void Function(int done, int count)? progress,
   }) async {
     BlockCertified? done;

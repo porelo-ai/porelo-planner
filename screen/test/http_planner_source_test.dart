@@ -163,6 +163,7 @@ void main() {
         },
       ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
+      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
     };
     planner.routes['POST /projects/demo/plans'] = () => HttpReply(200, draft);
     planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(200, draft);
@@ -215,11 +216,13 @@ void main() {
       'seen': {'revision': 1},
     });
     expect(changed.releasable, isTrue);
-    final released = await source.planner.releasePlan('demo', 'd1', 2);
+    final released = await source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000);
     expect(planner.targets.last, 'POST /projects/demo/plans/d1/release');
     expect(jsonDecode(planner.calls.last.body), {
       'seen': {'revision': 2},
-    });
+      'end': '2099-01-01T00:00:00.000Z',
+      'tokens': 600000000,
+    }, reason: 'the end and the tokens the person released');
     expect([for (final order in released.refused) order.run], ['B9']);
     await source.planner.deleteDraft('demo', 'd1', 2);
     expect(planner.targets.last, 'DELETE /projects/demo/plans/d1/draft?seen=2');
@@ -243,7 +246,9 @@ void main() {
       'The draft has 1 open check; settle it before the release.',
       409,
     );
-    final refusal = await refusalOf(source.planner.releasePlan('demo', 'd1', 2));
+    final refusal = await refusalOf(
+      source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000),
+    );
     expect(refusal.name, 'DraftNotReady');
     expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) (check.issue, check.kind)], [('B1', 'NO_ESTIMATE')]);
   });
@@ -266,6 +271,7 @@ void main() {
         },
       ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
+      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
     });
     expect([for (final check in draft.checks) check.kind], ['NO_PLAN_FIELD', 'NO_ESTIMATE']);
     expect(draft.checks.first.settles, isEmpty, reason: 'settled outside the planner');

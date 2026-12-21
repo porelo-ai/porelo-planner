@@ -1265,7 +1265,13 @@ class PlanEventsTest {
                 revision ->
                         p.codec.line(
                                 org.fuin.porelo.planner.core.plan.PlanDrafts.start(
-                                                drafted, PlanRules.DEFAULT, Maker.PERSON, null, T0)
+                                                drafted,
+                                                PlanRules.DEFAULT,
+                                                org.fuin.porelo.planner.core.plan.PlanDrafts.Given
+                                                        .of(PlanRules.DEFAULT, T0),
+                                                Maker.PERSON,
+                                                null,
+                                                T0)
                                         .withRevision(revision)));
 
         assertThat(p.restarted().plans().startedOffers()).as("known, and none").isEmpty();

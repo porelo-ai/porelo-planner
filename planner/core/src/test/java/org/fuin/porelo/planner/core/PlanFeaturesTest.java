@@ -152,7 +152,13 @@ class PlanFeaturesTest {
     }
 
     private PlanReleases.Released release(final PlanReleases.Draft draft, final long seen) {
-        return run.releases().release(plans(draft), seen, "project");
+        return run.releases()
+                .release(
+                        plans(draft),
+                        seen,
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        "project");
     }
 
     private Plans plans(final PlanReleases.Draft draft) {

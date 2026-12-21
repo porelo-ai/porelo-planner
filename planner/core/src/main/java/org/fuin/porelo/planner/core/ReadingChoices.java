@@ -308,7 +308,8 @@ final class ReadingChoices {
                                             NextStep.findingText(previous.findings())
                                                     + (comment.isEmpty() ? "" : "\n" + comment),
                                             RunSaves.lastBuild(run, issueId),
-                                            PlanChat.of(run.plan(), null)),
+                                            PlanChat.of(run.plan(), null),
+                                            run.plan() != null),
                                     story);
                     draft.offers.add(next);
                     following.add(next.id());
@@ -404,6 +405,7 @@ final class ReadingChoices {
         if (chosen == null) {
             return null;
         }
-        return NextStep.Settings.of(rule, Choice.of(blocked, rule, board, List.of(issue)), chosen);
+        return NextStep.Settings.of(
+                rule, Choice.of(blocked, rule, board, List.of(issue)), chosen, false);
     }
 }

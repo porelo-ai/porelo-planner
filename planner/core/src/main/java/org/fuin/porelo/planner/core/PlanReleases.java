@@ -8,8 +8,11 @@ import java.util.function.Consumer;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.plan.DraftCheck;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.plan.StoryHolds;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
@@ -17,6 +20,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,13 +67,41 @@ public final class PlanReleases {
     }
 
     /**
+     * What a release of a draft has to name, as its orders would make it now on the board read:
+     * counted by the rules its orders follow, and written nowhere.
+     *
+     * @param firstTasks the first tasks of its stories and issues of no story the planner starts
+     *     from the plan's stock with no press
+     * @param heldBack the first tasks of issues a blocker or a wait holds back
+     * @param laterTasks the readings and reworks the reading rounds allow each open issue an agent
+     *     works, held back ones included: one reading, and a rework and a reading for each further
+     *     round
+     * @param repositories the repositories its tasks may start in
+     * @param byPerson the draft's issues a person works, which no order names and nothing counts
+     */
+    public record DraftRelease(
+            int firstTasks,
+            int heldBack,
+            int laterTasks,
+            ReleaseRepositories repositories,
+            List<String> byPerson) {
+
+        /** Keeps the issues as they are. */
+        public DraftRelease {
+            byPerson = List.copyOf(byPerson);
+        }
+    }
+
+    /**
      * A draft with the checks that stand against it on the board read now.
      *
      * @param plan the draft as a release now would start it, placed on that board
      * @param checks its open checks, empty when it may be released
      * @param board that board, for what an answer names of its issues
+     * @param release what its release has to name
      */
-    public record Draft(Plan plan, List<DraftCheck.Check> checks, Board board) {
+    public record Draft(
+            Plan plan, List<DraftCheck.Check> checks, Board board, DraftRelease release) {
 
         /** Keeps the checks as they are. */
         public Draft {
@@ -158,15 +190,97 @@ public final class PlanReleases {
     private Draft checked(final Plans plans, final Plan draft, final String project) {
         final Board board = store.board();
         final PlanRecording recording = plans(project);
+        final Work work = rules.current();
         return new Draft(
-                plans.placedDraft(draft, board, rules.current()),
+                plans.placedDraft(draft, board, work),
                 DraftCheck.check(
                         draft,
                         board,
                         recording.host(),
                         store.keepsPlanMarks(),
                         held(recording, draft.id())),
-                board);
+                board,
+                releaseOf(draft, board, work));
+    }
+
+    /**
+     * What a release of the draft has to name, counted as its orders would order each story and
+     * issue of no story now: a story whose order would be refused counts nothing.
+     */
+    static DraftRelease releaseOf(final Plan draft, final Board board, final Work work) {
+        int first = 0;
+        int held = 0;
+        int later = 0;
+        ReleaseRepositories repositories = ReleaseRepositories.NONE;
+        final List<String> byPerson = new ArrayList<>();
+        for (final Map.Entry<String, List<String>> run : draft.scope().byRun().entrySet()) {
+            final String key = run.getKey();
+            if (draft.scope().noStory(key) && !NoStoryRuns.workable(key)) {
+                continue;
+            }
+            final Board on = NoStoryRuns.with(board, key);
+            final List<String> persons =
+                    run.getValue().stream().filter(id -> !worked(on, id)).toList();
+            byPerson.addAll(persons);
+            if (persons.size() == run.getValue().size()) {
+                continue;
+            }
+            final List<String> agents = agents(on, run.getValue());
+            try {
+                final String to =
+                        StoryState.of(on.workflow(), List.of())
+                                .map(StoryState::building)
+                                .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
+                final WorkProposal proposal =
+                        WorkProposal.propose(on, work, key, to, story -> List.of(), agents);
+                final WorkRule rule =
+                        WorkProposal.rule(on, work, WorkProposal.story(on, key), to, agents);
+                final String mode = NextStep.Settings.mode(rule, true);
+                final boolean drawn = StartRule.drawn(rule.role(), mode);
+                if (drawn) {
+                    first += proposal.repositories().size();
+                    held += proposal.held().size();
+                }
+                // A reading counts where the planner starts it; a rework where it starts it and
+                // the run's own mode draws keys, as a rework of a run the person started is
+                // pressed again.
+                final @Nullable String then = rule.then();
+                final @Nullable WorkRule reading = then == null ? null : work.rules().get(then);
+                final boolean readings = drawnInPlan(reading);
+                final @Nullable String blocked = reading == null ? null : reading.blocked();
+                final boolean reworks =
+                        drawn
+                                && readings
+                                && blocked != null
+                                && drawnInPlan(work.rules().get(blocked));
+                final Map<String, Integer> rounds = new java.util.HashMap<>();
+                proposal.issueReadingRounds()
+                        .forEach(each -> rounds.put(each.issue(), each.rounds()));
+                final List<String> open = new ArrayList<>();
+                proposal.repositories().forEach(each -> open.addAll(each.issues()));
+                proposal.held().forEach(each -> open.add(each.issue()));
+                for (final String issue : open) {
+                    final int round = rounds.getOrDefault(issue, proposal.readingRounds());
+                    later += (readings ? 1 + round : 0) + (reworks ? round : 0);
+                }
+                repositories =
+                        repositories.plus(
+                                ReleaseRepositories.of(on, key, proposal, rule.role(), mode));
+            } catch (final WorkRefusal refused) {
+                // A story its order would refuse starts nothing, so its release names nothing.
+            }
+        }
+        return new DraftRelease(first, held, later, repositories, byPerson);
+    }
+
+    /** Whether the planner starts a plan's task of the rule with no press; false for no rule. */
+    private static boolean drawnInPlan(final @Nullable WorkRule rule) {
+        return rule != null && StartRule.drawn(rule.role(), NextStep.Settings.mode(rule, true));
+    }
+
+    /** Whether an agent works the issue, as the board holds it. */
+    private static boolean worked(final Board board, final String id) {
+        return board.issue(id).map(issue -> issue.worker() != Worker.MANUAL).orElse(true);
     }
 
     /**
@@ -177,17 +291,28 @@ public final class PlanReleases {
      *
      * @param draft the plan's operations
      * @param seen the draft's revision the person saw
+     * @param given the end and tokens the person released it with
      * @param project the project's name, for a refusal
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
      *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
-     *     DraftEmpty} when it holds no issue, {@code HomeserverBeingRemoved} while the homeserver
-     *     is being taken out, {@code InstallationUnreadable} when that cannot be told
+     *     DraftEmpty} when it holds no issue, {@code InvalidSettings} when the end or the tokens
+     *     cannot be taken, {@code HomeserverBeingRemoved} while the homeserver is being taken out,
+     *     {@code InstallationUnreadable} when that cannot be told
      * @throws StoreException when a mark was refused: the draft is not released; a mark refused as
      *     changed is told as {@code DraftNotReady} with the checks the whole board read after it
      *     opens, such as another plan holding the issue, caused by that refusal
      */
-    public Released release(final Plans draft, final long seen, final String project) {
+    public Released release(
+            final Plans draft,
+            final long seen,
+            final PlanDrafts.Given given,
+            final String project) {
+        // Judged before anything else, so a refused value marks no issue.
+        final @Nullable String problem = given.problem(draft.now());
+        if (problem != null) {
+            throw WorkRefusal.invalidSettings(problem);
+        }
         final @Nullable PlanMarks own = marks;
         if (own == null) {
             throw WorkRefusal.noPlan(project, "The project keeps no plan.");
@@ -204,7 +329,7 @@ public final class PlanReleases {
                     if (!held.locked()) {
                         plans.requireRelease(project);
                     }
-                    yield released(own, plans.host(), draft, seen, project);
+                    yield released(own, plans.host(), draft, seen, given, project);
                 }
             }
         };
@@ -215,6 +340,7 @@ public final class PlanReleases {
             final String host,
             final Plans draft,
             final long seen,
+            final PlanDrafts.Given given,
             final String project) {
         final Board board = store.board();
         // Judged before any mark is written, so a draft that is not released marks nothing.
@@ -243,6 +369,7 @@ public final class PlanReleases {
                             () ->
                                     draft.release(
                                             seen,
+                                            given,
                                             board,
                                             project,
                                             () -> held(recording, judged.id())));
@@ -338,8 +465,9 @@ public final class PlanReleases {
             final Plans plans, final Plan plan, final List<String> runs, final String project) {
         final Map<String, List<String>> byRun = plan.scope().byRun();
         final List<Ordered> made = new ArrayList<>();
+        final Board board = store.board();
         for (final String run : runs) {
-            final List<String> issues = byRun.getOrDefault(run, List.of());
+            final List<String> issues = agents(board, byRun.getOrDefault(run, List.of()));
             final @Nullable String story = plan.scope().noStory(run) ? null : run;
             Ordered ordered;
             try {
@@ -381,10 +509,11 @@ public final class PlanReleases {
 
     /**
      * Orders one story's chosen issues into the released plan, toward the state its backlog leads
-     * to, in the first mode its work rule offers; an issue whose blockers all go into one task goes
-     * there with them, and any other only a blocker or a wait holds back waits in the run made,
-     * which makes no offer where all of them wait. An issue of no story is ordered as a story of
-     * that one issue, under the issue's id, unless its id cannot stand as a story's.
+     * to, in the unattended mode where its work rule offers it, else in the rule's first mode; an
+     * issue whose blockers all go into one task goes there with them, and any other only a blocker
+     * or a wait holds back waits in the run made, which makes no offer where all of them wait. An
+     * issue of no story is ordered as a story of that one issue, under the issue's id, unless its
+     * id cannot stand as a story's.
      */
     private Order orderOne(
             final String plan,
@@ -401,19 +530,34 @@ public final class PlanReleases {
                         .map(StoryState::building)
                         .orElseThrow(() -> WorkRefusal.invalidSettings(StoryState.NO_RULE));
         // The rule's modes alone: the order itself judges which issues start and which wait.
-        final List<String> modes =
+        final WorkRule rule =
                 WorkProposal.rule(
-                                board, rules.current(), WorkProposal.story(board, key), to, issues)
-                        .modes();
-        if (modes.isEmpty()) {
+                        board, rules.current(), WorkProposal.story(board, key), to, issues);
+        if (rule.modes().isEmpty()) {
             throw WorkRefusal.invalidSettings("The story's work rule offers no mode.");
         }
         return orders.order(
                 key,
                 to,
                 new WorkOrder.Decision(
-                        modes.getFirst(), Basis.of(board), null, "", null, null, issues, null),
+                        NextStep.Settings.mode(rule, true),
+                        Basis.of(board),
+                        null,
+                        "",
+                        null,
+                        null,
+                        issues,
+                        null),
                 Start.into(plan));
+    }
+
+    /**
+     * The issues of a story's order: those an agent works, the others staying in the plan with
+     * their marks; where a person works every one, all of them, so the order refuses the story.
+     */
+    private static List<String> agents(final Board board, final List<String> issues) {
+        final List<String> agents = issues.stream().filter(id -> worked(board, id)).toList();
+        return agents.isEmpty() ? issues : agents;
     }
 
     private PlanRecording plans(final String project) {

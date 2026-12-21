@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.app.answers.PlanReleased;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.InputsChange;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
@@ -152,7 +153,7 @@ public class PlanController {
      *
      * @param project the project's name
      * @param plan the plan's id
-     * @param request the request, whose body names the revision seen
+     * @param request the request, whose body names the revision seen, the end and the tokens
      * @return the plan as it started, with what became of each order
      */
     @PostMapping("/projects/{project}/plans/{plan}/release")
@@ -164,10 +165,26 @@ public class PlanController {
         plans.requireInstallation(name);
         final String id = id(plan, name);
         final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        if (!body.isObject() || body.size() != 1 || body.get("seen") == null) {
-            throw WorkRefusal.invalidSettings("A release names the revision seen alone.");
+        if (!body.isObject()
+                || body.size() != 3
+                || body.get("seen") == null
+                || !body.path("end").isString()
+                || !body.path("tokens").isIntegralNumber()
+                || !body.path("tokens").canConvertToLong()) {
+            throw WorkRefusal.invalidSettings(
+                    "A release names the revision seen, the plan's end and its tokens.");
         }
-        return plans.release(name, id, revision(body.get("seen")));
+        final java.time.Instant end;
+        try {
+            end = java.time.OffsetDateTime.parse(body.path("end").stringValue()).toInstant();
+        } catch (final java.time.format.DateTimeParseException notATime) {
+            throw WorkRefusal.invalidSettings("A plan's end is a date and time.");
+        }
+        return plans.release(
+                name,
+                id,
+                revision(body.get("seen")),
+                new PlanDrafts.Given(end, body.path("tokens").asLong()));
     }
 
     /** The most issues a draft holds. */

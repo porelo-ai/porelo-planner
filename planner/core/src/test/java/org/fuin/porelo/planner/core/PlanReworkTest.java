@@ -84,6 +84,19 @@ class PlanReworkTest {
     }
 
     @Test
+    void aPlansReadingAndItsReworkTakeTheUnattendedModeTheirRulesOffer() {
+        // Harm: a plan released for the night waits at its first reading for a press nobody makes.
+        unattended("Reading");
+        unattended("Reworking");
+        released();
+
+        assertThat(offered().arguments().mode()).as("the reading").isEqualTo("UNATTENDED");
+        final Answer read = reads("1", BLOCKING);
+        final Offer rework = WorkRunSupport.offerOf(read.work(), read.tasks().getFirst().offer());
+        assertThat(rework.arguments().mode()).as("its rework").isEqualTo("UNATTENDED");
+    }
+
+    @Test
     void theLastRoundsBlockingReadingAsksThePerson() {
         // Harm: a plan reads and reworks one issue for ever, past the rounds the person allowed.
         released();
@@ -210,9 +223,38 @@ class PlanReworkTest {
                 .release(
                         Objects.requireNonNull(run.plans(plan)),
                         draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
                         "project");
         works("build", "Built");
         return plan;
+    }
+
+    /** Lets the rule of {@code state} also run unattended. */
+    private void unattended(final String state) {
+        final WorkRule rule = f.store.work.rules().get(state);
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        state,
+                        new WorkRule(
+                                rule.from(),
+                                rule.done(),
+                                rule.then(),
+                                rule.blocked(),
+                                rule.per(),
+                                List.of("AGENT", "UNATTENDED"),
+                                rule.order(),
+                                rule.models(),
+                                rule.role()));
+    }
+
+    /** The one task offered now. */
+    private Offer offered() {
+        return Objects.requireNonNull(run.work("ST1")).offers().stream()
+                .filter(o -> o.status().equals("OFFERED"))
+                .findFirst()
+                .orElseThrow();
     }
 
     /** Starts and ends the reading offered. */

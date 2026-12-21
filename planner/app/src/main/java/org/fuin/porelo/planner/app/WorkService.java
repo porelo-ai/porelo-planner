@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
 import org.fuin.porelo.planner.app.answers.MovesOverWork;
+import org.fuin.porelo.planner.app.answers.PlanStock;
 import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
 import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
 import org.fuin.porelo.planner.app.answers.ReadingReply;
@@ -729,16 +730,23 @@ public class WorkService {
 
     /**
      * Counts the items of the project that ask the person, from the work record alone, reading
-     * neither the board nor a key stock, so a list of projects loads no project, and each running
-     * plan that reached its usage bound at the last pass over the project's starts.
+     * neither the board nor a key stock, so a list of projects loads no project: each running plan
+     * of which an issue waits for a key counts once, and so does each running plan that reached its
+     * usage bound at the last pass over the project's starts.
      */
     public int itemsAskingPerson(final String project) {
-        return recordAlone(project).needsYou().size()
-                + ProjectWorks.overBound(
-                                handover.placed(project),
-                                projects.work(project)
-                                        .endedPlans(projects.work(project).snapshot()))
-                        .size();
+        final ProjectWorkReply alone = recordAlone(project);
+        final List<PlanStock> stocks = alone.planStocks();
+        // A plan asks once, whether its issues wait for a key, it reached a bound, or both.
+        final java.util.Set<String> plans = new java.util.HashSet<>();
+        if (stocks != null) {
+            stocks.stream().filter(PlanStock::needsYou).forEach(stock -> plans.add(stock.plan()));
+        }
+        ProjectWorks.overBound(
+                        handover.placed(project),
+                        projects.work(project).endedPlans(projects.work(project).snapshot()))
+                .forEach(over -> plans.add(over.plan()));
+        return alone.needsYou().size() + plans.size();
     }
 
     /**

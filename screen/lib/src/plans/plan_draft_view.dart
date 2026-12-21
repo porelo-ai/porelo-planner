@@ -20,7 +20,7 @@ import 'plan_gantt.dart';
 import 'plan_list.dart';
 import 'plan_pick.dart';
 import 'planner_source.dart';
-import 'ui/plan_keys_fields.dart';
+import 'ui/plan_release_dialog.dart';
 import 'ui/plan_keys_notice.dart';
 
 /// The draft [plan] of [project], read and changed through [source].
@@ -253,32 +253,52 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     }
   }
 
+  /// Whether a release is being read or asked, so a second press opens no second dialog.
+  bool _releasing = false;
+
   Future<void> _release() async {
-    final draft = _draft;
-    if (draft == null || _busy) return;
+    if (_releasing) return;
+    _releasing = true;
+    try {
+      await _releaseOnce();
+    } finally {
+      _releasing = false;
+    }
+  }
+
+  Future<void> _releaseOnce() async {
+    final shown = _draft;
+    if (shown == null || _busy) return;
     final (source, project, keys) = (widget.source, widget.project, widget.keys);
-    final asked = keys == null
-        ? null
-        : await askPlanRelease(
-            context,
-            keys,
-            title: draft.title,
-            end: draft.plan.endBound,
-            issues: draft.issues.length,
-          );
+    // The dialog proposes from the draft as the planner reads it now, and the release names the revision read.
+    final PlanDraft draft;
+    try {
+      draft = await source.readDraft(project, shown.id);
+    } on PlanningRefusal catch (refusal) {
+      if (mounted) setState(() => _said = 'The draft was not released: ${_why(refusal)}');
+      return;
+    }
+    if (!mounted || _draft?.id != shown.id) return;
+    // A draft with an open check opens no dialog: its checks stand on the page.
+    if (!draft.releasable) return setState(() => _draft = draft);
+    final asked = await askPlanRelease(context, keys: keys, project: project, draft: draft);
     // The view may show another draft by now; the one asked about is released only where it still stands.
-    if (!mounted || keys != null && asked == null || _draft?.id != draft.id || _busy) return;
+    if (!mounted || asked == null || _draft?.id != draft.id || _busy) return;
     setState(() {
       _busy = true;
       _said = null;
       _refusedChecks = const [];
     });
     try {
-      final released = await source.releasePlan(project, draft.id, draft.revision);
-      if (asked case (:final until, :final reserve)) {
-        unawaited(
-          keys!.planReleased(source: source, project: project, plan: released.plan.id, until: until, reserve: reserve),
-        );
+      final released = await source.releasePlan(
+        project,
+        draft.id,
+        draft.revision,
+        end: asked.until,
+        tokens: asked.tokens!,
+      );
+      if (keys != null) {
+        unawaited(keys.planReleased(source: source, project: project, plan: released.plan.id, release: asked));
       }
       if (mounted) setState(() => _released = released);
     } on PlanningRefusal catch (refusal) {
@@ -587,8 +607,10 @@ class _PlanDraftViewState extends State<PlanDraftView> {
         keys: widget.keys,
         source: widget.source,
         project: widget.project,
-        stock: released.plan.id,
-        proposed: () async => released.plan.endBound,
+        plan: released.plan.id,
+        name: released.plan.name ?? released.plan.id,
+        end: released.plan.endBound,
+        tokens: released.plan.tokens,
         padding: const EdgeInsets.only(top: 12),
       ),
       if (widget.onShowPlan case final show?)

@@ -655,9 +655,14 @@ meanwhile either, since nobody can tell its lanes, its bound or its end.
 The release starts the plan first and the keys are certified after it, since only then the runs and their count stand. A
 window closed in between leaves a running plan without keys, which waits for one press for the plan.
 
-The release proposes a reserve beside the keys of the first tasks: one key for a reading of each open issue and two for
-each further round, a rework and its reading, as many as the reading rounds allow. A plan released without it would run
-its first tasks and then wait for a press at the first reading. The person may change the number.
+A plan is released by one sentence as Start work from the board is, and the window signs exactly its values: the plan,
+at most how many tasks, until when, and in which repositories; the bound on tokens stands in the sentence too, but the
+planner holds it and the window does not sign it. The number proposed counts the first tasks, the first tasks held
+back, and one reading and, for each further round, a rework and a reading of each issue an agent works, as the draft
+names them; a reserve added after the order to what the planner wanted would be a number the person never read. A plan
+whose released tasks all started asks once, for the whole plan; that release names the unused keys the stock holds after
+the press, the keys left among them, since the window tops a stock up to the number it signs and refuses a count that
+differs from the release's tasks.
 
 Start work from the board releases its own stock by one sentence, which says which story's or issue's work may start at
 most how many tasks, until when and in which repositories; the window signs exactly those values, whatever the planner

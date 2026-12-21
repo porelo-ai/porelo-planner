@@ -56,6 +56,7 @@ class PlanDraftsTest {
                 PlanDrafts.release(
                         drafted(CHOSEN),
                         PlanRules.DEFAULT,
+                        PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                         ready(),
                         "host-1",
                         Maker.PERSON,
@@ -91,6 +92,7 @@ class PlanDraftsTest {
                 PlanDrafts.release(
                         draft,
                         PlanRules.DEFAULT,
+                        PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                         ready(),
                         "host-1",
                         Maker.PERSON,
@@ -135,6 +137,7 @@ class PlanDraftsTest {
                 PlanDrafts.release(
                         draft,
                         PlanRules.DEFAULT,
+                        PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                         board(
                                 issue("AA1", "Backlog", 30.0, null),
                                 issue("BB1", "Backlog", 20.0, null).withPlan("host-1/plan-1"),
@@ -166,6 +169,7 @@ class PlanDraftsTest {
                 PlanDrafts.release(
                         drafted(Scope.EMPTY),
                         PlanRules.DEFAULT,
+                        PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                         ready(),
                         "host-1",
                         Maker.PERSON,
@@ -187,6 +191,7 @@ class PlanDraftsTest {
                                         PlanDrafts.release(
                                                 draft,
                                                 PlanRules.DEFAULT,
+                                                PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                                                 ready(),
                                                 "host-1",
                                                 Maker.PERSON,
@@ -200,6 +205,7 @@ class PlanDraftsTest {
                         PlanDrafts.release(
                                 running,
                                 PlanRules.DEFAULT,
+                                PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                                 ready(),
                                 "host-1",
                                 Maker.PERSON,
@@ -248,6 +254,7 @@ class PlanDraftsTest {
                                         PlanDrafts.release(
                                                 draft,
                                                 PlanRules.DEFAULT,
+                                                PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                                                 ready(),
                                                 "host-1",
                                                 Maker.PERSON,
@@ -271,6 +278,7 @@ class PlanDraftsTest {
                                         PlanDrafts.release(
                                                 draft,
                                                 PlanRules.DEFAULT,
+                                                PlanDrafts.Given.of(PlanRules.DEFAULT, T1),
                                                 ready(),
                                                 "host-1",
                                                 Maker.PERSON,

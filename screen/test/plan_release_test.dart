@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/plans.dart';
+import 'package:porelo_planning/src/plans/plan_draft.dart';
+import 'package:porelo_planning/src/plans/ui/plan_release_dialog.dart';
 
 final _end = DateTime(2026, 12, 21, 18);
 
@@ -18,6 +20,7 @@ PlanRelease _release({
 
 void main() {
   _unbrokenNames();
+  _repositoriesChecked();
   // Harm: the person reads one number of tasks and the window signs another.
   group('the number proposed', () {
     test('is 12 for two first tasks with one issue each and two rounds', () {
@@ -145,5 +148,68 @@ void _unbrokenNames() {
     final signed = release.toBlock('planner/p1');
     expect(signed.repositories, contains('porelo-frontend'), reason: 'the signed values keep the plain hyphen');
     expect(signed.work, 'issue porelo-planner#12 “Fix the button”');
+  });
+}
+
+/// The window refuses a release by its repositories; the dialog says why before the press, as it does for the end.
+void _repositoriesChecked() {
+  group('the repositories of a release', () {
+    // Harm: the person presses Release and the window refuses it with words the dialog never said.
+    test('names at least one, or the whole project', () {
+      expect(
+        _release(repositories: const []).repositoriesProblem('planner/p1'),
+        'A release names at least one repository, or the whole project.',
+      );
+      expect(_release(repositories: const [], whole: true).repositoriesProblem('planner/p1'), isNull);
+    });
+
+    test('are each named as the window takes them', () {
+      for (final name in ['Porelo', 'porelo..planner', '-porelo', 'a' * 64]) {
+        expect(
+          _release(repositories: [name]).repositoriesProblem('planner/p1'),
+          'A repository of a release is named by 1 to 63 of a-z, 0-9, dashes and single dots.',
+          reason: name,
+        );
+      }
+      expect(_release(repositories: const ['porelo', 'porelo-planner', 'a.b--c']).repositoriesProblem('p'), isNull);
+    });
+
+    test('fit into the value the window signs in one go', () {
+      final many = [for (var each = 0; each < 120; each++) 'porelo-repository-$each'];
+      expect(
+        _release(repositories: many).repositoriesProblem('planner/p1'),
+        'This release is too large to be signed in one go. Release less of it at once.',
+      );
+      expect(_release(repositories: many.take(10).toList()).repositoriesProblem('planner/p1'), isNull);
+    });
+
+    // Harm: a draft whose repositories the planner cannot tell is released as one that reaches none.
+    testWidgets('of a draft the planner cannot tell are said, and nothing is released', (tester) async {
+      final draft = PlanDraft.from({
+        'id': 'p1',
+        'revision': 2,
+        'issues': <Object>[],
+        'checks': <Object>[],
+        'plan': {
+          'id': 'p1',
+          'state': 'DRAFT',
+          'revision': 2,
+          'stories': <Object>[],
+          'placements': <Object>[],
+          'bounds': {'end': '2099-01-01T18:00:00Z', 'tokens': 600000000},
+        },
+        'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PlanReleaseDialog(keys: null, project: 'demo', draft: draft),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(planRepositoriesUnknown), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(const Key('plan-release-sure'))).onPressed, isNull);
+    });
   });
 }

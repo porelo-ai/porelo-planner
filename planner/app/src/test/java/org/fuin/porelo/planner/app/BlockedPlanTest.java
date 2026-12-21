@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.FakeTaskLookup;
@@ -534,14 +535,20 @@ class BlockedPlanTest {
 
     // Harm: a person's own issue is taken for one that only waits, and an agent works it later.
     @Test
-    void aBlockedIssueAPersonWorksIsRefusedAndNotHeldBack() {
+    void aBlockedIssueAPersonWorksIsLeftOutOfItsStorysOrderAndNotHeldBack() {
         store.blocked("AA2", "AA1");
         store.worker("AA2", Worker.MANUAL);
 
         final List<PlanReleases.Ordered> orders = ordered("AA1", "AA2").orders();
 
-        assertThat(orders).singleElement().satisfies(o -> assertThat(o.refused()).isNotNull());
-        assertThat(projects.work(PROJECT).snapshot().runs()).isEmpty();
+        assertThat(orders)
+                .as("the story runs with the agent's issue")
+                .singleElement()
+                .satisfies(o -> assertThat(o.refused()).isNull());
+        assertThat(run("ST1").heldBack()).as("the person's issue waits for nothing").isEmpty();
+        assertThat(run("ST1").offers())
+                .as("and is offered to no agent")
+                .allSatisfy(offer -> assertThat(offer.arguments().issues()).doesNotContain("AA2"));
     }
 
     /**
@@ -634,7 +641,11 @@ class BlockedPlanTest {
         }
         final PlanReleases.Draft draft = releases.create(new Scope(entries), PROJECT);
         assertThat(draft.checks()).as("the draft may be released").isEmpty();
-        return releases.release(plans(draft.plan().id()), draft.plan().revision(), PROJECT);
+        return releases.release(
+                plans(draft.plan().id()),
+                draft.plan().revision(),
+                new PlanDrafts.Given(draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                PROJECT);
     }
 
     /** The issue a sub-issue belongs to, or the issue itself. */

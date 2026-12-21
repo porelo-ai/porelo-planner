@@ -639,15 +639,20 @@ public class PlanService {
      * @param project the project's checked name
      * @param id the plan's checked id
      * @param seen the revision the person saw
+     * @param given the end and tokens the person released it with
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
      *     draft, {@code PlanChanged} when the revision is not the one seen, {@code DraftNotReady}
      *     while a check is open, also one a mark refused as changed opens on the board read after
-     *     it, such as another plan holding the issue, {@code HomeserverBeingRemoved} while the
-     *     homeserver is being taken out, {@code WorkRecordUnavailable} when the plan's log cannot
-     *     be written
+     *     it, such as another plan holding the issue, {@code InvalidSettings} for an end or tokens
+     *     it cannot take, {@code HomeserverBeingRemoved} while the homeserver is being taken out,
+     *     {@code WorkRecordUnavailable} when the plan's log cannot be written
      */
-    public PlanReleased release(final String project, final String id, final long seen) {
+    public PlanReleased release(
+            final String project,
+            final String id,
+            final long seen,
+            final org.fuin.porelo.planner.core.plan.PlanDrafts.Given given) {
         refuseMockDraft(project);
         final PlanReleases.Released released;
         boolean asked = false;
@@ -655,7 +660,7 @@ public class PlanService {
             final WorkRun work = projects.work(project);
             final Plans draft = plans(project, id);
             asked = true;
-            released = work.releases().release(draft, seen, project);
+            released = work.releases().release(draft, seen, given, project);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -714,7 +719,21 @@ public class PlanService {
                                                                                 settle.name()))
                                                         .toList()))
                         .toList(),
-                answer(plan, placements, facts(draft.board())));
+                answer(plan, placements, facts(draft.board())),
+                release(draft.release()));
+    }
+
+    /** What a draft's release has to name, as the description answers it. */
+    private static org.fuin.porelo.planner.app.answers.PlanDraftRelease release(
+            final PlanReleases.DraftRelease release) {
+        final boolean known = release.repositories().known();
+        return new org.fuin.porelo.planner.app.answers.PlanDraftRelease(
+                release.firstTasks(),
+                release.heldBack(),
+                release.laterTasks(),
+                ProjectWorks.repositories(release.repositories(), null),
+                known ? release.repositories().wholeProject() : null,
+                release.byPerson());
     }
 
     /**

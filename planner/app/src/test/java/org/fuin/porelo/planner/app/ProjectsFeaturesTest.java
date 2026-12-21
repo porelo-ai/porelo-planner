@@ -127,6 +127,8 @@ class ProjectsFeaturesTest {
                 Objects.requireNonNull(
                         projects.work("project").plans(draft.plan().id()), "the draft"),
                 draft.plan().revision(),
+                new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                        draft.plan().bounds().end(), draft.plan().bounds().tokens()),
                 "project");
     }
 

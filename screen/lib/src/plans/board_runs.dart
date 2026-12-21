@@ -608,11 +608,23 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   Set<String> _raised(BoardStory story, StoryRun? work) => {
     for (final issue in story.issues)
-      if (issueWork(issue.id) case IssueWork(:final needsYou, :final readingStopped) when needsYou || readingStopped)
+      if (issueWork(issue.id) case IssueWork(:final needsYou, :final readingStopped)
+          when (needsYou || readingStopped) && !_planAsks(work, issue.id))
         issue.id,
     for (final issue in work?.issues ?? const <RunIssue>[])
-      if (planReasonNeedsAttention(issue.reason) || issue.needsYou == true || issue.readingStopped == true) issue.issue,
+      if ((planReasonNeedsAttention(issue.reason) || issue.needsYou == true || issue.readingStopped == true) &&
+          !_planAsks(work, issue.issue))
+        issue.issue,
   };
+
+  /// Whether [issue] of [work] waits for a key of a running plan's stock: its plan asks the person once, for all of
+  /// them, in a row of its own.
+  bool _planAsks(StoryRun? work, String issue) {
+    final run = work?.run;
+    final reason = work?.issues.where((each) => each.issue == issue).firstOrNull?.reason;
+    if (run == null || reason != 'NO_CERTIFIED_KEY' && reason != 'NOT_RELEASED') return false;
+    return keys?.keysOf(planner, project, run)?.plan != null;
+  }
 
   /// Pairs the issue with its latest raw task result, even when finished is true.
   WorkEnded? issueEnd(BoardStory story, String issue) =>

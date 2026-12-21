@@ -33,7 +33,15 @@ class NextStepTest {
         final NextStep.Binding main = binding(List.of("AA1"), "MAIN", "Building");
         final NextStep.Result next =
                 NextStep.after(
-                        board, rules(), main, new WorkEnds.Done(), Map.of(), "", BUILT, null);
+                        board,
+                        rules(),
+                        main,
+                        new WorkEnds.Done(),
+                        Map.of(),
+                        "",
+                        BUILT,
+                        null,
+                        false);
         assertThat(next.writes().issues())
                 .as("the parent waits for its participating child")
                 .isEmpty();
@@ -56,7 +64,8 @@ class NextStepTest {
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(stopped.tasks()).as("no rework is offered").isEmpty();
         assertThat(stopped.writes().none()).as("the issue stays in Reading").isTrue();
         assertThat(stopped.deferred())
@@ -95,7 +104,8 @@ class NextStepTest {
                         "Preserve bytes",
                         chosen,
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(resumed.writes().issues())
                 .as("blocking findings still require rework")
                 .containsEntry("AA1", "Reworking");
@@ -134,7 +144,8 @@ class NextStepTest {
                         "",
                         null,
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.writes().issues()).as("no move into the blocked state").isEmpty();
         assertThat(next.tasks()).as("no rework offered").isEmpty();
         assertThat(next.progress().get("AA1").reason())
@@ -158,7 +169,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.progress().get("AA1").needsYou()).as("nothing is refused").isFalse();
         final WorkOrder.Task reader = next.tasks().getFirst().task();
         assertThat(List.of(Roles.duty(reader), reader.mode(), reader.agent(), reader.model()))
@@ -180,7 +192,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         final WorkOrder.Task reader = next.tasks().getFirst().task();
         assertThat(reader.prompt())
                 .as("the order's {tasks} names the ended build and the commit Porelo reported")
@@ -202,7 +215,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         new NextStep.Build("foo-1-2", List.of()),
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks()).as("no reader before the work has landed").isEmpty();
         assertThat(next.writes().issues())
                 .as("the build's end still moves its issue to reading")
@@ -223,7 +237,8 @@ class NextStepTest {
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks()).as("exactly one reader for the one issue").hasSize(1);
         final WorkOrder.Task reader = next.tasks().getFirst().task();
         assertThat(Roles.duty(reader))
@@ -240,7 +255,8 @@ class NextStepTest {
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
                                         BUILT,
-                                        null)
+                                        null,
+                                        false)
                                 .tasks())
                 .as("an issue moved on by hand gets no reader of the old build")
                 .isEmpty();
@@ -258,7 +274,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         new NextStep.Build("", List.of()),
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks()).as("no reader is offered without the builder").isEmpty();
         assertThat(next.progress().get("AA1").needsYou())
                 .as("the person is asked instead")
@@ -277,7 +294,8 @@ class NextStepTest {
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(result.writes().none())
                 .as("display order does not make rework complete")
                 .isTrue();
@@ -311,7 +329,8 @@ class NextStepTest {
                         "",
                         null,
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.writes().issues())
                 .as("only the reader's issue changes")
                 .containsExactlyEntriesOf(Map.of("AA1", "Reworking"));
@@ -338,7 +357,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks()).as("unsound work releases no offer").isEmpty();
         assertThat(next.progress().get("AA1").needsYou())
                 .as("the end remains visible for attention")
@@ -398,7 +418,8 @@ class NextStepTest {
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(result.writes().none()).as("a parent cannot close over an open child").isTrue();
         assertThat(result.progress().get("AA1").rounds().rounds())
                 .as("the parsed reading remains counted")
@@ -434,7 +455,8 @@ class NextStepTest {
                 Map.of(),
                 "",
                 BUILT,
-                null);
+                null,
+                false);
     }
 
     static java.util.stream.Stream<Role> rolesThatRead() {
@@ -471,7 +493,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
 
         assertThat(next.tasks())
                 .as("no task of the %s for the person's issue", role.name())
@@ -499,7 +522,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
 
         assertThat(next.tasks()).as("no task for the person's issue").isEmpty();
         assertThat(next.writes().issues())
@@ -548,7 +572,8 @@ class NextStepTest {
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
                                         BUILT,
-                                        null)
+                                        null,
+                                        false)
                                 .progress()
                                 .get("AA1")
                                 .reason())
@@ -563,7 +588,8 @@ class NextStepTest {
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
                                         BUILT,
-                                        null)
+                                        null,
+                                        false)
                                 .progress()
                                 .get("AA1")
                                 .reason())
@@ -577,7 +603,8 @@ class NextStepTest {
                                         Map.of("AA1", NextStep.Progress.start(2)),
                                         "",
                                         BUILT,
-                                        null)
+                                        null,
+                                        false)
                                 .progress()
                                 .get("AA1")
                                 .needsYou())
@@ -596,7 +623,8 @@ class NextStepTest {
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
                         new NextStep.Build("foo-1-2", List.of(landing("one"), landing("fix-ä"))),
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks().getFirst().task().prompt())
                 .as("every landed commit is named as Porelo gave it, in its order")
                 .contains(reads("one") + "; " + reads("fix-ä"));
@@ -628,7 +656,8 @@ class NextStepTest {
                                 Map.of(),
                                 "",
                                 BUILT,
-                                null)
+                                null,
+                                false)
                         .tasks()
                         .getFirst();
         final WorkOrder.Task reader = planned.task();
@@ -654,7 +683,8 @@ class NextStepTest {
                                 Map.of(),
                                 "",
                                 BUILT,
-                                null)
+                                null,
+                                false)
                         .tasks()
                         .getFirst();
         assertThat(List.of(planned.task().agent(), planned.task().model()))
@@ -688,7 +718,18 @@ class NextStepTest {
                         StageResult.Kind.ESTIMATE,
                         Roles.forRule(plain.blocked(), StageResult.Kind.ESTIMATE));
         final WorkOrder.Task task =
-                NextStep.task(board, "ST1", issue, "Reworking", estimate, null, "", "", BUILT, null)
+                NextStep.task(
+                                board,
+                                "ST1",
+                                issue,
+                                "Reworking",
+                                estimate,
+                                null,
+                                "",
+                                "",
+                                BUILT,
+                                null,
+                                false)
                         .task();
         assertThat(task.result()).as("the estimate's result file").isEqualTo("estimate.json");
         assertThat(task.given())
@@ -720,7 +761,18 @@ class NextStepTest {
                         StageResult.Kind.ANALYSIS,
                         Roles.forRule(plain.blocked(), StageResult.Kind.ANALYSIS));
         final String prompt =
-                NextStep.task(board, "ST1", issue, "Reworking", analysis, null, "", "", BUILT, null)
+                NextStep.task(
+                                board,
+                                "ST1",
+                                issue,
+                                "Reworking",
+                                analysis,
+                                null,
+                                "",
+                                "",
+                                BUILT,
+                                null,
+                                false)
                         .task()
                         .prompt();
         assertThat(prompt)
@@ -755,7 +807,8 @@ class NextStepTest {
                                         "",
                                         "",
                                         BUILT,
-                                        null))
+                                        null,
+                                        false))
                 .as("a model offered only for ordinary work")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(
@@ -769,7 +822,8 @@ class NextStepTest {
                                         "",
                                         "",
                                         BUILT,
-                                        null)
+                                        null,
+                                        false)
                                 .task()
                                 .model())
                 .as("a model harm offers, though the rule's own models do not name it")
@@ -934,7 +988,8 @@ class NextStepTest {
                         Map.of(),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks()).as("no follow-up is offered").isEmpty();
         assertThat(next.writes().issues()).as("nothing is moved").isEmpty();
         assertThat(next.unavailable())
@@ -953,7 +1008,8 @@ class NextStepTest {
                         Map.of("AA1", NextStep.Progress.start(2)),
                         "",
                         BUILT,
-                        null);
+                        null,
+                        false);
         assertThat(next.tasks()).as("no reader is offered").isEmpty();
         assertThat(next.unavailable())
                 .as("the person reads why")
@@ -1023,7 +1079,17 @@ class NextStepTest {
             final WorkRule rule,
             final @org.jspecify.annotations.Nullable String conversation) {
         return NextStep.task(
-                        board, "ST1", issue, "Reworking", rule, null, "", "", BUILT, conversation)
+                        board,
+                        "ST1",
+                        issue,
+                        "Reworking",
+                        rule,
+                        null,
+                        "",
+                        "",
+                        BUILT,
+                        conversation,
+                        false)
                 .task()
                 .prompt();
     }

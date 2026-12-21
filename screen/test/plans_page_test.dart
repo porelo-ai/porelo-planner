@@ -149,6 +149,16 @@ void _wraps(WidgetTester tester) {
   }
 }
 
+/// Releases from the dialog the page opened, until a day from now, with what it proposes.
+Future<void> _sure(WidgetTester tester) async {
+  await tester.enterText(
+    find.byKey(const Key('plan-release-until')),
+    planEndWords(DateTime.now().add(const Duration(days: 1))),
+  );
+  await settle(tester);
+  await _tap(tester, 'plan-release-sure');
+}
+
 void main() {
   // Harm: a place naming one plan opens another, or the Plans page is reached by no place at all.
   test('a place keeps the Plans view and the plan it opens', () {
@@ -439,8 +449,8 @@ void main() {
         _wraps(tester);
       });
 
-      // Harm: a release the planner refused for open checks the list did not name leaves them hidden.
-      testWidgets('a release refused as not ready opens the draft\'s checks', (tester) async {
+      // Harm: open checks the list did not name stay hidden, and the release is asked over them.
+      testWidgets('a release of a draft whose read names open checks opens them and asks nothing', (tester) async {
         final shown = await _show(tester, width: width);
         final draft = (await tester.runAsync(
           () => shown.source.createDraft('porelo', const [PlanDraftIssue(issue: 'NOPE1')]),
@@ -449,8 +459,8 @@ void main() {
         await tester.runAsync(shown.plans.read);
         await settle(tester);
         await _tap(tester, 'plans-release ${draft.id}');
+        expect(find.byKey(const Key('plan-release-dialog')), findsNothing);
         expect(shown.source.releases, isEmpty);
-        expect(_text(tester, 'plans-said'), startsWith('Not released: '));
         final checks = find.byKey(Key('plans-checks ${draft.id}'));
         expect(checks, findsOneWidget, reason: 'the row is opened on its checks');
         expect(find.descendant(of: checks, matching: find.text('NOPE1 is not on the board.')), findsOneWidget);
@@ -530,6 +540,7 @@ void main() {
       testWidgets('a settled draft is released and listed as running', (tester) async {
         final shown = await _show(tester, width: width);
         await _tap(tester, 'plans-release telemetry-1');
+        await _sure(tester);
         expect(shown.source.releases, ['porelo/telemetry-1@3']);
         expect(
           find.descendant(of: find.byKey(const Key('plans-chip telemetry-1')), matching: find.text('Running')),
@@ -614,6 +625,7 @@ void main() {
         await tester.runAsync(shown.plans.read);
         await settle(tester);
         await _tap(tester, 'plans-release ${draft.id}');
+        await _sure(tester);
         expect(shown.source.releases, ['porelo/${draft.id}@1']);
         expect(_text(tester, 'plans-said'), contains('B900 was not ordered (IssueOfNoStory): '));
         _wraps(tester);
