@@ -3000,6 +3000,41 @@ paths:
         '503':
           $ref: '#/components/responses/RecordUnavailable'
 
+  /plans/events:
+    get:
+      operationId: getPlansEvents
+      x-mcp: false the stream of the plans' changes, which the window's Plans page follows
+      summary: Follow the changes of every plan
+      description: >-
+        Streams, as Server-Sent Events, that a plan of any project the planner plans on this computer changed, so the
+        reader lists the plans again with listPlans. Event `plans`, its `id` and its `data` `{"number": n}` the number
+        of the last change, which only grows, comes first on each connection and again after any plan of any project
+        changed: an event of a plan written, as a plan started, changed, ended as built or by the person, renamed, an
+        issue of it moved on the board, or a draft made, changed, released or deleted. Changes that come within a
+        moment of each other are told by one event. It carries no plan, and a value that changes with no event of a
+        plan, such as the tokens a plan used or a running plan whose end passed, stays as last listed. A comment line
+        `: keep-alive` comes every 15 s while nothing changes. A reader reads the list on each event, the first of each
+        connection included, since a change may come between its last read and the connection. In the mock mode a
+        rename of its plan and a reset are changes.
+        Without the Matrix homeserver it answers PlansNeedHomeserver (403), naming no project, and while the
+        installation cannot be read InstallationUnreadable (503), before the stream starts; the mock mode answers as
+        it always did. A task's call answers NotForAgents (403) before its signature is judged.
+      tags: [plan]
+      responses:
+        '200':
+          description: >-
+            The stream; each event's data is `{"number": n}`.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/PlansNeedHomeserver'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
   /projects/{project}/plans:
     parameters:
       - $ref: '#/components/parameters/Project'

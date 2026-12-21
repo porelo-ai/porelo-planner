@@ -190,6 +190,31 @@ class MockModeTest {
     }
 
     @Test
+    void theMocksRenameAndResetAreToldToThePlansStream() throws Exception {
+        // Harm: the window's Plans page in the mock mode keeps an old name, since a mock rename
+        // writes no work record that would tell the stream.
+        final PlanChanges changes = mock.getBean(PlanChanges.class);
+        final long before = changes.number();
+        final long seen =
+                json(call(runtime, "GET", "/projects/any/plans/mock-plan", null))
+                        .get("revision")
+                        .asLong();
+        assertThat(
+                        call(
+                                        runtime,
+                                        "PUT",
+                                        "/projects/any/plans/mock-plan/name",
+                                        "{\"name\":\"Told\",\"seen\":{\"revision\":" + seen + "}}")
+                                .statusCode())
+                .as("the rename")
+                .isEqualTo(200);
+        final long renamed = changes.number();
+        assertThat(renamed).as("the rename told").isGreaterThan(before);
+        call(runtime, "POST", "/mock/reset", null);
+        assertThat(changes.number()).as("the reset told").isGreaterThan(renamed);
+    }
+
+    @Test
     void theMockTakesARenameOfItsPlanUntilItsResetAndRefusesANameOutsideItsRules()
             throws Exception {
         // Harm: the window's rename test meets no answer, or a name of one test leaks into the

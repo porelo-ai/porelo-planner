@@ -719,6 +719,18 @@ baselines and forecasts are kept per story, and per issue of no story.
   Without the Matrix homeserver it answers `PlansNeedHomeserver` naming no project. It is offered to the
   person's MCP and never to a task: as its path names no project, a task's certificate could not be held to one, so
   a task's signed call answers `NotForAgents` before its signature is judged.
+- **`GET /plans/events`** streams, as Server-Sent Events, that the list of plans changed, for the window, and is never
+  offered to a task or the MCP. Each event `plans` carries the number of the last change as its id and as
+  `{"number": n}`, and no plan: one comes first on each connection, then one after each plan event the work record
+  wrote in any project, whether a window follows that project or not. Changes within about 300 ms are told as one
+  event; a comment line `: keep-alive` keeps a quiet line open as on the board's stream. The record tells it after the
+  event is written, outside its locks. Without the homeserver it is refused as listPlans is, before the stream starts.
+  The window follows it for each machine whose plans it read once, and reads the list on each event, the first of each
+  connection included, so the Plans page and the number beside Plans show a change made elsewhere; a stream that
+  breaks is opened again after a doubling wait, and one refused as the caller's (`PlansNeedHomeserver`,
+  `NotForAgents`, a planner without the stream) is asked for again only after a read of the list succeeds. A value
+  that changes with no plan event, such as the tokens a plan used or a running plan whose end passed, stays as last
+  read.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
   log keeps, to a caller who sees the runs; a task's offer that made an event only on a run the caller owns.
 
@@ -729,9 +741,9 @@ Server-Sent Events, with no Git and no network. Each project gets its own board 
 new revision and a change event, one fixed story answers `PartlySaved`, the plan is a fixed made-up one whose name a
 rename changes in memory, the list of every plan names it beside four more of the two open projects, drafts and an
 ended one among them, their times counted from the read, and `POST /mock/reset` restores every board and the plan's
-name and forgets the projects given. Only the option turns the mode on, and it refuses to start unless its runtime directory
-is set - `XDG_RUNTIME_DIR`, or the property `planner.runtime-directory` - and is not the account's own, so the
-person's window never finds a mock.
+name and forgets the projects given; the rename and the reset are each told on the plans' stream. Only the option
+turns the mode on, and it refuses to start unless its runtime directory is set - `XDG_RUNTIME_DIR`, or the property
+`planner.runtime-directory` - and is not the account's own, so the person's window never finds a mock.
 
 ## Time limits
 

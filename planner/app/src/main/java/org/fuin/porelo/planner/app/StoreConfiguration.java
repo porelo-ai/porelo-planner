@@ -732,6 +732,7 @@ public class StoreConfiguration {
      * @param planned opens the planned projects
      * @param changes the projects followed
      * @param projects the projects the planner plans
+     * @param plans the plans' changes, whose streams end with the boards'
      * @return the lifecycle that ends them
      */
     @Bean
@@ -739,7 +740,8 @@ public class StoreConfiguration {
             final ProjectFollow follow,
             final PlannedProjects planned,
             final ChangesRegistry changes,
-            final Projects projects) {
+            final Projects projects,
+            final PlanChanges plans) {
         return new SmartLifecycle() {
 
             private volatile boolean running;
@@ -756,6 +758,7 @@ public class StoreConfiguration {
                 follow.close();
                 planned.stop();
                 changes.close();
+                plans.close();
             }
 
             @Override
@@ -820,6 +823,20 @@ public class StoreConfiguration {
         // The same state directory as the host id's, so the id moves with the plans it marks.
         return new WorkRecord(
                 environment, mode.getIfAvailable() != null, PrivateFiles.ofSystem(), factors, base);
+    }
+
+    /**
+     * The changes of the plans of every project, told by the work record once a plan's event is
+     * written, for the stream of {@code GET /plans/events}.
+     *
+     * @param records the work records
+     * @return the changes
+     */
+    @Bean
+    public PlanChanges planChanges(final WorkRecord records) {
+        final PlanChanges changes = new PlanChanges();
+        records.onPlanWritten(project -> changes.told());
+        return changes;
     }
 
     /**

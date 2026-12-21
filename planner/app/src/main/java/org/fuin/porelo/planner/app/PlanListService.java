@@ -106,6 +106,18 @@ public class PlanListService {
     }
 
     /**
+     * Refuses as {@link #list} does before it reads anything: nothing in the mock mode.
+     *
+     * @throws WorkRefusal {@code PlansNeedHomeserver} without the Matrix homeserver, {@code
+     *     InstallationUnreadable} while it cannot be read
+     */
+    public void requirePlans() {
+        if (FixedPlans.answered(fixed) == null) {
+            projects.installationForPlans().requirePlans();
+        }
+    }
+
+    /**
      * Every plan of every project, by project name, then in the order they started or were drafted.
      *
      * @return the plans
@@ -114,11 +126,11 @@ public class PlanListService {
      *     WorkRecordUnavailable} when a project's plans' files cannot be read
      */
     public PlansList list() {
+        requirePlans();
         final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
         if (mock != null) {
             return mock.plans();
         }
-        projects.installationForPlans().requirePlans();
         final List<PlanSummary> all = new ArrayList<>();
         for (final String project : projects.names()) {
             all.addAll(of(project));

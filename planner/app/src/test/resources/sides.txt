@@ -94,7 +94,9 @@ app.PageReads tracker
 app.PendingBoard tracker
 app.PersonOnly tracker
 app.PlaceWatch planner
+app.PlanChanges planner
 app.PlanController planner
+app.PlanEventsController wiring
 app.PlanFileCodec planner
 app.PlanListController planner
 app.PlanListService planner

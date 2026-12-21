@@ -2,13 +2,18 @@
 /// Plans page lists them from one read.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../shared/client.dart';
 import 'plan_read.dart';
 import 'planner_source.dart';
 
-/// Reads every plan of the machine through the source [sourceOf] names, and tells its listeners each answer.
+/// Reads every plan of the machine through the source [sourceOf] names, and tells its listeners each answer. From the
+/// first read that is answered on, while it has a source, it follows the planner's stream of the plans' changes and
+/// reads the plans anew on each, so the Plans page and the count beside Plans show a change made elsewhere; a machine
+/// whose plans were never read keeps no stream.
 class PlanningPlans extends ChangeNotifier {
   /// Reads through the source [sourceOf] answers when asked; none answers while the machine offers no plans.
   PlanningPlans(this.sourceOf, {DateTime Function()? clock}) : _clock = clock ?? DateTime.now;
@@ -35,6 +40,38 @@ class PlanningPlans extends ChangeNotifier {
 
   bool _disposed = false;
 
+  /// The following of the source's stream while one runs, and the source it follows.
+  PlansFollowing? _following;
+  PlannerSource? _followed;
+
+  /// Whether the source refused the stream in a way waiting cannot mend; it is followed again after a read succeeds.
+  bool _refused = false;
+
+  /// Follows the stream of [source], unless it is followed already or was refused; one stream at most.
+  void _start(PlannerSource source) {
+    if (_disposed || _refused) return;
+    if (_following != null && identical(source, _followed)) return;
+    _stop();
+    _followed = source;
+    try {
+      _following = source.followPlans(() => unawaited(read()), (refusal) {
+        if (!identical(source, _followed)) return;
+        _following = null;
+        _refused = true;
+      });
+    } on Object {
+      // A source that follows no plans is read when asked alone.
+      _following = null;
+      _refused = true;
+    }
+  }
+
+  void _stop() {
+    _following?.close();
+    _following = null;
+    _followed = null;
+  }
+
   /// Whether a source of plans is reached.
   bool get offered => sourceOf() != null;
 
@@ -44,6 +81,7 @@ class PlanningPlans extends ChangeNotifier {
   /// Reads the plans anew; a read asked for while one runs follows it.
   Future<void> read() async {
     final source = sourceOf();
+    if (source == null) _stop();
     if (source == null || _disposed) return;
     if (reading) {
       _again = true;
@@ -58,6 +96,8 @@ class PlanningPlans extends ChangeNotifier {
       list = read;
       failed = null;
       readAt = _clock();
+      _refused = false;
+      _start(source);
     } on PlanningRefusal catch (refusal) {
       if (_disposed) return;
       failed = refusal;
@@ -84,6 +124,7 @@ class PlanningPlans extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _stop();
     super.dispose();
   }
 }

@@ -651,6 +651,33 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   int plansReads = 0;
   PlanningRefusal? plansRefused;
 
+  /// Those that follow the plans' changes, each told by [tellPlans]; while [plansFollowRefused] is set, a following
+  /// begun is refused with it.
+  final plansFollowers = <({void Function() changed, void Function(Object refusal) refused})>[];
+  PlanningRefusal? plansFollowRefused;
+
+  /// How often a following of the plans' changes began.
+  int plansFollows = 0;
+
+  /// Tells each follower of the plans' changes of one change, as the planner's stream does.
+  void tellPlans() {
+    for (final follower in [...plansFollowers]) {
+      follower.changed();
+    }
+  }
+
+  @override
+  PlansFollowing followPlans(void Function() changed, void Function(Object refusal) refused) {
+    plansFollows++;
+    final follower = (changed: changed, refused: refused);
+    if (plansFollowRefused case final refusal?) {
+      scheduleMicrotask(() => refused(refusal));
+      return _MockFollowing(() {});
+    }
+    plansFollowers.add(follower);
+    return _MockFollowing(() => plansFollowers.remove(follower));
+  }
+
   /// Each release asked, as `<project>/<plan>@<seen>`, and each project a new draft was made for.
   final List<String> releases = [];
   final List<String> newPlans = [];
@@ -2362,4 +2389,14 @@ List<Map<String, dynamic>> mockMachinePlans(DateTime now) {
       'lanes': <Object>[],
     },
   ];
+}
+
+/// A following of the mock's plans' changes, ended by [_end].
+class _MockFollowing implements PlansFollowing {
+  _MockFollowing(this._end);
+
+  final void Function() _end;
+
+  @override
+  void close() => _end();
 }

@@ -65,6 +65,9 @@ class PlanDraftHttpTest {
 
     private final WorkRecord records = new WorkRecord(Map.of(), true);
 
+    /** The plans' changes the work record tells, which the plans' stream follows. */
+    private final PlanChanges planChanges = new PlanChanges();
+
     /** Runs once after the next write stands on the board, before its caller hears of it. */
     private @Nullable Runnable afterWrite;
 
@@ -156,6 +159,7 @@ class PlanDraftHttpTest {
                             }
                         });
         projects.put("project", "https://example.org/p/project.git", null);
+        records.onPlanWritten(project -> planChanges.told());
         final ChangesRegistry changes =
                 new ChangesRegistry(
                         projects.tracker(),
@@ -164,10 +168,64 @@ class PlanDraftHttpTest {
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
-                                new PlanController(new PlanService(projects, changes)))
+                                new PlanController(new PlanService(projects, changes)),
+                                new PlanEventsController(
+                                        new PlanListService(
+                                                projects, (project, since) -> List.of()),
+                                        planChanges,
+                                        java.time.Duration.ofHours(1),
+                                        java.time.Duration.ofMillis(100)))
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
+    }
+
+    @Test
+    void aPlanReleasedChangedOrDeletedInAnotherWindowIsEachToldOnThePlansStream() throws Exception {
+        // Harm: the Plans page of a window shows a plan as it was before another window released
+        // it, moved an issue of it or deleted it, until the person opens the page again.
+        final MockHttpServletResponse events =
+                mvc.perform(get("/plans/events").with(PersonCalls.mvc())).andReturn().getResponse();
+        PlansStream.within(
+                () -> PlansStream.numbers(events).size() == 1, "the first event", events);
+
+        released(ONE);
+        final int afterRelease = settled(events, 1, "an event after the release");
+
+        // A move of the running plan's issue writes its event with the run's record.
+        final MockHttpServletResponse moved =
+                mvc.perform(
+                                post("/projects/project/states")
+                                        .contentType("application/json")
+                                        .content(
+                                                "{\"moves\":[{\"issue\":\"AA1\",\"to\":\"Review\"}]}")
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(moved.getStatus())
+                .as("the move taken, with body %s", moved.getContentAsString())
+                .isEqualTo(202);
+        final int afterMove = settled(events, afterRelease, "an event after the move");
+
+        final JsonNode made =
+                json(create("{\"issues\":[{\"issue\":\"AA2\",\"story\":\"ST2\"}]}"), 200);
+        final int afterDraft = settled(events, afterMove, "an event after the draft");
+        assertThat(remove(made.path("id").asString(), made.path("revision").asLong()).getStatus())
+                .as("the draft deleted")
+                .isEqualTo(204);
+        settled(events, afterDraft, "an event after the deletion");
+    }
+
+    /**
+     * Waits for an event after the {@code before} ones, then for the stream to stay quiet for a
+     * while, so the next change is told by an event of its own.
+     */
+    private static int settled(
+            final MockHttpServletResponse events, final int before, final String what)
+            throws Exception {
+        PlansStream.within(() -> PlansStream.numbers(events).size() > before, what, events);
+        Thread.sleep(400);
+        return PlansStream.numbers(events).size();
     }
 
     @Test

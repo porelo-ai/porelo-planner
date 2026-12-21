@@ -108,6 +108,9 @@ class PlanListHttpTest {
     private ChangesRegistry changes;
     private MockMvc mvc;
 
+    /** The plans' changes the work record tells, which the plans' stream follows. */
+    private final PlanChanges planChanges = new PlanChanges();
+
     @BeforeEach
     void serveTwoProjectsThroughTheRealControllers() {
         board = board();
@@ -163,6 +166,14 @@ class PlanListHttpTest {
                         });
         projects.put("one", repository("one"), null);
         projects.put("two", repository("two"), null);
+        records.onPlanWritten(project -> planChanges.told());
+        final PlanListService list =
+                new PlanListService(
+                        projects,
+                        (project, since) -> {
+                            recordsAsked.incrementAndGet();
+                            return tasks.getOrDefault(project, List.of());
+                        });
         changes =
                 new ChangesRegistry(
                         projects.tracker(),
@@ -172,13 +183,12 @@ class PlanListHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
                                 RunOperations.over(projects, changes),
-                                new PlanListController(
-                                        new PlanListService(
-                                                projects,
-                                                (project, since) -> {
-                                                    recordsAsked.incrementAndGet();
-                                                    return tasks.getOrDefault(project, List.of());
-                                                })))
+                                new PlanListController(list),
+                                new PlanEventsController(
+                                        list,
+                                        planChanges,
+                                        Duration.ofHours(1),
+                                        Duration.ofMillis(200)))
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -531,6 +541,117 @@ class PlanListHttpTest {
                 .as("the refusal")
                 .isEqualTo("PlansNeedHomeserver");
         assertThat(refused.path("parameters").has("project")).as("no project named").isFalse();
+    }
+
+    @Test
+    void aPlanEndedAsBuiltInAProjectNoWindowFollowsIsToldOnThePlansStream() throws Exception {
+        // Harm: the Plans page shows a plan as running after it ended as built, until the person
+        // opens the page again, for a project no window follows above all.
+        final Instant started = Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(60);
+        startPlan("two", "built-two", started);
+        final MockHttpServletResponse events =
+                mvc.perform(get("/plans/events").with(PersonCalls.mvc())).andReturn().getResponse();
+        PlansStream.within(
+                () -> PlansStream.numbers(events).size() == 1, "the first event", events);
+        assertThat(changes.followedNames()).as("no window follows a project").isEmpty();
+
+        // As the planner ends a plan whose issues all stand in review: a change of the plan alone.
+        commit(
+                "two",
+                new PlanEvent(
+                        0,
+                        Instant.now(),
+                        EventKind.PLAN_ENDED,
+                        Maker.PLANNER,
+                        PlanReasons.ENDED_REVIEWED,
+                        null,
+                        "built-two",
+                        Map.of()));
+
+        PlansStream.within(
+                () -> PlansStream.numbers(events).size() == 2, "an event after the end", events);
+        final List<Long> numbers = PlansStream.numbers(events);
+        assertThat(numbers.get(1)).as("the number grows").isGreaterThan(numbers.get(0));
+        assertThat(json(read(), 200).path("plans").get(0).path("state").asString())
+                .as("the list read again names it ended")
+                .isEqualTo("ENDED");
+    }
+
+    @Test
+    void manyChangesCloseTogetherAreToldAsFewEvents() throws Exception {
+        // Harm: a burst of a plan's events makes the page read the list once for each, each read
+        // summing Porelo's task records.
+        final Instant started = Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(60);
+        final MockHttpServletResponse events =
+                mvc.perform(get("/plans/events").with(PersonCalls.mvc())).andReturn().getResponse();
+        PlansStream.within(
+                () -> PlansStream.numbers(events).size() == 1, "the first event", events);
+
+        for (int each = 0; each < 10; each++) {
+            commit(
+                    "one",
+                    PlanDrafts.drafted(
+                            "draft-" + each,
+                            new Scope(List.of(new Scope.Entry("AA1", "ST1"))),
+                            PlanRules.DEFAULT,
+                            Maker.PERSON,
+                            null,
+                            started));
+        }
+
+        PlansStream.within(
+                () -> PlansStream.numbers(events).size() >= 2, "an event after the drafts", events);
+        Thread.sleep(600);
+        // The first event and at most half as many events as changes, however slow the machine.
+        assertThat(PlansStream.numbers(events))
+                .as("ten changes told by few events")
+                .hasSizeBetween(2, 6);
+    }
+
+    @Test
+    void thePlansStreamIsRefusedAsTheListIsBeforeItStarts() throws Exception {
+        // Harm: a computer without the homeserver gets a stream the window reads as working, or a
+        // refusal inside a stream that is no problem+json.
+        installation.set(Installation.Fact.homeserverMissing());
+        final MockHttpServletResponse missing =
+                mvc.perform(get("/plans/events").with(PersonCalls.mvc())).andReturn().getResponse();
+        assertThat(json(missing, 403).path("title").asString())
+                .as("refused as the list is")
+                .isEqualTo("PlansNeedHomeserver");
+        assertThat(missing.getContentType())
+                .as("a problem, not a stream")
+                .isEqualTo("application/problem+json");
+
+        installation.set(Installation.Fact.unreadable("a test"));
+        final MockHttpServletResponse unreadable =
+                mvc.perform(get("/plans/events").with(PersonCalls.mvc())).andReturn().getResponse();
+        assertThat(json(unreadable, 503).path("title").asString())
+                .as("refused while the installation cannot be read")
+                .isEqualTo("InstallationUnreadable");
+    }
+
+    /** Drafts and releases a plan of the project at a time, as two plan writes do. */
+    private void startPlan(final String project, final String id, final Instant at) {
+        final PlanEvent drafted =
+                PlanDrafts.drafted(
+                        id,
+                        new Scope(List.of(new Scope.Entry("AA2", "ST2"))),
+                        PlanRules.DEFAULT,
+                        Maker.PERSON,
+                        null,
+                        at);
+        commit(project, drafted);
+        commit(
+                project,
+                new PlanEvent(
+                        0,
+                        at,
+                        EventKind.PLAN_STARTED,
+                        Maker.PERSON,
+                        PlanReasons.RELEASED,
+                        null,
+                        id,
+                        drafted.change()));
     }
 
     /** Commits one event to a project's plan journal, as a plan write does. */

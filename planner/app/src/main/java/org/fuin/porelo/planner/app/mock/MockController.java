@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app.mock;
 import java.lang.reflect.Method;
 import org.fuin.porelo.planner.app.ChangesRegistry;
 import org.fuin.porelo.planner.app.MockHeldSaves;
+import org.fuin.porelo.planner.app.PlanChanges;
 import org.fuin.porelo.planner.app.Projects;
 import org.fuin.porelo.planner.app.WorkRecord;
 import org.fuin.porelo.planner.store.Issue;
@@ -72,6 +73,8 @@ public class MockController {
 
     private final ChangesRegistry changes;
 
+    private final PlanChanges plans;
+
     /**
      * Makes the controller.
      *
@@ -81,6 +84,7 @@ public class MockController {
      * @param records the work records, held in memory in the mock mode
      * @param held the held save the mock gives on request
      * @param changes told of a held save given, so the window's board carries it
+     * @param plans the plans' changes, told of a reset, which puts the mock plans back
      */
     public MockController(
             final ObjectProvider<MockMode> mode,
@@ -88,13 +92,15 @@ public class MockController {
             final Projects projects,
             final WorkRecord records,
             final MockHeldSaves held,
-            final ChangesRegistry changes) {
+            final ChangesRegistry changes,
+            final PlanChanges plans) {
         this.mode = mode;
         this.store = store;
         this.projects = projects;
         this.records = records;
         this.held = held;
         this.changes = changes;
+        this.plans = plans;
     }
 
     /**
@@ -112,6 +118,7 @@ public class MockController {
         }
         store.getObject().reset();
         projects.forgetAll();
+        plans.told();
         return ResponseEntity.noContent().build();
     }
 

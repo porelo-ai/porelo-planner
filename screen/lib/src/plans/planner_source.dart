@@ -144,6 +144,11 @@ abstract interface class PlannerSource {
   /// once with its figures. Without the Matrix homeserver it is refused as `PlansNeedHomeserver`.
   Future<PlansList> readPlans();
 
+  /// Follows the changes of every plan the planner of this machine keeps, made anywhere: [changed] is called as each
+  /// connection of the stream begins, since a change may come before it, and after each change; [refused] once, with the refusal, where the planner refuses the stream in a way waiting cannot mend, such as
+  /// `PlansNeedHomeserver`, after which nothing is followed. Closing the answer ends it.
+  PlansFollowing followPlans(void Function() changed, void Function(Object refusal) refused);
+
   /// Releases the draft [plan] of [project], seen at its revision [seen], into a running plan of its own, and answers
   /// it with what became of the order of each of its stories and issues of no story. A plan that is no draft and a
   /// draft that is gone are refused as `NoPlan`, a stale [seen] as `PlanChanged`, a draft of no issue as `DraftEmpty`,
@@ -152,6 +157,12 @@ abstract interface class PlannerSource {
 
   /// The running work of [project] at this read.
   Future<ProjectWorkRead> readProjectWork(String project);
+}
+
+/// A following of the plans' changes, ended by [close].
+abstract interface class PlansFollowing {
+  /// Ends the following; nothing is called after it.
+  void close();
 }
 
 /// Stands where a provider keeps no runs and no plans: each call is a [PlanningUnsupported], so what needs one is left

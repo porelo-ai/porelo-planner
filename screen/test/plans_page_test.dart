@@ -678,6 +678,27 @@ void main() {
       });
     });
   }
+
+  // Harm: a plan ended, released or deleted in another window stays shown as it was until the page is opened again,
+  // or the count beside Plans keeps the old number once the page is left.
+  testWidgets('a plan changed elsewhere is read while the page is shown and after it is left', (tester) async {
+    final shown = await _show(tester, width: 1200);
+    expect(shown.source.plansFollowers, hasLength(1), reason: 'the plans read follow the plans\' changes');
+    expect(shown.source.plansReads, 1, reason: 'read once as the page opens');
+    shown.source.machinePlans!.removeWhere((plan) => plan['id'] == 'ccng-7');
+    shown.source.tellPlans();
+    await settle(tester);
+    expect(shown.source.plansReads, 2);
+    expect(_rows(tester), _byState.where((id) => id != 'ccng-7'), reason: 'the plan deleted elsewhere is gone');
+
+    await tester.pumpWidget(const SizedBox());
+    shown.source.machinePlans!.removeWhere((plan) => plan['id'] == 'ccng-8-9');
+    shown.source.tellPlans();
+    await settle(tester);
+    expect(shown.source.plansReads, 3, reason: 'the count beside Plans follows by the same read');
+    expect(shown.plans.count, _byState.length - 2);
+    expect(shown.source.plansFollowers, hasLength(1), reason: 'one stream, kept after the page is left');
+  });
 }
 
 /// The page's plans: five plans of two projects, two running, two drafts and one ended, their times counted from

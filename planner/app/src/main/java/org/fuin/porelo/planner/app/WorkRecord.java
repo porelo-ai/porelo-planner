@@ -75,6 +75,12 @@ public final class WorkRecord implements AutoCloseable {
     /** The monotonic clock the calls are timed by, in nanoseconds. */
     private final LongSupplier nanos;
 
+    /**
+     * Told the project whose plan's event was written, once the write stands and outside the
+     * record's locks; it must not wait.
+     */
+    private volatile java.util.function.Consumer<String> planWritten = project -> {};
+
     /** Each project's record entry; changed only under the project's gate. */
     private final Map<String, Entry> entries = new ConcurrentHashMap<>();
 
@@ -207,6 +213,17 @@ public final class WorkRecord implements AutoCloseable {
         this.replace = replace;
         this.paths = LocalPaths.of(environment);
         this.trackerFiles = new ProjectFiles(environment, memory, files, drain, base);
+    }
+
+    /**
+     * Tells {@code listener} the project whose plan's event was written, a change of a plan alone
+     * included, once the write stands and outside the record's locks: after a caller of {@code
+     * locked} let go of the record, or at once after a write made without it.
+     *
+     * @param listener told the project's name; must not wait
+     */
+    public void onPlanWritten(final java.util.function.Consumer<String> listener) {
+        planWritten = listener;
     }
 
     /**
@@ -570,6 +587,10 @@ public final class WorkRecord implements AutoCloseable {
         /** Set when closing begins: new saves are refused, readers still answered. */
         private volatile boolean closing;
 
+        /** Set when a plan's event was written and not yet told; told outside both locks. */
+        private final java.util.concurrent.atomic.AtomicBoolean planToTell =
+                new java.util.concurrent.atomic.AtomicBoolean();
+
         private Entry(
                 final String project, final String repository, final @Nullable String branch) {
             this.project = project;
@@ -665,6 +686,9 @@ public final class WorkRecord implements AutoCloseable {
                         expected = null;
                     }
                     writers.release();
+                    if (!within) {
+                        tellPlan();
+                    }
                 }
             } finally {
                 if (!counted) {
@@ -773,6 +797,7 @@ public final class WorkRecord implements AutoCloseable {
                 return mark;
             } finally {
                 mutex.unlock();
+                tellPlanUnlocked();
             }
         }
 
@@ -800,6 +825,7 @@ public final class WorkRecord implements AutoCloseable {
                 return stored;
             } finally {
                 mutex.unlock();
+                tellPlanUnlocked();
             }
         }
 
@@ -1244,6 +1270,7 @@ public final class WorkRecord implements AutoCloseable {
                 }
             } finally {
                 mutex.unlock();
+                tellPlanUnlocked();
             }
         }
 
@@ -1333,8 +1360,36 @@ public final class WorkRecord implements AutoCloseable {
             return laid;
         }
 
+        /**
+         * Tells the listener once of the plans' events written since it was last told; outside both
+         * locks, so the listener never holds up the record.
+         */
+        private void tellPlan() {
+            if (planToTell.getAndSet(false)) {
+                try {
+                    planWritten.accept(project);
+                } catch (final RuntimeException e) {
+                    LOG.warn(
+                            "A plan's change of project {} was not told: {}",
+                            LogText.of(project),
+                            LogText.of(String.valueOf(e.getMessage())));
+                }
+            }
+        }
+
+        /**
+         * Tells the listener after a step that let go of the mutex, unless this thread still holds
+         * {@code writers}, whose release tells it.
+         */
+        private void tellPlanUnlocked() {
+            if (!writers.heldByMe()) {
+                tellPlan();
+            }
+        }
+
         /** Writes the record and holds it; under the mutex. */
         private void store(final Snapshot given) {
+            final Map<String, List<PlanStore.Line>> before = stored.planEvents();
             final Map<String, List<PlanStore.Line>> numbered = new java.util.LinkedHashMap<>();
             given.planEvents()
                     .forEach((id, lines) -> numbered.put(id, journalOf(id).number(lines)));
@@ -1354,6 +1409,10 @@ public final class WorkRecord implements AutoCloseable {
             // Only a generation in place and synced is held, so a failed write leaves memory at
             // the last one on the disk.
             stored = snapshot;
+            // A plan's new event stands: told once the locks are let go.
+            if (!given.planEvents().isEmpty() && !given.planEvents().equals(before)) {
+                planToTell.set(true);
+            }
             final Map<String, List<PlanStore.Line>> pending = new java.util.LinkedHashMap<>();
             snapshot.planEvents()
                     .forEach(
@@ -1523,9 +1582,11 @@ public final class WorkRecord implements AutoCloseable {
                 if (!memory) {
                     settle(stored);
                 }
+                planToTell.set(true);
                 return committed;
             } finally {
                 mutex.unlock();
+                tellPlanUnlocked();
             }
         }
 

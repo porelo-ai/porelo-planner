@@ -18,6 +18,7 @@ import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_read.dart';
 import 'planner_source.dart';
+import 'plans_watch.dart';
 import 'project_work.dart';
 import 'rules_watch.dart';
 import 'run_models.dart';
@@ -35,6 +36,27 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
       for (final rules in _rules.values) {
         rules.end();
       }
+      for (final watch in [..._plansWatches]) {
+        watch.close();
+      }
+      _plansWatches.clear();
+    });
+  }
+
+  /// The streams of the plans' changes followed, closed with the connection.
+  final _plansWatches = <PlansWatch>{};
+
+  @override
+  PlansFollowing followPlans(void Function() changed, void Function(Object refusal) refused) {
+    late final PlansWatch watch;
+    watch = PlansWatch(connection, changed, (refusal) {
+      _plansWatches.remove(watch);
+      refused(refusal);
+    });
+    _plansWatches.add(watch);
+    return _Following(() {
+      _plansWatches.remove(watch);
+      watch.close();
     });
   }
 
@@ -617,4 +639,14 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
       rethrow;
     }
   }
+}
+
+/// A following ended by [_end].
+class _Following implements PlansFollowing {
+  _Following(this._end);
+
+  final void Function() _end;
+
+  @override
+  void close() => _end();
 }

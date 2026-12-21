@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import org.fuin.porelo.planner.app.FixedPlans;
+import org.fuin.porelo.planner.app.PlanChanges;
 import org.fuin.porelo.planner.app.answers.Plan;
 import org.fuin.porelo.planner.app.answers.PlansList;
 import org.jspecify.annotations.Nullable;
@@ -41,6 +42,7 @@ public class MockPlans implements FixedPlans {
     private final ObjectProvider<MockMode> mode;
     private final ObjectProvider<MockStore> store;
     private final JsonMapper json;
+    private final PlanChanges changes;
 
     /**
      * Makes the plans.
@@ -48,14 +50,17 @@ public class MockPlans implements FixedPlans {
      * @param mode present only when the planner was started with {@code --mock}
      * @param store the mock store, made only then, which keeps a rename until its reset
      * @param json the application's HTTP mapper
+     * @param changes the plans' changes, told of a rename, which no work record writes
      */
     public MockPlans(
             final ObjectProvider<MockMode> mode,
             final ObjectProvider<MockStore> store,
-            final JsonMapper json) {
+            final JsonMapper json,
+            final PlanChanges changes) {
         this.mode = mode;
         this.store = store;
         this.json = json;
+        this.changes = changes;
     }
 
     @Override
@@ -71,6 +76,7 @@ public class MockPlans implements FixedPlans {
     @Override
     public void rename(final String name) {
         store.getObject().planName(name);
+        changes.told();
     }
 
     @Override
