@@ -255,7 +255,8 @@ paths:
         answers its state, `open`, `opening` while it is read or tried again, `unreadable` when its repository cannot
         be read as a project's, or `vaultLocked` while its open waits for the person's vault, and, once open, its
         `needsYou` count of the items that ask the person and of its held saves, the length of getProjectWork's
-        needsYou and plansOverBound plus the number of lines listHeldSaves answers, read from the work record, the last
+        needsYou and plansOverBound, one for each of its planStocks with `needsYou`, plus the number of lines
+        listHeldSaves answers, read from the work record, the last
         look at what to start and the outbox with no board read. A project another
         host carries answers `elsewhere` and `host`, the name Porelo's list gives that host, and no count. A project
         whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. A project
@@ -3580,11 +3581,13 @@ paths:
       x-mcp: "false a plan is released by the person"
       summary: Release a draft as a running plan of its own
       description: >-
-        Releases the draft the path names, at the revision `seen` names, while none of its checks is open: one
+        Releases the draft the path names, at the revision `seen` names, with the `end` and `tokens` the person read,
+        which the plan keeps in place of the work rules' values, while none of its checks is open: one
         PLAN_STARTED event of the person's with the reason RELEASED starts it as a running plan of its own beside the
         project's other plans, under its own id, with exactly the draft's issues and its name; it never joins another
         plan, nor does a later run of its stories join one. Then each story of it is ordered into it by itself, toward the
-        state its backlog leads to, in the first mode its work rule offers, with the story's chosen issues alone; each
+        state its backlog leads to, in the mode UNATTENDED where its work rule offers it, else in the rule's first mode,
+        with the story's chosen issues alone; each
         order is one event RUN_ORDERED of the plan written with its run, and its offers start as every offer does, an
         attended one when the person presses it. An issue whose open blockers all go into one task of its own story and
         repository goes into that task too, whose `issues` are in the order of their blockers and whose `prompt` says
@@ -3592,12 +3595,15 @@ paths:
         nothing: it waits in its story's run, which is made with no offer where all its issues wait, and the
         planner offers it there by itself once each blocker stands in review or closed. A story refused at its order is
         named in the answer with its refusal, written as one event RUN_ORDERED with the reason ORDER_REFUSED, and the
-        others run. An issue of no story is ordered the same way, as a story of that one issue under the issue's own id,
+        others run. A story's issue a person works is left out of its order and stays in the plan, and the story's
+        other issues start; a story a person works whole is refused. An issue of no story is ordered the same way, as a story of that one issue under the issue's own id,
         so its order's `run` is the issue; one whose id cannot stand as a story's, as a local directory's issue id
         cannot, is held by the plan and named as IssueOfNoStory. After a stop of the planner between the release and an
         order, the planner's next opening of the project orders each story the release left, once. A revision other than
-        `seen` is refused as PlanChanged (409), and a draft with an open check as DraftNotReady (409) naming each check
-        in `parameters.checks`, and a draft of no issue as DraftEmpty (409); none of them changes anything. STORY_HELD
+        `seen` is refused as PlanChanged (409); an end not later than now, or tokens outside 1,000,000 to
+        100,000,000,000, as InvalidSettings (400) before anything is written; a draft with an open check as
+        DraftNotReady (409) naming each check in `parameters.checks`, and a draft of no issue as DraftEmpty (409);
+        none of them changes anything. STORY_HELD
         is judged once more where the plan's start is recorded, so of two releases over one story only the first
         starts; the other is refused as DraftNotReady and any mark it wrote is cleared again. A story's order refused
         because another running plan holds it is named with PlanRunning, its `story` and that `plan`. Before the
@@ -9149,7 +9155,10 @@ components:
             $ref: '#/components/schemas/ProjectWorkRun'
         needsYou:
           type: array
-          description: Each open item that asks the person, by story and issue.
+          description: >-
+            Each open item that asks the person, by story and issue. An issue of a running plan's run that waits for a
+            key, as no released task is left or its repository is not released, is no item here: its plan's stock in
+            `planStocks` says `needsYou` for all of them, one item for the plan.
           items:
             $ref: '#/components/schemas/ProjectWorkNeed'
         planHeld:
@@ -9255,12 +9264,17 @@ components:
         The stock of certified keys of a running plan, whose purpose is `planner/<plan>`: the tasks of every story and
         every issue of no story of the plan draw from it, and it ends with the plan.
       type: object
-      required: [plan, keysWanted]
+      required: [plan, keysWanted, needsYou]
       properties:
         plan:
           type: string
           pattern: '^[a-z0-9-]{1,64}$'
           description: The plan's id, as getPlans names it.
+        needsYou:
+          type: boolean
+          description: >-
+            Whether an issue of the plan's runs waits for a key, as no released task is left or its repository is not
+            released: one item that asks the person for the whole plan, in place of an item for each such issue.
         keysWanted:
           type: integer
           minimum: 0
@@ -11000,8 +11014,8 @@ components:
           format: int32
           minimum: 0
           description: >-
-            How many items of getProjectWork's needsYou name an issue the plan's scope holds, and one more while the
-            running plan reached a usage bound of its own.
+            How many items of getProjectWork's needsYou name an issue the plan's scope holds, one more while the
+            running plan reached a usage bound of its own, and one more while its stock says `needsYou`.
         lanes:
           type: array
           maxItems: 100
@@ -11277,7 +11291,7 @@ components:
         A plan's draft with its open checks on the board as last read, and its plan placed on that board. Nothing of it
         runs; it is not to be acted on until the person releases it.
       type: object
-      required: [id, revision, issues, checks, plan]
+      required: [id, revision, issues, checks, plan, release]
       properties:
         id:
           type: string
@@ -11310,17 +11324,79 @@ components:
             forecast time, counted as ready to start whatever its open checks. One that waits on an issue outside the
             draft has no time and the reason BLOCKED_BY; one without an estimate is marked `unestimated`. An issue the
             board does not hold, or a closed one, has no placement; a draft of no issue has no story and no placement.
-            Computed at each answer and never kept.
+            Computed at each answer and never kept. Its bounds are the end and tokens a release proposes, from the work
+            rules at this answer, else 12 hours and 600,000,000 tokens.
           allOf:
             - $ref: '#/components/schemas/Plan'
-    PlanReleaseRequest:
-      description: Releases the draft the person saw.
+        release:
+          $ref: '#/components/schemas/PlanDraftRelease'
+    PlanDraftRelease:
+      description: >-
+        What a release of the draft has to name, as its orders would make them on the board as last read, counted by the
+        rules the orders follow and written nowhere: the tasks proposed are `firstTasks`, `heldBack` and `laterTasks`
+        together. A story whose order would be refused counts nothing.
       type: object
       additionalProperties: false
-      required: [seen]
+      required: [firstTasks, heldBack, laterTasks, byPerson]
+      properties:
+        firstTasks:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            The first tasks of its stories and issues of no story the planner starts from the plan's stock with no
+            press, one task working an issue with its blockers counted once.
+        heldBack:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: The first tasks of its issues a blocker or a wait holds back until it is done.
+        laterTasks:
+          type: integer
+          minimum: 0
+          maximum: 2147483647
+          description: >-
+            The readings and reworks the planner's reading rounds allow each open issue an agent works, held back ones
+            included: one reading, and a rework and a reading for each further round.
+        releaseRepositories:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: array
+          description: >-
+            The repositories its tasks may start in, as PlanStock's `releaseRepositories` names them once the plan
+            runs; absent where a task's repository cannot be told.
+          items:
+            $ref: '#/components/schemas/ReleaseRepository'
+        wholeProject:
+          x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
+          type: boolean
+          description: Whether a task of it reads every repository of the project; present with `releaseRepositories`.
+        byPerson:
+          type: array
+          description: >-
+            Its issues a person works, in the draft's order: no order names them and nothing counts them, and the
+            other issues of their stories start; each stays in the plan.
+          items:
+            type: string
+    PlanReleaseRequest:
+      description: Releases the draft the person saw, with the end and the bound on tokens the person read.
+      type: object
+      additionalProperties: false
+      required: [seen, end, tokens]
       properties:
         seen:
           $ref: '#/components/schemas/PlanSeen'
+        end:
+          type: string
+          format: date-time
+          description: When the plan ends, later than now; it is the plan's end in place of the work rules' hours.
+        tokens:
+          type: integer
+          format: int64
+          minimum: 1000000
+          maximum: 100000000000
+          description: >-
+            The most tokens the plan's tasks may use, cache reads included, in place of the work rules' bound: once
+            they are used it starts nothing more, and tasks at work go on.
     PlanOrder:
       description: >-
         What became of the order of one story, or one issue of no story, of a released plan: the offers it made, or the
