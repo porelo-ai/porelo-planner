@@ -7,6 +7,8 @@ import static org.assertj.core.groups.Tuple.tuple;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.analysis.AnalysisView.Standing;
 import org.junit.jupiter.api.Test;
 
@@ -916,6 +918,70 @@ class AnalysesTest {
                 .isEqualTo(AnalysisView.State.MADE);
     }
 
+    /** The fakes' rules with the project's own repository, owners and reviewers given. */
+    private void ownRules(
+            final String own,
+            final Map<String, String> owners,
+            final List<Rules.Reviewer> reviewers) {
+        fakes.own = own;
+        fakes.rules =
+                new Rules(
+                        owners,
+                        fakes.rules.lane(),
+                        reviewers,
+                        fakes.rules.hours(),
+                        fakes.rules.tokensPerIssue());
+    }
+
+    private List<org.assertj.core.groups.Tuple> agentsMade() {
+        return analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of())).agents().stream()
+                .map(agent -> tuple(agent.name(), agent.repositories(), agent.wholeProject()))
+                .toList();
+    }
+
+    // Harm: an issue of the project's own repository, where no task works, gets a lane of its own
+    // whose start Porelo always refuses, so the analysis never starts.
+    @Test
+    void anIssueOfTheProjectsOwnRepositoryIsTheReviewersReadingAlone() {
+        ownRules("porelo", fakes.rules.owners(), fakes.rules.reviewers());
+
+        assertThat(agentsMade())
+                .as("no lane for the own repository; the reviewer reads it")
+                .containsExactly(
+                        tuple("Frontend", List.of("porelo-frontend"), false),
+                        tuple("Architect", List.of("porelo", "porelo-frontend"), true));
+    }
+
+    // Harm: without a reviewer an issue of the own repository is analyzed by nobody, or by a lane
+    // Porelo refuses to start in that repository.
+    @Test
+    void withoutAReviewerAnIssueOfTheOwnRepositoryGoesToALaneReadingEveryRepository() {
+        ownRules("porelo", fakes.rules.owners(), List.of());
+
+        assertThat(agentsMade())
+                .as("the own repository's lane reads every repository")
+                .containsExactly(
+                        tuple("Frontend", List.of("porelo-frontend"), false),
+                        tuple("porelo", List.of("porelo"), true));
+    }
+
+    // Harm: work rules that put the own repository under a lane break, as that lane is started in
+    // the one repository Porelo refuses.
+    @Test
+    void aLaneTheOwnersGiveTheOwnRepositoryReadsEveryRepository() {
+        ownRules(
+                "porelo",
+                Map.of("porelo", "Core", "porelo-frontend", "Frontend"),
+                fakes.rules.reviewers());
+
+        assertThat(agentsMade())
+                .as("the owners' lane kept, reading every repository")
+                .containsExactly(
+                        tuple("Core", List.of("porelo"), true),
+                        tuple("Frontend", List.of("porelo-frontend"), false),
+                        tuple("Architect", List.of("porelo", "porelo-frontend"), true));
+    }
+
     // Harm: a journal that cannot be written leaves a half-made analysis the window can start.
     @Test
     void anAnalysisTheJournalCannotHoldIsNotMade() {
@@ -1109,5 +1175,219 @@ class AnalysesTest {
                 .as("the answer handed on once, not also as discussed")
                 .contains("- porelo/q1: choice a")
                 .doesNotContain("porelo/q1: discussed");
+    }
+
+    // Harm: a reviewer runs under another agent program than its rules name, one that may take
+    // no model or another model.
+    @Test
+    void eachAgentIsStartedWithTheRoleProgramAndModelItsRulesName() {
+        fakes.started(analyses);
+
+        assertThat(fakes.agents.starts)
+                .extracting(
+                        start -> start.agent().name(),
+                        start -> start.agent().role(),
+                        start -> start.agent().agent(),
+                        start -> start.agent().model())
+                .as("each lane's and the reviewer's own role, program and model")
+                .containsExactly(
+                        tuple("Frontend", "author", "claude", "opus"),
+                        tuple("porelo", "author", "claude", "opus"),
+                        tuple("Architect", "reviewer", "codex", "large"));
+    }
+
+    // Harm: a read of Porelo that hangs keeps every person from reading or answering an analysis.
+    @Test
+    void aPollWaitingOnPoreloLeavesTheAnalysisReadableAndAnswerable() throws Exception {
+        final String id = fakes.started(analyses);
+        fakes.agents.hold();
+        final CompletableFuture<Void> poll = CompletableFuture.runAsync(() -> analyses.poll(id));
+        try {
+            assertThat(fakes.agents.entered.await(10, TimeUnit.SECONDS))
+                    .as("the poll waits on Porelo")
+                    .isTrue();
+
+            assertThat(CompletableFuture.supplyAsync(() -> analyses.view(id)))
+                    .as("the analysis is read meanwhile")
+                    .succeedsWithin(Duration.ofSeconds(5));
+            assertThat(
+                            CompletableFuture.runAsync(
+                                    () ->
+                                            analyses.resultGiven(
+                                                    id, "porelo", Fakes.result(1, "RUNNING"))))
+                    .as("and written")
+                    .succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            fakes.agents.free();
+        }
+        assertThat(poll).as("the poll ends").succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    // Harm: a result read from a task that Analyze again replaced meanwhile counts as the new
+    // agent's.
+    @Test
+    void aResultReadWhileTheAgentsWereReplacedIsNotTaken() throws Exception {
+        final String id = fakes.started(analyses);
+        final Task old = analyses.view(id).agents().get(1).task();
+        fakes.agents.newest.put(
+                old.name(),
+                new AgentTasks.Newest(
+                        Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")),
+                        Fakes.START.toString(),
+                        null));
+        fakes.agents.hold();
+        final CompletableFuture<Void> poll = CompletableFuture.runAsync(() -> analyses.poll(id));
+        try {
+            assertThat(fakes.agents.entered.await(10, TimeUnit.SECONDS))
+                    .as("the poll waits on Porelo")
+                    .isTrue();
+            assertThat(CompletableFuture.runAsync(() -> analyses.again(id)))
+                    .as("the agents are replaced meanwhile")
+                    .succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            fakes.agents.free();
+        }
+        assertThat(poll).as("the poll ends").succeedsWithin(Duration.ofSeconds(10));
+
+        final AnalysisView view = analyses.view(id);
+        assertThat(view.agents().get(1).task()).as("a new task").isNotEqualTo(old);
+        assertThat(view.points()).as("the old task's result is not taken").isEmpty();
+        assertThat(view.agents().get(1).results()).as("no result counted").isZero();
+    }
+
+    // Harm: a usage read before the person accepted stops the accepted analysis's agents a second
+    // time and marks it stopped by a bound.
+    @Test
+    void aBoundReadWhileThePersonAcceptedIsNotJournaled() throws Exception {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        fakes.agents.usage = 120_000_000L;
+        fakes.agents.hold();
+        final CompletableFuture<Void> poll = CompletableFuture.runAsync(() -> analyses.poll(id));
+        try {
+            assertThat(fakes.agents.entered.await(10, TimeUnit.SECONDS))
+                    .as("the poll waits on Porelo")
+                    .isTrue();
+            assertThat(CompletableFuture.runAsync(() -> analyses.accept(id)))
+                    .as("the person accepts meanwhile")
+                    .succeedsWithin(Duration.ofSeconds(5));
+        } finally {
+            fakes.agents.free();
+        }
+        assertThat(poll).as("the poll ends").succeedsWithin(Duration.ofSeconds(10));
+
+        assertThat(fakes.agents.stopped)
+                .as("each agent stopped once, by the acceptance")
+                .hasSize(3);
+        assertThat(analyses.view(id).state()).as("accepted").isEqualTo(AnalysisView.State.ACCEPTED);
+        assertThat(analyses.view(id).stoppedBy()).as("by no bound").isNull();
+    }
+
+    // Harm: the window shows an analysis as it was, since nobody hears that a result came in or
+    // the person answered.
+    @Test
+    void theListenerHearsOfEachAnalysisThatChanged() {
+        final String id = fakes.started(analyses);
+        fakes.changed.clear();
+
+        analyses.poll(id);
+        assertThat(fakes.changed).as("a poll that finds nothing new").isEmpty();
+
+        fakes.agents.newest.put(
+                analyses.view(id).agents().get(1).task().name(),
+                new AgentTasks.Newest(
+                        Fakes.result(1, "RUNNING", Fakes.analysisOf("p1", "o/porelo#11")),
+                        Fakes.START.toString(),
+                        null));
+        analyses.poll(id);
+        assertThat(fakes.changed).as("a new result").containsExactly(id);
+
+        fakes.changed.clear();
+        analyses.answer(id, "porelo/p1", new Answer.Reject("No."));
+        assertThat(fakes.changed).as("the person's answer").containsExactly(id);
+    }
+
+    // Harm: the usage is summed over the project's earlier tasks, or the key stock's total
+    // misses the tasks an Extend or Analyze again started.
+    @Test
+    void theUsageCountsFromTheFirstStartAndTheViewCountsEveryTaskStarted() {
+        final String id = fakes.started(analyses);
+        fakes.clock.now = Fakes.START.plus(Duration.ofMinutes(5));
+
+        analyses.again(id);
+        analyses.poll(id);
+
+        assertThat(fakes.agents.usageSince).as("since the first start").isEqualTo(Fakes.START);
+        assertThat(analyses.view(id).tasksStarted()).as("both starts' tasks").isEqualTo(6);
+    }
+
+    // Harm: an agent whose Stop failed at the acceptance runs on, or the acceptance's failure
+    // keeps its key stock from being ended.
+    @Test
+    void aStopThatFailsAtTheAcceptanceStillAcceptsAndTheNextPollStopsIt() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final Task left = analyses.view(id).agents().get(0).task();
+        fakes.agents.failing.add(left.name());
+
+        analyses.accept(id);
+
+        assertThat(analyses.accepted(id)).as("accepted all the same").isTrue();
+        assertThat(fakes.agents.stopped).as("the others stopped").hasSize(2).doesNotContain(left);
+        fakes.agents.failing.clear();
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("the next poll stops it").hasSize(3).contains(left);
+        analyses.poll(id);
+        assertThat(fakes.agents.stopped).as("and stops it only once").hasSize(3);
+    }
+
+    // Harm: a restart forgets the task a failed Stop left running after the acceptance.
+    @Test
+    void aTaskLeftRunningAtTheAcceptanceIsStoppedAfterARestart() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        final Task left = analyses.view(id).agents().get(0).task();
+        fakes.agents.failing.add(left.name());
+        analyses.accept(id);
+        fakes.agents.failing.clear();
+
+        fakes.analyses().pollAll();
+
+        assertThat(fakes.agents.stopped).as("stopped after the restart").hasSize(3).contains(left);
+    }
+
+    // Harm: agents run on without a journaled start, so nothing ever stops them or counts them.
+    @Test
+    void aStartTheJournalCannotHoldStopsTheTasksItStarted() {
+        final Made made = analyses.make(new Scope(List.of("o/p#1")), new Seen(Map.of()));
+        fakes.journal.failingKind = Event.Started.class;
+
+        assertThatThrownBy(() -> analyses.start(made.id()))
+                .as("the journal's failure is thrown")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(fakes.agents.stopped).as("every task started is stopped").hasSize(3);
+        assertThat(analyses.view(made.id()).state())
+                .as("still only made")
+                .isEqualTo(AnalysisView.State.MADE);
+    }
+
+    // Harm: one analysis's broken journal keeps every other analysis of the project from being
+    // read, polled or answered.
+    @Test
+    void anUnreadableJournalFailsOnlyItsOwnAnalysis() {
+        final String broken = fakes.started(analyses);
+        final String whole = fakes.started(analyses);
+        fakes.journal.unreadable.add(broken);
+
+        final Analyses restarted = fakes.analyses();
+
+        assertThat(restarted.view(whole).id()).as("the other one is read").isEqualTo(whole);
+        assertThatThrownBy(() -> restarted.view(broken))
+                .as("the broken one fails closed")
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(broken);
+        assertThat(restarted.ids()).as("only the one read is listed").containsExactly(whole);
+        restarted.pollAll();
     }
 }

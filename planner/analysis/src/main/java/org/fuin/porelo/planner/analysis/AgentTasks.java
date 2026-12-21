@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.analysis;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
@@ -35,10 +36,11 @@ public interface AgentTasks {
      * The usage of the tasks, cache reads included.
      *
      * @param tasks the tasks the analysis started
+     * @param since when the analysis first started its agents, before which none of them started
      * @return their tokens together, or null where it cannot be read whole now, which the analysis
      *     takes as its usage bound reached
      */
-    @Nullable Long usage(List<Task> tasks);
+    @Nullable Long usage(List<Task> tasks, Instant since);
 
     /**
      * Stops a task by its name.

@@ -132,7 +132,218 @@ final class WorkReader {
                                 faults.add(FILE + ": " + entry.getKey() + ": " + e.getMessage());
                             }
                         });
-        return new Work(rules, faults, roles, plan(root.get("plan"), repositories, faults));
+        return new Work(
+                rules,
+                faults,
+                roles,
+                plan(root.get("plan"), repositories, faults),
+                analysis(root.get("analysis"), roles, refused, faults));
+    }
+
+    /**
+     * What the rules give an analysis: {@code analysis: {hours, tokensPerIssue, lane: {role, agent,
+     * model}, reviewers: [{name, role, agent, model}]}}, each part optional. A bound out of range
+     * is a fault and the built-in one holds, the lane and reviewers kept; a lane that cannot be
+     * read is a fault and the carried lane holds, a reviewer that cannot be read a fault and left
+     * out. Without the key, the built-in bounds and the carried lane hold.
+     */
+    private static Work.AnalysisRules analysis(
+            final @Nullable JsonNode node,
+            final Map<String, Role> roles,
+            final Set<String> refused,
+            final List<String> faults) {
+        if (node == null || node.isNull()) {
+            return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+        }
+        if (!node.isObject()) {
+            faults.add(
+                    FILE
+                            + ": analysis is no mapping of hours, tokensPerIssue, lane and"
+                            + " reviewers, so the built-in analysis holds");
+            return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+        }
+        for (final var names = node.fieldNames(); names.hasNext(); ) {
+            final String key = names.next();
+            if (!ANALYSIS_KEYS.contains(key)) {
+                faults.add(
+                        FILE
+                                + ": analysis: unknown key '"
+                                + key
+                                + "', so the built-in analysis holds");
+                return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+            }
+        }
+        final JsonNode hours = node.get("hours");
+        Integer hoursRead = null;
+        if (hours != null && !hours.isNull()) {
+            if (hours.isIntegralNumber()
+                    && hours.canConvertToInt()
+                    && hours.asInt() >= 1
+                    && hours.asInt() <= 168) {
+                hoursRead = hours.asInt();
+            } else {
+                faults.add(
+                        FILE
+                                + ": analysis: hours is a whole number from 1 to 168, so the"
+                                + " built-in 1 hour holds");
+            }
+        }
+        final JsonNode tokens = node.get("tokensPerIssue");
+        Long tokensRead = null;
+        if (tokens != null && !tokens.isNull()) {
+            if (tokens.isIntegralNumber() && tokens.canConvertToLong() && tokens.asLong() >= 1) {
+                tokensRead = tokens.asLong();
+            } else {
+                faults.add(
+                        FILE
+                                + ": analysis: tokensPerIssue is a whole number above 0, so the"
+                                + " built-in 40,000,000 holds");
+            }
+        }
+        Work.Lane lane = Carried.LANE;
+        final JsonNode laneNode = node.get("lane");
+        if (laneNode != null && !laneNode.isNull()) {
+            try {
+                final AnalysisAgent read = analysisAgent(laneNode, LANE_KEYS, roles, refused);
+                lane = new Work.Lane(read.role(), read.agent(), read.model());
+            } catch (final Fault | IllegalArgumentException e) {
+                faults.add(
+                        FILE
+                                + ": analysis: lane: "
+                                + e.getMessage()
+                                + ", so the carried lane holds");
+            }
+        }
+        final List<Work.Reviewer> reviewers = new ArrayList<>();
+        final JsonNode reviewersNode = node.get("reviewers");
+        if (reviewersNode != null && !reviewersNode.isNull()) {
+            if (!reviewersNode.isArray()) {
+                faults.add(FILE + ": analysis: reviewers is no list of reviewers");
+            } else {
+                final Set<String> names = new HashSet<>();
+                for (final JsonNode each : reviewersNode) {
+                    final String name =
+                            each.isObject()
+                                            && each.get("name") != null
+                                            && each.get("name").isTextual()
+                                    ? each.get("name").textValue()
+                                    : "";
+                    final String at =
+                            FILE
+                                    + ": analysis: reviewers: "
+                                    + (WorkRule.sound(name)
+                                            ? name
+                                            : "(a reviewer without a sound name)")
+                                    + ": ";
+                    try {
+                        if (!WorkRule.sound(name) || name.length() > Role.LONGEST) {
+                            throw new Fault("name is missing or no sound name");
+                        }
+                        if (!names.add(name)) {
+                            throw new Fault("the name stands twice");
+                        }
+                        final AnalysisAgent read =
+                                analysisAgent(each, REVIEWER_KEYS, roles, refused);
+                        reviewers.add(
+                                new Work.Reviewer(name, read.role(), read.agent(), read.model()));
+                    } catch (final Fault | IllegalArgumentException e) {
+                        faults.add(at + e.getMessage() + ", so it is left out");
+                    }
+                }
+            }
+        }
+        return new Work.AnalysisRules(hoursRead, tokensRead, lane, reviewers);
+    }
+
+    /**
+     * What an analysis takes where no work rules were read: the built-in bounds and the carried
+     * lane, no reviewer.
+     *
+     * @return the analysis's rules
+     */
+    static Work.AnalysisRules builtInAnalysis() {
+        return new Work.AnalysisRules(null, null, Carried.LANE, List.of());
+    }
+
+    private static final Set<String> ANALYSIS_KEYS =
+            Set.of("hours", "tokensPerIssue", "lane", "reviewers");
+
+    private static final Set<String> LANE_KEYS = Set.of("role", "agent", "model");
+
+    private static final Set<String> REVIEWER_KEYS = Set.of("name", "role", "agent", "model");
+
+    /** The role, agent program and model of an analysis's agent, as read. */
+    private record AnalysisAgent(Role role, String agent, String model) {}
+
+    private static AnalysisAgent analysisAgent(
+            final JsonNode node,
+            final Set<String> keys,
+            final Map<String, Role> roles,
+            final Set<String> refused)
+            throws Fault {
+        if (!node.isObject()) {
+            throw new Fault("is no mapping of role, agent and model");
+        }
+        known(node, keys);
+        final Role role = offered(text(node, "role"), roles, refused);
+        if (role.workspace() != Role.Workspace.READ_ONLY
+                && role.workspace() != Role.Workspace.ALL_REPOSITORIES) {
+            throw new Fault(
+                    "role '"
+                            + role.name()
+                            + "' has workspace "
+                            + role.workspace().word()
+                            + ", and an analysis's agent reads mains alone: readOnly or"
+                            + " allRepositories");
+        }
+        final String agent = text(node, "agent");
+        final String model = text(node, "model");
+        if (agent.isBlank() || model.isBlank()) {
+            throw new Fault("agent and model are each a name");
+        }
+        return new AnalysisAgent(role, agent, model);
+    }
+
+    /**
+     * The lane an analysis takes where the rules name none: the carried rules' first role that
+     * reads one repository's main, with the agent program and model the first rule offering it
+     * names first.
+     */
+    private static final class Carried {
+
+        static final Work.Lane LANE = lane();
+
+        private static Work.Lane lane() {
+            final JsonNode root;
+            try {
+                root = YAML.readTree(FileRules.CARRIED);
+            } catch (final JacksonException e) {
+                throw new IllegalStateException("The carried work rules are no YAML", e);
+            }
+            final Map<String, Role> roles = new LinkedHashMap<>();
+            final List<String> faults = new ArrayList<>();
+            roles(root.get("roles"), roles, new HashSet<>(), faults);
+            final Role role =
+                    roles.values().stream()
+                            .filter(each -> each.workspace() == Role.Workspace.READ_ONLY)
+                            .findFirst()
+                            .orElseThrow(
+                                    () ->
+                                            new IllegalStateException(
+                                                    "The carried work rules name no readOnly role"));
+            for (final var rules = root.get("work").fields(); rules.hasNext(); ) {
+                final JsonNode rule = rules.next().getValue();
+                if (role.name().equals(rule.path("role").asText())) {
+                    final var models = rule.path("models").fields();
+                    if (models.hasNext()) {
+                        final var first = models.next();
+                        return new Work.Lane(role, first.getKey(), first.getValue().asText());
+                    }
+                }
+            }
+            throw new IllegalStateException(
+                    "No carried work rule offers the role " + role.name() + " with a model");
+        }
     }
 
     /** The built-in hours of a plan, when the rules name tokens alone. */

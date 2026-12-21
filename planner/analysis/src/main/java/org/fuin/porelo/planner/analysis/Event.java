@@ -14,7 +14,8 @@ public sealed interface Event
                 Event.QuestionsAnswered,
                 Event.Revised,
                 Event.BoundReached,
-                Event.Accepted {
+                Event.Accepted,
+                Event.Stopped {
 
     /**
      * When it happened.
@@ -177,9 +178,37 @@ public sealed interface Event
     record BoundReached(Instant at, Bound bound, long usage) implements Event {}
 
     /**
-     * The person accepted the analysis; its agents were stopped.
+     * The person accepted the analysis; its agents were stopped but those whose Stop failed.
      *
      * @param at when
+     * @param unstopped the tasks whose Stop failed, stopped again at each poll until they stop
      */
-    record Accepted(Instant at) implements Event {}
+    record Accepted(Instant at, List<Task> unstopped) implements Event {
+        /** Keeps the tasks. */
+        public Accepted {
+            unstopped = List.copyOf(unstopped);
+        }
+
+        /**
+         * Every agent stopped.
+         *
+         * @param at when
+         */
+        public Accepted(final Instant at) {
+            this(at, List.of());
+        }
+    }
+
+    /**
+     * Tasks an accepted analysis's earlier Stop left running were stopped.
+     *
+     * @param at when
+     * @param tasks the tasks stopped
+     */
+    record Stopped(Instant at, List<Task> tasks) implements Event {
+        /** Keeps the tasks. */
+        public Stopped {
+            tasks = List.copyOf(tasks);
+        }
+    }
 }

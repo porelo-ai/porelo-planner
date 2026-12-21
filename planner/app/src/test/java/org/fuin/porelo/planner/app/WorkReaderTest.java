@@ -757,4 +757,146 @@ class WorkReaderTest {
                 .containsExactly("stories/work.yml: Implementing: modes names no mode");
         assertThat(work.rules().keySet()).as("the other kept").containsExactly("Reading");
     }
+
+    /** Sound rules with two roles that read mains alone, and the analysis key given after them. */
+    private static String analyzing(final String analysis) {
+        return SOUND.replace(
+                        "roles:\n",
+                        "roles:\n"
+                                + "  checker: {end: result, workspace: readOnly, rights: [report]}\n"
+                                + "  overseer: {end: result, workspace: allRepositories, rights:"
+                                + " [report]}\n")
+                + analysis
+                + "\n";
+    }
+
+    private static final String ANALYSIS =
+            "analysis: {hours: 4, tokensPerIssue: 1000, lane: {role: checker, agent: claude, model:"
+                    + " claude-opus-5-5}, reviewers: [{name: Architect, role: overseer, agent: codex,"
+                    + " model: gpt-6.1-sol}]}";
+
+    @Test
+    void rulesWithoutAnAnalysisTakeTheBuiltInBoundsAndALaneOfTheCarriedRulesFirstReadOnlyRole() {
+        // Harm: a project that never wrote an analysis's rules cannot start one, or starts its
+        // agents in a role that works on its own branch.
+        final Work work = WorkReader.read(SOUND);
+
+        assertThat(work.faults()).as("the faults").isEmpty();
+        assertThat(work.analysis())
+                .as("the built-in bounds and the carried analyst's lane")
+                .isEqualTo(
+                        new Work.AnalysisRules(
+                                null,
+                                null,
+                                new Work.Lane(
+                                        WorkReader.read(FileRules.CARRIED).roles().get("analyst"),
+                                        "claude",
+                                        "claude-opus-5-5"),
+                                List.of()));
+    }
+
+    @Test
+    void theAnalysisKeyIsReadWithItsBoundsLaneAndReviewers() {
+        // Harm: the person's own bounds, lane or reviewers are dropped and the analysis runs on
+        // agents nobody chose.
+        final Work work = WorkReader.read(analyzing(ANALYSIS));
+
+        assertThat(work.faults()).as("the faults").isEmpty();
+        assertThat(work.analysis())
+                .as("the analysis's rules")
+                .isEqualTo(
+                        new Work.AnalysisRules(
+                                4,
+                                1000L,
+                                new Work.Lane(
+                                        work.roles().get("checker"), "claude", "claude-opus-5-5"),
+                                List.of(
+                                        new Work.Reviewer(
+                                                "Architect",
+                                                work.roles().get("overseer"),
+                                                "codex",
+                                                "gpt-6.1-sol"))));
+    }
+
+    @Test
+    void anAnalysisBoundOutOfRangeIsALoadFaultNamingItAndKeepsTheLaneAndReviewers() {
+        // Harm: a wrong bound passes unseen, or drops the agents the person chose with it.
+        for (final List<String> wrong :
+                List.of(
+                        List.of("hours", "hours: 0"),
+                        List.of("hours", "hours: 169"),
+                        List.of("hours", "hours: 1.5"),
+                        List.of("tokensPerIssue", "tokensPerIssue: 0"),
+                        List.of("tokensPerIssue", "tokensPerIssue: many"))) {
+            final String key = wrong.get(0);
+            final String given = wrong.get(1);
+            final Work work =
+                    WorkReader.read(
+                            analyzing(
+                                    ANALYSIS.replace(
+                                            key.equals("hours")
+                                                    ? "hours: 4"
+                                                    : "tokensPerIssue: 1000",
+                                            given)));
+
+            assertThat(work.faults())
+                    .as("the fault of %s", given)
+                    .singleElement()
+                    .asString()
+                    .startsWith("stories/work.yml: analysis: " + key)
+                    .contains(key.equals("hours") ? "1 hour" : "40,000,000");
+            assertThat(work.analysis()).as("the analysis's rules beside %s", given).isNotNull();
+            final Work.AnalysisRules rules = java.util.Objects.requireNonNull(work.analysis());
+            assertThat(
+                            key.equals("hours")
+                                    ? (Object) rules.hours()
+                                    : (Object) rules.tokensPerIssue())
+                    .as("the built-in bound for %s", given)
+                    .isNull();
+            assertThat(rules.lane().role().name()).as("the lane kept").isEqualTo("checker");
+            assertThat(rules.reviewers())
+                    .extracting(Work.Reviewer::name)
+                    .as("the reviewers kept")
+                    .containsExactly("Architect");
+            assertThat(work.rules()).as("the rules kept").containsKeys("Implementing", "Reading");
+        }
+    }
+
+    @Test
+    void aLaneOrReviewerWhoseRoleWorksOutsideTheMainsIsALoadFaultNamingIt() {
+        // Harm: an analysis's agent works on its own branch with push rights, where it should
+        // only read.
+        final Work lane =
+                WorkReader.read(analyzing(ANALYSIS.replace("role: checker", "role: author")));
+        final Work reviewer =
+                WorkReader.read(analyzing(ANALYSIS.replace("role: overseer", "role: reader")));
+        final Work unknown =
+                WorkReader.read(analyzing(ANALYSIS.replace("role: overseer", "role: nobody")));
+
+        assertThat(lane.faults())
+                .as("the lane's fault")
+                .singleElement()
+                .asString()
+                .startsWith("stories/work.yml: analysis: lane:")
+                .contains("author");
+        assertThat(lane.analysis()).as("the lane's rules").isNotNull();
+        assertThat(java.util.Objects.requireNonNull(lane.analysis()).lane().role().name())
+                .as("the carried lane instead")
+                .isEqualTo("analyst");
+        assertThat(reviewer.faults())
+                .as("the reviewer's fault")
+                .singleElement()
+                .asString()
+                .startsWith("stories/work.yml: analysis: reviewers: Architect:")
+                .contains("reader");
+        assertThat(reviewer.analysis()).as("the reviewer's rules").isNotNull();
+        assertThat(java.util.Objects.requireNonNull(reviewer.analysis()).reviewers())
+                .as("the reviewer left out")
+                .isEmpty();
+        assertThat(unknown.faults())
+                .as("an unknown role's fault")
+                .singleElement()
+                .asString()
+                .contains("nobody");
+    }
 }

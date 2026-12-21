@@ -15,8 +15,12 @@ import org.jspecify.annotations.Nullable;
  * @param state where it stands
  * @param stoppedBy the bound that stopped it, or null
  * @param end its end time, null before its start
+ * @param hours the time bound in hours of its latest start, Extend or Analyze again, null before
+ *     its start
  * @param bound its usage bound in tokens, 0 before its start
  * @param usage the usage counted against the bound at the last poll
+ * @param tasksStarted how many tasks it started so far, a start, an Extend and an Analyze again
+ *     together
  * @param agents its agents
  * @param points the points of every agent's newest result, with the person's answers
  * @param questions the questions to the person, with the person's answers
@@ -33,8 +37,10 @@ public record AnalysisView(
         State state,
         Event.@Nullable Bound stoppedBy,
         @Nullable Instant end,
+        @Nullable Integer hours,
         long bound,
         long usage,
+        int tasksStarted,
         List<AgentView> agents,
         List<PointView> points,
         List<QuestionView> questions,

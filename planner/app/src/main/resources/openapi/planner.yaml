@@ -388,7 +388,11 @@ paths:
         forge token from is locked, event `load` `{"state": "vaultLocked"}` tells it once when it is found locked
         and again on each new connection after its board; the stream stays, the board held stands, and its
         `vaultLocked` is true. The planner asks the vault again by itself, at most every 30 s, scaled by its limits;
-        once open, it reads the board again and sends it as a `change` with `vaultLocked` false.
+        once open, it reads the board again and sends it as a `change` with `vaultLocked` false. Event `analysis`,
+        its `data` one `Analysis` as getAnalysis answers it, comes for each analysis of the project whenever it changes:
+        made, started, a result read, an answer, a revision, a bound reached, extended, analyzed again or accepted; it
+        follows the first `board` once for each analysis not accepted, has no frames of its own and does not count as a
+        `change`'s frame.
       tags: [service]
       parameters:
         - name: Last-Event-ID
@@ -3661,6 +3665,397 @@ paths:
         '504':
           $ref: '#/components/responses/Unreachable'
 
+  /projects/{project}/analyses:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+    post:
+      operationId: makeAnalysis
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Make an analysis of stories, starting nothing
+      description: >-
+        Makes an analysis of the stories `stories` names, at the versions `seen` names for the stories and issues the
+        person saw; a story or issue whose version changed since is refused as AnalysisChanged (409) naming each in
+        `parameters.reasons`, and nothing is made. The analysis has one agent for each lane, the repositories one owner
+        of the work rules' key `plan.owners` works (a repository no owner names is a lane of its own), and one for each
+        whole-set reviewer the work rules' key `analysis.reviewers` names, which reads every repository of the stories.
+        No task works in the project's own repository, where its settings live: an issue there gets no lane of its own
+        where a reviewer reads it, and a lane that holds it reads every repository. Making it starts no agent and writes
+        nothing on the board: it answers the analysis's id, its chat `analysis-<id>`, its agents and its release, the
+        values the person's key stock for the analysis `planner/analysis/<id>` is released with before its start:
+        `tasksWanted`, one task for each agent; `releaseRepositories`, the repositories the lanes work, each with the
+        tasks wanted there; and `wholeProject`, true where a whole-set reviewer, a lane of more than one repository or
+        one holding the project's own repository reads all repositories. Without the Matrix homeserver, which carries
+        the analysis's chat, it answers AnalysisNeedsChat (403), and while the installation cannot be read
+        InstallationUnreadable (503), before its request is read. A story the board does not hold is NoStory (404). The
+        mock mode keeps no analysis and answers AnalysisNeedsChat (403).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalysisRequest'
+      responses:
+        '200':
+          description: The analysis made, with its agents and its release.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisMade'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/analyses/{analysis}:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    get:
+      operationId: getAnalysis
+      x-mcp: true
+      summary: Read an analysis with its agents, points and questions
+      description: >-
+        Answers the analysis the path names as it stands: its stories, its chat, its revision, its state (MADE before
+        its agents start, RUNNING, STOPPED once a bound stopped its agents, ACCEPTED), its end time, its usage bound in
+        tokens, its usage counted from its agents' task records at the last poll, and which bound stopped it; each
+        agent with its task (machine, project, name), its live state, how many results it gave, the revision of its
+        newest one, the faults of a refused newer result and what the planner found at its result file; each point of
+        the agents' newest results (an issue's analysis, a finding across issues, a proposal) with its agent and task
+        and the person's answer; each question to the person and each question between agents with both agents' tasks;
+        the changes the person's accepted proposals made, each with its revision; and what still holds the acceptance.
+        An agent's newest result is read while its task runs, at the planner's polling of the analyses. The analysis's
+        own release is answered as making it answered it, its `tasksWanted` the stock's total for the tasks started so
+        far and those an Extend or Analyze again would start. Answers NoAnalysis (404) for an analysis the project does
+        not hold. Without the Matrix homeserver it answers AnalysisNeedsChat (403), a task's tool call as well, and
+        while the installation cannot be read InstallationUnreadable (503). The mock mode keeps no analysis and answers
+        AnalysisNeedsChat (403).
+      tags: [plan]
+      responses:
+        '200':
+          description: The analysis.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analysis'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/analyses/{analysis}/start:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: startAnalysis
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Start an analysis's agents as Porelo tasks
+      description: >-
+        Starts each agent of the analysis the path names as a Porelo task in the person's account, in the analysis's
+        chat, its attended session started at once, detached, with its prompt as its first turn and no run limit, each
+        drawing a key of the analysis's own stock `planner/analysis/<id>`; a lane reads its one repository, a whole-set
+        reviewer or a lane of more than one repository all repositories, read only. The analysis then runs until its end
+        time, the work rules' key `analysis.hours` from now (1 hour where they name none in 1 to 168), or until its
+        agents' usage reaches its bound, `analysis.tokensPerIssue` times the issues of its stories (40,000,000 where
+        they name none above 0); either stops every agent's task. While the stock holds fewer keys left than the agents
+        to start it answers AnalysisKeysNotReleased (409) with the release in `parameters`, and starts nothing. An
+        analysis already started or accepted is AnalysisRefused (409). Answers the analysis's tasks. Answers NoAnalysis
+        (404) for an analysis the project does not hold. Without the Matrix homeserver it answers AnalysisNeedsChat
+        (403) and starts no task, and while the installation cannot be read InstallationUnreadable (503). A Porelo that
+        cannot be reached is PoreloUnreachable (503). The mock mode answers AnalysisNeedsChat (403).
+      tags: [plan]
+      responses:
+        '200':
+          description: Each agent's task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisStarted'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/analyses/{analysis}/answer:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: answerAnalysisPoint
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Accept, reject or discuss one point of an analysis
+      description: >-
+        The person's answer to the point `point` names, as getAnalysis keys it: ACCEPT applies a proposal through the
+        board's writes (a new issue filed, a size, an estimate, a blocker added or removed) and forms a new revision of
+        the analysis that every running agent is told of in its inbox, a notice whose first line is `Revision <n> of
+        the analysis, from the planner:`; an issue's analysis or a finding accepted changes nothing on the board until
+        the analysis is accepted. REJECT takes `reason`. DISCUSS puts the point's words into its agent's inbox and
+        leaves it open, also a question to the person `point` names; it is refused while a bound stopped the agents.
+        A point answered already is AnalysisRefused (409), except that a blocking finding accepted may still be
+        rejected, which lifts it. A point the analysis does not hold is AnalysisRefused (409) with the code
+        UNKNOWN_POINT. Answers the analysis. Answers NoAnalysis (404) for an analysis the project does not hold; a
+        write on the board answers as the board's writes do. Without the Matrix homeserver it answers
+        AnalysisNeedsChat (403), and while the installation cannot be read InstallationUnreadable (503).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalysisAnswerRequest'
+      responses:
+        '200':
+          description: The analysis after the answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analysis'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '502':
+          $ref: '#/components/responses/SaveRefused'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
+  /projects/{project}/analyses/{analysis}/questions:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: answerAnalysisQuestions
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Answer a block of an analysis's questions
+      description: >-
+        The person's answers to one block of the agents' questions, each a choice the question offers, the person's
+        own words, or both; each answer goes into the asking agent's inbox, and a question left out of the block stays
+        open. A question answered already, or named twice, is AnalysisRefused (409) with the code ANSWERED; a question
+        the analysis does not hold UNKNOWN_POINT, a choice it does not offer UNKNOWN_CHOICE; none of them changes
+        anything. Answers the analysis. Answers NoAnalysis (404) for an analysis the project does not hold. Without the
+        Matrix homeserver it answers AnalysisNeedsChat (403), and while the installation cannot be read
+        InstallationUnreadable (503).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalysisQuestionsRequest'
+      responses:
+        '200':
+          description: The analysis after the answers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analysis'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/analyses/{analysis}/accept-all:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: acceptAllAnalysisPoints
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Accept every open point of an analysis
+      description: >-
+        Accepts every point of the analysis not yet accepted or rejected, of the issues and across issues; the changes
+        it applies on the board form one new revision, told to every running agent as one notice. Each point is kept
+        as accepted as soon as its write stood, so a write refused midway leaves the points before it accepted and
+        applies none twice when the person accepts again. Answers the analysis. Answers NoAnalysis (404) for an
+        analysis the project does not hold, AnalysisRefused (409) for one accepted. Without the Matrix homeserver it
+        answers AnalysisNeedsChat (403), and while the installation cannot be read InstallationUnreadable (503).
+      tags: [plan]
+      responses:
+        '200':
+          description: The analysis after the answers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analysis'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '502':
+          $ref: '#/components/responses/SaveRefused'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
+  /projects/{project}/analyses/{analysis}/accept:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: acceptAnalysis
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Accept an analysis
+      description: >-
+        Accepts the analysis: refused as AnalysisRefused (409) with the code NOT_ACCEPTABLE, naming each reason in
+        `parameters.reasons`, while an agent has no result to the current revision, a blocking finding stands, or a
+        question to the person or between agents is open. Each issue's analysis as the person accepted it is written
+        into the issue's sections Plan and To be checked with its size and estimate, every agent's task is stopped,
+        and the analysis's key stock ends. Answers the analysis. Answers NoAnalysis (404) for an analysis the project
+        does not hold. Without the Matrix homeserver it answers AnalysisNeedsChat (403), and while the installation
+        cannot be read InstallationUnreadable (503).
+      tags: [plan]
+      responses:
+        '200':
+          description: The analysis accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Analysis'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '502':
+          $ref: '#/components/responses/SaveRefused'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+        '504':
+          $ref: '#/components/responses/Unreachable'
+
+  /projects/{project}/analyses/{analysis}/again:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: analyzeAgain
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Start an analysis's agents anew at its current revision
+      description: >-
+        Starts every agent of the analysis anew at its current revision, in the same chat, with the work rules' bounds
+        read anew, and stops the tasks they replace once the new ones started; the person's answers stay and are
+        handed to the new agents in their file answers.md. While the analysis's stock holds fewer keys left than the
+        agents it answers AnalysisKeysNotReleased (409), its `parameters.release.tasksWanted` the stock's new total, and
+        starts nothing. An analysis not started or accepted is AnalysisRefused (409). Answers the new tasks. Answers
+        NoAnalysis (404) for an analysis the project does not hold. Without the Matrix homeserver it answers
+        AnalysisNeedsChat (403), and while the installation cannot be read InstallationUnreadable (503).
+      tags: [plan]
+      responses:
+        '200':
+          description: Each agent's new task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisStarted'
+        '400':
+          $ref: '#/components/responses/InvalidName'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
+  /projects/{project}/analyses/{analysis}/extend:
+    parameters:
+      - $ref: '#/components/parameters/Project'
+      - $ref: '#/components/parameters/Analysis'
+    post:
+      operationId: extendAnalysis
+      x-mcp: "false an analysis is made, answered and accepted by the person"
+      summary: Extend an analysis a bound stopped
+      description: >-
+        Extends the analysis a bound stopped: it runs `hours` from now (1 to 168) with a usage bound of
+        `tokensPerIssue` times its issues, counted from its usage now, and every agent starts again at the current
+        revision in the same chat with the person's answers. Hours or tokens out of range are refused as
+        AnalysisRefused (409) with the code BOUNDS, and so is an Extend while the usage so far cannot be read. While the
+        analysis's stock holds fewer keys left than the agents it answers AnalysisKeysNotReleased (409), its
+        `parameters.release.tasksWanted` the stock's new total, and starts nothing. An analysis no bound stopped is
+        AnalysisRefused (409) with the code NOT_STOPPED. Answers the new tasks. Answers NoAnalysis (404) for an
+        analysis the project does not hold. Without the Matrix homeserver it answers AnalysisNeedsChat (403), and while
+        the installation cannot be read InstallationUnreadable (503).
+      tags: [plan]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalysisExtendRequest'
+      responses:
+        '200':
+          description: Each agent's new task.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalysisStarted'
+        '400':
+          $ref: '#/components/responses/WorkRefused'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/AnalysisNeedsChat'
+        '404':
+          $ref: '#/components/responses/NoAnalysis'
+        '409':
+          $ref: '#/components/responses/AnalysisConflict'
+        '503':
+          $ref: '#/components/responses/RecordUnavailable'
+
 components:
   securitySchemes:
     taskSignature:
@@ -3746,6 +4141,13 @@ components:
       description: The project's name.
       schema:
         $ref: '#/components/schemas/Name'
+    Analysis:
+      name: analysis
+      in: path
+      required: true
+      description: The analysis's id, as makeAnalysis answered it.
+      schema:
+        $ref: '#/components/schemas/AnalysisId'
     Plan:
       name: plan
       in: path
@@ -4806,6 +5208,33 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/PlanProblem'
+    AnalysisNeedsChat:
+      description: >-
+        AnalysisNeedsChat(project): the Matrix homeserver, which carries an analysis's chat, is not installed on this
+        computer, or not completely, so no analysis is made or started; the mock mode answers it to every analysis path.
+        A task's call of an operation only the person calls answers NotForAgents instead.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AnalysisProblem'
+    NoAnalysis:
+      description: >-
+        The project is not known (NoSuchProject), it holds no analysis of the id the path names (NoAnalysis), or a
+        story makeAnalysis names is not on its board (NoStory, naming `story`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AnalysisProblem'
+    AnalysisConflict:
+      description: >-
+        AnalysisChanged: a story or issue changed since the person saw it, each named in `reasons`; nothing is made.
+        AnalysisRefused: the answer does not fit where the analysis stands, `code` saying why (and `reasons` for
+        NOT_ACCEPTABLE); nothing changes. AnalysisKeysNotReleased: the analysis's key stock holds fewer keys left than
+        the agents to start, `release` the values to release it with; no agent starts.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/AnalysisProblem'
     NoPlan:
       description: >-
         The project is not known (NoSuchProject), or it holds no plan of the id the path names (NoPlan): getPlan and
@@ -10030,6 +10459,507 @@ components:
         most:
           type: integer
           description: How many characters a text may have.
+    AnalysisId:
+      description: >-
+        An analysis's id, drawn by the planner when the analysis is made: at most 39 lower-case letters, digits and
+        hyphens, so that its chat `analysis-<id>` is a conversation name Porelo takes.
+      type: string
+      pattern: '^[a-z0-9][a-z0-9-]{0,38}$'
+    AnalysisRequest:
+      description: The stories to analyze, at the versions the person saw.
+      type: object
+      additionalProperties: false
+      required: [stories, seen]
+      properties:
+        stories:
+          type: array
+          minItems: 1
+          maxItems: 50
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/StoryId'
+        seen:
+          type: object
+          description: >-
+            The version of each story and issue the person saw, by its id; a story or issue named here whose version
+            changed since is refused as AnalysisChanged.
+          maxProperties: 3000
+          additionalProperties:
+            $ref: '#/components/schemas/Version'
+    AnalysisRelease:
+      description: >-
+        The values the person's key stock for the analysis, `planner/analysis/<id>`, is released with: the planner fills
+        every one, so the person only confirms them.
+      type: object
+      additionalProperties: false
+      required: [stock, tasksWanted, releaseRepositories, wholeProject, until]
+      properties:
+        stock:
+          type: string
+          description: The stock's purpose, `planner/analysis/<id>`.
+          pattern: '^planner/analysis/[a-z0-9][a-z0-9-]{0,38}$'
+        tasksWanted:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          description: >-
+            The stock's total of tasks: one for each agent at the start, and for an Extend or an Analyze again the
+            stock's new total with one for each agent it starts anew; never an increment.
+        releaseRepositories:
+          type: array
+          description: The repositories the lanes work, each with the tasks wanted there.
+          items:
+            $ref: '#/components/schemas/ReleaseRepository'
+        wholeProject:
+          type: boolean
+          description: >-
+            True where a whole-set reviewer, or a lane of more than one repository, reads all repositories of the
+            project.
+        until:
+          type: string
+          format: date-time
+          description: >-
+            The end the analysis gets, which the release's keys are kept within: before its start, the time asked
+            plus the work rules' analysis hours (one hour without rules); for an Extend, the new end it asks for; once
+            started, the end it runs until.
+    AnalysisAgent:
+      description: One agent of an analysis.
+      type: object
+      additionalProperties: false
+      required: [name, kind, repositories, wholeProject, role, model, live, results, resultRevision, refused]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        kind:
+          type: string
+          enum: [LANE, REVIEWER]
+          description: LANE, the agent of the repositories one owner works; REVIEWER, a whole-set reviewer.
+        repositories:
+          type: array
+          items:
+            $ref: '#/components/schemas/Name'
+        wholeProject:
+          type: boolean
+          description: Whether its task reads all repositories of the project, read only.
+        role:
+          type: string
+        model:
+          type: string
+        task:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/AnalysisTask'
+        live:
+          type: string
+          enum: [WAITING, RUNNING, ASKING, RESULT_GIVEN, REVISING, ENDED]
+          description: >-
+            WAITING before its start; RUNNING while it works or answers another agent; ASKING while it waits for the
+            person; RESULT_GIVEN with a result to the current revision; REVISING with its newest result to an older
+            revision; ENDED once its task was stopped.
+        results:
+          type: integer
+          minimum: 0
+          description: How many results of it were read.
+        resultRevision:
+          type: integer
+          minimum: 0
+          description: The revision its newest result is to, 0 before its first.
+        refused:
+          type: array
+          maxItems: 20
+          description: The faults of its newest result where that was refused, which its task was told; else empty.
+          items:
+            type: string
+        found:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          enum: [missing, too-large, unreadable]
+          description: What Porelo's latest take of its result file found where it found no usable file; absent else.
+    AnalysisTask:
+      description: >-
+        An agent's Porelo task, absent before its start: its machine, its project on Porelo and its name, which together
+        open its terminal.
+      type: object
+      additionalProperties: false
+      required: [machine, project, name]
+      properties:
+        machine:
+          type: string
+          minLength: 1
+          maxLength: 128
+        project:
+          type: string
+          minLength: 1
+          maxLength: 128
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+    AnalysisMade:
+      description: An analysis made, before its agents start.
+      type: object
+      additionalProperties: false
+      required: [analysis, chat, agents, release]
+      properties:
+        analysis:
+          $ref: '#/components/schemas/AnalysisId'
+        chat:
+          type: string
+          description: The analysis's chat, `analysis-<id>`, which its agents' tasks start in.
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalysisAgent'
+        release:
+          $ref: '#/components/schemas/AnalysisRelease'
+    AnalysisStarted:
+      description: The agents started, each with its task.
+      type: object
+      additionalProperties: false
+      required: [analysis, agents]
+      properties:
+        analysis:
+          $ref: '#/components/schemas/AnalysisId'
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalysisAgent'
+    Analysis:
+      description: An analysis as it stands.
+      type: object
+      additionalProperties: false
+      required: [analysis, stories, chat, revision, state, bound, usage, release, agents, points, questions, between, changes, waiting]
+      properties:
+        analysis:
+          $ref: '#/components/schemas/AnalysisId'
+        stories:
+          type: array
+          items:
+            $ref: '#/components/schemas/StoryId'
+        chat:
+          type: string
+        revision:
+          type: integer
+          minimum: 1
+          description: The analysis's revision, 1 at its start and one more for each change the person accepted.
+        state:
+          type: string
+          enum: [MADE, RUNNING, STOPPED, ACCEPTED]
+        stoppedBy:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          enum: [TIME, USAGE]
+          description: Which bound stopped the agents, while the state is STOPPED; absent else.
+        end:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          format: date-time
+          description: When the analysis's time bound stops its agents; absent before its start.
+        hours:
+          x-jackson-json-include-policy: NON_NULL
+          type: integer
+          minimum: 1
+          maximum: 168
+          description: >-
+            The time bound in hours the analysis runs under: the work rules' hours at its start and at Analyze again,
+            the hours entered at Extend; absent before its start.
+        bound:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The usage bound in tokens, the work rules' tokens per issue times its issues; 0 before its start.
+        usage:
+          type: integer
+          format: int64
+          minimum: 0
+          description: >-
+            The tokens its agents' tasks used, cache reads included, summed from Porelo's task records at the last
+            poll.
+        release:
+          $ref: '#/components/schemas/AnalysisRelease'
+        agents:
+          type: array
+          items:
+            $ref: '#/components/schemas/AnalysisAgent'
+        points:
+          type: array
+          description: The points of each agent's newest result, with the person's answers.
+          items:
+            $ref: '#/components/schemas/AnalysisPoint'
+        questions:
+          type: array
+          description: The agents' questions to the person, with the person's answers.
+          items:
+            $ref: '#/components/schemas/AnalysisQuestion'
+        between:
+          type: array
+          description: The open questions between agents.
+          items:
+            $ref: '#/components/schemas/AnalysisBetween'
+        changes:
+          type: array
+          description: The changes the person's accepted proposals made, each with the revision it formed.
+          items:
+            type: object
+            additionalProperties: false
+            required: [revision, line]
+            properties:
+              revision:
+                type: integer
+                minimum: 2
+              line:
+                type: string
+        waiting:
+          type: array
+          description: What still holds the acceptance, as NOT_ACCEPTABLE names it; empty where it can be accepted.
+          items:
+            type: string
+    AnalysisPoint:
+      description: >-
+        One point of an agent's newest result, by `kind`: ISSUE, an issue's analysis (`issue`, `plan`, `size`,
+        `estimate`, `toCheck`); FINDING, a finding across issues (`findingKind`, `issues`, `text`, `blocks`); PROPOSAL, a
+        proposed change on the board (`proposalKind`, and as it needs `issue`, `story`, `repository`, `title`, `text`,
+        `size`, `estimate`, `blocker`).
+      type: object
+      additionalProperties: false
+      required: [key, id, agent, kind, standing]
+      properties:
+        key:
+          type: string
+          description: The point's key, which an answer names.
+        id:
+          type: string
+          description: The point's id in its agent's result.
+        agent:
+          type: string
+        task:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/AnalysisTask'
+        kind:
+          type: string
+          enum: [ISSUE, FINDING, PROPOSAL]
+        standing:
+          type: string
+          enum: [OPEN, IN_DISCUSSION, ACCEPTED, REJECTED]
+        reason:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          description: Why the person rejected it.
+        revision:
+          x-jackson-json-include-policy: NON_NULL
+          type: integer
+          description: The revision an accepted proposal formed.
+        filed:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/IssueId'
+        issue:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/IssueId'
+        issues:
+          x-jackson-json-include-policy: NON_NULL
+          type: array
+          items:
+            $ref: '#/components/schemas/IssueId'
+        plan:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+        size:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          enum: [XS, S, M, L, XL]
+        estimate:
+          x-jackson-json-include-policy: NON_NULL
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: Minutes.
+        toCheck:
+          x-jackson-json-include-policy: NON_NULL
+          type: array
+          items:
+            type: string
+        findingKind:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          enum: [CONTRACT, OVERLAP, SCOPE, TIME]
+        blocks:
+          x-jackson-json-include-policy: NON_NULL
+          type: boolean
+          description: Whether the finding holds the acceptance until it is rejected.
+        text:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+        proposalKind:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          enum: [NEW_ISSUE, SIZE, ESTIMATE, BLOCKER_ADDED, BLOCKER_REMOVED]
+        story:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/StoryId'
+        repository:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/Name'
+        title:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+        blocker:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/IssueId'
+    AnalysisQuestion:
+      description: One question of an agent to the person.
+      type: object
+      additionalProperties: false
+      required: [key, agent, text, example, issues, choices, standing]
+      properties:
+        key:
+          type: string
+        agent:
+          type: string
+        task:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/AnalysisTask'
+        text:
+          type: string
+        example:
+          type: string
+        issues:
+          type: array
+          items:
+            $ref: '#/components/schemas/IssueId'
+        choices:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, text, line, recommended]
+            properties:
+              id:
+                type: string
+              text:
+                type: string
+              line:
+                type: string
+              recommended:
+                type: boolean
+        standing:
+          type: string
+          enum: [OPEN, IN_DISCUSSION, ANSWERED]
+        answer:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/AnalysisQuestionAnswer'
+    AnalysisBetween:
+      description: An open question of one agent to another.
+      type: object
+      additionalProperties: false
+      required: [key, from, to, text]
+      properties:
+        key:
+          type: string
+        from:
+          type: string
+        fromTask:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/AnalysisTask'
+        to:
+          type: string
+        toTask:
+          x-jackson-json-include-policy: NON_NULL
+          $ref: '#/components/schemas/AnalysisTask'
+        text:
+          type: string
+    AnalysisQuestionAnswer:
+      description: The person's answer to one question, a choice it offers, the person's own words, or both.
+      type: object
+      additionalProperties: false
+      required: [question]
+      properties:
+        question:
+          type: string
+          description: The question's key.
+        choice:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+        words:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          minLength: 1
+          maxLength: 4000
+    AnalysisAnswerRequest:
+      description: The person's answer to one point.
+      type: object
+      additionalProperties: false
+      required: [point, answer]
+      properties:
+        point:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: The point's or question's key, as getAnalysis answers it.
+        answer:
+          type: string
+          enum: [ACCEPT, REJECT, DISCUSS]
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: Why the person rejects it; required with REJECT.
+    AnalysisQuestionsRequest:
+      description: The person's answers to one block of questions.
+      type: object
+      additionalProperties: false
+      required: [answers]
+      properties:
+        answers:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AnalysisQuestionAnswer'
+    AnalysisExtendRequest:
+      description: The new bounds of an analysis a bound stopped.
+      type: object
+      additionalProperties: false
+      required: [hours, tokensPerIssue]
+      properties:
+        hours:
+          type: integer
+          description: Hours from now, 1 to 168; another value is refused as BOUNDS.
+        tokensPerIssue:
+          type: integer
+          format: int64
+          description: Tokens per issue, above 0; another value is refused as BOUNDS.
+    AnalysisProblem:
+      description: A refusal of an analysis.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          required: [parameters]
+          properties:
+            parameters:
+              $ref: '#/components/schemas/AnalysisProblemParameters'
+    AnalysisProblemParameters:
+      x-class-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+      type: object
+      properties:
+        project:
+          type: string
+        analysis:
+          type: string
+        story:
+          type: string
+        code:
+          type: string
+          enum: [UNKNOWN_POINT, ANSWERED, UNKNOWN_CHOICE, STARTED, NOT_STARTED, STOPPED, NOT_STOPPED, BOUNDS, NOT_ACCEPTABLE, ACCEPTED]
+          description: For AnalysisRefused, what was refused.
+        reasons:
+          type: array
+          maxItems: 3000
+          description: For AnalysisChanged, each story or issue that changed; for NOT_ACCEPTABLE, each reason.
+          items:
+            type: string
+        release:
+          $ref: '#/components/schemas/AnalysisRelease'
     PlanProblem:
       description: >-
         A refusal of the plans and runs, which may also name what a refusal of the board names.

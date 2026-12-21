@@ -1298,6 +1298,42 @@ final class WritePaths {
                 undriven(
                         "holdMockSave",
                         "It is served only in the mock mode, which reaches no store."));
+        final String journalAlone =
+                " the analysis's journal alone, takes no lock of the work record and asks no store"
+                        + " or tracker; Porelo is asked as AnalysisHttpTest shows.";
+        all.add(
+                undriven(
+                        "makeAnalysis",
+                        "It reads the board as last read for the versions seen and writes"
+                                + journalAlone));
+        all.add(undriven("startAnalysis", "It starts the agents' tasks and writes" + journalAlone));
+        all.add(
+                undriven(
+                        "answerAnalysisQuestions",
+                        "It tells the agents the answers and writes" + journalAlone));
+        all.add(
+                undriven(
+                        "acceptAllAnalysisPoints",
+                        "It writes"
+                                + journalAlone
+                                + " An accepted proposal is written at accept."));
+        all.add(undriven("analyzeAgain", "It starts the agents anew and writes" + journalAlone));
+        all.add(undriven("extendAnalysis", "It starts the agents anew and writes" + journalAlone));
+        all.add(
+                undriven(
+                        "answerAnalysisPoint",
+                        "It writes the analysis's journal alone and takes no lock of the work"
+                                + " record; an accepted proposal of a size, an estimate or a"
+                                + " blocker is written as setIssueFields and setBlockedBy write,"
+                                + " one write of one issue, whose rows count it, and a new issue as"
+                                + " createIssue writes, whose rows count it."));
+        all.add(
+                undriven(
+                        "acceptAnalysis",
+                        "It writes each accepted issue analysis as two writes of that issue, its"
+                                + " sections as setIssueText writes them and its size and estimate"
+                                + " as setIssueFields writes them, whose rows count each; then the"
+                                + " analysis's journal, and no lock of the work record is taken."));
         return all;
     }
 

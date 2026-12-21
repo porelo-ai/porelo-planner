@@ -1,0 +1,88 @@
+package org.fuin.porelo.planner.app;
+
+import java.time.Duration;
+import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.wire.LimitFactors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationListener;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+/** The analyses' reach to Porelo and their journals, and the poll that follows their tasks. */
+@Configuration(proxyBeanMethods = false)
+class AnalysisConfiguration {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalysisConfiguration.class);
+
+    /** How often every running analysis's tasks are read, before the factors scale it. */
+    static final Duration POLL = Duration.ofSeconds(15);
+
+    /**
+     * Porelo and the journals of the analyses; in the mock mode, which keeps no analysis, none.
+     *
+     * @param mode present only in the mock mode
+     * @param calls the calls to porelod
+     * @param stocks Porelo's key stocks
+     * @param records Porelo's task records, which an analysis's usage is summed from
+     * @param files the platform's private files
+     * @param base a state directory given instead of the account's
+     * @return the ports
+     */
+    @Bean
+    AnalysisPorts analysisPorts(
+            final ObjectProvider<MockMode> mode,
+            final PoreloCalls calls,
+            final KeyStocks stocks,
+            final PlanListService.Records records,
+            final PrivateFiles files,
+            @Value("${planner.state.base:}") final String base) {
+        return AnalysisPorts.of(mode.getIfAvailable() != null, calls, stocks, records, files, base);
+    }
+
+    /**
+     * Polls every analysis of the projects the planner plans once it serves, never in the mock
+     * mode.
+     *
+     * @param analyses the analyses
+     * @param projects the projects the planner plans
+     * @param mode present only in the mock mode
+     * @param limits the factors from the command line
+     * @return the listener
+     */
+    @Bean
+    ApplicationListener<ApplicationReadyEvent> analysisPoll(
+            final AnalysisService analyses,
+            final Projects projects,
+            final ObjectProvider<MockMode> mode,
+            final ObjectProvider<LimitFactors> limits) {
+        final boolean mock = mode.getIfAvailable() != null;
+        final Duration every = limits.getIfAvailable(() -> LimitFactors.DEFAULT).polling(POLL);
+        return event -> {
+            if (!mock) {
+                Thread.ofVirtual()
+                        .name("analysis-poll")
+                        .start(
+                                () -> {
+                                    while (!Thread.currentThread().isInterrupted()) {
+                                        try {
+                                            Thread.sleep(every);
+                                            analyses.tick(projects.names());
+                                        } catch (final InterruptedException stopped) {
+                                            return;
+                                        } catch (final RuntimeException failed) {
+                                            LOG.warn(
+                                                    "The poll of the analyses failed: {}",
+                                                    failed.toString());
+                                        }
+                                    }
+                                });
+            }
+        };
+    }
+}

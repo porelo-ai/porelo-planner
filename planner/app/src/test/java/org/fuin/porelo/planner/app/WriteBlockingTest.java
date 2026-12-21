@@ -135,7 +135,10 @@ class WriteBlockingTest {
                                                             ? "11111111-1111-4111-8111-111111111111"
                                                             : path.contains("{plan}")
                                                                     ? "no-such-plan"
-                                                                    : rig.issuesOf(1).getFirst();
+                                                                    : path.contains("{analysis}")
+                                                                            ? "no-such-analysis"
+                                                                            : rig.issuesOf(1)
+                                                                                    .getFirst();
                                     final var answer = rig.send("GET", path, List.of(id), "", null);
                                     assertThat(answer.getStatus())
                                             .as(path)
@@ -253,11 +256,12 @@ class WriteBlockingTest {
                         "/plans",
                         "/plans/{plan}",
                         "/plans/{plan}/events?since=1",
-                        "/plans/{plan}/draft");
+                        "/plans/{plan}/draft",
+                        "/analyses/{analysis}");
 
         /**
-         * The status a read answers in a rig that holds no plan and queued no save under the name
-         * it asks for; 200 for the others.
+         * The status a read answers in a rig that holds no plan or analysis and queued no save
+         * under the name it asks for; 200 for the others.
          */
         private static final Map<String, Integer> STATUS =
                 Map.of(
@@ -268,6 +272,8 @@ class WriteBlockingTest {
                         "/plans/{plan}/draft",
                         404,
                         "/saves/{save}",
+                        404,
+                        "/analyses/{analysis}",
                         404);
 
         private static final Map<String, String> SAME_ITEM = new TreeMap<>();

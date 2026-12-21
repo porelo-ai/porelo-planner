@@ -782,6 +782,46 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
   log keeps, to a caller who sees the runs; a task's offer that made an event only on a run the caller owns.
 
+## The analysis of stories
+
+The person asks for an analysis of one or more stories; agents read their issues, each hands back a result file, and
+the person answers each point before the analysis is accepted and written to the board.
+
+- **Made, then started.** `makeAnalysis` takes the stories and the versions the person saw, refuses a story changed
+  since (`AnalysisChanged`), and answers the analysis's id, its agents and the release of its key stock
+  `planner/analysis/<id>`; it starts nothing. `startAnalysis` starts the agents: one lane per repository group of the
+  stories' issues, which reads its repository alone, and each reviewer of the work rules, which reads every repository.
+  No task works in the project's own repository, where its settings live: an issue there gets no lane of its own where a
+  reviewer reads it, and a lane that holds it reads every repository. Each is a Porelo task in mode AGENT whose attended
+  session starts at once, detached, with its prompt as the first turn, drawing a key of that stock, in the analysis's
+  chat `analysis-<id>`. While the stock's keys left cannot be drawn one by each agent to start, a start, Extend or
+  Analyze again is refused as `AnalysisKeysNotReleased` with the release to make, and nothing starts: a key whose
+  release names repositories fits only a lane of one of them, and a reviewer or a lane of several repositories only a
+  key released for the whole project. The release's `tasksWanted` is the stock's total, the tasks started so far and the
+  agents to start now, and its `until` the end a start now gives, now and the work rules' hours (Extend's own hours for
+  an extension), which the keys are kept within; `getAnalysis` shows the analysis's own end beside it.
+- **Bounds.** An analysis ends at its end time, by default one hour after its first start, and at its usage bound,
+  by default 40,000,000 tokens per issue. The usage is summed from Porelo's task records of its tasks since the first
+  start. A bound reached stops every task; `extendAnalysis` gives new hours (1 to 168) and tokens per issue and
+  starts the agents anew in the same chat; `analyzeAgain` starts them anew at the current revision. The answer's
+  `hours` is the time bound the analysis runs under: the work rules' hours at its start and at Analyze again, the
+  hours entered at Extend.
+- **Results.** Every 15 seconds, scaled by the planner's limits, the planner takes each running agent's newest result
+  through Porelo's `Result`, and Porelo's word where its latest take found no usable file (`missing`, `too-large`,
+  `unreadable`). A
+  result's points are issue analyses, findings and proposals, beside questions to the person.
+- **Answers.** Each point is accepted, rejected with a reason, or discussed: a discussion tells the agent the point's
+  words; an accepted proposal makes a new revision, whose fixed line `Revision <n> of the analysis, from the
+  planner:` every running agent is told. `acceptAllAnalysisPoints` accepts every open point. `acceptAnalysis` is
+  refused while a finding that blocks stands open; it writes each accepted issue analysis to its issue, the sections
+  Plan and To be checked and then size and estimate, as the board's own writes do, stops the tasks and ends the key
+  stock. A task whose Stop fails keeps nothing from the acceptance: each poll stops it again until it stops.
+- **Only the person answers.** `getAnalysis` is offered to a task; every write answers a task `NotForAgents`.
+- **The stream.** Event `analysis` carries one analysis as `getAnalysis` answers it: once after the first board for
+  each analysis not accepted, then whenever one changes.
+- **Without the Matrix homeserver**, which carries the chat, and in the mock mode, every analysis path answers
+  `AnalysisNeedsChat`.
+
 ## The mock mode
 
 `porelo-planner --mock` serves the window's mock board, for the window's planning tests, through the same API and
@@ -862,6 +902,15 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **The oldest whole segments go** past 7 days, 10,000 events or 16 MiB, never one above `taken`, never the newest.
 - **Neither file names an account**: no path, user id, token, container, machine or task label, so another state
   directory loads them unchanged.
+
+### The analyses' files
+
+- **Each analysis has its log, `analyses/<analysis id>.jsonl`, beside `plans/`**, one event a line, only appended,
+  each append forced before anything answers, the file the account's alone. The planner reads every log of a project
+  the first time it reaches the project's analyses, and an analysis stands as its events built it. A last line
+  without its line break is an append a stop cut short, whose event was never applied: it is left out with a
+  warning and cut back. Any other line that cannot be read fails that analysis alone, which every call naming it
+  then refuses; the project's other analyses are read as ever.
 
 ### The log
 

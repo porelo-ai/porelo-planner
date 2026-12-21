@@ -1,0 +1,1001 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.groups.Tuple.tuple;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import org.fuin.porelo.planner.analysis.AgentTasks;
+import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.analysis.Journal;
+import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
+import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Fields;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** The analyses of stories over HTTP, each over a fake Porelo and a fake board. */
+class AnalysisHttpTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final Instant START = Instant.parse("2026-12-21T10:00:00Z");
+
+    private static final String ANALYSES = "/projects/project/analyses";
+
+    private static final Work RULES =
+            new Work(
+                    Map.of(),
+                    List.of(),
+                    Map.of("analyst", Roles.ANALYST),
+                    null,
+                    new Work.AnalysisRules(
+                            null,
+                            null,
+                            new Work.Lane(Roles.ANALYST, "claude", "opus"),
+                            List.of(
+                                    new Work.Reviewer(
+                                            "Architect", Roles.ANALYST, "codex", "large"))));
+
+    private final FakePorelo porelo = new FakePorelo();
+
+    /** The work rules the project reads. */
+    private volatile Work rules = RULES;
+
+    private final AtomicInteger keysLeft = new AtomicInteger(2);
+
+    /** The release every key left carries, none where null. */
+    private final AtomicReference<@Nullable Map<String, Object>> keysRelease =
+            new AtomicReference<>();
+
+    /** The tasks whose Stop Porelo does not answer. */
+    private final java.util.Set<String> failingStops = ConcurrentHashMap.newKeySet();
+
+    private final AtomicInteger containers = new AtomicInteger();
+
+    /** The result each task hands in, by its container. */
+    private final Map<String, String> results = new ConcurrentHashMap<>();
+
+    /** Porelo's task records the usage is summed from. */
+    private final List<TaskRecord> records = new CopyOnWriteArrayList<>();
+
+    private final AtomicReference<Installation.Fact> installation =
+            new AtomicReference<>(Installation.Fact.ready());
+
+    private final MovingClock clock = new MovingClock();
+
+    private Store store;
+
+    private ChangesRegistry changes;
+
+    private AnalysisService service;
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void serveTheAnalysesOverAFakePoreloAndBoard() {
+        store = new Store(List.of("AA1", "AA2", "AA3"));
+        porelo.answers(this::answer);
+        final Projects projects =
+                TestProjects.of(
+                        Openers.ruled(() -> store, () -> rules),
+                        new WorkRecord(Map.of(), true),
+                        new RunnerQueues(),
+                        PlanVelocities.NONE,
+                        installation::get);
+        projects.put("project", "https://example.org/p/project.git", null);
+        changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        Duration.ofHours(1),
+                        java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
+        final Journal journal = new MemoryJournal();
+        final AnalysisPorts ports =
+                new AnalysisPorts() {
+                    @Override
+                    public boolean mock() {
+                        return false;
+                    }
+
+                    @Override
+                    public Journal journal(final String project) {
+                        return journal;
+                    }
+
+                    @Override
+                    public AgentTasks tasks(
+                            final String project, final Function<String, @Nullable Role> roles) {
+                        return new AnalysisTasks(
+                                porelo,
+                                project,
+                                "machine-a",
+                                roles,
+                                java.util.Set::of,
+                                (name, since) -> List.copyOf(records));
+                    }
+
+                    @Override
+                    public KeyStocks stocks() {
+                        return new PoreloKeyStocks(porelo);
+                    }
+                };
+        service =
+                new AnalysisService(
+                        projects,
+                        changes,
+                        BoardService.of(
+                                projects.tracker(),
+                                changes,
+                                CommandQueues.DIRECT,
+                                Problems.ITEMS,
+                                CallBudget.DEFAULT),
+                        ports,
+                        clock);
+        final EventsController events =
+                new EventsController(projects, changes, Duration.ofHours(1), new TaskHelds());
+        events.analyses(service);
+        mvc =
+                MockMvcBuilders.standaloneSetup(new AnalysisController(service), events)
+                        .setControllerAdvice(new Problems(projects.tracker()))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
+                        .build();
+    }
+
+    @AfterEach
+    void closeTheFollower() {
+        changes.close();
+    }
+
+    @Test
+    void makeAnswersTheIdAndTheReleaseAndStartsNothing() throws Exception {
+        // Harm: an analysis starts agents before the person released their keys, or the window
+        // is not told what to release.
+        final JsonNode made = json(post(ANALYSES, made()), 200);
+
+        assertThat(made.path("analysis").asString()).as("its id").isNotBlank();
+        assertThat(made.path("agents")).as("one lane and the reviewer").hasSize(2);
+        final JsonNode release = made.path("release");
+        assertThat(release.path("stock").asString())
+                .as("the stock of the analysis")
+                .isEqualTo("planner/analysis/" + made.path("analysis").asString());
+        assertThat(release.path("tasksWanted").asInt()).as("one task per agent").isEqualTo(2);
+        assertThat(release.path("wholeProject").asBoolean())
+                .as("the reviewer reads every repository")
+                .isTrue();
+        assertThat(release.path("releaseRepositories").get(0).path("repository").asString())
+                .as("the lane's repository")
+                .isEqualTo("alpha");
+        assertThat(release.path("until").asString())
+                .as("the end it gets at a start now: one hour without the key")
+                .isEqualTo(START.plus(Duration.ofHours(1)).toString());
+        assertThat(methods()).as("nothing started, no stock read").doesNotContain("Start");
+    }
+
+    @Test
+    void startAnswersEachAgentsTaskAndEachStartDrawsFromTheAnalysisStock() throws Exception {
+        // Harm: an agent runs without a key of the analysis's stock, or the window cannot follow
+        // the task it was given.
+        final String id = madeId();
+
+        final JsonNode started = json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        assertThat(started.path("agents")).as("each agent").hasSize(2);
+        for (final JsonNode agent : started.path("agents")) {
+            assertThat(agent.path("task").path("machine").asString())
+                    .as("the machine")
+                    .isEqualTo("machine-a");
+            assertThat(agent.path("task").path("project").asString())
+                    .as("the project")
+                    .isEqualTo("project");
+            assertThat(agent.path("task").path("name").asString())
+                    .as("the container Start answered")
+                    .startsWith("task-");
+        }
+        final List<Map<String, Object>> starts = asked("Start");
+        assertThat(starts).as("one Start per agent").hasSize(2);
+        for (final Map<String, Object> start : starts) {
+            assertThat(start.get("certifiedAhead"))
+                    .as("each draws from the analysis's stock")
+                    .isEqualTo("planner/analysis/" + id);
+            assertThat(start.get("conversation"))
+                    .as("the analysis's chat")
+                    .isEqualTo("analysis-" + id);
+            assertThat(start.get("mode")).as("an agent's task").isEqualTo("AGENT");
+            assertThat(String.valueOf(start.get("callerKey")))
+                    .as("a key of its own")
+                    .startsWith("planner/analysis/" + id + "/");
+        }
+        assertThat(starts.get(0).get("repository")).as("the lane's repository").isEqualTo("alpha");
+        assertThat(starts.get(0).get("readOnly")).as("read only").isEqualTo(true);
+        assertThat(starts.get(1).get("allRepositories"))
+                .as("the reviewer reads them all")
+                .isEqualTo(true);
+        assertThat(starts.get(1)).as("never readOnly beside it").doesNotContainKey("readOnly");
+    }
+
+    @Test
+    void aStartWithTooFewKeysIsRefusedWithTheReleaseAndStartsNothing() throws Exception {
+        // Harm: agents start without keys and fail one by one, or the person is not told what to
+        // release.
+        final String id = madeId();
+        keysLeft.set(1);
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/start", ""), 409);
+
+        assertThat(refused.path("title").asString())
+                .as("the refusal")
+                .isEqualTo("AnalysisKeysNotReleased");
+        assertThat(refused.path("parameters").path("release").path("tasksWanted").asInt())
+                .as("the stock's total")
+                .isEqualTo(2);
+        assertThat(methods()).as("no Start").doesNotContain("Start");
+    }
+
+    @Test
+    void extendAndAgainWithTooFewKeysAreRefusedWithTheStocksNewTotal() throws Exception {
+        // Harm: an extension starts agents without keys, or asks for an increment the stock does
+        // not take.
+        final String id = stoppedByTime();
+        keysLeft.set(0);
+        final int startsBefore = asked("Start").size();
+
+        final JsonNode extend =
+                json(
+                        post(ANALYSES + "/" + id + "/extend", "{\"hours\":2,\"tokensPerIssue\":5}"),
+                        409);
+        final JsonNode again = json(post(ANALYSES + "/" + id + "/again", ""), 409);
+
+        assertThat(extend.path("title").asString()).isEqualTo("AnalysisKeysNotReleased");
+        assertThat(extend.path("parameters").path("release").path("tasksWanted").asInt())
+                .as("the tasks so far and the agents to start")
+                .isEqualTo(4);
+        assertThat(again.path("title").asString()).isEqualTo("AnalysisKeysNotReleased");
+        assertThat(extend.path("parameters").path("release").path("until").asString())
+                .as("the new end the extension asks for")
+                .isEqualTo(START.plus(Duration.ofHours(4)).toString());
+        assertThat(again.path("parameters").path("release").path("until").asString())
+                .as("the end Analyze again gives: now and the rules' hour, never a past end")
+                .isEqualTo(START.plus(Duration.ofHours(3)).toString());
+        assertThat(asked("Start")).as("no Start").hasSize(startsBefore);
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("end").asString())
+                .as("the stopped analysis still shows the end it had")
+                .isEqualTo(START.plus(Duration.ofHours(1)).toString());
+    }
+
+    @Test
+    void extendAfterABoundStartsInTheSameChatAndRemovesNothing() throws Exception {
+        // Harm: an extension loses the chat's history, or a removal retires the chat's name.
+        final String id = stoppedByTime();
+
+        final JsonNode extended =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/extend",
+                                "{\"hours\":2,\"tokensPerIssue\":5000}"),
+                        200);
+
+        assertThat(extended.path("agents")).as("each agent anew").hasSize(2);
+        final List<Map<String, Object>> starts = asked("Start");
+        assertThat(starts).as("two starts and two more").hasSize(4);
+        assertThat(starts.get(3).get("conversation"))
+                .as("the same chat")
+                .isEqualTo("analysis-" + id);
+        assertThat(methods()).as("nothing removed").doesNotContain("Remove");
+        final JsonNode analysis = json(get(ANALYSES + "/" + id), 200);
+        assertThat(analysis.path("bound").asLong())
+                .as("the new bound over three issues")
+                .isEqualTo(15000);
+        assertThat(analysis.path("state").asString()).isEqualTo("RUNNING");
+    }
+
+    @Test
+    void theAnswerNamesTheHoursOfTheStartAndThenOfTheExtension() throws Exception {
+        // Harm: the window shows an extension's time bound as the rules' or proposes the wrong
+        // hours for the next one.
+        final String id = madeId();
+        assertThat(json(get(ANALYSES + "/" + id), 200).has("hours"))
+                .as("no hours before the start")
+                .isFalse();
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("hours").asInt())
+                .as("the rules' hour at the start")
+                .isEqualTo(1);
+        clock.move(Duration.ofHours(2));
+        service.tick(List.of("project"));
+
+        json(post(ANALYSES + "/" + id + "/extend", "{\"hours\":5,\"tokensPerIssue\":5000}"), 200);
+
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("hours").asInt())
+                .as("the hours entered at the extension")
+                .isEqualTo(5);
+    }
+
+    @Test
+    void extendWithHoursOutOfRangeIsRefused() throws Exception {
+        // Harm: an analysis runs for longer than a week, or never ends.
+        final String id = stoppedByTime();
+
+        final JsonNode refused =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/extend",
+                                "{\"hours\":169,\"tokensPerIssue\":5000}"),
+                        409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("BOUNDS");
+    }
+
+    @Test
+    void threeIssuesWithoutTheKeyGiveTheBuiltInBounds() throws Exception {
+        // Harm: an analysis without rules runs without a bound, or with one that does not grow
+        // with its issues.
+        final String id = started();
+
+        final JsonNode analysis = json(get(ANALYSES + "/" + id), 200);
+
+        assertThat(analysis.path("bound").asLong())
+                .as("40,000,000 per issue")
+                .isEqualTo(120_000_000L);
+        assertThat(analysis.path("end").asString())
+                .as("one hour after the start")
+                .isEqualTo(START.plus(Duration.ofHours(1)).toString());
+    }
+
+    @Test
+    void anAcceptedProposalTellsEveryRunningAgentTheRevisionLine() throws Exception {
+        // Harm: an agent goes on from a revision the person changed.
+        final String id = started();
+        giveAll(id, newIssue("p1"));
+
+        final JsonNode answered =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/answer",
+                                "{\"point\":\"" + key(id, "p1") + "\",\"answer\":\"ACCEPT\"}"),
+                        200);
+
+        assertThat(answered.path("revision").asInt()).as("a new revision").isEqualTo(2);
+        final List<Map<String, Object>> tells = asked("Tell");
+        assertThat(tells).as("one Tell per running agent").hasSize(2);
+        for (final Map<String, Object> tell : tells) {
+            assertThat(String.valueOf(tell.get("text")))
+                    .as("the fixed line")
+                    .startsWith("Revision 2 of the analysis, from the planner:");
+        }
+        assertThat(tells.stream().map(tell -> tell.get("task")).toList())
+                .as("each running task")
+                .containsExactlyInAnyOrder("task-1", "task-2");
+    }
+
+    @Test
+    void discussTellsThePointsWordsWithoutARevisionLine() throws Exception {
+        // Harm: a discussion is taken as a decision.
+        final String id = started();
+        giveAll(id, finding("f1", false));
+
+        json(
+                post(
+                        ANALYSES + "/" + id + "/answer",
+                        "{\"point\":\"" + key(id, "f1") + "\",\"answer\":\"DISCUSS\"}"),
+                200);
+
+        final List<Map<String, Object>> tells = asked("Tell");
+        assertThat(tells).as("the agent told").isNotEmpty();
+        assertThat(tells)
+                .allSatisfy(
+                        tell ->
+                                assertThat(String.valueOf(tell.get("text")))
+                                        .as("no revision line")
+                                        .doesNotContain("Revision ")
+                                        .contains("They disagree."));
+    }
+
+    @Test
+    void anUnknownPointIsRefused() throws Exception {
+        // Harm: an answer to nothing is taken, or changes another point.
+        final String id = started();
+
+        final JsonNode refused =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/answer",
+                                "{\"point\":\"nothing\",\"answer\":\"ACCEPT\"}"),
+                        409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("UNKNOWN_POINT");
+    }
+
+    @Test
+    void acceptIsRefusedWhileABlockingFindingIsOpen() throws Exception {
+        // Harm: an analysis is accepted over a finding that blocks it.
+        final String id = started();
+        giveAll(id, finding("f1", true));
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
+        assertThat(methods()).as("the stock stays").doesNotContain("EndStock");
+    }
+
+    @Test
+    void acceptWritesTheSectionsAndFieldsAndEndsTheStock() throws Exception {
+        // Harm: an accepted analysis leaves its issues without their plan, or its keys usable.
+        final String id = started();
+        giveAll(id, analysisOf("i1", "AA1"));
+        json(
+                post(
+                        ANALYSES + "/" + id + "/answer",
+                        "{\"point\":\"" + key(id, "i1") + "\",\"answer\":\"ACCEPT\"}"),
+                200);
+
+        final JsonNode accepted = json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
+        assertThat(store.texts).as("the sections written").hasSize(1);
+        assertThat(store.texts.getFirst().written().get(TextEdit.Part.PLAN)).isEqualTo("Do it.");
+        assertThat(store.texts.getFirst().written().get(TextEdit.Part.TO_BE_CHECKED))
+                .isEqualTo("- x");
+        assertThat(store.fields).as("size and estimate written").hasSize(1);
+        assertThat(store.fields.getFirst().size()).isEqualTo("M");
+        assertThat(store.fields.getFirst().estimateMinutes()).isEqualTo(90);
+        assertThat(asked("EndStock"))
+                .as("the stock ended")
+                .singleElement()
+                .satisfies(
+                        end -> assertThat(end.get("purpose")).isEqualTo("planner/analysis/" + id));
+    }
+
+    @Test
+    void acceptAllAcceptsEveryOpenPoint() throws Exception {
+        // Harm: a point the person never saw stays open after accept all, or a rejected one
+        // turns accepted.
+        final String id = started();
+        giveAll(id, finding("f1", false));
+
+        final JsonNode all = json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+
+        assertThat(all.path("points").findValuesAsString("standing"))
+                .as("every point")
+                .containsOnly("ACCEPTED");
+    }
+
+    @Test
+    void answerQuestionsAnswersTheBlock() throws Exception {
+        // Harm: an answer to a question is lost, or reaches no agent.
+        final String id = started();
+        giveAll(id, question("q1"));
+        final String key =
+                json(get(ANALYSES + "/" + id), 200).path("questions").get(0).path("key").asString();
+
+        final JsonNode answered =
+                json(
+                        post(
+                                ANALYSES + "/" + id + "/questions",
+                                "{\"answers\":[{\"question\":\"" + key + "\",\"choice\":\"a\"}]}"),
+                        200);
+
+        assertThat(answered.path("questions").get(0).path("standing").asString())
+                .isEqualTo("ANSWERED");
+        assertThat(answered.path("questions").get(0).path("answer").path("choice").asString())
+                .isEqualTo("a");
+    }
+
+    @Test
+    void usageOverTheBoundStopsEveryTask() throws Exception {
+        // Harm: an analysis spends past its bound.
+        final String id = started();
+        records.clear();
+        records.add(record("task-1", 70_000_000L));
+        records.add(record("task-2", 60_000_000L));
+
+        service.tick(List.of("project"));
+
+        assertThat(asked("Stop").stream().map(stop -> stop.get("task")).toList())
+                .as("every task stopped")
+                .containsExactlyInAnyOrder("task-1", "task-2");
+        final JsonNode analysis = json(get(ANALYSES + "/" + id), 200);
+        assertThat(analysis.path("state").asString()).isEqualTo("STOPPED");
+        assertThat(analysis.path("stoppedBy").asString()).isEqualTo("USAGE");
+    }
+
+    @Test
+    void aResultFileNotFoundIsAnsweredAsFound() throws Exception {
+        // Harm: an agent whose result file is missing looks as if it still worked.
+        final String id = started();
+        porelo.answers(
+                call ->
+                        "Result".equals(call.method())
+                                ? Map.of("state", "none", "found", "missing")
+                                : answer(call));
+
+        service.tick(List.of("project"));
+
+        final JsonNode analysis = json(get(ANALYSES + "/" + id), 200);
+        assertThat(analysis.path("agents").findValuesAsString("found"))
+                .as("each agent's file")
+                .containsOnly("missing");
+    }
+
+    @Test
+    void withoutTheHomeserverEveryAnalysisPathIsRefusedAndNothingStarts() throws Exception {
+        // Harm: agents start an analysis whose chat cannot be had.
+        installation.set(Installation.Fact.homeserverMissing());
+
+        final JsonNode refused = json(post(ANALYSES, made()), 403);
+        final JsonNode read = json(get(ANALYSES + "/a1"), 403);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisNeedsChat");
+        assertThat(read.path("title").asString()).isEqualTo("AnalysisNeedsChat");
+        assertThat(porelo.asked).as("Porelo never asked").isEmpty();
+    }
+
+    @Test
+    void anUnknownAnalysisIsNotFound() throws Exception {
+        // Harm: a mistyped id answers another analysis.
+        final JsonNode refused = json(get(ANALYSES + "/a-none"), 404);
+
+        assertThat(refused.path("title").asString()).isEqualTo("NoAnalysis");
+    }
+
+    @Test
+    void theStreamSendsAnAnalysisAfterItsFirstBoard() throws Exception {
+        // Harm: the window shows an analysis it never hears of, or misses its change.
+        final String id = started();
+
+        final MockHttpServletResponse stream =
+                mvc.perform(get("/projects/project/events")).andReturn().getResponse();
+        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!stream.getContentAsString().contains("\"analysis\":\"" + id + "\"")
+                && System.nanoTime() < until) {
+            Thread.sleep(20);
+        }
+
+        final String body = stream.getContentAsString();
+        assertThat(body).as("the analysis event").contains("event:analysis");
+        assertThat(body.indexOf("event:analysis"))
+                .as("after the first board")
+                .isGreaterThan(body.indexOf("event:board"));
+        assertThat(body).as("the analysis itself").contains("\"analysis\":\"" + id + "\"");
+    }
+
+    @Test
+    void aStockWhoseKeysFitNoLaneIsRefusedWithTheRelease() throws Exception {
+        // Harm: agents start on keys released for another repository and fail one by one, while
+        // the person is told nothing is missing.
+        store.place(List.of("AA1", "AA2", "AA3"), Map.of("AA3", "beta"));
+        final String id = madeId();
+        keysLeft.set(3);
+        keysRelease.set(Map.of("repositories", List.of("alpha"), "wholeProject", true));
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/start", ""), 409);
+
+        assertThat(refused.path("title").asString())
+                .as("three keys, none for lane beta")
+                .isEqualTo("AnalysisKeysNotReleased");
+        assertThat(refused.path("parameters").path("release").path("releaseRepositories"))
+                .as("the release names both lanes' repositories")
+                .extracting(each -> each.path("repository").asString())
+                .containsExactly("alpha", "beta");
+        assertThat(methods()).as("no Start").doesNotContain("Start");
+
+        keysRelease.set(Map.of("repositories", List.of("alpha", "beta"), "wholeProject", true));
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        assertThat(asked("Start")).as("keys that fit every lane start them").hasSize(3);
+    }
+
+    @Test
+    void anAcceptWhoseStopFailsEndsTheStockAndTheNextPollStopsTheTask() throws Exception {
+        // Harm: an accepted analysis keeps its keys usable, or an agent runs on after it.
+        final String id = started();
+        giveAll(id, finding("f1", false));
+        failingStops.add("task-1");
+
+        final JsonNode accepted = json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
+        assertThat(asked("EndStock")).as("the stock ended all the same").hasSize(1);
+        failingStops.clear();
+        service.tick(List.of("project"));
+        assertThat(asked("Stop"))
+                .as("the task left running is stopped by the next poll")
+                .filteredOn(stop -> "task-1".equals(stop.get("task")))
+                .hasSize(2);
+    }
+
+    // -- Helpers --
+
+    private Map<String, Object> answer(final FakePorelo.Asked call) {
+        return switch (call.method()) {
+            case "StockLeft" -> {
+                final List<Map<String, Object>> left = new ArrayList<>();
+                final Map<String, Object> release = keysRelease.get();
+                for (int i = 0; i < keysLeft.get(); i++) {
+                    left.add(release == null ? Map.of() : Map.of("release", release));
+                }
+                yield Map.of("left", left);
+            }
+            case "Start" -> {
+                // Each task's record counts a little, so the usage is read and stays below the
+                // bound.
+                final String container = "task-" + containers.incrementAndGet();
+                records.add(record(container, 1000L));
+                yield Map.of("container", container);
+            }
+            case "Result" -> {
+                final String content = results.get(String.valueOf(call.parameters().get("task")));
+                yield content == null
+                        ? Map.of("state", "none")
+                        : Map.of("state", "handed", "content", content);
+            }
+            case "Stop" -> {
+                if (failingStops.contains(String.valueOf(call.parameters().get("task")))) {
+                    throw FakePorelo.refusal("Stop", "Unreachable", Map.of());
+                }
+                yield Map.of("outcome", "STOPPED");
+            }
+            default -> Map.of();
+        };
+    }
+
+    private String made() throws Exception {
+        final Board board = store.board();
+        final Map<String, String> seen = new LinkedHashMap<>();
+        final Story story = board.story("ST1").orElseThrow();
+        seen.put(story.id(), story.version().value());
+        for (final Issue issue : board.issues()) {
+            seen.put(issue.id(), issue.version().value());
+        }
+        return JSON.writeValueAsString(Map.of("stories", List.of("ST1"), "seen", seen));
+    }
+
+    // Harm: an issue of the project's own repository, where no task works, gets a lane started in
+    // that repository, which Porelo refuses, so the analysis never starts.
+    @Test
+    void anIssueOfTheOwnRepositoryIsReadByTheReviewerAndStartsNoTaskThere() throws Exception {
+        store.place(List.of("AA1", "AA2"), Map.of("AA2", "project"));
+
+        started();
+
+        assertThat(asked("Start"))
+                .as("the alpha lane and the reviewer, none in the own repository")
+                .extracting(start -> start.get("repository"), start -> start.get("allRepositories"))
+                .containsExactly(tuple("alpha", null), tuple(null, true));
+    }
+
+    // Harm: without a reviewer an issue of the own repository is analyzed by a lane Porelo refuses
+    // to start there.
+    @Test
+    void withoutAReviewerTheOwnRepositorysLaneReadsEveryRepository() throws Exception {
+        store.place(List.of("AA1", "AA2"), Map.of("AA2", "project"));
+        rules = withoutReviewers();
+
+        started();
+
+        assertThat(asked("Start"))
+                .as("the alpha lane, and the own repository's lane reading every repository")
+                .extracting(start -> start.get("repository"), start -> start.get("allRepositories"))
+                .containsExactly(tuple("alpha", null), tuple(null, true));
+    }
+
+    // Harm: a start, whose rules need no board, reads it once more than its stories need, so it
+    // fails more often while the store reloads its board.
+    @Test
+    void aStartReadsTheBoardOnlyForTheStoriesItsAgentsAreGiven() throws Exception {
+        final String id = madeId();
+        final int before = store.reads.get();
+
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+
+        assertThat(store.reads.get() - before).as("one read, for the stories").isEqualTo(1);
+    }
+
+    // Harm: an analysis whose own-repository lane reads every repository is released with keys
+    // for one repository, or without a key for that lane, so it never starts.
+    @Test
+    void theReleaseOfAnOwnRepositorysLaneNamesTheWholeProjectAndCountsTheLane() throws Exception {
+        store.place(List.of("AA1", "AA2"), Map.of("AA2", "project"));
+        rules = withoutReviewers();
+
+        final JsonNode release = json(post(ANALYSES, made()), 200).path("release");
+
+        assertThat(release.path("wholeProject").asBoolean()).as("the whole project").isTrue();
+        assertThat(release.path("tasksWanted").asInt())
+                .as("the alpha lane and the own one")
+                .isEqualTo(2);
+    }
+
+    // Harm: a story of the own repository alone, with a reviewer, gets a lane Porelo refuses.
+    @Test
+    void onlyOwnRepositoryIssuesWithAReviewerGiveTheReviewerAlone() throws Exception {
+        store.place(List.of("AA1"), Map.of("AA1", "project"));
+
+        final JsonNode made = json(post(ANALYSES, made()), 200);
+
+        assertThat(made.path("agents"))
+                .extracting(agent -> agent.path("name").asString())
+                .as("the reviewer alone")
+                .containsExactly("Architect");
+    }
+
+    /** The test's work rules without a whole-set reviewer. */
+    private static Work withoutReviewers() {
+        return new Work(
+                Map.of(),
+                List.of(),
+                Map.of("analyst", Roles.ANALYST),
+                null,
+                new Work.AnalysisRules(
+                        null, null, new Work.Lane(Roles.ANALYST, "claude", "opus"), List.of()));
+    }
+
+    private String madeId() throws Exception {
+        return json(post(ANALYSES, made()), 200).path("analysis").asString();
+    }
+
+    private String started() throws Exception {
+        final String id = madeId();
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        return id;
+    }
+
+    /** An analysis whose end time stopped it. */
+    private String stoppedByTime() throws Exception {
+        final String id = started();
+        clock.move(Duration.ofHours(2));
+        service.tick(List.of("project"));
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("state").asString())
+                .as("stopped by its end")
+                .isEqualTo("STOPPED");
+        return id;
+    }
+
+    /** Each agent hands in the same result with the member given, and the poll takes it. */
+    private void giveAll(final String id, final String member) throws Exception {
+        for (final Map<String, Object> start : asked("Start")) {
+            results.put(
+                    "task-" + (asked("Start").indexOf(start) + 1),
+                    "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,"
+                            + "\"state\":\"RUNNING\","
+                            + member
+                            + "}");
+        }
+        service.tick(List.of("project"));
+        assertThat(
+                        json(get(ANALYSES + "/" + id), 200).path("points").size()
+                                + json(get(ANALYSES + "/" + id), 200).path("questions").size())
+                .as("the results taken")
+                .isPositive();
+    }
+
+    private String key(final String id, final String point) throws Exception {
+        for (final JsonNode each : json(get(ANALYSES + "/" + id), 200).path("points")) {
+            if (each.path("id").asString().equals(point)) {
+                return each.path("key").asString();
+            }
+        }
+        throw new AssertionError("no point " + point);
+    }
+
+    private static String analysisOf(final String id, final String issue) {
+        return "\"issues\":[{\"id\":\""
+                + id
+                + "\",\"issue\":\""
+                + issue
+                + "\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90,\"toCheck\":[\"x\"]}]";
+    }
+
+    private static String finding(final String id, final boolean blocks) {
+        return "\"findings\":[{\"id\":\""
+                + id
+                + "\",\"kind\":\"CONTRACT\",\"issues\":[\"AA1\",\"AA2\"],"
+                + "\"text\":\"They disagree.\",\"blocks\":"
+                + blocks
+                + "}]";
+    }
+
+    private static String newIssue(final String id) {
+        return "\"proposals\":[{\"id\":\""
+                + id
+                + "\",\"kind\":\"SIZE\",\"issue\":\"AA2\",\"text\":\"Larger.\",\"size\":\"L\"}]";
+    }
+
+    private static String question(final String id) {
+        return "\"questions\":[{\"id\":\""
+                + id
+                + "\",\"text\":\"Which?\",\"example\":\"Like this.\",\"issues\":[\"AA1\"],"
+                + "\"choices\":[{\"id\":\"a\",\"text\":\"A\",\"line\":\"First.\",\"recommended\":true},"
+                + "{\"id\":\"b\",\"text\":\"B\",\"line\":\"Second.\"}]}]";
+    }
+
+    private static TaskRecord record(final String task, final long tokens) {
+        return new TaskRecord(
+                        task, task, "project", null, List.of(), START, null, null, List.of(), null,
+                        null, null, null)
+                .withTokens(tokens);
+    }
+
+    private List<Map<String, Object>> asked(final String method) {
+        return porelo.asked.stream()
+                .filter(call -> call.method().equals(method))
+                .map(FakePorelo.Asked::parameters)
+                .toList();
+    }
+
+    private List<String> methods() {
+        return porelo.asked.stream().map(FakePorelo.Asked::method).toList();
+    }
+
+    private static org.springframework.test.web.servlet.RequestBuilder post(
+            final String path, final String body) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post(path)
+                .contentType("application/json")
+                .content(body)
+                .with(PersonCalls.mvc());
+    }
+
+    private JsonNode json(
+            final org.springframework.test.web.servlet.RequestBuilder request, final int status)
+            throws Exception {
+        final MockHttpServletResponse response = mvc.perform(request).andReturn().getResponse();
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    private static org.springframework.test.web.servlet.RequestBuilder get(final String path) {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(path)
+                .with(PersonCalls.mvc());
+    }
+
+    /** A clock the test moves. */
+    private static final class MovingClock extends Clock {
+        private volatile Instant now = START;
+
+        void move(final Duration by) {
+            now = now.plus(by);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(final ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    /** Keeps the analyses' events in memory. */
+    private static final class MemoryJournal implements Journal {
+        private final Map<String, List<Event>> events = new LinkedHashMap<>();
+
+        @Override
+        public synchronized void append(final String analysis, final Event event) {
+            // Through the codec, so what is kept is what a file would give back.
+            events.computeIfAbsent(analysis, any -> new ArrayList<>())
+                    .add(AnalysisCodec.read(AnalysisCodec.write(event)));
+        }
+
+        @Override
+        public synchronized List<String> analyses() {
+            return List.copyOf(events.keySet());
+        }
+
+        @Override
+        public synchronized List<Event> events(final String analysis) {
+            return List.copyOf(events.getOrDefault(analysis, List.of()));
+        }
+    }
+
+    /** A board of one story whose writes are kept. */
+    private static final class Store implements PlanningStore {
+        final List<TextEdit> texts = new CopyOnWriteArrayList<>();
+        final List<Fields> fields = new CopyOnWriteArrayList<>();
+        private volatile Board current;
+
+        /** How often the board was read. */
+        final java.util.concurrent.atomic.AtomicInteger reads =
+                new java.util.concurrent.atomic.AtomicInteger();
+
+        Store(final List<String> ids) {
+            current = board(ids, Map.of());
+        }
+
+        /** Shows the issues named, each in alpha unless the map names its repository. */
+        void place(final List<String> ids, final Map<String, String> repositories) {
+            current = board(ids, repositories);
+        }
+
+        private static Board board(final List<String> ids, final Map<String, String> repositories) {
+            final List<Issue> issues = new ArrayList<>();
+            for (final String id : ids) {
+                issues.add(
+                        new Issue(
+                                id,
+                                repositories.getOrDefault(id, "alpha"),
+                                "Issue " + id,
+                                "Backlog",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                "",
+                                Worker.AGENT,
+                                Risk.ORDINARY,
+                                null,
+                                null));
+            }
+            return new Board(
+                    new Revision("r1"),
+                    new Workflow(List.of("Backlog", "Done"), List.of(), List.of()),
+                    List.of(new Story("ST1", "Story", "Backlog", "High", null, ids, "", null)),
+                    issues,
+                    org.fuin.porelo.planner.store.ProjectRepository.named(
+                            List.of("project", "alpha", "beta")));
+        }
+
+        @Override
+        public Board board() {
+            reads.incrementAndGet();
+            return current;
+        }
+
+        @Override
+        public Board refresh() {
+            return current;
+        }
+
+        @Override
+        public Board setFields(final Revision revision, final String id, final Fields edit) {
+            fields.add(edit);
+            return current;
+        }
+
+        @Override
+        public Board setText(final Revision revision, final String id, final TextEdit edit) {
+            texts.add(edit);
+            return current;
+        }
+    }
+}

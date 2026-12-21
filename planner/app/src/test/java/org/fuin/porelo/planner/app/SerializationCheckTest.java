@@ -89,7 +89,25 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanSpot.class, 4),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanEvents.class, 2),
                     Map.entry(org.fuin.porelo.planner.app.answers.PlanEvent.class, 8),
-                    Map.entry(org.fuin.porelo.planner.app.answers.PlanMaker.class, 3));
+                    Map.entry(org.fuin.porelo.planner.app.answers.PlanMaker.class, 3),
+                    Map.entry(org.fuin.porelo.planner.app.answers.Analysis.class, 17),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisMade.class, 4),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisStarted.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisRelease.class, 5),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisAgent.class, 12),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisTask.class, 3),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisPoint.class, 23),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisQuestion.class, 9),
+                    Map.entry(
+                            org.fuin.porelo.planner.app.answers.AnalysisQuestionChoicesInner.class,
+                            4),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisQuestionAnswer.class, 3),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisBetween.class, 6),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisChangesInner.class, 2),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisProblem.class, 5),
+                    Map.entry(
+                            org.fuin.porelo.planner.app.answers.AnalysisProblemParameters.class,
+                            6));
 
     @Test
     void aQueryAnswerKeepsEveryKindOfCellThroughTheMapper() {

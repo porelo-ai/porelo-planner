@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.jspecify.annotations.Nullable;
 
@@ -23,11 +25,16 @@ final class Fakes {
     final Journal journal = new Journal();
     final MovingClock clock = new MovingClock();
     final Map<String, Extension> extensions = new HashMap<>();
+    final List<String> changed = java.util.Collections.synchronizedList(new ArrayList<>());
+
+    /** The project's own repository, none unless a test names it. */
+    @Nullable String own;
+
     Rules rules =
             new Rules(
                     Map.of("porelo-frontend", "Frontend", "porelo-connections", "Frontend"),
-                    new Rules.Agent("author", "opus"),
-                    List.of(new Rules.Reviewer("Architect", "reviewer", "opus")),
+                    new Rules.Agent("author", "claude", "opus"),
+                    List.of(new Rules.Reviewer("Architect", "reviewer", "codex", "large")),
                     null,
                     null);
     private final AtomicInteger ids = new AtomicInteger();
@@ -70,13 +77,24 @@ final class Fakes {
     Analyses analyses() {
         return new Analyses(
                 board,
-                () -> rules,
+                new WorkRules() {
+                    @Override
+                    public Rules analysis() {
+                        return rules;
+                    }
+
+                    @Override
+                    public @Nullable String own() {
+                        return own;
+                    }
+                },
                 agents,
                 writes,
                 journal,
                 clock,
                 () -> "a" + ids.incrementAndGet(),
-                extensions::get);
+                extensions::get,
+                changed::add);
     }
 
     /** Makes and starts an analysis of story one. */
@@ -167,6 +185,7 @@ final class Fakes {
         final List<Map.Entry<Task, String>> told = new ArrayList<>();
         final Map<String, Newest> newest = new HashMap<>();
         @Nullable Long usage = 0L;
+        @Nullable Instant usageSince;
 
         /** The number of the start that fails, 0 for none. */
         int failStart;
@@ -174,10 +193,29 @@ final class Fakes {
         /** Tasks whose stop, newest or tell fails. */
         final Set<String> failing = new java.util.HashSet<>();
 
+        /** Counted down by the first newest read while held. */
+        final CountDownLatch entered = new CountDownLatch(1);
+
+        /** While set, every newest read waits until it is counted down. */
+        volatile @Nullable CountDownLatch held;
+
         private int next;
 
+        /** Holds every newest read until {@link #free()}. */
+        void hold() {
+            held = new CountDownLatch(1);
+        }
+
+        /** Lets the held reads go on. */
+        void free() {
+            final CountDownLatch latch = held;
+            if (latch != null) {
+                latch.countDown();
+            }
+        }
+
         @Override
-        public Task start(final Start start) {
+        public synchronized Task start(final Start start) {
             if (starts.size() + 1 == failStart) {
                 starts.add(start);
                 throw new IllegalStateException("start failed");
@@ -188,6 +226,18 @@ final class Fakes {
 
         @Override
         public Newest newest(final Task task) {
+            final CountDownLatch latch = held;
+            if (latch != null) {
+                entered.countDown();
+                try {
+                    if (!latch.await(30, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("the held read was never let go on");
+                    }
+                } catch (final InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+            }
             fail(task);
             return newest.getOrDefault(task.name(), new Newest(null, null, null));
         }
@@ -199,12 +249,13 @@ final class Fakes {
         }
 
         @Override
-        public @Nullable Long usage(final List<Task> tasks) {
+        public @Nullable Long usage(final List<Task> tasks, final Instant since) {
+            usageSince = since;
             return usage;
         }
 
         @Override
-        public void stop(final Task task) {
+        public synchronized void stop(final Task task) {
             fail(task);
             stopped.add(task);
         }
@@ -285,9 +336,15 @@ final class Fakes {
         final Map<String, List<Event>> events = new LinkedHashMap<>();
         boolean failing;
 
+        /** The kind of event whose append fails, null for none. */
+        @Nullable Class<? extends Event> failingKind;
+
+        /** The analyses whose events cannot be read. */
+        final Set<String> unreadable = new java.util.HashSet<>();
+
         @Override
         public void append(final String analysis, final Event event) {
-            if (failing) {
+            if (failing || (failingKind != null && failingKind.isInstance(event))) {
                 throw new IllegalStateException("journal failed");
             }
             events.computeIfAbsent(analysis, any -> new ArrayList<>()).add(event);
@@ -300,6 +357,9 @@ final class Fakes {
 
         @Override
         public List<Event> events(final String analysis) {
+            if (unreadable.contains(analysis)) {
+                throw new IllegalArgumentException("An analysis's event cannot be read.");
+            }
             return List.copyOf(events.getOrDefault(analysis, List.of()));
         }
     }

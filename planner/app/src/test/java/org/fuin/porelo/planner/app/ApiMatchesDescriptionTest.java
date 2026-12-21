@@ -51,6 +51,38 @@ class ApiMatchesDescriptionTest {
     private static final Map<String, Class<?>> SCHEMAS =
             Map.ofEntries(
                     Map.entry("Health", org.fuin.porelo.planner.app.answers.Health.class),
+                    Map.entry("Analysis", org.fuin.porelo.planner.app.answers.Analysis.class),
+                    Map.entry(
+                            "AnalysisMade", org.fuin.porelo.planner.app.answers.AnalysisMade.class),
+                    Map.entry(
+                            "AnalysisStarted",
+                            org.fuin.porelo.planner.app.answers.AnalysisStarted.class),
+                    Map.entry(
+                            "AnalysisAgent",
+                            org.fuin.porelo.planner.app.answers.AnalysisAgent.class),
+                    Map.entry(
+                            "AnalysisRelease",
+                            org.fuin.porelo.planner.app.answers.AnalysisRelease.class),
+                    Map.entry(
+                            "AnalysisPoint",
+                            org.fuin.porelo.planner.app.answers.AnalysisPoint.class),
+                    Map.entry(
+                            "AnalysisQuestion",
+                            org.fuin.porelo.planner.app.answers.AnalysisQuestion.class),
+                    Map.entry(
+                            "AnalysisBetween",
+                            org.fuin.porelo.planner.app.answers.AnalysisBetween.class),
+                    Map.entry(
+                            "AnalysisTask", org.fuin.porelo.planner.app.answers.AnalysisTask.class),
+                    Map.entry(
+                            "AnalysisQuestionAnswer",
+                            org.fuin.porelo.planner.app.answers.AnalysisQuestionAnswer.class),
+                    Map.entry(
+                            "AnalysisProblem",
+                            org.fuin.porelo.planner.app.answers.AnalysisProblem.class),
+                    Map.entry(
+                            "AnalysisProblemParameters",
+                            org.fuin.porelo.planner.app.answers.AnalysisProblemParameters.class),
                     Map.entry("Plan", org.fuin.porelo.planner.app.answers.Plan.class),
                     Map.entry(
                             "PlanCalibration",

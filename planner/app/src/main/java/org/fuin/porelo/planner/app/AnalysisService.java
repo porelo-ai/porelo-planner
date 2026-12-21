@@ -1,0 +1,771 @@
+package org.fuin.porelo.planner.app;
+
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import org.fuin.porelo.planner.analysis.Agent;
+import org.fuin.porelo.planner.analysis.Analyses;
+import org.fuin.porelo.planner.analysis.AnalysisRefusal;
+import org.fuin.porelo.planner.analysis.AnalysisView;
+import org.fuin.porelo.planner.analysis.Answer;
+import org.fuin.porelo.planner.analysis.IssueWrites;
+import org.fuin.porelo.planner.analysis.Made;
+import org.fuin.porelo.planner.analysis.QuestionAnswer;
+import org.fuin.porelo.planner.analysis.Rules;
+import org.fuin.porelo.planner.analysis.Scope;
+import org.fuin.porelo.planner.analysis.Seen;
+import org.fuin.porelo.planner.analysis.Story;
+import org.fuin.porelo.planner.analysis.WorkRules;
+import org.fuin.porelo.planner.app.answers.Analysis;
+import org.fuin.porelo.planner.app.answers.AnalysisMade;
+import org.fuin.porelo.planner.app.answers.AnalysisRelease;
+import org.fuin.porelo.planner.app.answers.AnalysisStarted;
+import org.fuin.porelo.planner.app.answers.ReleaseRepository;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.StockPurposes;
+import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Fields;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.git.LogText;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+
+/**
+ * The analyses of each project, each project's run by the analysis module over its board, its work
+ * rules, Porelo and its journal; answers them as the description names them and maps the module's
+ * refusals to the planner's.
+ */
+@Service
+public class AnalysisService {
+
+    private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
+
+    private final WorkProjects projects;
+    private final ChangesRegistry changes;
+    private final BoardService board;
+    private final AnalysisPorts ports;
+    private final Clock clock;
+    private final Map<String, Analyses> held = new ConcurrentHashMap<>();
+
+    /** Hands each changed analysis's project to its streams, so the module is never held up. */
+    private final Executor told = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
+
+    /**
+     * Makes the service.
+     *
+     * @param projects the projects the planner plans
+     * @param changes the projects' change streams, told of each analysis that changed
+     * @param board the board's writes, which an accepted analysis writes through
+     * @param ports Porelo and the journals
+     */
+    @Autowired
+    public AnalysisService(
+            final WorkProjects projects,
+            final ChangesRegistry changes,
+            final BoardService board,
+            final AnalysisPorts ports) {
+        this(projects, changes, board, ports, Clock.systemUTC());
+    }
+
+    AnalysisService(
+            final WorkProjects projects,
+            final ChangesRegistry changes,
+            final BoardService board,
+            final AnalysisPorts ports,
+            final Clock clock) {
+        this.projects = projects;
+        this.changes = changes;
+        this.board = board;
+        this.ports = ports;
+        this.clock = clock;
+    }
+
+    /**
+     * Refuses every analysis operation, a task's tool among them, without the Matrix homeserver,
+     * which carries an analysis's chat, and in the mock mode.
+     *
+     * @param project the project's checked name
+     * @throws Refusal AnalysisNeedsChat without the homeserver
+     * @throws org.fuin.porelo.planner.core.WorkRefusal InstallationUnreadable while the
+     *     installation cannot be read
+     */
+    public void requireChat(final String project) {
+        if (ports.mock() || !projects.installationForPlans().plansAllowed()) {
+            throw new Refusal(
+                    "AnalysisNeedsChat",
+                    HttpStatus.FORBIDDEN,
+                    "The Matrix homeserver, which carries an analysis's chat, is not installed on"
+                            + " this computer.",
+                    Map.of("project", project));
+        }
+    }
+
+    /**
+     * Makes an analysis of stories at the versions the person saw; starts nothing.
+     *
+     * @param project the project's checked name
+     * @param stories the stories' ids
+     * @param seen the versions seen, by item
+     * @return the analysis made with its release
+     */
+    public AnalysisMade make(
+            final String project, final List<String> stories, final Map<String, String> seen) {
+        final Made made =
+                refused(
+                        project,
+                        null,
+                        () -> analyses(project).make(new Scope(stories), new Seen(seen)));
+        return AnalysisAnswers.made(
+                made, release(made.id(), made.agents(), 0, fromNow(project, null)));
+    }
+
+    /**
+     * Answers an analysis as it stands.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return the analysis
+     */
+    public Analysis get(final String project, final String id) {
+        return answer(project, id);
+    }
+
+    /**
+     * Answers each analysis of a project as it stands, for its streams.
+     *
+     * @param project the project's checked name
+     * @return the analyses by id, none where they cannot be read now
+     */
+    Map<String, Analysis> all(final String project) {
+        final Map<String, Analysis> all = new LinkedHashMap<>();
+        if (ports.mock()) {
+            return all;
+        }
+        try {
+            final Analyses analyses = analyses(project);
+            for (final String id : analyses.ids()) {
+                all.put(id, answer(project, id));
+            }
+        } catch (final RuntimeException unread) {
+            LOG.warn(
+                    "The analyses of {} cannot be read now: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unread.getMessage())));
+        }
+        return all;
+    }
+
+    /**
+     * Starts a made analysis's agents, each drawing a key of its own stock.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return each agent with its task
+     */
+    public AnalysisStarted start(final String project, final String id) {
+        final AnalysisView view = view(project, id);
+        if (view.state() == AnalysisView.State.MADE) {
+            requireKeys(project, view, fromNow(project, null));
+        }
+        refused(project, id, () -> analyses(project).start(id));
+        return AnalysisAnswers.started(view(project, id));
+    }
+
+    /**
+     * Answers one point.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @param point the point's or question's key
+     * @param answer the answer
+     * @return the analysis after it
+     */
+    public Analysis answer(
+            final String project, final String id, final String point, final Answer answer) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).answer(id, point, answer);
+                    return null;
+                });
+        return answer(project, id);
+    }
+
+    /**
+     * Answers a block of questions.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @param answers the answers
+     * @return the analysis after them
+     */
+    public Analysis questions(
+            final String project, final String id, final List<QuestionAnswer> answers) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).answerQuestions(id, answers);
+                    return null;
+                });
+        return answer(project, id);
+    }
+
+    /**
+     * Accepts every open point.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return the analysis after it
+     */
+    public Analysis acceptAll(final String project, final String id) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).acceptAll(id);
+                    return null;
+                });
+        return answer(project, id);
+    }
+
+    /**
+     * Accepts the analysis and ends its key stock.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return the analysis accepted
+     */
+    public Analysis accept(final String project, final String id) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).accept(id);
+                    return null;
+                });
+        if (ports.stocks().end(project, StockPurposes.analysis(id))
+                instanceof KeyStocks.EndStock.Failed failed) {
+            LOG.warn(
+                    "The key stock of the accepted analysis {} of {} could not be ended: {}",
+                    LogText.of(id),
+                    LogText.of(project),
+                    LogText.of(failed.reason()));
+        }
+        return answer(project, id);
+    }
+
+    /**
+     * Starts every agent anew at the current revision.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return each agent with its new task
+     */
+    public AnalysisStarted again(final String project, final String id) {
+        final AnalysisView view = view(project, id);
+        if (view.state() == AnalysisView.State.RUNNING
+                || view.state() == AnalysisView.State.STOPPED) {
+            requireKeys(project, view, fromNow(project, null));
+        }
+        refused(project, id, () -> analyses(project).again(id));
+        return AnalysisAnswers.started(view(project, id));
+    }
+
+    /**
+     * Extends an analysis a bound stopped.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @param hours the hours from now
+     * @param tokensPerIssue the tokens per issue
+     * @return each agent with its new task
+     */
+    public AnalysisStarted extend(
+            final String project, final String id, final int hours, final long tokensPerIssue) {
+        final AnalysisView view = view(project, id);
+        if (view.state() == AnalysisView.State.STOPPED
+                && hours >= 1
+                && hours <= 168
+                && tokensPerIssue >= 1) {
+            requireKeys(project, view, fromNow(project, hours));
+        }
+        refused(project, id, () -> analyses(project).extend(id, hours, tokensPerIssue));
+        return AnalysisAnswers.started(view(project, id));
+    }
+
+    /**
+     * Polls every analysis of the projects named; a project whose poll fails keeps no other from
+     * its poll.
+     *
+     * @param names the projects' names
+     */
+    public void tick(final Collection<String> names) {
+        if (ports.mock()) {
+            return;
+        }
+        for (final String project : names) {
+            try {
+                analyses(project).pollAll();
+            } catch (final RuntimeException failed) {
+                LOG.warn(
+                        "Polling the analyses of {} failed: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+        }
+    }
+
+    // -- The release and the keys --
+
+    /**
+     * Refuses a start while the stock's keys left cannot be drawn one by each agent to start: each
+     * key a release names fits only the starts it covers, as a plan's keys do.
+     */
+    private void requireKeys(final String project, final AnalysisView view, final Instant until) {
+        final KeyStocks.StockLeft left =
+                ports.stocks().left(project, StockPurposes.analysis(view.id()));
+        if (!(left instanceof KeyStocks.StockLeft.Count count)) {
+            throw poreloUnreachable(project, "Porelo did not say how many keys the stock holds.");
+        }
+        if (!fits(count, agents(view))) {
+            final Map<String, Object> parameters = new LinkedHashMap<>();
+            parameters.put("project", project);
+            parameters.put("analysis", view.id());
+            parameters.put("release", release(view.id(), agents(view), view.tasksStarted(), until));
+            throw new Refusal(
+                    "AnalysisKeysNotReleased",
+                    HttpStatus.CONFLICT,
+                    "The analysis's key stock holds "
+                            + count.keys()
+                            + " keys left, which do not fit its "
+                            + view.agents().size()
+                            + " agents one each; release it first.",
+                    parameters);
+        }
+    }
+
+    /**
+     * Whether each agent finds a key of its own among those left: a key without a release fits
+     * every start, one with a release only the starts it covers.
+     */
+    static boolean fits(final KeyStocks.StockLeft.Count count, final List<Agent> agents) {
+        final List<ReleaseNeed> needs = agents.stream().map(AnalysisService::need).toList();
+        if (count.keys() < needs.size()) {
+            return false;
+        }
+        final List<KeyStocks.Release> released = count.released();
+        final int[] holder = new int[released.size()];
+        java.util.Arrays.fill(holder, -1);
+        int matched = 0;
+        for (int agent = 0; agent < needs.size(); agent++) {
+            if (match(agent, needs, released, holder, new boolean[released.size()])) {
+                matched++;
+            }
+        }
+        return needs.size() - matched <= count.keys() - released.size();
+    }
+
+    /** Finds a released key for an agent, moving another agent to a key of its own if it must. */
+    private static boolean match(
+            final int agent,
+            final List<ReleaseNeed> needs,
+            final List<KeyStocks.Release> released,
+            final int[] holder,
+            final boolean[] tried) {
+        for (int key = 0; key < released.size(); key++) {
+            if (!tried[key] && released.get(key).covers(needs.get(agent))) {
+                tried[key] = true;
+                if (holder[key] < 0 || match(holder[key], needs, released, holder, tried)) {
+                    holder[key] = agent;
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** What an agent's start needs released: its one repository, else the whole project. */
+    private static ReleaseNeed need(final Agent agent) {
+        return agent.wholeProject() || agent.repositories().size() != 1
+                ? new ReleaseNeed(null, true)
+                : new ReleaseNeed(agent.repositories().getFirst(), false);
+    }
+
+    /**
+     * The values the stock is released with: its total, the tasks started so far and one for each
+     * agent a start now starts.
+     */
+    static AnalysisRelease release(
+            final String id,
+            final List<Agent> agents,
+            final int tasksStarted,
+            final Instant until) {
+        final int rounds = agents.isEmpty() ? 0 : tasksStarted / agents.size();
+        final List<ReleaseRepository> repositories = new ArrayList<>();
+        boolean whole = false;
+        for (final Agent agent : agents) {
+            if (agent.wholeProject() || agent.repositories().size() != 1) {
+                whole = true;
+            } else {
+                repositories.add(
+                        new ReleaseRepository(agent.repositories().getFirst(), rounds + 1, null));
+            }
+        }
+        return new AnalysisRelease(
+                StockPurposes.analysis(id),
+                tasksStarted + agents.size(),
+                repositories,
+                whole,
+                until.toString());
+    }
+
+    /** The end an analysis gets when it starts now: the hours given, else the rules' hours. */
+    private Instant fromNow(final String project, final @Nullable Integer hours) {
+        final int asked = hours != null ? hours : rules(work(project)).hoursOrBuiltIn();
+        return clock.instant().plus(Duration.ofHours(asked));
+    }
+
+    private static List<Agent> agents(final AnalysisView view) {
+        return view.agents().stream().map(AnalysisView.AgentView::agent).toList();
+    }
+
+    // -- The module and its ports --
+
+    private Analysis answer(final String project, final String id) {
+        final AnalysisView view = view(project, id);
+        // The release a start now asks for: Start and Analyze again both end at now and the
+        // rules' hours; the analysis's own end stays its own.
+        return AnalysisAnswers.analysis(
+                view, release(id, agents(view), view.tasksStarted(), fromNow(project, null)));
+    }
+
+    private AnalysisView view(final String project, final String id) {
+        return refused(project, id, () -> analyses(project).view(id));
+    }
+
+    private Analyses analyses(final String project) {
+        return held.computeIfAbsent(project, this::open);
+    }
+
+    private Analyses open(final String project) {
+        return new Analyses(
+                stories -> stories(project, stories),
+                new WorkRules() {
+                    @Override
+                    public Rules analysis() {
+                        return rules(work(project));
+                    }
+
+                    @Override
+                    public @Nullable String own() {
+                        return ReleaseRepositories.ownRepository(
+                                projects.given(project).store().board());
+                    }
+                },
+                ports.tasks(project, name -> role(work(project), name)),
+                new Writes(project),
+                ports.journal(project),
+                clock,
+                () -> "a" + UUID.randomUUID().toString().replace("-", "").substring(0, 20),
+                key -> null,
+                id -> told.execute(() -> changes.changedAside(project)));
+    }
+
+    private Work work(final String project) {
+        return projects.work(project).rules().current();
+    }
+
+    /**
+     * The analysis's rules the work rules give, the built-in ones where none were read.
+     *
+     * @param work the work rules
+     * @return the analysis's rules
+     */
+    static Rules rules(final Work work) {
+        final Work.AnalysisRules analysis =
+                work.analysis() == null ? WorkReader.builtInAnalysis() : work.analysis();
+        final List<Rules.Reviewer> reviewers = new ArrayList<>();
+        for (final Work.Reviewer reviewer : analysis.reviewers()) {
+            reviewers.add(
+                    new Rules.Reviewer(
+                            reviewer.name(),
+                            reviewer.role().name(),
+                            reviewer.agent(),
+                            reviewer.model()));
+        }
+        return new Rules(
+                work.plan() == null ? Map.of() : work.plan().owners(),
+                new Rules.Agent(
+                        analysis.lane().role().name(),
+                        analysis.lane().agent(),
+                        analysis.lane().model()),
+                reviewers,
+                analysis.hours(),
+                analysis.tokensPerIssue());
+    }
+
+    /** The role a role name stands for: the analysis's own first, then the project's. */
+    static @Nullable Role role(final Work work, final String name) {
+        final Work.AnalysisRules analysis =
+                work.analysis() == null ? WorkReader.builtInAnalysis() : work.analysis();
+        if (analysis.lane().role().name().equals(name)) {
+            return analysis.lane().role();
+        }
+        for (final Work.Reviewer reviewer : analysis.reviewers()) {
+            if (reviewer.role().name().equals(name)) {
+                return reviewer.role();
+            }
+        }
+        return work.roles().get(name);
+    }
+
+    /** The stories as the board holds them now, each with its issues. */
+    private List<Story> stories(final String project, final List<String> ids) {
+        final Board now = projects.given(project).store().board();
+        final List<Story> stories = new ArrayList<>();
+        for (final String id : ids) {
+            final org.fuin.porelo.planner.store.Story story =
+                    now.story(id)
+                            .orElseThrow(
+                                    () ->
+                                            new AnalysisRefusal(
+                                                    AnalysisRefusal.Code.UNKNOWN_STORY,
+                                                    "The story " + id + " is not on the board.",
+                                                    List.of(id)));
+            final List<Story.Issue> issues = new ArrayList<>();
+            for (final String issueId : story.issues()) {
+                now.issue(issueId)
+                        .ifPresent(
+                                issue ->
+                                        issues.add(
+                                                new Story.Issue(
+                                                        issue.id(),
+                                                        issue.title(),
+                                                        issue.repository(),
+                                                        issue.text(),
+                                                        issue.size(),
+                                                        issue.estimate() == null
+                                                                ? null
+                                                                : (int)
+                                                                        Math.round(
+                                                                                issue.estimate()),
+                                                        issue.version().value())));
+            }
+            stories.add(new Story(story.id(), story.title(), story.version().value(), issues));
+        }
+        return stories;
+    }
+
+    /** What the person accepted, written through the board's own writes, each read anew first. */
+    private final class Writes implements IssueWrites {
+
+        private final String project;
+
+        Writes(final String project) {
+            this.project = project;
+        }
+
+        @Override
+        public void analysis(
+                final String issue,
+                final String plan,
+                final String size,
+                final int estimate,
+                final List<String> toCheck) {
+            final Map<TextEdit.Part, String> parts = new HashMap<>();
+            parts.put(TextEdit.Part.PLAN, plan);
+            if (!toCheck.isEmpty()) {
+                parts.put(
+                        TextEdit.Part.TO_BE_CHECKED,
+                        String.join("\n", toCheck.stream().map(line -> "- " + line).toList()));
+            }
+            board.setText(
+                    project,
+                    issue,
+                    basis(issue),
+                    new TextEdit(TextEdit.Kind.ISSUE, null, parts, java.util.Set.of()),
+                    true);
+            board.setFields(
+                    project,
+                    issue,
+                    basis(issue),
+                    new Fields(
+                            java.util.Set.of(Fields.Field.SIZE, Fields.Field.ESTIMATE),
+                            size,
+                            estimate,
+                            null,
+                            null));
+        }
+
+        @Override
+        public String file(
+                final String story,
+                final String repository,
+                final String title,
+                final String text,
+                final String size,
+                final int estimate) {
+            return board.createIssue(
+                            project,
+                            new TrackerRequests.IssueRequest(
+                                    repository,
+                                    title,
+                                    text,
+                                    size,
+                                    null,
+                                    basis(story),
+                                    null,
+                                    null,
+                                    story,
+                                    null,
+                                    true,
+                                    List.of(),
+                                    estimate),
+                            Caller.WINDOW)
+                    .id();
+        }
+
+        @Override
+        public void size(final String issue, final String size) {
+            board.setFields(
+                    project,
+                    issue,
+                    basis(issue),
+                    new Fields(java.util.Set.of(Fields.Field.SIZE), size, null, null, null));
+        }
+
+        @Override
+        public void estimate(final String issue, final int estimate) {
+            board.setFields(
+                    project,
+                    issue,
+                    basis(issue),
+                    new Fields(
+                            java.util.Set.of(Fields.Field.ESTIMATE), null, estimate, null, null));
+        }
+
+        @Override
+        public void blocker(final String issue, final String blocker, final boolean added) {
+            final Issue now = current(issue);
+            final List<String> blockedBy = new ArrayList<>(now.blockedBy());
+            if (added && !blockedBy.contains(blocker)) {
+                blockedBy.add(blocker);
+            }
+            if (!added) {
+                blockedBy.remove(blocker);
+            }
+            board.setBlockedBy(project, issue, basis(issue), blockedBy);
+        }
+
+        private Issue current(final String issue) {
+            return projects.given(project)
+                    .store()
+                    .board()
+                    .issue(issue)
+                    .orElseThrow(
+                            () ->
+                                    new AnalysisRefusal(
+                                            AnalysisRefusal.Code.UNKNOWN_POINT,
+                                            "The issue " + issue + " is not on the board.",
+                                            List.of(issue)));
+        }
+
+        /** The item's version the board holds now, which the write is made against. */
+        private Basis basis(final String item) {
+            final Board now = projects.given(project).store().board();
+            final org.fuin.porelo.planner.store.@Nullable Version version =
+                    now.issue(item)
+                            .map(Issue::version)
+                            .orElseGet(
+                                    () ->
+                                            now.story(item)
+                                                    .map(
+                                                            org.fuin.porelo.planner.store.Story
+                                                                    ::version)
+                                                    .orElse(null));
+            return version == null ? Basis.none() : new Basis(Map.of(item, version));
+        }
+    }
+
+    // -- Refusals --
+
+    /** Runs a call of the module, its refusals and Porelo's silence answered as the planner's. */
+    private <T> T refused(
+            final String project,
+            final @Nullable String id,
+            final java.util.function.Supplier<T> call) {
+        try {
+            return call.get();
+        } catch (final AnalysisRefusal refusal) {
+            throw refusal(project, id, refusal);
+        } catch (final TaskRecords.Unanswered unanswered) {
+            throw poreloUnreachable(project, String.valueOf(unanswered.getMessage()));
+        }
+    }
+
+    static Refusal refusal(
+            final String project, final @Nullable String id, final AnalysisRefusal refusal) {
+        final Map<String, Object> parameters = new LinkedHashMap<>();
+        parameters.put("project", project);
+        final String detail = String.valueOf(refusal.getMessage());
+        return switch (refusal.code()) {
+            case UNKNOWN_ANALYSIS -> {
+                if (id != null) {
+                    parameters.put("analysis", id);
+                }
+                yield new Refusal("NoAnalysis", HttpStatus.NOT_FOUND, detail, parameters);
+            }
+            case UNKNOWN_STORY -> {
+                if (!refusal.reasons().isEmpty()) {
+                    parameters.put("story", refusal.reasons().getFirst());
+                }
+                yield new Refusal("NoStory", HttpStatus.NOT_FOUND, detail, parameters);
+            }
+            case CHANGED -> {
+                parameters.put("reasons", refusal.reasons());
+                yield new Refusal("AnalysisChanged", HttpStatus.CONFLICT, detail, parameters);
+            }
+            default -> {
+                if (id != null) {
+                    parameters.put("analysis", id);
+                }
+                parameters.put("code", refusal.code().name());
+                if (!refusal.reasons().isEmpty()) {
+                    parameters.put("reasons", refusal.reasons());
+                }
+                yield new Refusal("AnalysisRefused", HttpStatus.CONFLICT, detail, parameters);
+            }
+        };
+    }
+
+    private static Refusal poreloUnreachable(final String project, final String detail) {
+        return new Refusal(
+                "PoreloUnreachable",
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Porelo could not be reached: " + detail,
+                Map.of("project", project));
+    }
+}

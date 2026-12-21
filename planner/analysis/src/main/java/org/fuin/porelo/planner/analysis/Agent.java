@@ -10,6 +10,7 @@ import java.util.List;
  * @param repositories the repositories it works in, sorted; for a reviewer those of the analysis
  * @param wholeProject whether it reads every repository of the project
  * @param role its role
+ * @param agent the agent program it runs, as a run's work rule names it
  * @param model its model
  */
 public record Agent(
@@ -18,6 +19,7 @@ public record Agent(
         List<String> repositories,
         boolean wholeProject,
         String role,
+        String agent,
         String model) {
 
     /** Keeps its list as it is. */

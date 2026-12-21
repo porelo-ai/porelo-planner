@@ -15,12 +15,96 @@ import org.jspecify.annotations.Nullable;
  * @param roles the roles the project defines for its tasks by name, in the file's order, those no
  *     rule offers among them
  * @param plan the bounds the work rules give a new plan, or null when they name none
+ * @param analysis what the work rules give an analysis of stories, or null where no rules were read
  */
 public record Work(
         Map<String, WorkRule> rules,
         List<String> faults,
         Map<String, Role> roles,
-        @Nullable PlanBounds plan) {
+        @Nullable PlanBounds plan,
+        @Nullable AnalysisRules analysis) {
+
+    /**
+     * What the work rules give an analysis of stories.
+     *
+     * @param hours how long an analysis runs, 1 to 168, or null for the built-in hours
+     * @param tokensPerIssue its usage bound per issue of its scope, above 0, or null for the
+     *     built-in bound
+     * @param lane the role, agent program and model of each lane's agent
+     * @param reviewers the whole-set reviewers, each reading every repository of the project
+     */
+    public record AnalysisRules(
+            @Nullable Integer hours,
+            @Nullable Long tokensPerIssue,
+            Lane lane,
+            List<Reviewer> reviewers) {
+
+        /** Refuses bounds out of range and keeps the reviewers in order. */
+        public AnalysisRules {
+            if (hours != null && (hours < 1 || hours > 168)) {
+                throw new IllegalArgumentException("analysis: hours is 1 to 168");
+            }
+            if (tokensPerIssue != null && tokensPerIssue < 1) {
+                throw new IllegalArgumentException("analysis: tokensPerIssue is above 0");
+            }
+            reviewers = List.copyOf(reviewers);
+        }
+    }
+
+    /**
+     * The agent of each lane of an analysis.
+     *
+     * @param role its role, which reads one repository's or every repository's main alone
+     * @param agent the agent program, as a run's work rule names it
+     * @param model the model
+     */
+    public record Lane(Role role, String agent, String model) {
+
+        /** Refuses a role that works anywhere but on mains, read only. */
+        public Lane {
+            readsMainsOnly(role);
+        }
+    }
+
+    /**
+     * A whole-set reviewer of an analysis.
+     *
+     * @param name its name, unique among the reviewers
+     * @param role its role, which reads one repository's or every repository's main alone
+     * @param agent the agent program, as a run's work rule names it
+     * @param model the model
+     */
+    public record Reviewer(String name, Role role, String agent, String model) {
+
+        /** Refuses a role that works anywhere but on mains, read only. */
+        public Reviewer {
+            readsMainsOnly(role);
+        }
+    }
+
+    private static void readsMainsOnly(final Role role) {
+        if (role.workspace() != Role.Workspace.READ_ONLY
+                && role.workspace() != Role.Workspace.ALL_REPOSITORIES) {
+            throw new IllegalArgumentException(
+                    "The role '" + role.name() + "' reads no main alone, read only");
+        }
+    }
+
+    /**
+     * Rules without rules of their own for an analysis.
+     *
+     * @param rules the rules
+     * @param faults the faults
+     * @param roles the roles
+     * @param plan the bounds of a new plan, or null
+     */
+    public Work(
+            final Map<String, WorkRule> rules,
+            final List<String> faults,
+            final Map<String, Role> roles,
+            final @Nullable PlanBounds plan) {
+        this(rules, faults, roles, plan, null);
+    }
 
     /**
      * The bounds the work rules give a new plan.

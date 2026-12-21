@@ -55,6 +55,8 @@ public class EventsController {
 
     private final Duration keepAlive;
 
+    private volatile @Nullable AnalysisService analyses;
+
     /**
      * Makes the controller.
      *
@@ -78,6 +80,24 @@ public class EventsController {
             final WorkService work, @Value("${planner.keep-alive:15s}") final Duration keepAlive) {
         this.work = work;
         this.keepAlive = StoreConfiguration.positive("planner.keep-alive", keepAlive);
+    }
+
+    /**
+     * Sends the project's analyses on its streams as well.
+     *
+     * @param analyses the analyses
+     */
+    @Autowired(required = false)
+    void analyses(final AnalysisService analyses) {
+        this.analyses = analyses;
+    }
+
+    /** Sends each analysis that changed since the stream sent it; none without analyses. */
+    private boolean analyses(
+            final SseEmitter emitter, final AnalysisFrames frames, final String name)
+            throws IOException {
+        final @Nullable AnalysisService service = analyses;
+        return service != null && frames.send(emitter, service.all(name));
     }
 
     /**
@@ -282,6 +302,7 @@ public class EventsController {
         try {
             final BoardChanges sent = new BoardChanges();
             final WorkFrames works = new WorkFrames();
+            final AnalysisFrames analysisFrames = new AnalysisFrames();
             // The reads ended before the first board are told by that board.
             ChangesRegistry.ReadEnds told = follow.readEnds();
             java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> saves =
@@ -299,6 +320,7 @@ public class EventsController {
                 saves = heldSaves(subscription.firstFrame());
                 saves(emitter, saves.size());
                 toldLocked = toldLocked(emitter, first.board(), false);
+                analyses(emitter, analysisFrames, name);
             }
             final Duration step = keepAlive.compareTo(LOAD_EVERY) < 0 ? keepAlive : LOAD_EVERY;
             Instant lastSent = Instant.now();
@@ -329,6 +351,12 @@ public class EventsController {
                             && heard.told()
                             && shown != null
                             && works.send(emitter, follow.work(shown, working))) {
+                        lastSent = Instant.now();
+                    }
+                    if (heard.frame() == null
+                            && heard.told()
+                            && shown != null
+                            && analyses(emitter, analysisFrames, name)) {
                         lastSent = Instant.now();
                     }
                 } while (heard.frame() == null

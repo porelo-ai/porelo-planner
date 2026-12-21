@@ -1,0 +1,396 @@
+package org.fuin.porelo.planner.app;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.planner.analysis.Agent;
+import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.analysis.QuestionAnswer;
+import org.fuin.porelo.planner.analysis.Result;
+import org.fuin.porelo.planner.analysis.Story;
+import org.fuin.porelo.planner.analysis.Task;
+import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.StreamReadFeature;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
+
+/**
+ * Writes and reads one event of an analysis's journal as one line of JSON, field by field, so no
+ * type of the analysis is bound by reflection.
+ */
+final class AnalysisCodec {
+
+    private static final JsonMapper JSON =
+            JsonMapper.builder().enable(StreamReadFeature.STRICT_DUPLICATE_DETECTION).build();
+
+    private AnalysisCodec() {}
+
+    /**
+     * Writes an event.
+     *
+     * @param event the event
+     * @return its line, without the line break
+     */
+    static String write(final Event event) {
+        final ObjectNode node = JSON.createObjectNode();
+        node.put("at", event.at().toString());
+        switch (event) {
+            case Event.Made made -> {
+                node.put("kind", "made");
+                final ArrayNode stories = node.putArray("stories");
+                made.stories().forEach(story -> story(stories.addObject(), story));
+                final ObjectNode seen = node.putObject("seen");
+                made.seen().forEach(seen::put);
+                final ArrayNode agents = node.putArray("agents");
+                made.agents().forEach(agent -> agent(agents.addObject(), agent));
+                node.put("chat", made.chat());
+                putIf(node, "extension", made.extension());
+            }
+            case Event.Started started -> {
+                node.put("kind", "started");
+                node.put("why", started.why().name());
+                final ObjectNode tasks = node.putObject("tasks");
+                started.tasks().forEach((agent, task) -> task(tasks.putObject(agent), task));
+                node.put("end", started.end().toString());
+                node.put("bound", started.bound());
+                node.put("base", started.base());
+            }
+            case Event.ResultTaken taken -> {
+                node.put("kind", "result");
+                node.put("agent", taken.agent());
+                node.put("content", taken.content());
+                strings(node.putArray("faults"), taken.faults());
+            }
+            case Event.Answered answered -> {
+                node.put("kind", "answered");
+                node.put("key", answered.key());
+                node.put("answer", answered.kind().name());
+                putIf(node, "reason", answered.reason());
+                if (answered.revision() != null) {
+                    node.put("revision", answered.revision());
+                }
+                putIf(node, "filed", answered.filed());
+                final Result.@Nullable Point point = answered.point();
+                if (point != null) {
+                    point(node.putObject("point"), point);
+                }
+            }
+            case Event.QuestionsAnswered answered -> {
+                node.put("kind", "questions");
+                final ArrayNode answers = node.putArray("answers");
+                for (final QuestionAnswer answer : answered.answers()) {
+                    final ObjectNode each = answers.addObject();
+                    each.put("question", answer.question());
+                    putIf(each, "choice", answer.choice());
+                    putIf(each, "words", answer.words());
+                }
+            }
+            case Event.Revised revised -> {
+                node.put("kind", "revised");
+                node.put("revision", revised.revision());
+                strings(node.putArray("lines"), revised.lines());
+                node.put("byPerson", revised.byPerson());
+            }
+            case Event.BoundReached reached -> {
+                node.put("kind", "bound");
+                node.put("bound", reached.bound().name());
+                node.put("usage", reached.usage());
+            }
+            case Event.Accepted accepted -> {
+                node.put("kind", "accepted");
+                final ArrayNode unstopped = node.putArray("unstopped");
+                accepted.unstopped().forEach(task -> task(unstopped.addObject(), task));
+            }
+            case Event.Stopped stopped -> {
+                node.put("kind", "stopped");
+                final ArrayNode tasks = node.putArray("tasks");
+                stopped.tasks().forEach(task -> task(tasks.addObject(), task));
+            }
+        }
+        return JSON.writeValueAsString(node);
+    }
+
+    /**
+     * Reads an event.
+     *
+     * @param line its line
+     * @return the event
+     * @throws IllegalArgumentException where the line is no event this codec wrote
+     */
+    static Event read(final String line) {
+        final JsonNode node;
+        try {
+            node = JSON.readTree(line);
+        } catch (final JacksonException unread) {
+            throw new IllegalArgumentException("An analysis's event is no JSON.", unread);
+        }
+        try {
+            final Instant at = Instant.parse(text(node, "at"));
+            return switch (text(node, "kind")) {
+                case "made" -> {
+                    final List<Story> stories = new ArrayList<>();
+                    node.path("stories").forEach(story -> stories.add(story(story)));
+                    final Map<String, String> seen = new LinkedHashMap<>();
+                    node.path("seen")
+                            .properties()
+                            .forEach(
+                                    entry -> seen.put(entry.getKey(), entry.getValue().asString()));
+                    final List<Agent> agents = new ArrayList<>();
+                    node.path("agents").forEach(agent -> agents.add(agent(agent)));
+                    yield new Event.Made(
+                            at,
+                            stories,
+                            seen,
+                            agents,
+                            text(node, "chat"),
+                            optional(node, "extension"));
+                }
+                case "started" -> {
+                    final Map<String, Task> tasks = new LinkedHashMap<>();
+                    node.path("tasks")
+                            .properties()
+                            .forEach(entry -> tasks.put(entry.getKey(), task(entry.getValue())));
+                    yield new Event.Started(
+                            at,
+                            Event.Why.valueOf(text(node, "why")),
+                            tasks,
+                            Instant.parse(text(node, "end")),
+                            number(node, "bound"),
+                            number(node, "base"));
+                }
+                case "result" ->
+                        new Event.ResultTaken(
+                                at,
+                                text(node, "agent"),
+                                text(node, "content"),
+                                strings(node.path("faults")));
+                case "answered" ->
+                        new Event.Answered(
+                                at,
+                                text(node, "key"),
+                                Event.Kind.valueOf(text(node, "answer")),
+                                optional(node, "reason"),
+                                node.has("revision") ? node.get("revision").asInt() : null,
+                                optional(node, "filed"),
+                                node.has("point") ? point(node.get("point")) : null);
+                case "questions" -> {
+                    final List<QuestionAnswer> answers = new ArrayList<>();
+                    node.path("answers")
+                            .forEach(
+                                    answer ->
+                                            answers.add(
+                                                    new QuestionAnswer(
+                                                            text(answer, "question"),
+                                                            optional(answer, "choice"),
+                                                            optional(answer, "words"))));
+                    yield new Event.QuestionsAnswered(at, answers);
+                }
+                case "revised" ->
+                        new Event.Revised(
+                                at,
+                                node.path("revision").asInt(),
+                                strings(node.path("lines")),
+                                node.path("byPerson").asBoolean());
+                case "bound" ->
+                        new Event.BoundReached(
+                                at,
+                                Event.Bound.valueOf(text(node, "bound")),
+                                number(node, "usage"));
+                case "accepted" -> new Event.Accepted(at, tasks(node.path("unstopped")));
+                case "stopped" -> new Event.Stopped(at, tasks(node.path("tasks")));
+                default ->
+                        throw new IllegalArgumentException(
+                                "An analysis's event is of no known kind.");
+            };
+        } catch (final RuntimeException unread) {
+            throw new IllegalArgumentException(
+                    "An analysis's event cannot be read: " + unread.getMessage(), unread);
+        }
+    }
+
+    private static void story(final ObjectNode node, final Story story) {
+        node.put("id", story.id());
+        node.put("title", story.title());
+        node.put("version", story.version());
+        final ArrayNode issues = node.putArray("issues");
+        for (final Story.Issue issue : story.issues()) {
+            final ObjectNode each = issues.addObject();
+            each.put("id", issue.id());
+            each.put("title", issue.title());
+            each.put("repository", issue.repository());
+            each.put("text", issue.text());
+            putIf(each, "size", issue.size());
+            if (issue.estimate() != null) {
+                each.put("estimate", issue.estimate());
+            }
+            each.put("version", issue.version());
+        }
+    }
+
+    private static Story story(final JsonNode node) {
+        final List<Story.Issue> issues = new ArrayList<>();
+        node.path("issues")
+                .forEach(
+                        issue ->
+                                issues.add(
+                                        new Story.Issue(
+                                                text(issue, "id"),
+                                                text(issue, "title"),
+                                                text(issue, "repository"),
+                                                text(issue, "text"),
+                                                optional(issue, "size"),
+                                                issue.has("estimate")
+                                                        ? issue.get("estimate").asInt()
+                                                        : null,
+                                                text(issue, "version"))));
+        return new Story(text(node, "id"), text(node, "title"), text(node, "version"), issues);
+    }
+
+    private static void agent(final ObjectNode node, final Agent agent) {
+        node.put("name", agent.name());
+        node.put("kind", agent.kind().name());
+        strings(node.putArray("repositories"), agent.repositories());
+        node.put("wholeProject", agent.wholeProject());
+        node.put("role", agent.role());
+        node.put("agent", agent.agent());
+        node.put("model", agent.model());
+    }
+
+    private static Agent agent(final JsonNode node) {
+        return new Agent(
+                text(node, "name"),
+                Agent.Kind.valueOf(text(node, "kind")),
+                strings(node.path("repositories")),
+                node.path("wholeProject").asBoolean(),
+                text(node, "role"),
+                text(node, "agent"),
+                text(node, "model"));
+    }
+
+    private static void task(final ObjectNode node, final Task task) {
+        node.put("machine", task.machine());
+        node.put("project", task.project());
+        node.put("name", task.name());
+    }
+
+    private static Task task(final JsonNode node) {
+        return new Task(text(node, "machine"), text(node, "project"), text(node, "name"));
+    }
+
+    private static List<Task> tasks(final JsonNode array) {
+        final List<Task> tasks = new ArrayList<>();
+        array.forEach(task -> tasks.add(task(task)));
+        return tasks;
+    }
+
+    private static void point(final ObjectNode node, final Result.Point point) {
+        node.put("id", point.id());
+        switch (point) {
+            case Result.IssueAnalysis analysis -> {
+                node.put("kind", "issue");
+                node.put("issue", analysis.issue());
+                node.put("plan", analysis.plan());
+                node.put("size", analysis.size());
+                node.put("estimate", analysis.estimate());
+                strings(node.putArray("toCheck"), analysis.toCheck());
+            }
+            case Result.Finding finding -> {
+                node.put("kind", "finding");
+                node.put("findingKind", finding.kind().name());
+                strings(node.putArray("issues"), finding.issues());
+                node.put("text", finding.text());
+                node.put("blocks", finding.blocks());
+            }
+            case Result.Proposal proposal -> {
+                node.put("kind", "proposal");
+                node.put("proposalKind", proposal.kind().name());
+                putIf(node, "issue", proposal.issue());
+                putIf(node, "story", proposal.story());
+                putIf(node, "repository", proposal.repository());
+                putIf(node, "title", proposal.title());
+                node.put("text", proposal.text());
+                putIf(node, "size", proposal.size());
+                if (proposal.estimate() != null) {
+                    node.put("estimate", proposal.estimate());
+                }
+                putIf(node, "blocker", proposal.blocker());
+            }
+        }
+    }
+
+    private static Result.Point point(final JsonNode node) {
+        return switch (text(node, "kind")) {
+            case "issue" ->
+                    new Result.IssueAnalysis(
+                            text(node, "id"),
+                            text(node, "issue"),
+                            text(node, "plan"),
+                            text(node, "size"),
+                            node.path("estimate").asInt(),
+                            strings(node.path("toCheck")));
+            case "finding" ->
+                    new Result.Finding(
+                            text(node, "id"),
+                            Result.FindingKind.valueOf(text(node, "findingKind")),
+                            strings(node.path("issues")),
+                            text(node, "text"),
+                            node.path("blocks").asBoolean());
+            case "proposal" ->
+                    new Result.Proposal(
+                            text(node, "id"),
+                            Result.ProposalKind.valueOf(text(node, "proposalKind")),
+                            optional(node, "issue"),
+                            optional(node, "story"),
+                            optional(node, "repository"),
+                            optional(node, "title"),
+                            text(node, "text"),
+                            optional(node, "size"),
+                            node.has("estimate") ? node.get("estimate").asInt() : null,
+                            optional(node, "blocker"));
+            default -> throw new IllegalArgumentException("A point is of no known kind.");
+        };
+    }
+
+    private static void strings(final ArrayNode array, final List<String> values) {
+        values.forEach(array::add);
+    }
+
+    private static List<String> strings(final JsonNode array) {
+        final List<String> values = new ArrayList<>();
+        array.forEach(value -> values.add(value.asString()));
+        return values;
+    }
+
+    private static void putIf(
+            final ObjectNode node, final String name, final @Nullable String value) {
+        if (value != null) {
+            node.put(name, value);
+        }
+    }
+
+    private static String text(final JsonNode node, final String name) {
+        final JsonNode value = node.get(name);
+        if (value == null || !value.isString()) {
+            throw new IllegalArgumentException("The member " + name + " is missing.");
+        }
+        return value.asString();
+    }
+
+    private static @Nullable String optional(final JsonNode node, final String name) {
+        final JsonNode value = node.get(name);
+        return value == null || value.isNull() ? null : value.asString();
+    }
+
+    private static long number(final JsonNode node, final String name) {
+        final JsonNode value = node.get(name);
+        if (value == null || !value.isIntegralNumber()) {
+            throw new IllegalArgumentException("The member " + name + " is missing.");
+        }
+        return value.asLong();
+    }
+}

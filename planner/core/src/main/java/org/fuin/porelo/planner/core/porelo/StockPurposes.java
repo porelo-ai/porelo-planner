@@ -8,6 +8,7 @@ public final class StockPurposes {
 
     private static final String PLAN = "planner/";
     private static final String PRESS = "planner/press/";
+    private static final String ANALYSIS = "planner/analysis/";
 
     private StockPurposes() {}
 
@@ -43,6 +44,15 @@ public final class StockPurposes {
      */
     public static String press(final String offer) {
         return PRESS + name(offer);
+    }
+
+    /**
+     * @param analysis the id of an analysis, whose agents draw from a stock of its own
+     * @return the purpose of its stock
+     * @throws IllegalArgumentException where the id is blank or holds a slash
+     */
+    public static String analysis(final String analysis) {
+        return ANALYSIS + name(analysis);
     }
 
     private static String name(final String id) {

@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -51,10 +52,15 @@ public final class Analyses {
     private final Clock clock;
     private final Supplier<String> ids;
     private final Function<String, @Nullable Extension> extensions;
+    private final Consumer<String> changes;
     private final Map<String, State> analyses = new LinkedHashMap<>();
 
+    /** Why each analysis whose journal cannot be read was left out, by its id. */
+    private final Map<String, String> unreadable = new LinkedHashMap<>();
+
     /**
-     * Analyses over their ports, restored from the journal.
+     * Analyses over their ports, restored from the journal. An analysis whose events cannot be read
+     * is left out, and every call that names it fails; the others are read as ever.
      *
      * @param board the board
      * @param rules the work rules
@@ -64,6 +70,8 @@ public final class Analyses {
      * @param clock the clock
      * @param ids makes a new analysis's id: 1 to 39 lower-case letters, digits and hyphens
      * @param extensions finds an extension by its key after a restart
+     * @param changes told the id of an analysis each time its view changed; it is told while the
+     *     analysis is held, so it hands the id on and returns at once
      * @throws IllegalStateException where the journal names an extension nobody finds
      */
     public Analyses(
@@ -74,7 +82,8 @@ public final class Analyses {
             final Journal journal,
             final Clock clock,
             final Supplier<String> ids,
-            final Function<String, @Nullable Extension> extensions) {
+            final Function<String, @Nullable Extension> extensions,
+            final Consumer<String> changes) {
         this.board = board;
         this.rules = rules;
         this.agents = agents;
@@ -83,9 +92,17 @@ public final class Analyses {
         this.clock = clock;
         this.ids = ids;
         this.extensions = extensions;
+        this.changes = changes;
         for (final String id : journal.analyses()) {
+            final List<Event> events;
+            try {
+                events = journal.events(id);
+            } catch (final RuntimeException unread) {
+                unreadable.put(id, String.valueOf(unread.getMessage()));
+                continue;
+            }
             final State state = new State(id);
-            for (final Event event : journal.events(id)) {
+            for (final Event event : events) {
                 state.apply(event);
             }
             analyses.put(id, state);
@@ -123,12 +140,12 @@ public final class Analyses {
                     List.copyOf(changed));
         }
         final String id = ids.get();
-        if (!ID.matcher(id).matches() || analyses.containsKey(id)) {
+        if (!ID.matcher(id).matches() || analyses.containsKey(id) || unreadable.containsKey(id)) {
             throw new IllegalStateException("The id " + id + " cannot name a new analysis.");
         }
         final Extension extension = scope.extension();
         final String chat = extension == null ? "analysis-" + id : extension.chat();
-        final List<Agent> made = agentsOf(stories, rules.analysis());
+        final List<Agent> made = agentsOf(stories, rules.analysis(), rules.own());
         final State state = new State(id);
         state.extension = extension;
         record(
@@ -164,57 +181,112 @@ public final class Analyses {
     /**
      * Reads every agent's newest result and checks the bounds: at the end time or the usage bound
      * every agent's task is stopped. The bounds are checked even where a task could not be read.
+     * Porelo is read and the tasks are stopped while the analysis is not held, so a slow answer
+     * keeps nobody from reading or answering it; what was read is taken only where the analysis's
+     * agents were neither replaced nor accepted meanwhile. An accepted analysis's poll stops each
+     * task whose Stop failed before.
      *
      * @param id the analysis
      */
-    public synchronized void poll(final String id) {
-        final State state = state(id);
-        if (!state.started || state.accepted) {
+    public void poll(final String id) {
+        final boolean accepted;
+        synchronized (this) {
+            accepted = state(id).accepted;
+        }
+        if (accepted) {
+            stopLeft(id);
             return;
         }
+        final Map<String, Task> tasks;
+        final List<Task> allTasks;
+        final int starts;
+        final Instant since;
+        final boolean bounded;
+        synchronized (this) {
+            final State state = state(id);
+            if (!state.started || state.accepted) {
+                return;
+            }
+            tasks = new LinkedHashMap<>(state.tasks);
+            allTasks = List.copyOf(state.allTasks);
+            starts = state.starts;
+            since = state.firstStart;
+            bounded = state.stoppedBy == null;
+        }
         final Failures failures = new Failures();
-        for (final Map.Entry<String, Task> entry : List.copyOf(state.tasks.entrySet())) {
+        final Map<String, AgentTasks.Newest> read = new LinkedHashMap<>();
+        tasks.forEach((agent, task) -> failures.run(() -> read.put(agent, agents.newest(task))));
+        final Usage usage = new Usage();
+        if (bounded) {
             failures.run(
                     () -> {
-                        final AgentTasks.Newest newest = agents.newest(entry.getValue());
-                        if (newest.found() == null) {
-                            state.found.remove(entry.getKey());
-                        } else {
-                            state.found.put(entry.getKey(), newest.found());
-                        }
-                        final String content = newest.content();
-                        if (content != null) {
-                            taken(state, entry.getKey(), content);
-                        }
+                        usage.all = agents.usage(allTasks, since);
+                        usage.read = true;
                     });
         }
-        if (state.stoppedBy == null) {
+        final List<Runnable> tells = new ArrayList<>();
+        Event.@Nullable Bound reached = null;
+        long reachedAt = 0;
+        synchronized (this) {
+            final State state = state(id);
+            if (state.starts == starts && !state.accepted) {
+                boolean found = false;
+                for (final Map.Entry<String, AgentTasks.Newest> entry : read.entrySet()) {
+                    final String agent = entry.getKey();
+                    final AgentTasks.Newest newest = entry.getValue();
+                    found |= !Objects.equals(state.found.get(agent), newest.found());
+                    if (newest.found() == null) {
+                        state.found.remove(agent);
+                    } else {
+                        state.found.put(agent, newest.found());
+                    }
+                    final String content = newest.content();
+                    if (content != null) {
+                        failures.run(() -> taken(state, agent, content, tells));
+                    }
+                }
+                if (usage.read && state.stoppedBy == null) {
+                    // A usage that cannot be read is no proof the bound holds: it stops.
+                    final Long all = usage.all;
+                    final long now = all == null ? state.usage : all - state.base;
+                    found |= now != state.usage;
+                    state.usage = now;
+                    reached =
+                            !now().isBefore(state.end)
+                                    ? Event.Bound.END_TIME
+                                    : all == null || now >= state.bound ? Event.Bound.USAGE : null;
+                    reachedAt = now;
+                }
+                if (found) {
+                    changes.accept(id);
+                }
+            }
+        }
+        tells.forEach(failures::run);
+        if (reached != null) {
+            final Event.Bound bound = reached;
+            final long at = reachedAt;
+            final Failures stops = stopAll(tasks.values());
             failures.run(
                     () -> {
-                        // A usage that cannot be read is no proof the bound holds: it stops.
-                        final Long all = agents.usage(state.allTasks);
-                        final long usage = all == null ? state.usage : all - state.base;
-                        state.usage = usage;
-                        final Event.Bound reached =
-                                !now().isBefore(state.end)
-                                        ? Event.Bound.END_TIME
-                                        : all == null || usage >= state.bound
-                                                ? Event.Bound.USAGE
-                                                : null;
-                        if (reached != null) {
-                            final Failures stops = stopAll(state.tasks.values());
-                            record(state, new Event.BoundReached(now(), reached, usage));
-                            stops.throwFirst();
+                        synchronized (this) {
+                            final State state = state(id);
+                            if (state.starts == starts
+                                    && !state.accepted
+                                    && state.stoppedBy == null) {
+                                record(state, new Event.BoundReached(now(), bound, at));
+                            }
                         }
+                        stops.throwFirst();
                     });
         }
         failures.throwFirst();
     }
 
     /** Polls every analysis that runs; one that fails does not keep the others from their poll. */
-    public synchronized void pollAll() {
+    public void pollAll() {
         final Failures failures = new Failures();
-        for (final String id : List.copyOf(analyses.keySet())) {
+        for (final String id : ids()) {
             failures.run(() -> poll(id));
         }
         failures.throwFirst();
@@ -236,7 +308,11 @@ public final class Analyses {
         if (state.accepted) {
             return;
         }
-        taken(state, agent, file);
+        final List<Runnable> tells = new ArrayList<>();
+        taken(state, agent, file, tells);
+        final Failures failures = new Failures();
+        tells.forEach(failures::run);
+        failures.throwFirst();
     }
 
     /**
@@ -391,7 +467,9 @@ public final class Analyses {
     /**
      * Accepts the analysis: refused while an agent has no result to the current revision, or a
      * blocking finding, a question between agents or a question to the person is open. Each issue's
-     * analysis as the person accepted it is written into the issue, and the agents are stopped.
+     * analysis as the person accepted it is written into the issue, and the agents are stopped. A
+     * task whose Stop fails keeps nothing from the acceptance: each poll stops it again until it
+     * stops.
      *
      * @param id the analysis
      */
@@ -419,9 +497,8 @@ public final class Analyses {
                 }
             }
         }
-        final Failures stops = state.running() ? stopAll(state.tasks.values()) : new Failures();
-        record(state, new Event.Accepted(now()));
-        stops.throwFirst();
+        final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
+        record(state, new Event.Accepted(now(), unstopped));
     }
 
     /**
@@ -485,7 +562,7 @@ public final class Analyses {
     }
 
     /**
-     * The ids of every analysis, so the app finds them after a restart.
+     * The ids of every analysis whose journal was read, so the app finds them after a restart.
      *
      * @return the ids, in the order they were made
      */
@@ -575,8 +652,10 @@ public final class Analyses {
                                         : AnalysisView.State.RUNNING,
                 state.stoppedBy,
                 state.started ? state.end : null,
+                state.started ? state.hours : null,
                 state.bound,
                 state.usage,
+                state.allTasks.size(),
                 agentViews,
                 points,
                 questions,
@@ -627,14 +706,62 @@ public final class Analyses {
             throw failed;
         }
         final Instant now = now();
-        record(
-                state,
-                new Event.Started(
-                        now, why, started, now.plus(Duration.ofHours(hours)), bound, base));
+        try {
+            record(
+                    state,
+                    new Event.Started(
+                            now, why, started, now.plus(Duration.ofHours(hours)), bound, base));
+        } catch (final RuntimeException failed) {
+            // A start nothing journals is one no poll, bound or acceptance ever stops.
+            stopAll(started.values()).suppressInto(failed);
+            throw failed;
+        }
         return Map.copyOf(started);
     }
 
     /** Stops each task, each tried even where an earlier one failed. */
+    /** Stops each task; answers those whose Stop failed. */
+    private List<Task> stopEach(final Collection<Task> tasks) {
+        final List<Task> failed = new ArrayList<>();
+        for (final Task task : List.copyOf(tasks)) {
+            try {
+                agents.stop(task);
+            } catch (final RuntimeException notStopped) {
+                failed.add(task);
+            }
+        }
+        return failed;
+    }
+
+    /**
+     * Stops each task an accepted analysis's earlier Stop left running, outside the hold, and
+     * journals those stopped.
+     */
+    private void stopLeft(final String id) {
+        final List<Task> left;
+        synchronized (this) {
+            left = List.copyOf(state(id).unstopped);
+        }
+        final Failures failures = new Failures();
+        final List<Task> stopped = new ArrayList<>();
+        for (final Task task : left) {
+            failures.run(
+                    () -> {
+                        agents.stop(task);
+                        stopped.add(task);
+                    });
+        }
+        if (!stopped.isEmpty()) {
+            failures.run(
+                    () -> {
+                        synchronized (this) {
+                            record(state(id), new Event.Stopped(now(), stopped));
+                        }
+                    });
+        }
+        failures.throwFirst();
+    }
+
     private Failures stopAll(final Collection<Task> tasks) {
         final Failures failures = new Failures();
         for (final Task task : List.copyOf(tasks)) {
@@ -643,7 +770,12 @@ public final class Analyses {
         return failures;
     }
 
-    private void taken(final State state, final String agent, final String content) {
+    /** Takes a result; what its agents are to be told goes into tells, for after the hold. */
+    private void taken(
+            final State state,
+            final String agent,
+            final String content,
+            final List<Runnable> tells) {
         if (!state.tasks.containsKey(agent)) {
             throw new IllegalArgumentException("The analysis has no agent " + agent + ".");
         }
@@ -663,10 +795,11 @@ public final class Analyses {
         record(state, new Event.ResultTaken(now(), agent, content, faults));
         if (!faults.isEmpty()) {
             if (state.running()) {
-                agents.tell(
-                        Objects.requireNonNull(state.tasks.get(agent)),
+                final Task task = Objects.requireNonNull(state.tasks.get(agent));
+                final String words =
                         "Your newest result was refused; the planner keeps your earlier one:\n- "
-                                + String.join("\n- ", faults));
+                                + String.join("\n- ", faults);
+                tells.add(() -> agents.tell(task, words));
             }
             return;
         }
@@ -678,7 +811,7 @@ public final class Analyses {
                     .forEach(
                             (member, value) -> lines.addAll(extension.apply(agent, member, value)));
             if (!lines.isEmpty()) {
-                revise(state, lines, false);
+                revise(state, lines, false, tells);
             }
         }
     }
@@ -786,22 +919,33 @@ public final class Analyses {
     }
 
     private void revise(final State state, final List<String> lines, final boolean byPerson) {
+        final List<Runnable> tells = new ArrayList<>();
+        revise(state, lines, byPerson, tells);
+        final Failures failures = new Failures();
+        tells.forEach(failures::run);
+        failures.throwFirst();
+    }
+
+    /** Forms a revision; the notice to each running agent goes into tells. */
+    private void revise(
+            final State state,
+            final List<String> lines,
+            final boolean byPerson,
+            final List<Runnable> tells) {
         final int revision = state.revision + 1;
         record(state, new Event.Revised(now(), revision, lines, byPerson));
         if (!state.running()) {
             return;
         }
         final String notice = NOTICE.formatted(revision) + "\n- " + String.join("\n- ", lines);
-        final Failures failures = new Failures();
         for (final Task task : List.copyOf(state.tasks.values())) {
-            failures.run(() -> agents.tell(task, notice));
+            tells.add(() -> agents.tell(task, notice));
         }
-        failures.throwFirst();
     }
 
     /** The usage so far, from which new bounds count; refused where it cannot be read now. */
     private long usageNow(final State state) {
-        final Long usage = agents.usage(state.allTasks);
+        final Long usage = agents.usage(state.allTasks, state.firstStart);
         if (usage == null) {
             throw new AnalysisRefusal(
                     Code.BOUNDS, "The usage so far cannot be read now, so no new bound counts.");
@@ -812,10 +956,15 @@ public final class Analyses {
     private void record(final State state, final Event event) {
         journal.append(state.id, event);
         state.apply(event);
+        changes.accept(state.id);
     }
 
     private State state(final String id) {
         final State state = analyses.get(id);
+        final String unread = unreadable.get(id);
+        if (unread != null) {
+            throw new IllegalStateException("The analysis " + id + " cannot be read: " + unread);
+        }
         if (state == null) {
             throw new AnalysisRefusal(Code.UNKNOWN_ANALYSIS, "No analysis has the id " + id + ".");
         }
@@ -826,16 +975,28 @@ public final class Analyses {
         return clock.instant();
     }
 
-    private static List<Agent> agentsOf(final List<Story> stories, final Rules rules) {
+    /**
+     * The agents of an analysis: a lane per owner of the issues' repositories, then the whole-set
+     * reviewers. No task works in the project's own repository, so its issues get no lane of their
+     * own where a reviewer reads them, and a lane that holds them reads every repository.
+     */
+    private static List<Agent> agentsOf(
+            final List<Story> stories, final Rules rules, final @Nullable String own) {
         final Map<String, Set<String>> lanes = new TreeMap<>();
         final Set<String> repositories = new TreeSet<>();
         for (final Story story : stories) {
             for (final Story.Issue issue : story.issues()) {
-                repositories.add(issue.repository());
+                final String repository = issue.repository();
+                repositories.add(repository);
+                if (repository.equals(own)
+                        && !rules.owners().containsKey(repository)
+                        && !rules.reviewers().isEmpty()) {
+                    continue;
+                }
                 lanes.computeIfAbsent(
-                                rules.owners().getOrDefault(issue.repository(), issue.repository()),
+                                rules.owners().getOrDefault(repository, repository),
                                 any -> new TreeSet<>())
-                        .add(issue.repository());
+                        .add(repository);
             }
         }
         final List<Agent> made = new ArrayList<>();
@@ -846,8 +1007,9 @@ public final class Analyses {
                                         name,
                                         Agent.Kind.LANE,
                                         List.copyOf(owned),
-                                        false,
+                                        own != null && owned.contains(own),
                                         rules.lane().role(),
+                                        rules.lane().agent(),
                                         rules.lane().model())));
         for (final Rules.Reviewer reviewer : rules.reviewers()) {
             if (made.stream().anyMatch(agent -> agent.name().equals(reviewer.name()))) {
@@ -863,6 +1025,7 @@ public final class Analyses {
                             List.copyOf(repositories),
                             true,
                             reviewer.role(),
+                            reviewer.agent(),
                             reviewer.model()));
         }
         return made;
@@ -919,6 +1082,13 @@ public final class Analyses {
             line.append(choice == null ? "" : "; ").append(words.strip());
         }
         return line.toString();
+    }
+
+    /** The usage a poll read, and whether it was read at all. */
+    private static final class Usage {
+
+        @Nullable Long all;
+        boolean read;
     }
 
     /** Port calls tried one after another, the first failure thrown after all were tried. */
@@ -980,8 +1150,11 @@ public final class Analyses {
         @Nullable Extension extension;
         int revision = 1;
         boolean started;
+        int starts;
+        Instant firstStart = Instant.EPOCH;
         boolean accepted;
         Instant end = Instant.EPOCH;
+        int hours;
         long bound;
         long base;
         long usage;
@@ -999,6 +1172,9 @@ public final class Analyses {
         final Set<String> filed = new LinkedHashSet<>();
         final Map<String, @Nullable String> sizes = new HashMap<>();
         final Map<String, @Nullable Integer> estimates = new HashMap<>();
+
+        /** The tasks an acceptance's Stop left running. */
+        final Set<Task> unstopped = new LinkedHashSet<>();
 
         State(final String id) {
             this.id = id;
@@ -1039,8 +1215,13 @@ public final class Analyses {
                     tasks.clear();
                     tasks.putAll(started.tasks());
                     allTasks.addAll(started.tasks().values());
+                    if (!this.started) {
+                        firstStart = started.at();
+                    }
                     this.started = true;
+                    starts++;
                     end = started.end();
+                    hours = (int) Duration.between(started.at(), started.end()).toHours();
                     bound = started.bound();
                     base = started.base();
                     usage = 0;
@@ -1098,7 +1279,11 @@ public final class Analyses {
                     stoppedBy = reached.bound();
                     usage = reached.usage();
                 }
-                case Event.Accepted any -> accepted = true;
+                case Event.Accepted done -> {
+                    accepted = true;
+                    unstopped.addAll(done.unstopped());
+                }
+                case Event.Stopped stopped -> stopped.tasks().forEach(unstopped::remove);
             }
         }
 

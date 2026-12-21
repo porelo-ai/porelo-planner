@@ -151,6 +151,28 @@ work:
     repository: lib
 ```
 
+## The analysis's agents
+
+The key `analysis` of `stories/work.yml` names the agents of an analysis of stories and its bounds:
+
+```yaml
+analysis:
+  hours: 2
+  tokensPerIssue: 20000000
+  lane: {role: analyst, agent: claude, model: claude-opus-5-5}
+  reviewers:
+    - {name: Architect, role: analyst, agent: codex, model: gpt-5}
+```
+
+- **`lane`** is the agent of each repository group; **`reviewers`** each read every repository. Each names a role of
+  `roles:` whose workspace is `readOnly` or `allRepositories`, the agent program as a rule names it, and the model.
+- **`hours`** is 1 to 168, **`tokensPerIssue`** above 0; one out of range is a fault of the load and the built-in
+  value holds, 1 hour and 40,000,000 tokens.
+- **A lane that fails the load** keeps the carried lane: the carried rules' first read-only role, with the program and
+  model of the first carried rule that offers it. **A reviewer that fails the load** is left out. Any other wrong
+  shape of the key is a fault, and the built-in analysis holds.
+- **Without the key**, the built-in bounds and the carried lane hold, with no reviewer.
+
 ## Read only from the default branch
 
 The planner reads `stories/work.yml` only from the default branch of the planning repository, even when the project

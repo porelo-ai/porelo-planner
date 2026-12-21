@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @param owners the agent responsible for each repository, by the repository's name; a repository
  *     it does not name is a lane of its own
- * @param lane the role and model of a lane's agent
+ * @param lane the role, agent program and model of a lane's agent
  * @param reviewers the whole-set reviewers, each reading every repository of the project
  * @param hours how long an analysis runs, 1 to 168, or null where the rules name none
  * @param tokensPerIssue its usage bound per issue in its scope, above 0, or null where the rules
@@ -53,19 +53,21 @@ public record Rules(
     }
 
     /**
-     * The role and model an agent runs with.
+     * The role, agent program and model an agent runs with.
      *
      * @param role the role
+     * @param agent the agent program, as a run's work rule names it
      * @param model the model
      */
-    public record Agent(String role, String model) {}
+    public record Agent(String role, String agent, String model) {}
 
     /**
      * A whole-set reviewer.
      *
      * @param name its name, unique among the analysis's agents
      * @param role the role
+     * @param agent the agent program, as a run's work rule names it
      * @param model the model
      */
-    public record Reviewer(String name, String role, String model) {}
+    public record Reviewer(String name, String role, String agent, String model) {}
 }

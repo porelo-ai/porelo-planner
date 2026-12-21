@@ -10,6 +10,14 @@ app.AdapterTrackers tracker
 app.AgentOperations neutral
 app.AgentReadsController tracker
 app.AlreadyRunsReporter wiring
+app.AnalysisAnswers planner
+app.AnalysisCodec planner
+app.AnalysisConfiguration wiring
+app.AnalysisController planner
+app.AnalysisFrames planner
+app.AnalysisJournal planner
+app.AnalysisPorts planner
+app.AnalysisService planner
 app.AnswerArrays neutral
 app.BoardAnswers tracker
 app.BoardChangeController tracker

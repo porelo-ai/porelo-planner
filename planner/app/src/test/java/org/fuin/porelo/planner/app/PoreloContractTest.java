@@ -22,6 +22,14 @@ class PoreloContractTest {
                 + " decisionSince points findings held complete reason version",
         "method VerifySignature,service project bytes signature principal task",
         "method Watch,tasks",
+        "method Start,project agent model mode prompt callerKey certifiedAhead conversation result"
+                + " given repository readOnly allRepositories rights projectServices container exitCode"
+                + " reason",
+        "method Result,task now state content takenAt found",
+        "method Tell,task text",
+        "method Stop,task",
+        "method StockLeft,project purpose left",
+        "method EndStock,project purpose",
         "type TaskRecord,task name project repository parameters agent model modelFrom effort startedAt"
                 + " updatedAt callerKey endedAt end totals toolCallsAsked toolCalls toolCallsNext"
                 + " workspace rights readLanded projectServices place held agentEnded ended landed",
