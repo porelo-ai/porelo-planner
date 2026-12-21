@@ -31,11 +31,12 @@ enum PlanningFilter {
   idea,
 }
 
-/// Where the board's pages stand: the board with its filter, or a story or an issue opened from it.
+/// Where the board's pages stand: the board with its filter, or a story or an issue opened from it, or an analysis
+/// opened from the board or from a story.
 @immutable
 class BoardPlace extends PlanningPlace {
   /// Takes the place; all absent is the board of the chosen project, unfiltered.
-  const BoardPlace({super.project, super.source, super.story, super.issue, this.filter});
+  const BoardPlace({super.project, super.source, super.story, super.issue, this.filter, this.analysis});
 
   /// The place [text] names; the board for a text of another version or one that names none.
   factory BoardPlace.of(String? text) {
@@ -47,15 +48,32 @@ class BoardPlace extends PlanningPlace {
       story: story,
       issue: story == null ? null : parts['issue'],
       filter: PlanningFilter.values.where((each) => each.name == parts['filter']).firstOrNull,
+      analysis: parts['analysis'],
     );
   }
 
   @override
-  String get written =>
-      placeText({'project': ?project, 'source': ?source, 'story': ?story, 'issue': ?issue, 'filter': ?filter?.name});
+  String get written => placeText({
+    'project': ?project,
+    'source': ?source,
+    'story': ?story,
+    'issue': ?issue,
+    'filter': ?filter?.name,
+    'analysis': ?analysis,
+  });
 
   /// The board's filter, or null to show every story; kept on a story or an issue for the way back.
   final PlanningFilter? filter;
+
+  /// The analysis opened, over the story or the board it was opened from, to which its way back returns; null for none.
+  final String? analysis;
+
+  /// This place with [analysis] opened over it.
+  BoardPlace analyzing(String analysis) =>
+      BoardPlace(project: project, source: source, story: story, issue: issue, filter: filter, analysis: analysis);
+
+  /// The place the analysis was opened from.
+  BoardPlace get beneath => BoardPlace(project: project, source: source, story: story, issue: issue, filter: filter);
 
   /// The board as it stands, showing the stories [filter] keeps, or every story.
   BoardPlace filtered(PlanningFilter? filter) =>
@@ -72,12 +90,14 @@ class BoardPlace extends PlanningPlace {
       other.source == source &&
       other.story == story &&
       other.issue == issue &&
-      other.filter == filter;
+      other.filter == filter &&
+      other.analysis == analysis;
 
   @override
-  int get hashCode => Object.hash(project, source, story, issue, filter);
+  int get hashCode => Object.hash(project, source, story, issue, filter, analysis);
 
   @override
   String toString() =>
-      'BoardPlace(project: $project, source: $source, story: $story, issue: $issue, filter: ${filter?.name})';
+      'BoardPlace(project: $project, source: $source, story: $story, issue: $issue, filter: ${filter?.name}, '
+      'analysis: $analysis)';
 }

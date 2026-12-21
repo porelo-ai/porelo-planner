@@ -39,6 +39,7 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
     board.takesMoves,
     model.filter.known,
     model.filter.offered,
+    model.chosen?.contains(story.id),
     for (final action in model.places.actions(model.context, story, open: () {})) ...[
       action.id,
       action.unavailable,
@@ -117,6 +118,13 @@ class StoryCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (model.chosen case final chosen? when model.opens(story))
+                      Checkbox(
+                        key: Key('planning-analyze-check ${story.id}'),
+                        value: chosen.contains(story.id),
+                        semanticLabel: 'Analyze ${planningLine(story.id)}',
+                        onChanged: (_) => model.toggleChosen(story.id),
+                      ),
                     Expanded(
                       child: _StoryHeader(model: model, story: story),
                     ),

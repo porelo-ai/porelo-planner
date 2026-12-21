@@ -13,6 +13,7 @@ import '../board/board_work.dart';
 import '../board/move_models.dart';
 import '../shared/http/project_calls.dart';
 import '../shared/planning_limits.dart';
+import 'analysis_source.dart';
 import 'plan_draft.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
@@ -28,9 +29,9 @@ import 'task_runs.dart';
 import 'work_reply.dart';
 
 /// The plans' and the runs' calls over HTTP, as the planner's REST description gives them.
-class HttpPlannerSource implements PlannerSource, PlanningLimited {
+class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffered {
   /// Calls the planner over [connection].
-  HttpPlannerSource(this.connection) {
+  HttpPlannerSource(this.connection) : analyses = HttpAnalysisSource(connection) {
     connection.events.take('work', _workTold);
     connection.onClose(() {
       for (final rules in _rules.values) {
@@ -62,6 +63,10 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited {
 
   /// The way to the planner.
   final PlannerConnection connection;
+
+  /// The analyses of the stories, which take their event from the first board on.
+  @override
+  final HttpAnalysisSource analyses;
 
   ProjectCalls get _calls => connection.calls;
 

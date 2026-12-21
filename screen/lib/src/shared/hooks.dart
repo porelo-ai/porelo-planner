@@ -83,6 +83,21 @@ abstract interface class PlanningConversation {
   Future<void> openConversation({required String provider, required String project, required String conversation});
 }
 
+/// What a window may also do for the screen: show a task's live console in its side panel beside the block's page.
+///
+/// Optional: the screen finds it by `host is PlanningConsole` and offers no console to a host without it, nor while
+/// [canShowConsole] is false. A task is named as its planner gives it: its machine, its project on Porelo and its name.
+abstract interface class PlanningConsole {
+  /// Whether the window can show a task's console beside the page at all.
+  bool get canShowConsole;
+
+  /// Shows the console of [agent]'s task; returns at once, and the window says itself why one did not open.
+  void showConsole({required String machine, required String project, required String task, required String agent});
+
+  /// Closes the panel where it shows this task's console, and does nothing otherwise.
+  void closeConsole({required String machine, required String project, required String task});
+}
+
 /// What a window may also do for the screen: open the Porelo-Vault of the machine whose planner said it is locked.
 ///
 /// Optional: the screen finds it by `host is PlanningVaultUnlock` and offers no unlock to a host without it. The

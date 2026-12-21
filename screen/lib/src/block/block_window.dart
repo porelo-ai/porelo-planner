@@ -74,7 +74,8 @@ class BlockPlanningHost
         PlanningVaultUnlock,
         PlanningMachineProjects,
         PlanningMachinePage,
-        PlanningConversation {
+        PlanningConversation,
+        PlanningConsole {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
   ///
   /// [read] gives the place a text of the window names, and [open] the block's first page of a project.
@@ -196,6 +197,17 @@ class BlockPlanningHost
       throw planningRefusalOf(refused);
     }
   }
+
+  @override
+  bool get canShowConsole => window.canShowConsole;
+
+  @override
+  void showConsole({required String machine, required String project, required String task, required String agent}) =>
+      window.showConsole(BlockTask(machine: machine, project: project, name: task), agent);
+
+  @override
+  void closeConsole({required String machine, required String project, required String task}) =>
+      window.closeConsole(BlockTask(machine: machine, project: project, name: task));
 
   BlockMachine? _machineOf(String provider) {
     if (machineId != null) return listedMachine(window, machineId);

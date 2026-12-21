@@ -14,6 +14,8 @@ import '../board/ui/planning_detail_widgets.dart';
 import '../shared/hooks.dart';
 import '../shared/reading.dart';
 import '../shared/ui/style.dart';
+import 'analysis_entry.dart';
+import 'analysis_source.dart';
 import 'board_runs.dart';
 import 'plan_held_line.dart';
 import 'planner_source.dart';
@@ -281,6 +283,20 @@ class RunPlaces implements BoardPlaces {
       (_runs.taskChanges == null ? 'This window opens no tasks.' : _runs.taskChanges!.unavailable(board, task));
 
   void _openTask(String task) => _runs.taskChanges?.open(board, task);
+
+  AnalysisEntry? _analyses;
+
+  @override
+  BoardAnalyses? get analyses {
+    final planner = _runs.planner;
+    final host = this.host;
+    if (planner is! AnalysesOffered || host == null) return null;
+    final held = _analyses;
+    final source = (planner as AnalysesOffered).analyses;
+    if (held != null && identical(held.source, source) && held.board.project == board.project) return held;
+    held?.dispose();
+    return _analyses = AnalysisEntry(board, source, host: host, keys: _runs.keys, provider: machine);
+  }
 
   @override
   List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) {

@@ -10,6 +10,8 @@ import 'board_settings.dart';
 import 'machine_frame.dart';
 import 'planning_detail_view.dart';
 import 'planning_view.dart';
+import '../../shared/reading.dart';
+import '../../shared/ui/style.dart';
 
 /// The board of one machine's projects, and the story or issue opened from it.
 class BoardPages extends StatelessWidget {
@@ -69,8 +71,11 @@ class BoardPages extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final opened = place.story != null;
+    final analysis = place.analysis;
+    final item = place.story != null;
+    final opened = item || analysis != null;
     final board = opened ? boards.at(place.source, place.project) : boards.selected;
+    final places = board == null ? null : placesOf?.call(board);
     return MachineFrame(
       boards: boards,
       host: host,
@@ -104,22 +109,35 @@ class BoardPages extends StatelessWidget {
                       providerProblems: boards.problemsFor(board),
                       onNeedsYou: host.openNeedsYou,
                       machine: boards.machinesOf(board)[board] ?? '',
-                      places: placesOf?.call(board) ?? const NoPlaces(),
+                      places: places ?? const NoPlaces(),
                       chooseDirectory: chooseDirectory,
                       onStory: (story) => openPlanningAction(boards, host, board, story).run(),
                       onIssue: (story, issue) => openPlanningAction(boards, host, board, story, issue: issue).run(),
                     ),
                   ),
                 ),
-                if (opened)
-                  OpenedItem(
-                    boards: boards,
-                    host: host,
-                    board: board,
-                    place: place,
-                    places: placesOf?.call(board) ?? const NoPlaces(),
-                    pageButton: pageButton,
-                    pageNote: pageNote,
+                if (item)
+                  Offstage(
+                    offstage: analysis != null,
+                    child: OpenedItem(
+                      boards: boards,
+                      host: host,
+                      board: board,
+                      place: place.beneath,
+                      places: places ?? const NoPlaces(),
+                      pageButton: pageButton,
+                      pageNote: pageNote,
+                    ),
+                  ),
+                if (analysis != null)
+                  AnalysisPage(
+                    analyses: places?.analyses,
+                    analysis: analysis,
+                    story: place.story,
+                    onBoard: () => host.go(
+                      BoardPlace(project: board.project, source: boards.sourceOf(board), filter: place.filter),
+                    ),
+                    onBack: () => host.go(place.beneath),
                   ),
               ],
             ),
@@ -182,4 +200,66 @@ class OpenedItem extends StatelessWidget {
       openLink: host.openLink,
     );
   }
+}
+
+/// An analysis's page over the board or the story it was opened from, to which its crumbs return.
+class AnalysisPage extends StatelessWidget {
+  /// Takes the board's analyses, the analysis and the story it was opened from, null for the board.
+  const AnalysisPage({
+    required this.analyses,
+    required this.analysis,
+    required this.story,
+    required this.onBoard,
+    required this.onBack,
+    super.key,
+  });
+
+  /// The board's analyses; null where nothing here analyzes its stories.
+  final BoardAnalyses? analyses;
+
+  /// The analysis's id.
+  final String analysis;
+
+  /// The story it was opened from, or null for the board.
+  final String? story;
+
+  /// Returns to the board.
+  final VoidCallback onBoard;
+
+  /// Returns to where it was opened from.
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: Theme.of(context).colorScheme.surface,
+    child: SingleChildScrollView(
+      key: const Key('planning-analysis'),
+      padding: const EdgeInsets.all(Space.normal),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton(key: const Key('planning-crumb 0'), onPressed: onBoard, child: const Text('Board')),
+              if (story case final story?) ...[
+                const Text('›'),
+                TextButton(key: const Key('planning-crumb 1'), onPressed: onBack, child: Text(planningShown(story))),
+              ],
+              const Text('›'),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: Space.small),
+                child: Text('Analysis'),
+              ),
+            ],
+          ),
+          const SizedBox(height: Space.small),
+          switch (analyses) {
+            final analyses? => analyses.page(context, analysis),
+            null => const Text('This planner analyzes no stories.', key: Key('planning-analysis-none')),
+          },
+        ],
+      ),
+    ),
+  );
 }

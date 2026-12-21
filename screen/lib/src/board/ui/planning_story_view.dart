@@ -180,8 +180,15 @@ class _BoardStoryViewState extends State<BoardStoryView> {
                       icon: const Icon(Icons.refresh, size: PlanningStyle.rowIcon),
                       label: Text(detail.board.readingAnew(story.id) ? 'Reading anew…' : 'Read anew'),
                     ),
+                    if (widget.places.analyses case final analyses?) _analysis(analyses, story.id),
                   ],
                 ),
+                if (_analysisProblem case final problem?)
+                  Text(
+                    problem,
+                    key: Key('planning-story-analyze-problem ${story.id}'),
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
                 _head(context, story, reported ? issues : null, held),
               ],
             ),
@@ -221,6 +228,47 @@ class _BoardStoryViewState extends State<BoardStoryView> {
         if (story != null) ...widget.places.storySections(context, detail, story),
       ],
     );
+  }
+
+  /// Why the last Analyze made no analysis, shown until the next.
+  String? _analysisProblem;
+  bool _analyzing = false;
+
+  /// The story's Analyze, or Open analysis while an analysis of it is not yet accepted.
+  Widget _analysis(BoardAnalyses analyses, String story) {
+    const icon = Icon(Icons.fact_check_outlined, size: PlanningStyle.rowIcon);
+    if (analyses.openOf(story) case final open?) {
+      return TextButton.icon(
+        key: Key('planning-story-open-analysis $story'),
+        onPressed: () => analyses.open(open),
+        icon: icon,
+        label: const Text('Open analysis'),
+      );
+    }
+    final unavailable = analyses.unavailable;
+    return Tooltip(
+      message: unavailable ?? '',
+      child: TextButton.icon(
+        key: Key('planning-story-analyze $story'),
+        onPressed: unavailable != null || _analyzing ? null : () => unawaited(_analyze(analyses, story)),
+        icon: icon,
+        label: Text(_analyzing ? 'Analyzing…' : 'Analyze'),
+      ),
+    );
+  }
+
+  Future<void> _analyze(BoardAnalyses analyses, String story) async {
+    setState(() {
+      _analyzing = true;
+      _analysisProblem = null;
+    });
+    try {
+      await analyses.analyze([story]);
+    } on Object catch (error) {
+      if (mounted) setState(() => _analysisProblem = '$error');
+    } finally {
+      if (mounted) setState(() => _analyzing = false);
+    }
   }
 
   /// The groups whose fold the person turned from its default on this page.

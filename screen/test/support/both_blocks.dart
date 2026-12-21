@@ -178,6 +178,15 @@ class SideHost implements BlockHost {
       _window.openConversation(machine, project, conversation);
 
   @override
+  bool get canShowConsole => _window.canShowConsole;
+
+  @override
+  void showConsole(BlockTask task, String agent) => _window.showConsole(task, agent);
+
+  @override
+  void closeConsole(BlockTask task) => _window.closeConsole(task);
+
+  @override
   void openTask(BlockTask task) => _window.openTask(task);
 
   @override

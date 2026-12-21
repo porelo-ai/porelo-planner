@@ -172,8 +172,13 @@ class BoardBlock implements Block {
     final at = BoardPlace.of(place.place);
     return side.placeOf(
       place,
-      // A filtered list stands under its view, whose row the window selects for it.
-      at.story != null ? side.aboveItem(at) : (at.filter == null ? null : at.filtered(null)),
+      // An analysis stands under the page it was opened from; a filtered list under its view, whose row the window
+      // selects for it.
+      at.analysis != null
+          ? at.beneath
+          : at.story != null
+          ? side.aboveItem(at)
+          : (at.filter == null ? null : at.filtered(null)),
     );
   }
 

@@ -1,0 +1,223 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/planning_fake.dart';
+import 'package:porelo_planning/src/board.dart';
+import 'package:porelo_planning/src/plans/analysis_entry.dart';
+import 'package:porelo_planning/src/plans/analysis_models.dart';
+import 'package:porelo_planning/src/plans/analysis_source.dart';
+
+import 'support/fake_planning.dart';
+import 'support/story_work_support.dart';
+
+/// Serves one board.
+class _Tracker extends Fake implements TrackerSource {
+  _Tracker(Map<String, dynamic> board) : _pages = MockPlanningSource()..boards['demo'] = board;
+
+  final boards = StreamController<BoardSnapshot>();
+  final MockPlanningSource _pages;
+
+  @override
+  String get label => 'tracker';
+
+  @override
+  Stream<BoardSnapshot> watchStories(String project) => boards.stream;
+
+  @override
+  Future<BoardSnapshot> planningWorkflow(String project) async => versioned(smallBoard());
+
+  @override
+  Future<List<HeldSave>> listHeldSaves(String project) async => const [];
+
+  @override
+  Future<StoryDetail> getStory(String project, String story) => _pages.getStory(project, story);
+
+  @override
+  Future<IssueList> listStoryIssues(String project, String story) => _pages.listStoryIssues(project, story);
+
+  @override
+  Future<IssueDetail> getIssue(String project, String issue) => _pages.getIssue(project, issue);
+}
+
+/// The planner's analyses: each make is kept and answers the analysis `a1`, which a test tells as made.
+class _Source implements AnalysisSource {
+  final made = <(List<String>, Map<String, String>)>[];
+  final list = ValueNotifier<List<AnalysisRead>>(const []);
+  final live = ValueNotifier<AnalysisRead?>(null);
+
+  @override
+  Future<AnalysisMadeRead> makeAnalysis(String project, List<String> stories, Map<String, String> seen) async {
+    made.add((stories, seen));
+    final read = _analysis(stories);
+    live.value = read;
+    return AnalysisMadeRead(id: read.id, chat: read.chat, release: read.release);
+  }
+
+  @override
+  Future<AnalysisRead> readAnalysis(String project, String analysis) async => live.value ?? (throw StateError('none'));
+
+  @override
+  ValueListenable<AnalysisRead?> watchAnalysis(String project, String analysis) => live;
+
+  @override
+  ValueListenable<List<AnalysisRead>> analysesOf(String project) => list;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+AnalysisRead _analysis(List<String> stories, {AnalysisState state = AnalysisState.made}) => AnalysisRead(
+  id: 'a1',
+  stories: stories,
+  chat: 'analysis-a1',
+  revision: 1,
+  state: state,
+  bound: 40000000,
+  release: AnalysisReleaseRead(
+    stock: 'planner/analysis/a1',
+    tasksWanted: 1,
+    repositories: const [AnalysisReleaseRepository(repository: 'repo', wanted: 1)],
+    wholeProject: false,
+    until: DateTime.utc(2026, 12, 21, 23),
+  ),
+  agents: const [],
+  points: const [],
+  questions: const [],
+  between: const [],
+  changes: const [],
+);
+
+/// The places of a board with its analyses alone.
+class _Places extends NoPlaces {
+  _Places(this.source, this.host);
+
+  final _Source source;
+  final TestHost host;
+  AnalysisEntry? entry;
+
+  ProjectBoard? board;
+
+  @override
+  BoardAnalyses? get analyses => entry ??= AnalysisEntry(board!, source, host: host, keys: null, provider: 'local');
+}
+
+/// The client of one provider's boards.
+class _Client extends ChangeNotifier implements BoardClient {
+  _Client(this.providers);
+
+  @override
+  final List<BoardProvider> providers;
+
+  @override
+  String? get currentProvider => null;
+
+  @override
+  String? get chosenProject => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<(TestHost, _Source)> _shown(WidgetTester tester, {String? story}) async {
+  tester.view.physicalSize = const Size(1280, 900);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  final tracker = _Tracker(smallBoard());
+  final boards = MachineBoards(
+    _Client([
+      BoardProvider(name: 'local', connected: true, projects: const ['demo'], tracker: tracker),
+    ]),
+  );
+  addTearDown(boards.dispose);
+  tracker.boards.add(versioned(smallBoard()));
+  final host = TestHost()..go(BoardPlace(project: 'demo', source: 'local', story: story));
+  final source = _Source();
+  final places = _Places(source, host);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: ListenableBuilder(
+          listenable: Listenable.merge([boards, host]),
+          builder: (_, _) => BoardPages(
+            boards: boards,
+            host: host,
+            place: host.place as BoardPlace,
+            placesOf: (board) => places..board = board,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return (host, source);
+}
+
+void main() {
+  testWidgets("a story's Analyze makes its analysis at the versions shown and opens it over the story", (tester) async {
+    final (host, source) = await _shown(tester, story: 'S1');
+
+    await tester.tap(find.byKey(const Key('planning-story-analyze S1')));
+    await tester.pumpAndSettle();
+
+    final (stories, seen) = source.made.single;
+    expect(stories, ['S1']);
+    expect(seen.keys, containsAll(['S1', 'I1']));
+    expect(host.place, const BoardPlace(project: 'demo', source: 'local', story: 'S1', analysis: 'a1'));
+    expect(find.byKey(const Key('analysis-start')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('planning-crumb 1')));
+    await tester.pumpAndSettle();
+    expect(host.place, const BoardPlace(project: 'demo', source: 'local', story: 'S1'));
+  });
+
+  testWidgets('a story with an analysis not yet accepted offers Open analysis in place of Analyze', (tester) async {
+    final (host, source) = await _shown(tester, story: 'S1');
+
+    source.list.value = [
+      _analysis(['S1'], state: AnalysisState.running),
+    ];
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('planning-story-analyze S1')), findsNothing);
+    await tester.tap(find.byKey(const Key('planning-story-open-analysis S1')));
+    await tester.pumpAndSettle();
+    expect(host.place, const BoardPlace(project: 'demo', source: 'local', story: 'S1', analysis: 'a1'));
+
+    source.list.value = [
+      _analysis(['S1'], state: AnalysisState.accepted),
+    ];
+    host.go(const BoardPlace(project: 'demo', source: 'local', story: 'S1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('planning-story-analyze S1')), findsOneWidget);
+  });
+
+  testWidgets('the board analyzes the stories checked, in its order, and opens the analysis over itself', (
+    tester,
+  ) async {
+    final (host, source) = await _shown(tester);
+
+    await tester.tap(find.byKey(const Key('planning-board-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Analyze stories'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('planning-analyze-chosen'))).onPressed, isNull);
+
+    await tester.tap(find.byKey(const Key('planning-analyze-check S2')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('planning-analyze-check S1')));
+    await tester.pump();
+    expect(find.text('Analyze 2 stories'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('planning-analyze-chosen')));
+    await tester.pumpAndSettle();
+
+    expect(source.made.single.$1, ['S1', 'S2']);
+    expect(host.place, const BoardPlace(project: 'demo', source: 'local', analysis: 'a1'));
+    expect(find.text('Analysis of 2 stories'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('planning-crumb 0')));
+    await tester.pumpAndSettle();
+    expect(host.place, const BoardPlace(project: 'demo', source: 'local'));
+    expect(find.byKey(const Key('planning-analyze-choice')), findsNothing);
+  });
+}

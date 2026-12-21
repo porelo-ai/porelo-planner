@@ -143,6 +143,13 @@ class BoardToolbar extends StatelessWidget {
             unavailable: board.newIssueUnavailable,
             run: () => unawaited(model.newIssue()),
           ),
+          if (model.places.analyses case final analyses?)
+            BoardAction(
+              id: 'planning-analyze-stories',
+              label: 'Analyze stories',
+              unavailable: analyses.unavailable,
+              run: () => model.choose(true),
+            ),
         ],
       ),
     ];
@@ -157,10 +164,20 @@ class BoardToolbar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final host = model.settings.host;
-    if (host is! PlanningMachineProjects) return _bar(projectChoice: true);
-    return ListenableBuilder(
-      listenable: (host as PlanningMachineProjects).changes,
-      builder: (context, _) => _bar(projectChoice: !plannerHeaderShown(host)),
+    final bar = host is! PlanningMachineProjects
+        ? _bar(projectChoice: true)
+        : ListenableBuilder(
+            listenable: (host as PlanningMachineProjects).changes,
+            builder: (context, _) => _bar(projectChoice: !plannerHeaderShown(host)),
+          );
+    if (model.chosen == null) return bar;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: Space.small,
+      children: [
+        bar,
+        AnalyzeChoice(model: model),
+      ],
     );
   }
 
@@ -224,6 +241,57 @@ class BoardToolbar extends StatelessWidget {
       );
     },
   );
+}
+
+/// The row of the mode Analyze stories: how many stories are chosen, Analyze N stories and Cancel.
+class AnalyzeChoice extends StatelessWidget {
+  /// Takes the page's shared model.
+  const AnalyzeChoice({required this.model, super.key});
+
+  /// What the board page shares.
+  final BoardViewModel model;
+
+  @override
+  Widget build(BuildContext context) {
+    final count = model.chosen?.length ?? 0;
+    final unavailable = model.places.analyses?.unavailable;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          key: const Key('planning-analyze-choice'),
+          spacing: Space.small,
+          runSpacing: Space.small,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(count == 0 ? 'Check the stories to analyze.' : '$count ${count == 1 ? 'story' : 'stories'} checked.'),
+            FilledButton(
+              key: const Key('planning-analyze-chosen'),
+              onPressed: count == 0 || unavailable != null || model.analyzing
+                  ? null
+                  : () => unawaited(model.analyzeChosen()),
+              child: Text(switch (count) {
+                _ when model.analyzing => 'Analyzing…',
+                1 => 'Analyze 1 story',
+                _ => 'Analyze $count stories',
+              }),
+            ),
+            TextButton(
+              key: const Key('planning-analyze-cancel'),
+              onPressed: model.analyzing ? null : () => model.choose(false),
+              child: const Text('Cancel'),
+            ),
+          ],
+        ),
+        if (model.analysisProblem case final problem?)
+          Text(
+            problem,
+            key: const Key('planning-analyze-problem'),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+      ],
+    );
+  }
 }
 
 /// The board's description and where it is read from, told on [child]; one tap shows it on a touch screen.

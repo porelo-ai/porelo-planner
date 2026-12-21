@@ -74,6 +74,52 @@ class BoardViewModel {
   /// What the last new issue was given, shown until the next one.
   String? added;
 
+  /// The stories chosen to analyze while the board stands in its mode Analyze stories; null outside it.
+  Set<String>? chosen;
+
+  /// Why the last analysis of the chosen stories was not made, shown until the next.
+  String? analysisProblem;
+
+  /// Whether the chosen stories' analysis is being made.
+  bool analyzing = false;
+
+  /// Turns the mode Analyze stories on, with no story chosen, or off.
+  void choose(bool on) => rebuild(() {
+    chosen = on ? <String>{} : null;
+    analysisProblem = null;
+  });
+
+  /// Chooses [story] to analyze, or takes it out again.
+  void toggleChosen(String story) => rebuild(() {
+    final chosen = this.chosen;
+    if (chosen != null && !chosen.remove(story)) chosen.add(story);
+  });
+
+  /// Makes the analysis of the chosen stories, in the board's order, and opens it; the mode ends once it is made.
+  Future<void> analyzeChosen() async {
+    final analyses = places.analyses;
+    final chosen = this.chosen;
+    if (analyses == null || chosen == null || chosen.isEmpty || analyzing) return;
+    rebuild(() {
+      analyzing = true;
+      analysisProblem = null;
+    });
+    try {
+      // Each once, though the board names a story twice.
+      await analyses.analyze(
+        {
+          for (final story in board.stories)
+            if (chosen.contains(story.id)) story.id,
+        }.toList(),
+      );
+      if (mounted()) rebuild(() => this.chosen = null);
+    } on Object catch (error) {
+      if (mounted()) rebuild(() => analysisProblem = '$error');
+    } finally {
+      if (mounted()) rebuild(() => analyzing = false);
+    }
+  }
+
   /// The key of the warnings panel of a move asked, which is brought into view.
   final panel = GlobalKey();
 

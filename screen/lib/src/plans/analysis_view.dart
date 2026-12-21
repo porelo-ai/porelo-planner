@@ -1,0 +1,1331 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../shared/client.dart';
+import '../shared/hooks.dart';
+import 'analysis_models.dart';
+import 'analysis_release.dart';
+import 'analysis_source.dart';
+import 'plan_keys.dart' show KeyCertifier;
+
+/// What the view reads of the board: the stories' titles, their issues in the board's order and the issues' titles.
+abstract interface class AnalysisBoard {
+  /// The story's title, or null where the board does not hold it.
+  String? storyTitle(String story);
+
+  /// The story's issues in the board's order.
+  List<String> issuesOf(String story);
+
+  /// The issue's title, or null where the board does not hold it.
+  String? issueTitle(String issue);
+}
+
+/// The view's colors, as the released design draws them.
+abstract final class AnalysisColors {
+  static const text = Color(0xFF1F2A30);
+  static const muted = Color(0xFF5B6770);
+  static const heading = Color(0xFF445259);
+  static const line = Color(0xFFDCE2E5);
+  static const teal = Color(0xFF0B6B6E);
+  static const tealSoft = Color(0xFFDDF0F0);
+  static const tealDeep = Color(0xFF0B5557);
+  static const waits = Color(0xFF7A4A00);
+  static const amberSoft = Color(0xFFFFF1D6);
+  static const amberText = Color(0xFF5A3A00);
+  static const green = Color(0xFF1E6B34);
+  static const greenSoft = Color(0xFFDDF2E3);
+  static const violet = Color(0xFF46338A);
+  static const violetSoft = Color(0xFFECE6FB);
+  static const grey = Color(0xFF33414B);
+  static const greySoft = Color(0xFFE6EBEE);
+  static const blocking = Color(0xFFB0186B);
+  static const blockingSoft = Color(0xFFFCE4F1);
+}
+
+/// Below this width the head's buttons stand under its lines and a group's summary under its title.
+const analysisNarrow = 640.0;
+
+/// The tabs this view draws.
+enum AnalysisTab {
+  /// The points to decide.
+  issues,
+
+  /// The agents.
+  agents,
+
+  /// The questions between agents.
+  between,
+}
+
+/// The name the group of points that name several issues goes by among the issues.
+const analysisAcross = 'Across several issues';
+
+/// One analysis, live, as the released design draws it: its head, the changes the person's answers made, and the
+/// tabs Issues, Agents and Questions between agents.
+class AnalysisView extends StatefulWidget {
+  /// Shows [analysis] of [project] from [source]; [window] is the window as the screen asks it, [certifier] its
+  /// certify, [machine] the machine the agents' keys are made on and [provider] the planner's name for its chat.
+  const AnalysisView({
+    super.key,
+    required this.source,
+    required this.project,
+    required this.analysis,
+    required this.board,
+    required this.machine,
+    required this.provider,
+    this.window,
+    this.certifier,
+    this.now = DateTime.now,
+  });
+
+  /// The planner's analyses.
+  final AnalysisSource source;
+
+  /// The project.
+  final String project;
+
+  /// The analysis's id.
+  final String analysis;
+
+  /// The board the analysis's stories stand on.
+  final AnalysisBoard board;
+
+  /// The machine whose keys the agents draw.
+  final String machine;
+
+  /// The planner's name, as the window opens its chats.
+  final String provider;
+
+  /// The window; a console or a chat is offered only where it has one.
+  final Object? window;
+
+  /// The window's certify; nothing is released or started without it.
+  final KeyCertifier? certifier;
+
+  /// The clock.
+  final DateTime Function() now;
+
+  @override
+  State<AnalysisView> createState() => _AnalysisViewState();
+}
+
+class _AnalysisViewState extends State<AnalysisView> {
+  late ValueListenable<AnalysisRead?> _live;
+  AnalysisRead? _shown;
+  Object? _failed;
+  String? _problem;
+  bool _busy = false;
+  AnalysisTab _tab = AnalysisTab.issues;
+  final _open = <String>{};
+  final _agentsOpen = <String>{};
+  String? _rejecting;
+  final _reason = TextEditingController();
+  bool _extending = false;
+  final _hours = TextEditingController(text: '1');
+  final _tokens = TextEditingController(text: '40');
+
+  @override
+  void initState() {
+    super.initState();
+    _follow();
+  }
+
+  @override
+  void didUpdateWidget(AnalysisView old) {
+    super.didUpdateWidget(old);
+    if (old.source != widget.source || old.project != widget.project || old.analysis != widget.analysis) {
+      _live.removeListener(_changed);
+      _shown = null;
+      _follow();
+    }
+  }
+
+  void _follow() {
+    _live = widget.source.watchAnalysis(widget.project, widget.analysis)..addListener(_changed);
+    _shown = _live.value;
+    unawaited(
+      widget.source
+          .readAnalysis(widget.project, widget.analysis)
+          .then(
+            (_) {},
+            onError: (Object error) {
+              if (mounted) setState(() => _failed = error);
+            },
+          ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _live.removeListener(_changed);
+    _reason.dispose();
+    _hours.dispose();
+    _tokens.dispose();
+    super.dispose();
+  }
+
+  PlanningConsole? get _console => switch (widget.window) {
+    final PlanningConsole console when console.canShowConsole => console,
+    _ => null,
+  };
+
+  void _changed() {
+    final now = _live.value;
+    if (now == null) return;
+    final before = _shown;
+    final window = widget.window;
+    if (before != null && window is PlanningConsole) {
+      // An agent's task the planner reports ended closes the window's panel where it shows that task.
+      final running = {
+        for (final agent in before.agents)
+          if (agent.live != AnalysisLive.ended && agent.task != null) agent.name: agent.task!,
+      };
+      for (final agent in now.agents) {
+        final task = running[agent.name];
+        if (agent.live == AnalysisLive.ended && task != null) {
+          window.closeConsole(machine: task.machine, project: task.project, task: task.name);
+        }
+      }
+    }
+    setState(() {
+      _shown = now;
+      _failed = null;
+    });
+  }
+
+  Future<void> _act(Future<void> Function() step) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _problem = null;
+    });
+    try {
+      await step();
+    } on Object catch (error) {
+      if (mounted) setState(() => _problem = '$error');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Releases the keys the analysis's release names until [wanted], kept within the window's latest end, and runs
+  /// [then] once the window signed them.
+  Future<void> _released(AnalysisRead read, DateTime wanted, Future<void> Function() then) async {
+    final certifier = widget.certifier;
+    if (certifier == null) {
+      throw const PlanningRefusal('NoCertify', {}, 'This window cannot release keys, so no agent is started.');
+    }
+    final until = analysisReleaseUntil(wanted, certifier.latestReleaseEnd());
+    if (until == null) {
+      throw const PlanningRefusal(
+        'NoReleaseEnd',
+        {},
+        'This window does not know how long a release may hold, so nothing can be released.',
+      );
+    }
+    final stock = read.release.stock;
+    final release = analysisRelease(read.release, work: _work(read), until: until);
+    if (release.workProblem case final problem?) throw PlanningRefusal('WorkTooLong', const {}, problem);
+    await certifier.certify(
+      machine: widget.machine,
+      project: widget.project,
+      purpose: stock,
+      count: release.tasks,
+      until: until,
+      release: release.toBlock(stock),
+    );
+    await then();
+  }
+
+  String _work(AnalysisRead read) =>
+      analysisWorkWords([for (final story in read.stories) (story, widget.board.storyTitle(story))]);
+
+  void _start(AnalysisRead read) =>
+      _act(() => _released(read, read.release.until, () => widget.source.startAnalysis(widget.project, read.id)));
+
+  void _again(AnalysisRead read) =>
+      _act(() => _released(read, read.release.until, () => widget.source.analyzeAgain(widget.project, read.id)));
+
+  int? get _hoursEntered {
+    final value = int.tryParse(_hours.text.trim());
+    return value != null && value >= 1 && value <= 168 ? value : null;
+  }
+
+  int? get _tokensEntered {
+    final value = int.tryParse(_tokens.text.trim());
+    return value != null && value >= 1 ? value : null;
+  }
+
+  void _extend(AnalysisRead read) {
+    final hours = _hoursEntered;
+    final tokens = _tokensEntered;
+    if (hours == null || tokens == null) return;
+    _act(
+      () => _released(read, widget.now().add(Duration(hours: hours)), () async {
+        await widget.source.extendAnalysis(widget.project, read.id, hours: hours, tokensPerIssue: tokens * 1000000);
+        if (mounted) setState(() => _extending = false);
+      }),
+    );
+  }
+
+  void _answer(AnalysisPointRead point, AnalysisAnswer answer, {String? reason}) => _act(() async {
+    await widget.source.answerPoint(widget.project, widget.analysis, point.key, answer, reason: reason);
+    if (answer == AnalysisAnswer.reject && mounted) setState(() => _rejecting = null);
+  });
+
+  void _discuss(AnalysisPointRead point) {
+    final task = point.task;
+    final console = _console;
+    _act(() async {
+      await widget.source.answerPoint(widget.project, widget.analysis, point.key, AnalysisAnswer.discuss);
+      if (task != null && console != null) {
+        console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: point.agent);
+      }
+    });
+  }
+
+  void _openTask(AnalysisAgentRead agent) {
+    final task = agent.task;
+    final console = _console;
+    if (task == null || console == null) return;
+    console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: agent.name);
+  }
+
+  void _openChat(String chat) {
+    final window = widget.window;
+    if (window is! PlanningConversation) return;
+    _act(() => window.openConversation(provider: widget.provider, project: widget.project, conversation: chat));
+  }
+
+  void _redraw() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) {
+    final read = _shown;
+    if (read == null) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          _failed == null ? 'Reading the analysis' : 'The analysis cannot be read: ${_words(_failed!)}',
+          style: const TextStyle(color: AnalysisColors.muted),
+        ),
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final narrow = constraints.maxWidth < analysisNarrow;
+        return DefaultTextStyle.merge(
+          style: const TextStyle(color: AnalysisColors.text, fontSize: 14),
+          child: Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: AnalysisColors.line),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _head(read, narrow),
+                if (read.state == AnalysisState.stopped && _extending) ...[
+                  const SizedBox(height: 12),
+                  _extendForm(read),
+                ],
+                if (read.changes.isNotEmpty) ...[const SizedBox(height: 14), _changes(read)],
+                if (_problem != null) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    _problem!,
+                    key: const Key('analysis-problem'),
+                    style: TextStyle(color: Colors.red.shade800),
+                  ),
+                ],
+                const SizedBox(height: 14),
+                _tabs(read),
+                switch (_tab) {
+                  AnalysisTab.issues => _issues(read, narrow),
+                  AnalysisTab.agents => _agents(read),
+                  AnalysisTab.between => _betweens(read),
+                },
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  static String _words(Object error) => '$error';
+
+  // The head.
+
+  String _title(AnalysisRead read) => switch (read.stories) {
+    [final story] => 'Analysis of $story ${widget.board.storyTitle(story) ?? ''}'.trimRight(),
+    final stories => 'Analysis of ${stories.length} stories',
+  };
+
+  int _issueCount(AnalysisRead read) => {for (final story in read.stories) ...widget.board.issuesOf(story)}.length;
+
+  String _sub(AnalysisRead read) {
+    final issues = _issueCount(read);
+    final stories = switch (read.stories) {
+      [_] => '1 story',
+      [final first, final second] => '$first and $second',
+      final many => '${many.sublist(0, many.length - 1).join(', ')} and ${many.last}',
+    };
+    return '$stories · $issues issue${issues == 1 ? '' : 's'} · no plan · chat ${read.chat}';
+  }
+
+  /// What still holds the acceptance, in the design's words; empty where nothing does.
+  List<String> _waits(AnalysisRead read) {
+    final behind = [
+      for (final agent in read.agents)
+        if (agent.resultRevision != read.revision) agent.name,
+    ];
+    final blocking = read.points.where((point) => point.blocking).length;
+    final between = read.between.length;
+    final questions = read.questionsOpen;
+    return [
+      if (behind.isNotEmpty) 'the results of ${behind.join(', ')} to revision ${read.revision}',
+      if (blocking > 0) '$blocking blocking finding${blocking == 1 ? '' : 's'}',
+      if (between == 1) 'one open question between agents',
+      if (between > 1) '$between open questions between agents',
+      if (questions > 0) '$questions question${questions == 1 ? '' : 's'} for you',
+    ];
+  }
+
+  bool _acceptable(AnalysisRead read) =>
+      (read.state == AnalysisState.running || read.state == AnalysisState.stopped) && _waits(read).isEmpty;
+
+  Widget _head(AnalysisRead read, bool narrow) {
+    final waits = _waits(read);
+    // Made, the analysis shows its state only by Start analysis at the top right.
+    final chip = switch (read.state) {
+      AnalysisState.made => null,
+      AnalysisState.running => ('Analysis running', AnalysisColors.tealSoft, AnalysisColors.tealDeep),
+      AnalysisState.stopped => ('Stopped', AnalysisColors.amberSoft, AnalysisColors.waits),
+      AnalysisState.accepted => ('Accepted', AnalysisColors.greenSoft, AnalysisColors.green),
+    };
+    final (String? why, Color whyColor) = switch (read.state) {
+      AnalysisState.made => (null, AnalysisColors.muted),
+      AnalysisState.accepted => (
+        "Accepted. Each accepted issue's plan, size and estimate is written and its issue moved to Analyzed; the "
+            'agents have ended.',
+        AnalysisColors.green,
+      ),
+      _ when waits.isEmpty => (
+        "Ready. Accepting writes each accepted issue's plan, size and estimate, moves the issues to Analyzed and "
+            'stops the agents.',
+        AnalysisColors.green,
+      ),
+      _ => (
+        'Accept analysis waits for ${waits.join(', ')}. Unanswered points that do not block may stay open.',
+        AnalysisColors.waits,
+      ),
+    };
+    final title = Text(
+      _title(read),
+      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: AnalysisColors.text),
+    );
+    final chipWidget = switch (chip) {
+      (final label, final back, final fore) => _Chip(label, back: back, fore: fore, key: const Key('analysis-state')),
+      null => null,
+    };
+    final lines = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (narrow) ...[
+          title,
+          if (chipWidget != null) ...[const SizedBox(height: 4), chipWidget],
+        ] else
+          Wrap(
+            spacing: 10,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [title, ?chipWidget],
+          ),
+        const SizedBox(height: 6),
+        Text(_sub(read), style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
+        if (why != null)
+          Text(
+            why,
+            key: const Key('analysis-why'),
+            style: TextStyle(fontSize: 13, color: whyColor),
+          ),
+        if (read.state == AnalysisState.stopped) ...[
+          const SizedBox(height: 6),
+          Container(
+            key: const Key('analysis-stopped'),
+            width: double.infinity,
+            decoration: BoxDecoration(color: AnalysisColors.amberSoft, borderRadius: BorderRadius.circular(8)),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(_stopLine(read), style: const TextStyle(fontSize: 13, color: AnalysisColors.amberText)),
+          ),
+        ],
+      ],
+    );
+    final buttons = Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (read.state == AnalysisState.stopped)
+          _outlined(
+            'Extend',
+            icon: Icons.schedule,
+            key: const Key('analysis-extend'),
+            onPressed: _busy ? null : () => setState(() => _extending = true),
+          ),
+        if (read.state != AnalysisState.made)
+          _outlined(
+            'Analyze again',
+            key: const Key('analysis-again'),
+            onPressed: _busy || read.state == AnalysisState.accepted ? null : () => _again(read),
+          ),
+        if (widget.window is PlanningConversation)
+          _outlined(
+            'Open chat',
+            icon: Icons.chat_outlined,
+            key: const Key('analysis-chat'),
+            onPressed: () => _openChat(read.chat),
+          ),
+        if (read.state == AnalysisState.made)
+          _filled(
+            'Start analysis',
+            key: const Key('analysis-start'),
+            onPressed: _busy || widget.certifier == null ? null : () => _start(read),
+          )
+        else
+          _filled(
+            'Accept analysis',
+            key: const Key('analysis-accept'),
+            onPressed: _busy || !_acceptable(read)
+                ? null
+                : () => _act(() async => widget.source.acceptAnalysis(widget.project, read.id)),
+          ),
+      ],
+    );
+    // Made, the line saying what the start releases stands above the buttons, where Accept analysis stands later.
+    final right = read.state == AnalysisState.made
+        ? Column(
+            crossAxisAlignment: narrow ? CrossAxisAlignment.start : CrossAxisAlignment.end,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Text(
+                  analysisReleaseLine('Starting', read.release, read.agents.length),
+                  key: const Key('analysis-release-line'),
+                  textAlign: narrow ? TextAlign.start : TextAlign.end,
+                  style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+                ),
+              ),
+              const SizedBox(height: 8),
+              buttons,
+            ],
+          )
+        : buttons;
+    if (narrow) {
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [lines, const SizedBox(height: 12), right]);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: lines),
+        const SizedBox(width: 16),
+        right,
+      ],
+    );
+  }
+
+  String _stopLine(AnalysisRead read) {
+    const kept = "every agent's task is stopped. Results, points and your answers are kept. Extend, or Analyze again.";
+    if (read.stoppedBy == AnalysisBound.usage) {
+      final issues = _issueCount(read);
+      final million = read.bound ~/ 1000000;
+      final each = issues == 0 ? million : million ~/ issues;
+      return 'Stopped at its usage bound ($million million tokens, $each million per issue): $kept';
+    }
+    final hours = switch (read.hours) {
+      null => '',
+      1 => ' (1 hour)',
+      final hours => ' ($hours hours)',
+    };
+    return 'Stopped at its end time$hours: $kept';
+  }
+
+  Widget _extendForm(AnalysisRead read) {
+    final issues = _issueCount(read);
+    final tokens = _tokensEntered;
+    final ready = _hoursEntered != null && tokens != null;
+    return Container(
+      key: const Key('analysis-extend-form'),
+      decoration: BoxDecoration(
+        border: Border.all(color: AnalysisColors.line),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            analysisReleaseLine('Extending', read.release, read.agents.length),
+            key: const Key('analysis-extend-line'),
+            style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              const Text('Extend from now:', style: TextStyle(fontWeight: FontWeight.w600)),
+              _NumberField('Hours', _hours, key: const Key('analysis-extend-hours'), width: 72, changed: _redraw),
+              _NumberField(
+                'Million tokens per issue',
+                _tokens,
+                key: const Key('analysis-extend-tokens'),
+                width: 84,
+                changed: _redraw,
+              ),
+              Text(
+                tokens == null ? '' : '= ${tokens * issues} million tokens for $issues issue${issues == 1 ? '' : 's'}',
+                style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+              ),
+              _textButton('Cancel', onPressed: () => setState(() => _extending = false)),
+              _filled(
+                'Extend and start the agents',
+                key: const Key('analysis-extend-go'),
+                onPressed: _busy || !ready || widget.certifier == null ? null : () => _extend(read),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _changes(AnalysisRead read) => Container(
+    key: const Key('analysis-changes'),
+    decoration: BoxDecoration(color: AnalysisColors.amberSoft, borderRadius: BorderRadius.circular(8)),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    child: DefaultTextStyle.merge(
+      style: const TextStyle(color: AnalysisColors.amberText, fontSize: 13),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Changes since the analysis started (revision ${_changedFrom(read)} -> ${read.revision}), by your answers:',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 4),
+          for (final change in read.changes) Text(change.line),
+        ],
+      ),
+    ),
+  );
+
+  /// The revision before the first change the person's answers made.
+  static int _changedFrom(AnalysisRead read) =>
+      read.changes.map((change) => change.revision).reduce((first, next) => first < next ? first : next) - 1;
+
+  // The tabs.
+
+  Widget _tabs(AnalysisRead read) {
+    Widget count(int value, bool on) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: on ? AnalysisColors.tealSoft : AnalysisColors.greySoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text('$value', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+    );
+
+    Widget tab(AnalysisTab which, String label, Widget after) {
+      final on = _tab == which;
+      return InkWell(
+        key: Key('analysis-tab-${which.name}'),
+        onTap: () => setState(() => _tab = which),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: on ? AnalysisColors.teal : Colors.transparent, width: 3)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: on ? AnalysisColors.tealDeep : AnalysisColors.heading,
+                ),
+              ),
+              const SizedBox(width: 8),
+              after,
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AnalysisColors.line)),
+      ),
+      child: Wrap(
+        children: [
+          tab(AnalysisTab.issues, 'Issues', count(read.toDecide, _tab == AnalysisTab.issues)),
+          tab(AnalysisTab.agents, 'Agents', _AgentCounts(read)),
+          tab(AnalysisTab.between, 'Questions between agents', count(read.between.length, _tab == AnalysisTab.between)),
+        ],
+      ),
+    );
+  }
+
+  // Issues.
+
+  /// The groups of points: each issue of the stories that has points, in the board's order, then the points that name
+  /// several issues or none.
+  List<(String, List<AnalysisPointRead>)> _groups(AnalysisRead read) {
+    final order = [for (final story in read.stories) ...widget.board.issuesOf(story)];
+    final byIssue = <String, List<AnalysisPointRead>>{};
+    final across = <AnalysisPointRead>[];
+    for (final point in read.points) {
+      final named = point.named;
+      if (named.length == 1) {
+        byIssue.putIfAbsent(named.single, () => []).add(point);
+      } else {
+        across.add(point);
+      }
+    }
+    final known = {...order};
+    return [
+      for (final issue in order)
+        if (byIssue[issue] case final points?) (issue, points),
+      for (final entry in byIssue.entries)
+        if (!known.contains(entry.key)) (entry.key, entry.value),
+      if (across.isNotEmpty) (analysisAcross, across),
+    ];
+  }
+
+  String? _storyOf(AnalysisRead read, String issue) {
+    if (read.stories.length < 2) return null;
+    for (final story in read.stories) {
+      if (widget.board.issuesOf(story).contains(issue)) return story;
+    }
+    return null;
+  }
+
+  Widget _issues(AnalysisRead read, bool narrow) {
+    final groups = _groups(read);
+    final names = [for (final (name, _) in groups) name];
+    final allOpen = names.isNotEmpty && names.every(_open.contains);
+    final decide = read.toDecide;
+    final answering = read.state == AnalysisState.running || read.state == AnalysisState.stopped;
+    final controls = Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _textButton(
+          allOpen ? 'Collapse all' : 'Expand all',
+          key: const Key('analysis-expand-all'),
+          onPressed: () => setState(() => allOpen ? _open.removeAll(names) : _open.addAll(names)),
+        ),
+        Text('$decide to decide', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
+        _outlined(
+          'Accept all',
+          icon: Icons.done_all,
+          key: const Key('analysis-accept-all'),
+          onPressed: _busy || decide == 0 || !answering
+              ? null
+              : () => _act(() async => widget.source.acceptAll(widget.project, read.id)),
+        ),
+      ],
+    );
+    const heading = Text(
+      'WHAT YOU DECIDE',
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, letterSpacing: 0.7, color: AnalysisColors.heading),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        if (narrow)
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [heading, const SizedBox(height: 8), controls])
+        else
+          Row(children: [heading, const Spacer(), controls]),
+        const SizedBox(height: 10),
+        if (groups.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 12),
+            child: Text('No points yet.', style: TextStyle(color: AnalysisColors.muted)),
+          ),
+        for (final (name, points) in groups) _group(read, name, points, narrow, answering),
+      ],
+    );
+  }
+
+  Widget _group(AnalysisRead read, String name, List<AnalysisPointRead> points, bool narrow, bool answering) {
+    final open = _open.contains(name);
+    final decide = points.where((point) => point.toDecide).length;
+    final blocking = points.where((point) => point.blocking).length;
+    final summary = Text.rich(
+      key: Key('analysis-group-summary $name'),
+      TextSpan(
+        style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+        children: [
+          TextSpan(
+            text:
+                '${points.length} point${points.length == 1 ? '' : 's'} · '
+                '${decide == 0 ? 'all decided' : '$decide to decide'}',
+          ),
+          if (blocking > 0)
+            TextSpan(
+              text: ' · $blocking blocking',
+              style: const TextStyle(color: AnalysisColors.blocking, fontWeight: FontWeight.w600),
+            ),
+        ],
+      ),
+    );
+    final across = name == analysisAcross;
+    final story = across ? null : _storyOf(read, name);
+    final title = Text.rich(
+      TextSpan(
+        children: [
+          TextSpan(
+            text: name,
+            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15),
+          ),
+          if (!across) TextSpan(text: '  ${widget.board.issueTitle(name) ?? ''}', style: const TextStyle(fontSize: 15)),
+          if (story != null)
+            TextSpan(
+              text: '   story ${story.contains('#') ? story.substring(story.indexOf('#')) : story}',
+              style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+            ),
+        ],
+      ),
+    );
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AnalysisColors.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: Key('analysis-group $name'),
+            onTap: () => setState(() => open ? _open.remove(name) : _open.add(name)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(open ? Icons.expand_more : Icons.chevron_right, size: 20, color: AnalysisColors.heading),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    // Narrow, an issue's summary goes under its id and title; the shorter across line keeps it beside.
+                    child: narrow && !across
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [title, const SizedBox(height: 2), summary],
+                          )
+                        : narrow
+                        ? Wrap(spacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [title, summary])
+                        : Row(
+                            children: [
+                              Expanded(child: title),
+                              const SizedBox(width: 12),
+                              summary,
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: EdgeInsets.only(left: narrow ? 20 : 26, bottom: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [for (final point in points) _point(point, narrow, answering)],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  (String, Color, Color) _pointChip(AnalysisPointRead point) => switch (point.kind) {
+    AnalysisPointKind.issue => ('ANALYSIS', AnalysisColors.violetSoft, AnalysisColors.violet),
+    AnalysisPointKind.proposal => ('PROPOSAL', AnalysisColors.violetSoft, AnalysisColors.violet),
+    AnalysisPointKind.finding => (point.findingKind ?? 'FINDING', AnalysisColors.greySoft, AnalysisColors.grey),
+  };
+
+  String _pointHead(AnalysisPointRead point) => switch (point.kind) {
+    AnalysisPointKind.issue => [
+      if (point.size != null) 'Size ${point.size}',
+      if (point.estimate != null) '${point.estimate} min',
+    ].join(' · '),
+    AnalysisPointKind.finding => point.issues.join(', '),
+    AnalysisPointKind.proposal => switch (point.proposalKind) {
+      'NEW_ISSUE' => ['new issue', ?point.repository, ?point.size].join(' · '),
+      'SIZE' => 'size -> ${point.size ?? ''}',
+      'ESTIMATE' => 'estimate -> ${point.estimate ?? ''} min',
+      'BLOCKER_ADDED' => 'waits on ${point.blocker ?? ''}',
+      'BLOCKER_REMOVED' => 'no longer waits on ${point.blocker ?? ''}',
+      _ => 'proposal',
+    },
+  };
+
+  String _pointText(AnalysisPointRead point) => switch (point.kind) {
+    AnalysisPointKind.issue => point.plan == null ? '' : 'Plan: ${point.plan}',
+    AnalysisPointKind.proposal => point.text ?? point.title ?? '',
+    AnalysisPointKind.finding => point.text ?? '',
+  };
+
+  String _acceptedWords(AnalysisPointRead point) => switch (point.kind) {
+    AnalysisPointKind.proposal => 'Accepted: applied at revision ${point.revision ?? ''}',
+    AnalysisPointKind.issue => 'Accepted: written into the issue when you accept the analysis',
+    AnalysisPointKind.finding => 'Accepted',
+  };
+
+  Widget _point(AnalysisPointRead point, bool narrow, bool answering) {
+    final (label, back, fore) = _pointChip(point);
+    final chip = _Chip(label, back: back, fore: fore);
+    final head = Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (narrow) chip,
+        Text(_pointHead(point), style: const TextStyle(fontWeight: FontWeight.w600)),
+        Text('by ${point.agent}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
+        if (point.blocks) const _Chip('blocks', back: AnalysisColors.blockingSoft, fore: AnalysisColors.blocking),
+      ],
+    );
+    final rejecting = _rejecting == point.key;
+    final console = _console;
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        head,
+        const SizedBox(height: 2),
+        Text(_pointText(point)),
+        if (point.toDecide && answering && !rejecting) ...[
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 4,
+            children: [
+              _action(
+                'Accept',
+                Icons.check,
+                key: Key('analysis-point-accept ${point.key}'),
+                onPressed: _busy ? null : () => _answer(point, AnalysisAnswer.accept),
+              ),
+              _action(
+                'Reject',
+                Icons.close,
+                key: Key('analysis-point-reject ${point.key}'),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _rejecting = point.key;
+                        _reason.clear();
+                      }),
+              ),
+              if (console != null && point.task != null)
+                _action(
+                  'Discuss in console',
+                  Icons.terminal,
+                  key: Key('analysis-point-discuss ${point.key}'),
+                  onPressed: _busy ? null : () => _discuss(point),
+                ),
+            ],
+          ),
+        ],
+        if (point.standing == AnalysisStanding.inDiscussion)
+          const Text(
+            'In discussion · decide when ready',
+            style: TextStyle(color: AnalysisColors.violet, fontWeight: FontWeight.w500),
+          ),
+        if (rejecting) ...[
+          const SizedBox(height: 6),
+          const Text('Why do you reject it?', style: TextStyle(fontWeight: FontWeight.w500)),
+          const SizedBox(height: 6),
+          TextField(
+            key: Key('analysis-reject-reason ${point.key}'),
+            controller: _reason,
+            minLines: 3,
+            maxLines: 6,
+            style: const TextStyle(fontSize: 13),
+            onChanged: (_) => _redraw(),
+            decoration: const InputDecoration(
+              hintText: 'Your reason, the agents read it',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            children: [
+              _filled(
+                'Reject',
+                key: Key('analysis-reject-confirm ${point.key}'),
+                onPressed: _busy || _reason.text.trim().isEmpty
+                    ? null
+                    : () => _answer(point, AnalysisAnswer.reject, reason: _reason.text.trim()),
+              ),
+              _textButton('Cancel', onPressed: () => setState(() => _rejecting = null)),
+            ],
+          ),
+        ],
+        if (point.standing == AnalysisStanding.accepted)
+          Text(
+            _acceptedWords(point),
+            style: const TextStyle(color: AnalysisColors.green, fontWeight: FontWeight.w500),
+          ),
+        if (point.standing == AnalysisStanding.rejected)
+          Text(
+            'Rejected: ${point.reason ?? ''}',
+            style: const TextStyle(color: AnalysisColors.muted, fontWeight: FontWeight.w500),
+          ),
+      ],
+    );
+    return Padding(
+      key: Key('analysis-point ${point.key}'),
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: narrow
+          ? body
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 106,
+                  child: Align(alignment: Alignment.topLeft, child: chip),
+                ),
+                Expanded(child: body),
+              ],
+            ),
+    );
+  }
+
+  // Agents.
+
+  Widget _agents(AnalysisRead read) => Align(
+    alignment: Alignment.topLeft,
+    child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 760),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 14),
+          if (read.lanes.isNotEmpty) ...[
+            const Text(
+              'Per repository',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AnalysisColors.heading),
+            ),
+            for (final agent in read.lanes) _agent(read, agent),
+            const SizedBox(height: 14),
+          ],
+          if (read.reviewers.isNotEmpty) ...[
+            const Text(
+              'Whole-set reviewers',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AnalysisColors.heading),
+            ),
+            for (final agent in read.reviewers) _agent(read, agent),
+          ],
+        ],
+      ),
+    ),
+  );
+
+  /// An agent's state words, colors and line.
+  (String, Color, Color, String) _agentState(AnalysisRead read, AnalysisAgentRead agent) {
+    final result = agent.resultRevision == 0 ? 'no result yet' : 'result to revision ${agent.resultRevision}';
+    if (read.state == AnalysisState.stopped) {
+      final bound = read.stoppedBy == AnalysisBound.usage ? 'usage bound' : 'end time';
+      return ('Stopped', AnalysisColors.greySoft, AnalysisColors.grey, '$result · stopped at the $bound');
+    }
+    return switch (agent.live) {
+      AnalysisLive.waiting => ('Waiting', AnalysisColors.greySoft, AnalysisColors.grey, 'starts with the analysis'),
+      AnalysisLive.running => (
+        'Running',
+        AnalysisColors.tealSoft,
+        AnalysisColors.tealDeep,
+        'reads the stories and the repositories',
+      ),
+      AnalysisLive.asking => ('Asking', AnalysisColors.violetSoft, AnalysisColors.violet, 'waits for you'),
+      AnalysisLive.resultGiven => (
+        'Result given · running',
+        AnalysisColors.greenSoft,
+        AnalysisColors.green,
+        'result to revision ${agent.resultRevision} · keeps running until you accept',
+      ),
+      AnalysisLive.revising => (
+        'Revising',
+        AnalysisColors.amberSoft,
+        AnalysisColors.waits,
+        'result to revision ${agent.resultRevision} · reads revision ${read.revision}',
+      ),
+      AnalysisLive.ended => ('Ended', AnalysisColors.greySoft, AnalysisColors.grey, result),
+    };
+  }
+
+  Widget _agent(AnalysisRead read, AnalysisAgentRead agent) {
+    final open = _agentsOpen.contains(agent.name);
+    final (state, back, fore, line) = _agentState(read, agent);
+    final where = agent.wholeProject ? 'every repository, read only' : agent.repositories.join(', ');
+    final console = _console;
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AnalysisColors.line)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            key: Key('analysis-agent ${agent.name}'),
+            onTap: () => setState(() => open ? _agentsOpen.remove(agent.name) : _agentsOpen.add(agent.name)),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  Icon(open ? Icons.expand_more : Icons.chevron_right, size: 20, color: AnalysisColors.heading),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(agent.name, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+                  ),
+                  _Chip(state, back: back, fore: fore),
+                ],
+              ),
+            ),
+          ),
+          if (open)
+            Padding(
+              padding: const EdgeInsets.only(left: 26, bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('$where · ${agent.model}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
+                  Text(line, style: const TextStyle(fontSize: 13, color: AnalysisColors.heading)),
+                  if (console != null && agent.task != null) ...[
+                    const SizedBox(height: 6),
+                    _action(
+                      'Open task',
+                      Icons.terminal,
+                      key: Key('analysis-open-task ${agent.name}'),
+                      onPressed: () => _openTask(agent),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  // Questions between agents.
+
+  Widget _betweens(AnalysisRead read) {
+    if (read.between.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 14),
+        child: Text('No open questions between agents.', style: TextStyle(color: AnalysisColors.muted)),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final question in read.between)
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(bottom: BorderSide(color: AnalysisColors.line)),
+            ),
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${question.from} asks ${question.to} · waiting',
+                  style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+                ),
+                Text(question.text),
+                if (widget.window is PlanningConversation) ...[
+                  const SizedBox(height: 4),
+                  _action(
+                    'Open in chat',
+                    Icons.chat_outlined,
+                    key: Key('analysis-open-in-chat ${question.key}'),
+                    onPressed: () => _openChat(read.chat),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The counts after the tab Agents: per state an icon with its number, in the design's order, a state with no agent
+/// left out; an agent that answers another counts under Running.
+class _AgentCounts extends StatelessWidget {
+  const _AgentCounts(this.read);
+
+  final AnalysisRead read;
+
+  @override
+  Widget build(BuildContext context) {
+    int count(AnalysisLive live) => read.agents.where((agent) => agent.live == live).length;
+    final states = [
+      ('Result given', count(AnalysisLive.resultGiven), Icons.check_circle_outline, AnalysisColors.green),
+      ('Running', count(AnalysisLive.running), null, AnalysisColors.tealDeep),
+      ('Asking', count(AnalysisLive.asking), Icons.help_outline, AnalysisColors.violet),
+      ('Revising', count(AnalysisLive.revising), Icons.sync, AnalysisColors.waits),
+      ('Ended', count(AnalysisLive.ended), Icons.stop_circle_outlined, AnalysisColors.grey),
+    ];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final (name, number, icon, color) in states)
+          if (number > 0)
+            Semantics(
+              label: '$number $name',
+              excludeSemantics: true,
+              child: Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (icon == null)
+                      SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(value: 0.75, strokeWidth: 2, color: color),
+                      )
+                    else
+                      Icon(icon, size: 16, color: color),
+                    const SizedBox(width: 3),
+                    Text('$number', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
+class _Chip extends StatelessWidget {
+  const _Chip(this.label, {required this.back, required this.fore, super.key});
+
+  final String label;
+  final Color back;
+  final Color fore;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+    decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(12)),
+    child: Text(
+      label,
+      style: TextStyle(color: fore, fontSize: 12, fontWeight: FontWeight.w600),
+    ),
+  );
+}
+
+/// A button's label: bold and small, in the font the theme gives the button.
+Widget _label(String label) => Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13));
+
+Widget _outlined(String label, {IconData? icon, required VoidCallback? onPressed, Key? key}) {
+  final style = OutlinedButton.styleFrom(
+    foregroundColor: AnalysisColors.tealDeep,
+    side: const BorderSide(color: AnalysisColors.violet),
+    shape: const StadiumBorder(),
+    padding: const EdgeInsets.symmetric(horizontal: 14),
+    minimumSize: const Size(0, 36),
+  );
+  return icon == null
+      ? OutlinedButton(key: key, style: style, onPressed: onPressed, child: _label(label))
+      : OutlinedButton.icon(
+          key: key,
+          style: style,
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: _label(label),
+        );
+}
+
+Widget _filled(String label, {required VoidCallback? onPressed, Key? key}) => FilledButton(
+  key: key,
+  style: FilledButton.styleFrom(
+    backgroundColor: AnalysisColors.tealDeep,
+    disabledBackgroundColor: const Color(0xFFE2E4E6),
+    disabledForegroundColor: const Color(0xFF9AA2A8),
+    padding: const EdgeInsets.symmetric(horizontal: 22),
+    minimumSize: const Size(0, 36),
+  ),
+  onPressed: onPressed,
+  child: _label(label),
+);
+
+Widget _textButton(String label, {required VoidCallback? onPressed, Key? key}) => TextButton(
+  key: key,
+  style: TextButton.styleFrom(foregroundColor: AnalysisColors.tealDeep),
+  onPressed: onPressed,
+  child: _label(label),
+);
+
+Widget _action(String label, IconData icon, {required VoidCallback? onPressed, Key? key}) => TextButton.icon(
+  key: key,
+  style: TextButton.styleFrom(
+    foregroundColor: AnalysisColors.tealDeep,
+    padding: const EdgeInsets.symmetric(horizontal: 4),
+    minimumSize: const Size(0, 32),
+  ),
+  onPressed: onPressed,
+  icon: Icon(icon, size: 16),
+  label: _label(label),
+);
+
+class _NumberField extends StatelessWidget {
+  const _NumberField(this.label, this.controller, {required this.width, required this.changed, super.key});
+
+  final String label;
+  final TextEditingController controller;
+  final double width;
+  final VoidCallback changed;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(label),
+      const SizedBox(width: 6),
+      SizedBox(
+        width: width,
+        child: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onChanged: (_) => changed(),
+          style: const TextStyle(fontSize: 13),
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            border: OutlineInputBorder(),
+          ),
+        ),
+      ),
+    ],
+  );
+}

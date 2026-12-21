@@ -59,6 +59,26 @@ class BoardLine {
   int get hashCode => Object.hash(Object.hashAll(texts), kind, needsYou, key);
 }
 
+/// The analyses of a board's stories, as its pages offer them: a story's Analyze or Open analysis, the board's choice
+/// of stories to analyze, and the page of one analysis.
+abstract interface class BoardAnalyses {
+  /// The analysis of [story] not yet accepted, by its id, or null for none.
+  String? openOf(String story);
+
+  /// Why no analysis can be made now, or null when one can.
+  String? get unavailable;
+
+  /// Makes an analysis of [stories], at the versions the board shows, and opens its page over the page shown; a
+  /// refusal reaches the caller.
+  Future<void> analyze(List<String> stories);
+
+  /// Opens [analysis]'s page over the page shown, the board or a story, to which its way back returns.
+  void open(String analysis);
+
+  /// The page of [analysis], under the board's own way back.
+  Widget page(BuildContext context, String analysis);
+}
+
 /// The places the board's pages offer to what works its stories: lines and actions on a card, sections on a story's
 /// and an issue's page, notes above the columns. Nothing of it is known to the board; [NoPlaces] leaves each empty,
 /// and the board is whole without them.
@@ -93,6 +113,9 @@ abstract interface class BoardPlaces {
 
   /// Who works [issue] of [story] now, or null when nobody does.
   String? worker(BoardStory story, BoardIssue issue);
+
+  /// The analyses of the board's stories; null where nothing here analyzes them.
+  BoardAnalyses? get analyses;
 
   /// The sections of [story]'s page after its issues.
   List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story);
@@ -136,6 +159,9 @@ class NoPlaces implements BoardPlaces {
 
   @override
   String? worker(BoardStory story, BoardIssue issue) => null;
+
+  @override
+  BoardAnalyses? get analyses => null;
 
   @override
   List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) => const [];
