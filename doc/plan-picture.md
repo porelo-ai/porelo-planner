@@ -104,9 +104,12 @@ story as not ordered.
 ## You want to know whether the run keeps to its plan
 
 Check Story timeline. When a story joins the running plan, its end is frozen as its baseline: a hollow mark on its row,
-joined to the dot where it is built now by a red line when it is late and a green one when it is early. The difference
-stands after the marks and beside the story's name; selecting that difference shows the plan's event that moved the
-story last. Pointing at a story's marks names both ends, the difference and that event.
+joined to the dot where it is built now by a red line when it is late and a green one when it is early. The story's
+number and the difference stand after the marks, or before them where the chart's right edge leaves no room; where
+neither side has room, they stand at the right edge over the story's own line, shortened with an ellipsis where they are
+wider than the chart. A story without an end forecast says so in the same place. The difference also stands beside the
+story's name; selecting it there shows the plan's event that moved the story last. Pointing at a story's marks names
+both ends, the difference and that event.
 
 A bar edged dark is an issue at work, or pushed with its Build still running. A red corner at its right end says it has
 run longer than the 80th percentile of its size, taken from the finished issues of its repository, or of the project

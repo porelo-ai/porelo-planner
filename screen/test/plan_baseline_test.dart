@@ -10,7 +10,9 @@ final _now = DateTime.utc(2026, 1, 1, 16);
 
 /// A plan of two stories: ST1 built 90 minutes after its baseline end, ST2 45 minutes before; ST1's issue B1 has run
 /// since 14:20, past its M's 80th percentile of 60 minutes, and ST2's B2 is still to come.
-PlanRead _plan() => PlanRead.from({
+PlanRead _plan() => PlanRead.from(_json());
+
+Map<String, dynamic> _json() => {
   'id': 'P1',
   'state': 'RUNNING',
   'revision': 9,
@@ -56,7 +58,7 @@ PlanRead _plan() => PlanRead.from({
       'title': 'Issue two',
     },
   ],
-});
+};
 
 PlanEventRead _event(
   int revision,
@@ -83,19 +85,41 @@ final _durations = PlanDurations.fromRows([
   ['porelo', 'M', 60],
 ]);
 
-Future<void> _pump(WidgetTester tester, {PlanEventList? events, PlanDurations? durations}) async {
+Future<void> _pump(
+  WidgetTester tester, {
+  PlanRead? plan,
+  double width = 1600,
+  PlanEventList? events,
+  PlanDurations? durations,
+}) async {
   tester.view
-    ..physicalSize = const Size(1600, 1000)
+    ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
-        body: PlanGantt(plan: _plan(), now: _now, events: events ?? _events, durations: durations ?? _durations),
+        body: PlanGantt(
+          plan: plan ?? _plan(),
+          now: _now,
+          events: events ?? _events,
+          durations: durations ?? _durations,
+        ),
       ),
     ),
   );
   await tester.pumpAndSettle();
+}
+
+/// Where [story]'s label stands: after its later mark, before its earlier one, at the [chart]'s right edge over its
+/// marks, or none of these.
+String _side(WidgetTester tester, String story, Rect chart) {
+  final label = tester.getRect(find.byKey(Key('plan-story-label $story')));
+  final mark = tester.getRect(find.byKey(Key('plan-story-mark $story')));
+  if (label.left > mark.right) return 'after';
+  if (label.right < mark.left) return 'before';
+  if ((label.right - (chart.right - 2)).abs() < 0.01) return 'edge';
+  return 'none';
 }
 
 Future<void> _hover(WidgetTester tester, Offset at) async {
@@ -162,5 +186,117 @@ void main() {
     expect(find.textContaining('Planned when it joined:'), findsOneWidget);
     expect(find.textContaining('1h 30m late'), findsWidgets);
     expect(find.textContaining('The person changed the story order.'), findsOneWidget);
+  });
+
+  testWidgets('a story\'s number and shift at the chart\'s right edge stand whole inside it, at every zoom', (
+    tester,
+  ) async {
+    // Harm: the person reads a story's number and shift cut at the right edge, where the stories built last end.
+    final json = _json();
+    json['stories'] = [
+      ...json['stories'] as List<dynamic>,
+      {
+        'story': 'ST3',
+        'title': 'Story three, built last',
+        'endByEstimates': '2026-01-01T19:59:00Z',
+        'baseline': {'at': '2026-01-01T12:00:00Z', 'end': '2026-01-01T18:00:00Z'},
+      },
+      {'story': 'ST4', 'title': 'Story four, no baseline', 'endByEstimates': '2026-01-01T19:59:00Z'},
+    ];
+    final plan = PlanRead.from(json);
+    for (final width in [560.0, 1600.0]) {
+      // A chart of its own at each width, its timeline hidden as at the start.
+      await tester.pumpWidget(const SizedBox());
+      await _pump(tester, plan: plan, width: width);
+      await tester.tap(find.byKey(const Key('plan-show-timeline')));
+      await tester.pumpAndSettle();
+      for (final zoom in [1.0, PlanGantt.mostZoom]) {
+        tester.widget<Slider>(find.byKey(const Key('plan-zoom'))).onChanged!(zoom);
+        await tester.pumpAndSettle();
+        final chart = tester.getRect(find.byKey(const Key('plan-gantt')));
+        for (final story in ['ST1', 'ST2', 'ST3', 'ST4']) {
+          final label = tester.getRect(find.byKey(Key('plan-story-label $story')));
+          final at = 'at $width wide, zoom $zoom, $story';
+          expect(label.left, greaterThanOrEqualTo(chart.left), reason: at);
+          expect(label.right, lessThanOrEqualTo(chart.right), reason: at);
+          // After the later mark, before the earlier one, or where it fits on neither side at the right edge.
+          final side = _side(tester, story, chart);
+          expect(side, isNot('none'), reason: at);
+          if ((width, zoom, story) == (1600.0, 1.0, 'ST1')) expect(side, 'after', reason: at);
+          if ((width, zoom, story) == (1600.0, 1.0, 'ST3')) expect(side, 'before', reason: at);
+          if ((width, zoom, story) == (560.0, 1.0, 'ST1')) expect(side, 'edge', reason: at);
+        }
+        expect(find.text('1h 59m late'), findsOneWidget, reason: "the names' column gives ST3's shift");
+      }
+    }
+  });
+
+  testWidgets('a story without an end, one on time and one wider than the chart each stand inside it', (tester) async {
+    // Harm: the person reads a story's label cut at the chart's edge, or a shift of no minutes as a shift.
+    final json = _json();
+    json['stories'] = [
+      ...json['stories'] as List<dynamic>,
+      {'story': 'ST5', 'title': 'Story five, not estimated', 'endByEstimates': '2026-01-01T15:00:00Z'},
+      {
+        'story': 'ST6',
+        'title': 'Story six, on time',
+        'endByEstimates': '2026-01-01T15:00:00Z',
+        'baseline': {'at': '2026-01-01T12:00:00Z', 'end': '2026-01-01T15:00:00Z'},
+      },
+      {
+        'story': 'ST0123456789012345678901',
+        'title': 'A story whose number is longer than the chart',
+        'endByEstimates': '2026-01-01T19:59:00Z',
+        'baseline': {'at': '2026-01-01T12:00:00Z', 'end': '2026-01-01T15:00:00Z'},
+      },
+    ];
+    json['placements'] = [
+      ...json['placements'] as List<dynamic>,
+      {
+        'group': 'ST5:B5',
+        'lane': 'Agent Core',
+        'repository': 'porelo',
+        'kind': 'GROUP',
+        'order': 3,
+        'reason': {'code': 'LANE_BUSY', 'text': 'Its lane is busy.'},
+        'start': '2026-01-01T19:00:00Z',
+        'end': '2026-01-01T19:30:00Z',
+        'unestimated': true,
+        'title': 'Issue five',
+      },
+    ];
+    final plan = PlanRead.from(json);
+    expect(plan.stories.singleWhere((story) => story.story == 'ST5').end, isNull, reason: 'no end forecast');
+    // The narrowest chart: below 560 the plan is a list.
+    await _pump(tester, plan: plan, width: PlanGantt.narrow);
+    await tester.tap(find.byKey(const Key('plan-show-timeline')));
+    await tester.pumpAndSettle();
+    final chart = tester.getRect(find.byKey(const Key('plan-gantt')));
+    for (final story in ['ST5', 'ST6', 'ST0123456789012345678901']) {
+      final label = tester.getRect(find.byKey(Key('plan-story-label $story')));
+      expect(label.left, greaterThanOrEqualTo(chart.left), reason: story);
+      expect(label.right, lessThanOrEqualTo(chart.right), reason: story);
+    }
+    // The words' width as the timeline sets them.
+    final style = Theme.of(tester.element(find.byType(PlanGantt))).textTheme.bodySmall!.copyWith(fontSize: 10);
+    double wide(String words) {
+      final painter = TextPainter(
+        text: TextSpan(text: words, style: style),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      addTearDown(painter.dispose);
+      return painter.width;
+    }
+
+    expect(tester.getSize(find.byKey(const Key('plan-story-label ST5'))).width, wide('ST5  no end forecast'));
+    expect(_side(tester, 'ST5', chart), 'after');
+    expect(tester.getSize(find.byKey(const Key('plan-story-label ST6'))).width, wide('ST6'), reason: 'no shift words');
+    expect(_side(tester, 'ST6', chart), 'after');
+    expect(wide('ST0123456789012345678901  4h 59m late'), greaterThan(chart.width), reason: 'wider than the chart');
+    expect(
+      tester.getSize(find.byKey(const Key('plan-story-label ST0123456789012345678901'))).width,
+      chart.width - 4,
+      reason: 'shortened to the chart',
+    );
   });
 }

@@ -775,6 +775,8 @@ class _PlanGanttState extends State<PlanGantt> {
           _line,
           _timelineHeight,
           _timelineScroll,
+          shifts: _shifts,
+          labelStyle: _timelineLabelStyle(theme),
         );
         final total = constraints.maxHeight.isFinite ? constraints.maxHeight : 1000.0;
         final stories = _storiesHeight.clamp(60.0, math.max(60.0, total - 160)).toDouble();
@@ -1426,11 +1428,17 @@ class _PlanGanttState extends State<PlanGantt> {
                       ),
                     if (_dragged case final placed?) ..._ghostOf(theme, layout, placed),
                     // Where the marks a pointer reads stand, for the window's tests and its readers.
-                    for (final (story, rect) in layout.marks)
+                    for (final (story, rect) in layout.marks) ...[
                       Positioned.fromRect(
                         rect: rect,
                         child: IgnorePointer(child: SizedBox.expand(key: Key('plan-story-mark ${story.story}'))),
                       ),
+                      if (layout.labels[story.story] case (_, final label))
+                        Positioned.fromRect(
+                          rect: label,
+                          child: IgnorePointer(child: SizedBox.expand(key: Key('plan-story-label ${story.story}'))),
+                        ),
+                    ],
                     for (final (placed, bar) in layout.bars)
                       if (late.containsKey(placed.group))
                         Positioned.fromRect(
@@ -2151,7 +2159,18 @@ class _StoryFacts extends StatelessWidget {
 
 /// Where everything of the chart stands for a time axis [span] wide.
 class _GanttLayout {
-  _GanttLayout(this.plan, this.rows, this.now, this.span, this.order, this.line, this.shown, this.scroll) {
+  _GanttLayout(
+    this.plan,
+    this.rows,
+    this.now,
+    this.span,
+    this.order,
+    this.line,
+    this.shown,
+    this.scroll, {
+    Map<String, PlanStoryShift> shifts = const {},
+    TextStyle? labelStyle,
+  }) {
     final times = [
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
       for (final story in plan.stories) ...[?story.end, ?story.baseline],
@@ -2205,6 +2224,35 @@ class _GanttLayout {
         Rect.fromLTRB(ends.reduce(math.min) - 8, y - line / 2, ends.reduce(math.max) + 8, y + line / 2),
       ));
     }
+    // Each story's number with its shift, or that it has no end forecast, after its later mark, so a line is read
+    // without looking to the left; where it does not fit there, before its earlier mark. Where it fits on neither
+    // side, it stands at the chart's right edge over its own line, shortened with an ellipsis where it is wider than
+    // the chart. A line outside the timeline's shown band gets none.
+    for (final story in line == 0 ? const <PlanStoryEnd>[] : plan.stories) {
+      final y = storyY(story.story);
+      if (!inTimeline(y)) continue;
+      final end = story.end;
+      final shift = end == null ? null : shifts[story.story];
+      final words = end == null
+          ? '${story.short}  no end forecast'
+          : [story.short, if (shift != null && shift.minutes != 0) planShiftWords(shift)].join('  ');
+      final painter = TextPainter(
+        text: TextSpan(text: words, style: labelStyle),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      final ends = [x(end ?? planStart), if (shift != null) x(shift.baseline)];
+      final after = ends.reduce(math.max) + 10;
+      final before = ends.reduce(math.min) - 10 - painter.width;
+      final shown = math.min(painter.width, width - 4);
+      final left = after + painter.width <= width - 2
+          ? after
+          : before >= 2
+          ? before
+          : math.max(2.0, width - 2 - shown);
+      labels[story.story] = (words, Rect.fromLTWH(left, y - 7, shown, painter.height));
+      painter.dispose();
+    }
   }
 
   /// The stories in the order of the stories' table.
@@ -2257,6 +2305,9 @@ class _GanttLayout {
   final Map<PlanPlaced, Rect> barOf = {};
   final List<(PlanPlaced, DateTime, DateTime, Rect)> waits = [];
   final List<(PlanStoryEnd, Rect)> marks = [];
+
+  /// Each story's number with its shift in the timeline, and where it stands, by story.
+  final Map<String, (String, Rect)> labels = {};
 
   double x(DateTime at) => 4 + (span - 12) * at.difference(from).inSeconds / until.difference(from).inSeconds;
 
@@ -2370,17 +2421,25 @@ class _ChartPainter extends CustomPainter {
       final y = layout.storyY(end.story);
       final alpha = shown(end.story);
       final ends = end.end;
+      // The story's number with its shift, or that it has no end forecast, where the layout put it, over its marks;
+      // cut with an ellipsis only where it is wider than the chart.
+      void label() {
+        if (layout.labels[end.story] case (final words, final rect)) {
+          _text(
+            canvas,
+            words,
+            rect.topLeft,
+            _timelineLabelStyle(theme).copyWith(color: muted.withValues(alpha: alpha)),
+            maxWidth: rect.width + 0.5,
+          );
+        }
+      }
+
       if (ends == null) {
-        _text(
-          canvas,
-          '${end.short}  no end forecast',
-          Offset(layout.x(layout.planStart) + 10, y - 7),
-          small.copyWith(fontSize: 10, color: muted.withValues(alpha: alpha)),
-        );
+        label();
         continue;
       }
       final built = layout.x(ends);
-      var after = built;
       // The end the plan promised when the story joined: a hollow mark, joined to the built one by a line colored
       // for late or early.
       if (shifts[end.story] case final shift?) {
@@ -2406,20 +2465,13 @@ class _ChartPainter extends CustomPainter {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.5,
         );
-        after = math.max(after, promised);
       }
       canvas.drawCircle(
         Offset(built, y),
         math.min(3.5, layout.line / 2),
         Paint()..color = colorOf(end.story).withValues(alpha: alpha),
       );
-      // The story's number after its later mark, so a line is read without looking to the left, and its shift.
-      _text(
-        canvas,
-        [end.short, if (shifts[end.story] case final shift? when shift.minutes != 0) planShiftWords(shift)].join('  '),
-        Offset(after + 10, y - 7),
-        small.copyWith(fontSize: 10, color: muted.withValues(alpha: alpha)),
-      );
+      label();
     }
 
     canvas.restore();
@@ -2686,6 +2738,10 @@ Color _priorityColor(String priority) => switch (priority) {
   'Low' => const Color(0xFF8BC34A),
   _ => const Color(0xFFB0BEC5),
 };
+
+/// The style of a story's number with its shift in the timeline, without its color.
+TextStyle _timelineLabelStyle(ThemeData theme) =>
+    (theme.textTheme.bodySmall ?? const TextStyle(fontSize: 12)).copyWith(fontSize: 10);
 
 void _text(
   Canvas canvas,
