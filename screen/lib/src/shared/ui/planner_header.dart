@@ -72,6 +72,7 @@ class PlannerHeader extends StatelessWidget {
     PlanningProjectState.vaultLocked => 'Porelo-Vault locked, needs you: ${_count(entry)}',
     PlanningProjectState.elsewhere => 'Planned on ${entry.host}',
     PlanningProjectState.unknown => 'Host not known yet',
+    PlanningProjectState.noRepository => 'Needs a repository',
   };
 
   /// What a screen reader says of a count: one needs the person, several need.
@@ -166,7 +167,7 @@ class PlannerHeader extends StatelessWidget {
                     height: 0,
                     padding: const EdgeInsets.symmetric(horizontal: Space.wide, vertical: Space.normal),
                     enabled: switch (each.state) {
-                      PlanningProjectState.unknown => false,
+                      PlanningProjectState.unknown || PlanningProjectState.noRepository => false,
                       PlanningProjectState.elsewhere => machineOf(each) != null,
                       _ => showable(each.name),
                     },

@@ -207,4 +207,51 @@ class ProjectRuleTest {
                 .as("each change is told once, and nothing is opened anew")
                 .containsExactly("hosted a true", "hosted a false");
     }
+
+    @Test
+    void a_project_listed_without_a_repository_is_not_planned_whatever_its_host_or_name() {
+        final List<Standing> standing =
+                rule.apply(
+                        List.of(
+                                project("default", new Host.None(), false, ""),
+                                project("a", new Host.Named("default"), false, " "),
+                                project("b", new Host.None(), true, "")));
+
+        assertThat(standing)
+                .as("each needs a repository, the one named default as well")
+                .containsExactly(
+                        new Standing.NoRepository("default"),
+                        new Standing.NoRepository("a"),
+                        new Standing.NoRepository("b"));
+        assertThat(told).as("none is planned, so none is opened or tried again").isEmpty();
+    }
+
+    @Test
+    void a_project_named_default_with_a_repository_is_planned_like_any_other() {
+        final List<Standing> standing =
+                rule.apply(
+                        List.of(
+                                project("default", new Host.None(), false, "https://x/default"),
+                                project("x", new Host.None(), false, "https://x/x")));
+
+        assertThat(standing)
+                .as("the name makes no exception")
+                .containsExactly(
+                        new Standing.Planned("default", "https://x/default", false),
+                        new Standing.Planned("x", "https://x/x", false));
+        assertThat(told).containsExactly("plan default https://x/default", "plan x https://x/x");
+    }
+
+    @Test
+    void a_project_whose_repository_goes_is_dropped_and_planned_again_once_it_comes_back() {
+        rule.apply(List.of(project("a", new Host.None(), false, "https://x/a")));
+
+        assertThat(rule.apply(List.of(project("a", new Host.None(), false, ""))))
+                .as("no longer planned")
+                .containsExactly(new Standing.NoRepository("a"));
+        assertThat(rule.apply(List.of(project("a", new Host.Unknown(), false, "https://x/a"))))
+                .as("an absent host keeps the decision to plan it here")
+                .containsExactly(new Standing.Planned("a", "https://x/a", false));
+        assertThat(told).containsExactly("plan a https://x/a", "drop a", "plan a https://x/a");
+    }
 }

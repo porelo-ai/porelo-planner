@@ -21,7 +21,7 @@ public final class ProjectRule {
          * Starts planning a project.
          *
          * @param name the project's name
-         * @param repository its own repository's clone URL, blank when Porelo names none yet
+         * @param repository its own repository's clone URL
          * @param hostedHere whether this computer hosts it
          */
         void plan(String name, String repository, boolean hostedHere);
@@ -72,6 +72,13 @@ public final class ProjectRule {
          * @param name the project's name
          */
         record Unknown(String name) implements Standing {}
+
+        /**
+         * Porelo lists it without a repository, so it is not planned until Porelo names one.
+         *
+         * @param name the project's name
+         */
+        record NoRepository(String name) implements Standing {}
     }
 
     /** The host name that places a project on no host. */
@@ -126,8 +133,19 @@ public final class ProjectRule {
         return standings;
     }
 
-    /** An absent host keeps the last decision; with none, the project is not planned. */
+    /**
+     * A project planned here needs a repository, whatever its name; an absent host keeps the last
+     * decision, and with none the project is not planned.
+     */
     private static Standing standing(final PoreloProject project, final @Nullable Standing last) {
+        final Standing standing = placed(project, last);
+        if (standing instanceof Standing.Planned && project.repository().isBlank()) {
+            return new Standing.NoRepository(project.name());
+        }
+        return standing;
+    }
+
+    private static Standing placed(final PoreloProject project, final @Nullable Standing last) {
         final String name = project.name();
         if (project.hostedHere()) {
             return new Standing.Planned(name, project.repository(), project.hostedHere());
@@ -138,7 +156,7 @@ public final class ProjectRule {
             case Host.Named named -> new Standing.Elsewhere(name, named.name());
             case Host.Unknown unknown ->
                     switch (last) {
-                        case Standing.Planned planned ->
+                        case Standing.Planned _, Standing.NoRepository _ ->
                                 new Standing.Planned(
                                         name, project.repository(), project.hostedHere());
                         case Standing.Elsewhere elsewhere -> elsewhere;

@@ -258,7 +258,9 @@ paths:
         needsYou and plansOverBound plus the number of lines listHeldSaves answers, read from the work record, the last
         look at what to start and the outbox with no board read. A project another
         host carries answers `elsewhere` and `host`, the name Porelo's list gives that host, and no count. A project
-        whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. Until Porelo
+        whose host Porelo has not said yet answers `unknown` and no count and is not planned until it has. A project
+        this computer carries that Porelo lists without a repository, whatever its name, answers `noRepository` and no count: it needs a
+        repository, so it is not planned, opened or tried again until Porelo names one. Until Porelo
         first answers the planner answers ProjectsNotAnswered (503), so that a person with no project is told from
         a list not read yet; once it has, a later silence of Porelo keeps the last list, and nothing is closed. The answer carries an `ETag` of its rows; a request whose `If-None-Match` names it answers 304 with no
         body. The mock mode lists three projects of its own: one open, one elsewhere, one unknown.
@@ -5483,10 +5485,11 @@ components:
           description: The project's name.
         state:
           type: string
-          enum: [open, opening, unreadable, vaultLocked, elsewhere, unknown]
+          enum: [open, opening, unreadable, vaultLocked, elsewhere, unknown, noRepository]
           description: >-
             open, opening, unreadable and vaultLocked are those of a project planned here; elsewhere, one another host
-            carries; unknown, one whose host Porelo has not said yet.
+            carries; unknown, one whose host Porelo has not said yet; noRepository, one Porelo lists without a
+            repository, which is not planned since it needs one.
         needsYou:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: integer

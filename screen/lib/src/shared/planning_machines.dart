@@ -19,7 +19,10 @@ enum PlanningProjectState {
   elsewhere,
 
   /// Which host plans it is not known yet, so nobody plans it for now.
-  unknown;
+  unknown,
+
+  /// Porelo lists it without a repository, so nobody plans it until Porelo names one.
+  noRepository;
 
   /// The state a planner's answer names, or null for a word this screen does not know.
   static PlanningProjectState? named(Object? word) => switch (word) {
@@ -29,11 +32,12 @@ enum PlanningProjectState {
     'vaultLocked' => vaultLocked,
     'elsewhere' => elsewhere,
     'unknown' => unknown,
+    'noRepository' => noRepository,
     _ => null,
   };
 
   /// Whether this machine's planner plans the project, so that its count and its board are this planner's.
-  bool get plannedHere => this != elsewhere && this != unknown;
+  bool get plannedHere => this != elsewhere && this != unknown && this != noRepository;
 }
 
 /// One project of the list a planner answers.

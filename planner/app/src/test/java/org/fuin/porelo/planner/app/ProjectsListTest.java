@@ -144,6 +144,30 @@ class ProjectsListTest {
     }
 
     @Test
+    void aProjectListedWithoutARepositoryIsAnsweredAsNeedingOneAndIsNeverOpened() throws Exception {
+        porelo.set(
+                List.of(
+                        new PoreloProject("default", new Host.None(), true, ""),
+                        project("x", new Host.None(), false)));
+        follow.start();
+        until(() -> listed(controller).size() == 2);
+        until(
+                () ->
+                        row("x").orElseThrow().state()
+                                == ProjectRow.StateEnum.fromValue("vaultLocked"));
+
+        final ProjectRow none = row("default").orElseThrow();
+        assertThat(none.state().getValue())
+                .as("not planned, since it needs a repository")
+                .isEqualTo("noRepository");
+        assertThat(none.needsYou()).as("no count").isNull();
+        assertThat(none.atWork()).as("no runs").isNull();
+        assertThat(none.host()).as("no host").isNull();
+        assertThat(planned.state("default")).as("not planned, so not tried again").isEmpty();
+        assertThat(projects.known("default")).as("never opened").isFalse();
+    }
+
+    @Test
     void aProjectAHostTakesOverIsNoLongerPlannedHere() throws Exception {
         porelo.set(List.of(project("here", new Host.None(), true)));
         follow.start();

@@ -108,6 +108,8 @@ public class ProjectsController {
             case ProjectRule.Standing.Elsewhere elsewhere ->
                     row(name, "elsewhere", null, null, elsewhere.host());
             case ProjectRule.Standing.Unknown unknown -> row(name, "unknown", null, null, null);
+            case ProjectRule.Standing.NoRepository noRepository ->
+                    row(name, "noRepository", null, null, null);
             case ProjectRule.Standing.Planned here -> {
                 final PlannedProjects.State state =
                         planned.state(name).orElse(PlannedProjects.State.OPENING);

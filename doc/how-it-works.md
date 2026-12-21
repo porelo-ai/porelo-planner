@@ -259,7 +259,9 @@ What it answers:
   locked or its remote unreachable. It reads and polls a project's board only while a window shows that project or a
   run of the planner works in it, every three minutes by default. A project a host other than this computer carries is left out, and
   `GET /projects` answers it as `elsewhere` with that host's name; one whose host Porelo has not said yet is answered
-  `unknown` and not planned until it has, and an absent host after an earlier answer keeps that answer. A list that
+  `unknown` and not planned until it has, and an absent host after an earlier answer keeps that answer. A project
+  this computer carries that Porelo lists without a repository, whatever its name, `default` included, needs one: it is answered `noRepository`
+  and is not planned, opened or tried again until Porelo names a repository. A list that
   cannot be read closes nothing and is asked for again. `GET /projects` answers every project of the list with its
   state and, once open, its needs-you count and its runs at work, both from the work record without reading a board,
   with an `ETag`. A `projects.json` an earlier planner left in the state

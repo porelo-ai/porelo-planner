@@ -173,6 +173,23 @@ void main() {
     expect(host.history, isEmpty);
   });
 
+  // Harm: one project listed without a repository turns the whole list into a planner that does not answer, or is
+  // offered as one that can be opened.
+  testWidgets('a project listed without a repository says it needs one and cannot be chosen', (tester) async {
+    final host = await _show(tester, [
+      _open('checkout', 1),
+      PlanningProjectEntry.fromJson({'name': 'default', 'state': 'noRepository'}),
+    ]);
+
+    await _openMenu(tester);
+    expect(find.text('Needs a repository'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('planning-project-item default')), warnIfMissed: false);
+    await settle(tester);
+
+    expect(host.led, isEmpty);
+    expect(host.history, isEmpty);
+  });
+
   // Harm: a planner that does not answer is shown as one that plans nothing.
   testWidgets('a machine whose planner does not answer is unknown, and offers no project to choose', (tester) async {
     await _show(tester, null);
