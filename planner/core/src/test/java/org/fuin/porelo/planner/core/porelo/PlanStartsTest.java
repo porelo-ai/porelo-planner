@@ -48,6 +48,12 @@ class PlanStartsTest {
 
     private final FakePoreloStarts starts = new FakePoreloStarts();
     private final FakeStartsHolds holds = new FakeStartsHolds();
+    private final FakeOfferedFunctions functions = new FakeOfferedFunctions();
+
+    /** Where an offer starts, which a test changes. */
+    private java.util.function.Function<OfferStarts.Candidate, StartPlaces.At> places =
+            StartPlaces.At.Here::new;
+
     private final List<Report> refused = new ArrayList<>();
 
     /** The codes of the reasons written to the plan after each pass, in order. */
@@ -154,7 +160,10 @@ class PlanStartsTest {
                     holds,
                     new OfferStarts.KeyAsk(
                             Duration.ofMinutes(3), clock, (project, offer, on) -> {}),
-                    planStarts);
+                    planStarts,
+                    OfferTakes.NONE,
+                    deciding(candidate -> places.apply(candidate)),
+                    functions);
 
     private @Nullable PlanUsage usage(final Plan plan) {
         return usages.get(plan.id());
@@ -652,6 +661,75 @@ class PlanStartsTest {
                 .as("the plan was held and went on")
                 .containsExactly(List.of(PlanHeld.Code.STARTS_HELD), List.of());
         assertThat(refused).as("an offer refused for a hold asks nobody").isEmpty();
+    }
+
+    /** The offer of a story's run in the first plan, whose new tasks are in the plan's chat. */
+    private static OfferStarts.Candidate inPlan(
+            final String offer, final String story, final @Nullable String rerun) {
+        final OfferStarts.Candidate plain = offer(offer, story);
+        return new OfferStarts.Candidate(
+                plain.offered(), rerun, plain.run(), false, null, "plan-1");
+    }
+
+    @Test
+    void a_plan_on_a_machine_that_lost_functions_names_them_all_and_goes_on_once_they_are_back() {
+        // Harm: a plan stands still and says nothing, or names one missing function at a time.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        functions.lacks("Gate", "Messaging");
+
+        assertThat(pass(inPlan("o1", "S1", null)))
+                .as("the pass comes back")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+
+        assertThat(started()).as("nothing starts").isEmpty();
+        assertThat(placed().plan().shown())
+                .as("the plan's one reason names both")
+                .containsExactly(
+                        new PlanHeld(
+                                PlanHeld.Code.FUNCTION_NOT_OFFERED,
+                                "This machine's Porelo does not offer what the work needs: Gate,"
+                                        + " Messaging.",
+                                List.of()));
+
+        functions.lacks();
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(inPlan("o1", "S1", null));
+
+        assertThat(started()).as("it goes on by itself").containsExactly("o1");
+        assertThat(written)
+                .as("the plan was held and went on")
+                .containsExactly(List.of(PlanHeld.Code.FUNCTION_NOT_OFFERED), List.of());
+    }
+
+    @Test
+    void a_machine_without_chats_keeps_a_plans_new_tasks_and_still_runs_a_standing_one_again() {
+        // Harm: a rework that names no chat waits for one, though Porelo takes its start.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        issue("O2", "S2", PlanSchedule.State.AT_GATE);
+        functions.lacks("Messaging");
+        starts.script().then(new PoreloStarts.Outcome.Started("task-0"));
+
+        pass(inPlan("o1", "S1", null), inPlan("o2", "S2", "task-0"));
+
+        assertThat(started()).as("only the task that stands").containsExactly("o2");
+        assertThat(placed().plan().shown())
+                .extracting(PlanHeld::code)
+                .as("and the plan says why the other waits")
+                .containsExactly(PlanHeld.Code.FUNCTION_NOT_OFFERED);
+    }
+
+    @Test
+    void a_plan_whose_orders_wait_for_a_function_says_so_without_any_offer() {
+        // Harm: a released plan whose orders a stop cut off stands still and gives no reason.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        conditions =
+                new PlanStarts.Conditions(false, PlanHolds.Usage.NONE, true, true, List.of("Gate"));
+
+        pass();
+
+        assertThat(placed().plan().shown())
+                .extracting(PlanHeld::code)
+                .containsExactly(PlanHeld.Code.FUNCTION_NOT_OFFERED);
     }
 
     @Test
@@ -1338,5 +1416,63 @@ class PlanStartsTest {
         pass(offer("o1", "S1"));
 
         assertThat(started()).as("the built issue's next task").containsExactly("o1");
+    }
+
+    @Test
+    void a_rework_that_starts_anew_names_the_missing_chat_as_the_plans_reason() {
+        // Harm: a plan whose rework becomes a new task stands still and gives no reason, as the
+        // task it was sent back to needs no chat.
+        issue("O1", "S1", PlanSchedule.State.AT_GATE);
+        functions.lacks("Messaging");
+        final OfferStarts.Candidate rework = inPlan("o1", "S1", "task-0");
+        places = at -> new StartPlaces.At.Here(inPlan("o1", "S1", null));
+
+        assertThat(pass(rework)).as("the pass comes back").isEqualTo(OfferStarts.Next.AGAIN);
+        pass(rework);
+
+        assertThat(started()).as("nothing starts").isEmpty();
+        assertThat(placed().plan().shown())
+                .containsExactly(
+                        new PlanHeld(
+                                PlanHeld.Code.FUNCTION_NOT_OFFERED,
+                                "This machine's Porelo does not offer what the work needs:"
+                                        + " Messaging.",
+                                List.of()));
+
+        functions.lacks();
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        pass(rework);
+
+        assertThat(started()).as("once offered it starts").containsExactly("o1");
+        assertThat(placed().plan().shown()).as("and the reason is gone").isEmpty();
+    }
+
+    /** Decides where an offer starts and keeps nothing else. */
+    private static StartPlaces deciding(
+            final java.util.function.Function<OfferStarts.Candidate, StartPlaces.At> at) {
+        return new StartPlaces() {
+            @Override
+            public At at(final OfferStarts.Candidate candidate) {
+                return at.apply(candidate);
+            }
+
+            @Override
+            public void gone(final String offer) {}
+
+            @Override
+            public void anothers(final String offer) {}
+
+            @Override
+            public void notStarted(final String offer) {}
+
+            @Override
+            public Again refused(
+                    final String offer,
+                    final String name,
+                    final @Nullable String reason,
+                    final String words) {
+                return Again.NEVER;
+            }
+        };
     }
 }

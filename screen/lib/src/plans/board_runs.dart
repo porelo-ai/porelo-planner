@@ -430,6 +430,11 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         'Porelo holds the starts on this machine. Lift the hold in Porelo',
       if (waits.contains(StartedTaskWaitsOn.conversationUnreachable))
         'the plan\'s chat cannot be reached. The planner tries again by itself',
+      for (final missing in {
+        for (final start in starts)
+          if (start.waiting == StartedTaskWaitsOn.functionNotOffered) start.missingFunctions,
+      })
+        'this machine\'s Porelo does not offer $missing. It starts by itself once they are offered',
     ];
     if (words.isEmpty) return;
     startWaits[story] = 'The start of ${planningShown(story, multiline: false)} waits: ${words.join('; ')}.';

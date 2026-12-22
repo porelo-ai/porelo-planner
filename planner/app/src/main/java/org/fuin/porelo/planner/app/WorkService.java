@@ -189,6 +189,28 @@ public class WorkService {
         }
     }
 
+    /**
+     * Makes the orders of a released plan that a stop cut off and a missing function kept unmade,
+     * once Porelo offers all they need, and announces the board they changed.
+     *
+     * @param project the project's name
+     * @return whether such orders still wait
+     */
+    boolean ordersLeft(final String project) {
+        final org.fuin.porelo.planner.core.PlanReleases releases =
+                projects.work(project).releases();
+        final List<org.fuin.porelo.planner.core.PlanReleases.Ordered> made =
+                releases.resumeLeft(project);
+        if (!made.isEmpty()) {
+            Projects.resumed(project, made);
+            changes.saved(project);
+        }
+        if (made.stream().anyMatch(order -> order.order() != null)) {
+            changes.keepRunning(project);
+        }
+        return releases.ordersWait();
+    }
+
     /** Writes one issue's Findings section for a start, as a text edit of the person's own. */
     @FunctionalInterface
     public interface FindingsWrite {
@@ -260,6 +282,8 @@ public class WorkService {
                         parsed.issues(),
                         parsed.findings());
         final Start begun = PlanRequests.start(request);
+        // Before the findings, so a machine that cannot carry the work writes nothing of it.
+        given.work().requireFunctions(project, story, begun, request.to());
         if (request.findings() != null) {
             // The findings are written to the tracker before the order: a start the installation
             // would refuse writes none of them first.

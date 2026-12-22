@@ -259,6 +259,34 @@ class OfferStarterTest {
     }
 
     @Test
+    void aStartThatWaitsForAFunctionNamesEachInItsAnswer() {
+        // Harm: a machine that lost a function between the order and its start answers a wait the
+        // window refuses to read, or one that does not say what is missing.
+        final java.util.concurrent.atomic.AtomicBoolean ordered =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        projects.work("project")
+                .functions(
+                        () ->
+                                ordered.getAndSet(true)
+                                        ? java.util.Set.of(
+                                                "TaskControl",
+                                                "TaskReports",
+                                                "TaskHistory",
+                                                "TaskCertificates",
+                                                "Projects")
+                                        : null);
+
+        final StartedTask answer = only(order(service, "UNATTENDED"));
+
+        assertThat(answer.state()).as("it waits").isEqualTo(StartedTask.StateWords.WAITING);
+        assertThat(answer.waitsOn())
+                .as("for a function")
+                .isEqualTo(StartedTask.WaitsOnWords.FUNCTION_NOT_OFFERED);
+        assertThat(answer.functions()).as("each named").containsExactly("Gate", "Machine");
+        assertThat(starts.asked()).as("no Start was sent").isEmpty();
+    }
+
+    @Test
     void aLockedVaultAndAMissingKeyAreWaitingAndAskedAgainToo() throws Exception {
         // Harm: a locked vault is a refusal for good, or a spent stock is asked in a tight loop.
         // A key wait longer than the test, so the offer's take is not owed back meanwhile.

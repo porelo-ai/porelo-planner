@@ -114,6 +114,10 @@ public final class Projects implements WorkProjects, TrackerListener {
     private volatile java.util.function.Function<String, org.fuin.porelo.planner.core.DraftAnalyses>
             draftAnalyses = project -> org.fuin.porelo.planner.core.DraftAnalyses.NONE;
 
+    /** Which functions this machine's Porelo offers, unsaid until given. */
+    private volatile org.fuin.porelo.planner.core.porelo.OfferedFunctions functions =
+            org.fuin.porelo.planner.core.porelo.OfferedFunctions.UNSAID;
+
     private final TrackerProjects tracker;
 
     private final RulesOf rules;
@@ -638,6 +642,7 @@ public final class Projects implements WorkProjects, TrackerListener {
                             place);
             work.analyses(storyAnalyses.apply(project));
             work.draftAnalyses(draftAnalyses.apply(project));
+            work.functions(() -> functions.read());
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
             work.opened();
@@ -998,7 +1003,7 @@ public final class Projects implements WorkProjects, TrackerListener {
      * Tells each order a released plan's resume made at the project's opening; their offers start
      * as every offer does, an attended one when the person presses it.
      */
-    private static void resumed(
+    static void resumed(
             final String project,
             final List<org.fuin.porelo.planner.core.PlanReleases.Ordered> orders) {
         for (final org.fuin.porelo.planner.core.PlanReleases.Ordered order : orders) {
@@ -1071,6 +1076,15 @@ public final class Projects implements WorkProjects, TrackerListener {
                         open.work().draftAnalyses(by.apply(project));
                     }
                 });
+    }
+
+    /**
+     * Gives each project's work run what says which functions this machine's Porelo offers.
+     *
+     * @param offered asks Porelo
+     */
+    void offeredFunctions(final org.fuin.porelo.planner.core.porelo.OfferedFunctions offered) {
+        functions = offered;
     }
 
     /** Moves on what accepted analyses left waiting; a failure is told, and tried again later. */

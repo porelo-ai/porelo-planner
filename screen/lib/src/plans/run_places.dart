@@ -114,12 +114,14 @@ class RunPlaces implements BoardPlaces {
     board.placesChanged();
     final started = await _runs.discussIdea(idea, choose: hooks?.chooseDiscussion, press: hooks?.press);
     if (board.project != project) return;
-    // A wait for the person's key is pressed by the window; these two only the person can lift, in Porelo.
+    // A wait for the person's key is pressed by the window; these only the person can lift, in Porelo.
     final words = switch (started?.waiting) {
       StartedTaskWaitsOn.vaultLocked =>
         'The discussion is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
       StartedTaskWaitsOn.startsHeld =>
         'The discussion is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
+      StartedTaskWaitsOn.functionNotOffered =>
+        'The discussion is offered and waits: this machine\'s Porelo does not offer ${started!.missingFunctions}.',
       _ => null,
     };
     if (words == null) return;

@@ -10,6 +10,7 @@ import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
 import '../../board/story_issue_counts.dart';
 import '../story_work.dart';
+import '../story_work_order.dart';
 import '../work_mode_words.dart';
 import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
@@ -988,6 +989,7 @@ String _startWords(StartedTask start) => switch (start) {
     StartedTaskWaitsOn.noCertifiedKey => 'Waiting for your release',
     StartedTaskWaitsOn.notReleased => 'Waiting: its repository is not released',
     StartedTaskWaitsOn.conversationUnreachable => 'Waiting: the plan\'s chat cannot be reached',
+    StartedTaskWaitsOn.functionNotOffered => 'Waiting: this machine\'s Porelo does not offer ${start.missingFunctions}',
     _ => 'Waiting',
   },
   _ => 'Not started',

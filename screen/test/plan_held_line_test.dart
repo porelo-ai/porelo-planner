@@ -137,6 +137,21 @@ void main() {
     expect(find.textContaining('starts nothing'), findsNothing);
   });
 
+  // Harm: a plan whose standing tasks go on is told as one that starts nothing, where only its chat is missing.
+  testWidgets('a function not offered is said in the planner\'s words alone', (tester) async {
+    const words = 'This machine\'s Porelo does not offer what the work needs: Messaging.';
+    await _show(
+      tester,
+      _PlainWindow(),
+      _read([
+        {'code': 'FUNCTION_NOT_OFFERED', 'text': words, 'holds': <Object>[]},
+      ]),
+    );
+
+    expect(find.text(words), findsOne);
+    expect(find.textContaining('starts nothing'), findsNothing);
+  });
+
   // Harm: a reason why nothing starts left out, so the person looks for the wrong one.
   testWidgets('every reason is shown, a locked vault with the time of the placements it rests on', (tester) async {
     await _show(

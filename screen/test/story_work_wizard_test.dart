@@ -446,6 +446,15 @@ void main() {
       {'state': 'waiting', 'waitsOn': 'notReleased'},
       'Waiting: its repository is not released',
     ),
+    (
+      'waiting for functions',
+      {
+        'state': 'waiting',
+        'waitsOn': 'functionNotOffered',
+        'functions': ['Gate', 'Machine'],
+      },
+      'Waiting: this machine\'s Porelo does not offer Gate, Machine',
+    ),
   ]) {
     testWidgets('a start that is $name is said in the words of its state under its task', (tester) async {
       // Tall enough that the review lists every task, which the list builds only as far as it is shown.

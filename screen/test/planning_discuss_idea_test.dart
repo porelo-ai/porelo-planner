@@ -196,10 +196,18 @@ void main() {
 
   // Harm: a discussion that waits for the vault or for a lifted hold looks as if nothing happened, and the person
   // asks again.
-  for (final (wait, words) in [('vaultLocked', 'Porelo-Vault is locked'), ('startsHeld', 'holds the starts')]) {
+  for (final (wait, words) in [
+    ('vaultLocked', 'Porelo-Vault is locked'),
+    ('startsHeld', 'holds the starts'),
+    ('functionNotOffered', 'does not offer Gate, Machine'),
+  ]) {
     testWidgets('a discussion that waits on $wait says so on the board', (tester) async {
       final (source, _, presses) = await _showBoard(tester);
-      source.start = {'state': 'waiting', 'waitsOn': wait};
+      source.start = {
+        'state': 'waiting',
+        'waitsOn': wait,
+        if (wait == 'functionNotOffered') 'functions': ['Gate', 'Machine'],
+      };
       await _discuss(tester, 'An idea');
       expect(presses, isEmpty, reason: 'no key of the person lifts it');
       expect(

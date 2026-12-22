@@ -552,6 +552,66 @@ class PlanStockTest {
         assertThat(porelo.keys).containsEntry("planner/" + plan, 0);
     }
 
+    // Harm: a plan whose orders a stop cut off on a machine without the gate stands still for ever,
+    // though the function came back, and the person never reads why.
+    @Test
+    void storiesLeftForAMissingFunctionAreOrderedAndStartedByThePassThatFindsItOffered() {
+        service.handingOver(starter);
+        final PlanReleases releases = projects.work(PROJECT).releases();
+        final PlanReleases.Draft draft = releases.create(scope("AA1", "BB2"), PROJECT);
+        final String plan = draft.plan().id();
+        final Map<String, String> marks = new HashMap<>();
+        List.of("AA1", "BB2").forEach(issue -> marks.put(issue, projects.host() + "/" + plan));
+        store.save(store.board().revision(), Writes.plans(marks));
+        plans(plan)
+                .release(
+                        draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        store.board(),
+                        PROJECT,
+                        java.util.Map::of);
+        porelo.keys.put("planner/" + plan, 2);
+        final java.util.Set<String> offered =
+                new java.util.HashSet<>(
+                        org.fuin.porelo.planner.core.porelo.NeededFunctions.EVERY_RUN);
+        offered.add("Messaging");
+        offered.remove("Gate");
+        projects.work(PROJECT).functions(() -> java.util.Set.copyOf(offered));
+        assertThat(releases.resume(PROJECT)).as("the open orders nothing").isEmpty();
+
+        assertThat(starter.pass(PROJECT))
+                .as("the look comes back by itself")
+                .isEqualTo(org.fuin.porelo.planner.core.porelo.OfferStarts.Next.AGAIN);
+
+        assertThat(service.getProjectWork(PROJECT).planHeld())
+                .as("the plan says why, though it has no offer")
+                .singleElement()
+                .satisfies(
+                        reason -> {
+                            assertThat(reason.code()).isEqualTo("FUNCTION_NOT_OFFERED");
+                            assertThat(reason.text()).contains("Gate");
+                            assertThat(reason.holds()).isEmpty();
+                        });
+        assertThat(porelo.started).as("nothing starts").isEmpty();
+
+        offered.add("Gate");
+        installation = Installation.Fact.unreadable("no answer");
+
+        assertThat(starter.pass(PROJECT))
+                .as("orders that fail for now are looked at again")
+                .isEqualTo(OfferStarts.Next.AGAIN);
+        assertThat(porelo.started).as("still nothing").isEmpty();
+
+        installation = Installation.Fact.ready();
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started)
+                .as("each story once, without a press")
+                .containsExactlyInAnyOrder("alpha", "beta");
+        assertThat(service.getProjectWork(PROJECT).planHeld()).as("and no reason left").isNull();
+    }
+
     // Harm: a story whose plan the person ended can never be released again, or its next plan's
     // task starts from the ended plan's stock or from none.
     @Test

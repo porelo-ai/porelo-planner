@@ -139,6 +139,8 @@ class ReworkPlacesTest extends WorkRunSupport {
         final PlannedRecord record;
         final FakePlanCodec codec = new FakePlanCodec();
         final Porelo porelo = new Porelo();
+        final org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions functions =
+                new org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions();
         final List<PoreloStarts.Offer> calls = new ArrayList<>();
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         final Clock clock =
@@ -259,7 +261,8 @@ class ReworkPlacesTest extends WorkRunSupport {
                     new OfferStarts.KeyAsk(PAUSE, clock, (project, offer, on) -> {}),
                     null,
                     takes(work),
-                    places);
+                    places,
+                    functions);
         }
 
         /** Gives every rule the modes, and a second agent to choose. */
@@ -2465,5 +2468,73 @@ class ReworkPlacesTest extends WorkRunSupport {
                 .filteredOn(offer -> offer.arguments().lead())
                 .as("the offers that lead")
                 .hasSize(1);
+    }
+
+    @Test
+    void aReworkThatStartsAnewWithoutThePlansChatIsNotSentUntilItIsOffered() {
+        // Harm: a rework sent back to its task becomes a new one in the plan's chat; without chats
+        // its issue is taken, refused and given back at each period, so it moves on the board.
+        final Planner p = reworking(Way.PLAN, "porelo/task");
+        p.porelo.own.put("task", says(ReviewOpen.Decision.OPEN, COMMIT, ADDRESS));
+        p.answer = new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of()));
+        final String rework = p.offered().id();
+        p.pass();
+        assertThat(p.calls).as("held once, for the task that built it").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).isEqualTo("task");
+
+        p.porelo.own.put("task", says(ReviewOpen.Decision.MERGED));
+        p.answer = new PoreloStarts.Outcome.Started("box");
+        p.functions.lacks("Messaging");
+        final int saves = p.f.store.saves;
+        p.pass();
+        p.pass();
+
+        assertThat(p.calls).as("no new task is asked for").hasSize(1);
+        assertThat(p.f.store.saves).as("no take is written").isEqualTo(saves);
+        assertThat(p.starts.result("project", rework))
+                .as("it says what it waits for")
+                .isEqualTo(
+                        new org.fuin.porelo.planner.core.porelo.StartResult.Waiting(
+                                List.of("Messaging")));
+
+        p.functions.lacks();
+        p.pass();
+
+        assertThat(p.calls).as("once offered it starts").hasSize(2);
+        assertThat(p.calls.getLast().rerun()).as("as a new task").isNull();
+        assertThat(p.calls.getLast().conversation()).as("in the plan's chat").isNotNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PLAN, true", "CHOICE, false"})
+    void anOrderOfAStoryWhoseRunIsInARunningPlanNeedsThePlansChat(
+            final Way way, final boolean refused) {
+        // Harm: the new tasks of such an order go into the plan's chat, so without chats the
+        // person's findings are written and none of the tasks starts; or a story of no plan is
+        // refused for chats it never uses.
+        final Planner p = reworking(way, "feature/cart");
+        p.run.functions(p.functions);
+        p.functions.lacks("Messaging");
+        final org.fuin.porelo.planner.core.work.Run only =
+                p.run.snapshot().runs().values().iterator().next();
+
+        final org.assertj.core.api.ThrowableAssert.ThrowingCallable order =
+                () ->
+                        p.run.requireFunctions(
+                                "project",
+                                "ST1",
+                                new org.fuin.porelo.planner.core.work.Start(only.id(), null, null),
+                                "Building");
+
+        if (refused) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(order)
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refusal ->
+                                    assertThat(refusal.parameters())
+                                            .containsEntry("functions", List.of("Messaging")));
+        } else {
+            org.assertj.core.api.Assertions.assertThatCode(order).doesNotThrowAnyException();
+        }
     }
 }

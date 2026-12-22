@@ -25,6 +25,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         TaskWorkspace;
 
 import 'run_models.dart';
+import '../shared/reading.dart';
 import '../shared/task_role.dart';
 
 final _repositoryName = RegExp(r'^[a-z0-9][a-z0-9._-]{0,99}$');
@@ -306,6 +307,11 @@ extension StartedTaskView on StartedTask {
   /// Whether the start waits for the key of a start the person presses, which the window certifies.
   bool get waitsForKey => waiting == StartedTaskWaitsOn.noCertifiedKey;
 
+  /// Every function this machine's Porelo does not offer and the start waits for, by the contract's names, one the
+  /// window does not know included.
+  String get missingFunctions =>
+      [for (final name in functions ?? const <String>[]) planningShown(name, multiline: false)].join(', ');
+
   /// Refuses a start that does not carry exactly the members of its state.
   void check() {
     final (names, waits, refuses) = switch (state) {
@@ -318,6 +324,7 @@ extension StartedTaskView on StartedTask {
     if ((container != null) != names ||
         (machine != null) != names ||
         (waitsOn != null) != waits ||
+        (functions != null) != (waitsOn == StartedTaskWaitsOn.functionNotOffered) ||
         (refusal != null) != refuses) {
       _invalid('A start does not carry exactly the members of its state.');
     }
@@ -325,6 +332,10 @@ extension StartedTaskView on StartedTask {
     if (key != offer) _invalid('A start names a key other than its offer.');
     _label('container', container);
     _label('machine', machine);
+    if (functions?.isEmpty ?? false) _invalid('A start waits for functions and names none.');
+    for (final name in functions ?? const <String>[]) {
+      _label('function', name);
+    }
     if (waitsOn != null && !_waits.contains(waitsOn)) _invalid('A waiting start says not what it waits for.');
     if (refusal?.fitsPlanner == false) _invalid('A refusal lies outside the planner\'s bounds.');
   }
@@ -336,6 +347,7 @@ const _waits = {
   StartedTaskWaitsOn.noCertifiedKey,
   StartedTaskWaitsOn.notReleased,
   StartedTaskWaitsOn.conversationUnreachable,
+  StartedTaskWaitsOn.functionNotOffered,
 };
 
 /// Refuses a name the planner shows as given that is not 1 to 128 code points with no control character.

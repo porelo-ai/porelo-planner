@@ -348,7 +348,8 @@ class MissingHomeserverTest {
                                                 Objects.requireNonNull(run.work("ST1")).id(),
                                                 true)),
                                 Set.of(),
-                                new StartsHolds.Held.None()))
+                                new StartsHolds.Held.None(),
+                                List.of()))
                 .as("the offer starts without a plan gate")
                 .isNull();
         porelo.script().then(new PoreloStarts.Outcome.Started(task));

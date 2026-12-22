@@ -50,6 +50,18 @@ public final class StageOrder {
     }
 
     /**
+     * Whether an order by a rule gives its tasks files to read.
+     *
+     * @param rule the rule of the working state, or null for none
+     * @return true for a readiness check
+     */
+    static boolean givesFiles(final @org.jspecify.annotations.Nullable WorkRule rule) {
+        return rule != null
+                && rule.result() != null
+                && rule.result().stage() == StageResult.Kind.READINESS;
+    }
+
+    /**
      * Answers the task as its stage starts it: naming the tracker's issues and the stage's phase as
      * parameters for a project a tracker keeps; else unchanged for work that pushes and for a
      * reader, and with the rule's result file, each owned issue's text as a given file and the
@@ -88,7 +100,7 @@ public final class StageOrder {
             final List<String> owned) {
         final WorkOrder.Task working = task.working(parameters(board, to, task, owned));
         final StageResult.Kind result = rule.result() == null ? null : rule.result().stage();
-        if (result != StageResult.Kind.READINESS || task.reading()) {
+        if (result == null || !givesFiles(rule) || task.reading()) {
             return working;
         }
         final List<WorkOrder.Given> given = new ArrayList<>();

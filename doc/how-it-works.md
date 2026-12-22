@@ -354,7 +354,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   would write is folded over a copy and placed by the running plan's scheduler, on the one board the checks are judged
   on. An open issue of a draft counts as ready to start; an open check stops no placement, and an issue that waits for
   one outside the draft, on the board or not, has no time. Nothing is written for it. The release is refused as
-  DraftEmpty for a draft of no issue, and as DraftNotReady with the open checks while one is open; neither changes
+  DraftEmpty for a draft of no issue, as FunctionsNotOffered where this machine's Porelo lacks a function the plan's
+  tasks need, read before the open checks, and as DraftNotReady with the open checks while one is open; none changes
   anything. Otherwise it is one PLAN_STARTED under the draft's own id that names the whole scope and the end and the
   bound on tokens the person released, never a SCOPE_CHANGED: the released plan keeps the draft's name and never joins
   another plan. The release names its `end`, later than now, and its `tokens`, a whole number from 1,000,000 to
@@ -425,7 +426,22 @@ baselines and forecasts are kept per story, and per issue of no story.
   them, and the window tops the stock up to that number; its issues that wait for a key are then one item of the plan
   in `needsYou`, no item each. When the planner stops between the release and an order, its next opening of the project orders, once, each story of a released, running plan that neither a run of
   the plan nor a RUN_ORDERED names; an order that failed for a store or a record that could not be reached is not
-  written, so that opening orders it again.
+  written, so it is tried again: by that opening, and after it by the looks at the offers until it is made or
+  refused for good. Where Porelo lacks a function the plan's tasks need, that opening orders nothing: the looks at the
+  offers order those stories once every function is offered.
+- **Work goes only to a machine whose Porelo offers what it needs.** Every run needs the functions TaskControl,
+  TaskReports, TaskHistory, TaskCertificates, Projects, Gate and Machine of Porelo's contract; a start that names a
+  conversation needs Messaging too, as an order that replaces a run of a running plan does, and one that is given files
+  needs TaskFiles. The planner reads the functions from Porelo's Describe before an order of a story's work, before a
+  release and in each pass over the offers in which an offer waits for its start. An order and a release are refused as
+  FunctionsNotOffered, which names every missing function at once, before any finding, mark or run is written. An offer
+  waits with FUNCTION_NOT_OFFERED: its issues are not taken, nobody is asked, a take it already had is given back after
+  the usual period, and it starts by itself once the function is offered. A rework sent back to a task that cannot go on
+  becomes a new task of the plan's conversation, so its functions are judged again once that is known, before its issues
+  are taken. A start sent before the planner stopped is looked for though a function is missing. Where Porelo refuses a
+  Start for one of its inputs, the functions are read anew, as Porelo may have been exchanged meanwhile, and the offer
+  waits only where one is missing. A Describe that fails or does not answer in time says nothing: it holds and refuses
+  nothing, and the planner's log says why, once for each change. The starts of an analysis are not checked.
 - **The release gives an issue and its blockers to one task where all of them go there**: an issue whose every open
   blocker is among the issues the release orders for the same story and repository, directly or through each other, goes
   into the task of those blockers. The task names its issues in the order of their blockers, and its order says which
@@ -682,9 +698,11 @@ baselines and forecasts are kept per story, and per issue of no story.
 - **The plan says why it starts nothing** in the board's `planHeld`, with `placedAt`, when its placements were read:
   STARTS_HELD with each hold of the account's starts Porelo lists (an answer Porelo did not give is never read as
   none, and a refusal for holds none of which can be read names one hold of the kind `unreadable`), VAULT_LOCKED
-  (the placements rest on the last read), USAGE_REACHED, NO_DEPUTY and RECORDS_UNREAD. RECORDS_UNREAD stands until
-  the planner's Watch of Porelo's task records has had its first answer from porelod, so the plan starts nothing it
-  cannot yet see running; a planner in mock mode reads none and takes them as read. USAGE_REACHED and NO_DEPUTY are
+  (the placements rest on the last read), USAGE_REACHED, NO_DEPUTY, RECORDS_UNREAD and FUNCTION_NOT_OFFERED, which
+  names every function missing, that of a rework starting anew among them, and stands too while orders a stop cut off
+  wait for one, but not while they wait for a store or a record out of reach. RECORDS_UNREAD stands until the planner's
+  Watch of Porelo's task records has had its first answer from porelod, so the plan starts nothing it cannot yet see
+  running; a planner in mock mode reads none and takes them as read. USAGE_REACHED and NO_DEPUTY are
   read at each pass from the same answer of porelod's List as the holds: USAGE_REACHED stands while `usageReached`
   names a limit and names each agent with its provider and, where Porelo gives one, the time the limit ends; it keeps
   only the group offers that start a limited agent, or that name no agent, while other agents' offers start. NO_DEPUTY
@@ -695,6 +713,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   itself once a limit ends; the planner never ends a limit itself when its time passes, porelod's next answer does.
   In mock mode neither stands. Porelo's restart hold keeps every start back too but is the host's: it is neither
   shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
+  FUNCTION_NOT_OFFERED keeps each offer whose own start needs the function, a pressed one included;
   RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's groups, never one the person pressed
   for or one of no group. A plan that cannot be read, as its files or the computer's installation cannot be, starts
   nothing while that lasts, a pressed offer included: each offer of it waits as NOT_PLACED, whose words say so, and is

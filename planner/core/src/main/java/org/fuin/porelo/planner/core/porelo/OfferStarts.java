@@ -46,6 +46,9 @@ public final class OfferStarts {
      */
     public static final String KEY_USED = "CallerKeyUsed";
 
+    /** Porelo's refusal of an input, one of a function it does not offer among them. */
+    private static final String INVALID_INPUT = "InvalidParameter";
+
     /** Porelo's refusal of a start at a pull request whose head is not the task's push. */
     private static final String ANOTHERS = "NotTheTasksPush";
 
@@ -305,10 +308,14 @@ public final class OfferStarts {
          * @param candidates the offers nobody pressed for that wait to be started, in order
          * @param inFlight the ids of the offers whose Start was called and not answered
          * @param starts what Porelo said of the account's starts holds at this pass
+         * @param missing the functions the offers of plans need that Porelo does not offer
          * @return the decision, or null where no plan runs, so every offer goes on as without one
          */
         PlacedOffers.@Nullable Decision decide(
-                List<Candidate> candidates, Set<String> inFlight, StartsHolds.Held starts);
+                List<Candidate> candidates,
+                Set<String> inFlight,
+                StartsHolds.Held starts,
+                List<String> missing);
     }
 
     /** Why the planner starts no task of an offer, and whether that is told on the offer. */
@@ -344,6 +351,7 @@ public final class OfferStarts {
     private final @Nullable Placing placing;
     private final OfferTakes takes;
     private final StartPlaces places;
+    private final OfferedFunctions functions;
 
     /** The offers whose pull request ended under their Start, decided anew in the same pass. */
     private final Set<List<String>> anew = new HashSet<>();
@@ -488,6 +496,49 @@ public final class OfferStarts {
             final @Nullable Placing placing,
             final OfferTakes takes,
             final StartPlaces places) {
+        this(
+                starts,
+                lookup,
+                refusals,
+                machine,
+                stockEnds,
+                holds,
+                keyAsk,
+                placing,
+                takes,
+                places,
+                OfferedFunctions.UNSAID);
+    }
+
+    /**
+     * A starter that keeps back each offer this machine's Porelo cannot carry.
+     *
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param refusals takes the report of each refused start
+     * @param machine the machine the planner and its tasks run on
+     * @param stockEnds ends the stock of a press once its start was answered
+     * @param holds what Porelo says keeps the starts back, read at each pass
+     * @param keyAsk how an offer that finds no certified key asks the person
+     * @param placing decides from the running plan's placements which offers start now, or null
+     *     where every offer starts as it waits
+     * @param takes takes an offer's issues on the board and keeps its Start sent in the record
+     * @param places decides where an offer starts
+     * @param functions which functions Porelo offers, asked once at each pass with offers waiting
+     */
+    public OfferStarts(
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final Consumer<Report> refusals,
+            final String machine,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final KeyAsk keyAsk,
+            final @Nullable Placing placing,
+            final OfferTakes takes,
+            final StartPlaces places,
+            final OfferedFunctions functions) {
+        this.functions = functions;
         this.places = places;
         this.takes = takes;
         this.placing = placing;
@@ -748,12 +799,19 @@ public final class OfferStarts {
                 }
             }
             final StartsHolds.Held read = holds.read();
+            // Asked only where something waits, and never of a Porelo that just did not answer.
+            final @Nullable Set<String> offered =
+                    read instanceof StartsHolds.Held.NotReadable
+                                    || candidates.stream()
+                                            .noneMatch(each -> waitsForStart(project, each))
+                            ? null
+                            : outside(functions::read);
             final Set<String> back = new HashSet<>();
             // A plan's placements count a task only once the record names it, so until then they
             // may give its place to another group of that plan. Asked before they are read.
             final List<Begun> unrecorded = unrecorded(project, wanted);
             final PlacedOffers.@Nullable Decision decision =
-                    place(project, candidates, read, ended);
+                    place(project, candidates, read, offered, ended);
             boolean planWide = false;
             boolean vault = false;
             if (decision != null) {
@@ -816,16 +874,33 @@ public final class OfferStarts {
                                 : null;
                 // A pressed offer or one of no group waits only for what Porelo refuses anyway; a
                 // usage limit keeps only the offers that start its agents.
+                final boolean lookedUp =
+                        decision != null && decision.lookedUp().contains(key(candidate));
+                // One sent before a restart is only looked for too, once its take is read.
+                final boolean onlyFound =
+                        lookedUp
+                                || takes.unanswered(project, key(candidate))
+                                        && !sentHere.contains(key);
+                final String agent = candidate.offered().task().agent();
                 final boolean held =
                         read.blocksStarts()
-                                || (plan != null
-                                        ? plan.startsNothing(candidate.offered().task().agent())
-                                        : vault);
+                                || (plan == null
+                                        ? vault
+                                        : onlyFound
+                                                ? plan.keepsLookup(agent)
+                                                : plan.startsNothing(agent));
                 try {
-                    final boolean lookedUp =
-                            decision != null && decision.lookedUp().contains(key(candidate));
                     if (!handle(
-                            project, candidate, held, plan != null, lookedUp, on, wanted, ended)) {
+                            project,
+                            candidate,
+                            offered,
+                            held,
+                            plan != null,
+                            lookedUp,
+                            onlyFound,
+                            on,
+                            wanted,
+                            ended)) {
                         next = Next.AGAIN;
                     }
                 } catch (final RuntimeException failed) {
@@ -853,6 +928,7 @@ public final class OfferStarts {
             final String project,
             final List<Candidate> candidates,
             final StartsHolds.Held read,
+            final @Nullable Set<String> offered,
             final Predicate<String> ended) {
         final @Nullable Placing plan = placing;
         if (plan == null) {
@@ -881,7 +957,25 @@ public final class OfferStarts {
                 flying.add(key(candidate));
             }
         }
-        final PlacedOffers.@Nullable Decision decision = plan.decide(open, flying, read);
+        List<String> missing = List.of();
+        for (final Candidate candidate : open) {
+            if (candidate.plan() != null) {
+                missing = NeededFunctions.together(missing, missing(offered, candidate));
+                // Where it starts is asked only at its turn: a rework may start anew, in the
+                // plan's chat, so what its last turn found missing counts while it still is.
+                if (offered != null
+                        && results.get(List.of(project, key(candidate)))
+                                instanceof StartResult.Waiting waiting) {
+                    missing =
+                            NeededFunctions.together(
+                                    missing,
+                                    waiting.functions().stream()
+                                            .filter(each -> !offered.contains(each))
+                                            .toList());
+                }
+            }
+        }
+        final PlacedOffers.@Nullable Decision decision = plan.decide(open, flying, read, missing);
         if (decision == null) {
             placed.remove(project);
         } else {
@@ -939,9 +1033,11 @@ public final class OfferStarts {
     private boolean handle(
             final String project,
             final Candidate waiting,
+            final @Nullable Set<String> offered,
             final boolean held,
             final boolean grouped,
             final boolean lookedUp,
+            final boolean onlyFound,
             final StartResult.WaitsOn on,
             final Predicate<Candidate> wanted,
             final Predicate<String> ended) {
@@ -980,6 +1076,11 @@ public final class OfferStarts {
         if (candidate.pressed()) {
             pressing.add(key);
         }
+        // Looking for the task of a Start sent before needs no function.
+        final List<String> missing = onlyFound ? List.of() : missing(offered, candidate);
+        if (!missing.isEmpty()) {
+            return waitsForFunctions(project, candidate, missing);
+        }
         // Read again before each start, so a hold that arrived during the pass keeps this start,
         // and a usage limit of its agent or a deputy gone down keeps an offer of a group.
         if (held || holds.read().blocksStarts() || grouped && laterKept(candidate)) {
@@ -1008,12 +1109,34 @@ public final class OfferStarts {
                 return false;
             }
         }
-        return decided(project, waiting, ended);
+        return decided(project, waiting, offered, onlyFound, ended);
+    }
+
+    /**
+     * An offer whose start needs a function Porelo does not offer. Nothing is moved, asked or
+     * refused: it starts once Porelo offers it all. Never settled.
+     */
+    private boolean waitsForFunctions(
+            final String project, final Candidate candidate, final List<String> missing) {
+        final List<String> key = List.of(project, key(candidate));
+        if (!inFlight.containsKey(key)) {
+            results.put(key, new StartResult.Waiting(missing));
+            // One sent before a restart may have made its task, so its take stands.
+            if (!takes.unanswered(project, key(candidate))) {
+                oweAfterWait(project, candidate);
+            }
+        }
+        keyless.remove(key);
+        return false;
     }
 
     /** Decides where a candidate starts and starts it there; whether it is settled. */
     private boolean decided(
-            final String project, final Candidate waiting, final Predicate<String> ended) {
+            final String project,
+            final Candidate waiting,
+            final @Nullable Set<String> offered,
+            final boolean onlyFound,
+            final Predicate<String> ended) {
         Candidate candidate = waiting;
         final List<String> key = List.of(project, key(candidate));
         // Asked before the take, so an offer that does not start moves nothing; one whose Start was
@@ -1022,7 +1145,17 @@ public final class OfferStarts {
         final Candidate sent = inFlight.get(key);
         if (sent == null) {
             switch (outside(() -> places.at(waiting))) {
-                case StartPlaces.At.Here here -> candidate = here.candidate();
+                case StartPlaces.At.Here here -> {
+                    candidate = here.candidate();
+                    // A rework that starts anew needs what a new task needs, which the offer sent
+                    // back to its standing task did not.
+                    final List<String> missing =
+                            onlyFound ? List.of() : missing(offered, candidate);
+                    if (!missing.isEmpty()) {
+                        places.notStarted(key(candidate));
+                        return waitsForFunctions(project, candidate, missing);
+                    }
+                }
                 case StartPlaces.At.Later later -> {
                     results.put(key, new StartResult.Starting());
                     return false;
@@ -1056,7 +1189,9 @@ public final class OfferStarts {
             }
         }
         // Its pull request ended between the decision and the Start, which made nothing.
-        return !settledNow && anew.remove(key) ? decided(project, waiting, ended) : settledNow;
+        return !settledNow && anew.remove(key)
+                ? decided(project, waiting, offered, onlyFound, ended)
+                : settledNow;
     }
 
     /** Takes a candidate's issues on the board and starts it; whether it is settled. */
@@ -1400,13 +1535,7 @@ public final class OfferStarts {
                                 true,
                                 // A key of a stock names a new task; one that stands has its own.
                                 candidate.rerun() != null ? null : purpose,
-                                // What stands in an open pull request nobody has reviewed yet, so
-                                // a task that goes on there is in no chat.
-                                candidate.rerun() != null || candidate.goesOnIn() != null
-                                        ? null
-                                        : PlanChat.of(
-                                                candidate.plan(),
-                                                candidate.offered().task().place()),
+                                conversation(candidate),
                                 candidate.goesOnIn()));
         final List<String> key = List.of(project, key(candidate));
         final PoreloStarts.UsedKey used =
@@ -1436,7 +1565,9 @@ public final class OfferStarts {
                 used instanceof PoreloStarts.UsedKey.Ran ran
                         ? new PoreloStarts.Outcome.Started(ran.container())
                         : answered;
-        if (outcome instanceof PoreloStarts.Outcome.Refused refused
+        final List<String> missing = missingAfter(outcome, candidate);
+        if (missing.isEmpty()
+                && outcome instanceof PoreloStarts.Outcome.Refused refused
                 && refused.refusal() instanceof PoreloStarts.Refusal.Other other) {
             if (candidate.goesOnIn() != null
                     || atOwn(candidate)
@@ -1448,7 +1579,10 @@ public final class OfferStarts {
             }
             return refused(project, candidate, other);
         }
-        final StartResult result = resultOf(project, candidate, outcome);
+        final StartResult result =
+                missing.isEmpty()
+                        ? resultOf(project, candidate, outcome)
+                        : new StartResult.Waiting(missing);
         results.put(key, result);
         if (result instanceof StartResult.Waiting waiting
                 && waiting.on() == StartResult.WaitsOn.NO_CERTIFIED_KEY) {
@@ -1470,15 +1604,7 @@ public final class OfferStarts {
                 // Sent again without a new decision it would go where the record alone leads.
                 unwritten.put(key, new Unwritten(candidate, null));
             }
-            final Instant since = takenWaits.computeIfAbsent(key, k -> keyAsk.clock().instant());
-            if (!keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))) {
-                takenWaits.remove(key);
-                outside(
-                        () -> {
-                            takes.owe(project, key(candidate));
-                            return true;
-                        });
-            }
+            oweAfterWait(project, candidate);
         } else {
             takenWaits.remove(key);
         }
@@ -1503,6 +1629,58 @@ public final class OfferStarts {
             }
         }
         return settledNow;
+    }
+
+    /** Owes an offer's take back, once, where its Start waited one polling period on Porelo. */
+    private void oweAfterWait(final String project, final Candidate candidate) {
+        final List<String> key = List.of(project, key(candidate));
+        final Instant since = takenWaits.computeIfAbsent(key, k -> keyAsk.clock().instant());
+        if (!keyAsk.clock().instant().isBefore(since.plus(keyAsk.after()))) {
+            takenWaits.remove(key);
+            outside(
+                    () -> {
+                        takes.owe(project, key(candidate));
+                        return true;
+                    });
+        }
+    }
+
+    /** The chat a start of the candidate names, or null for none. */
+    private static @Nullable String conversation(final Candidate candidate) {
+        // What stands in an open pull request nobody has reviewed yet, so a task that goes on
+        // there is in no chat.
+        return candidate.rerun() != null || candidate.goesOnIn() != null
+                ? null
+                : PlanChat.of(candidate.plan(), candidate.offered().task().place());
+    }
+
+    /** Whether an offer is still the planner's to start. */
+    private boolean waitsForStart(final String project, final Candidate candidate) {
+        return !settled.contains(List.of(project, key(candidate))) && notOurs(candidate) == null;
+    }
+
+    /** The functions a start of the candidate needs that are not among those offered. */
+    private static List<String> missing(
+            final @Nullable Set<String> offered, final Candidate candidate) {
+        return NeededFunctions.missing(
+                offered,
+                conversation(candidate) != null,
+                // A task that stands keeps its files, so only a new one is given any.
+                candidate.rerun() == null && !candidate.offered().task().given().isEmpty());
+    }
+
+    /**
+     * The functions a refused start turns out to lack: a Porelo exchanged since it was asked, or
+     * one that did not say, refuses an input of a function it does not offer as it refuses a
+     * malformed one, so only its functions, asked anew, tell the two apart.
+     */
+    private List<String> missingAfter(
+            final PoreloStarts.Outcome outcome, final Candidate candidate) {
+        return outcome instanceof PoreloStarts.Outcome.Refused refused
+                        && refused.refusal() instanceof PoreloStarts.Refusal.Other other
+                        && other.name().equals(INVALID_INPUT)
+                ? missing(outside(functions::read), candidate)
+                : List.of();
     }
 
     /**

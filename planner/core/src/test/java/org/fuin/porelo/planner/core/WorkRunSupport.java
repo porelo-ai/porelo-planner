@@ -2121,6 +2121,9 @@ abstract class WorkRunSupport {
 
         @Nullable StoreException failure;
 
+        /** What reading the board throws, or null for the board. */
+        @Nullable StoreException unreadable;
+
         /** What the tracker answers now of the issues' waits, or null for the board's. */
         java.util.@Nullable Map<String, List<org.fuin.porelo.planner.store.Wait>> waitsNow;
 
@@ -2180,6 +2183,10 @@ abstract class WorkRunSupport {
         @Override
         public Board board() {
             boardReads++;
+            final StoreException out = unreadable;
+            if (out != null) {
+                throw out;
+            }
             looks.run();
             if (dropped) {
                 dropped = false;

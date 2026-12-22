@@ -454,10 +454,15 @@ void main() {
     ('vaultLocked', 'Porelo-Vault is locked'),
     ('startsHeld', 'holds the starts'),
     ('conversationUnreachable', 'chat cannot be reached'),
+    ('functionNotOffered', 'does not offer Gate, Machine'),
   ]) {
     test('an order whose start waits on $wait is said on the board', () async {
       source.answers = [
-        {'state': 'waiting', 'waitsOn': wait},
+        {
+          'state': 'waiting',
+          'waitsOn': wait,
+          if (wait == 'functionNotOffered') 'functions': ['Gate', 'Machine'],
+        },
         {'state': 'started', 'container': 'c', 'machine': 'here'},
       ];
       final work = await form(mode: 'AGENT');

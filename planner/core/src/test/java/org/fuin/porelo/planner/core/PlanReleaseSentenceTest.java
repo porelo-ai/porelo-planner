@@ -19,10 +19,12 @@ import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
@@ -50,6 +52,10 @@ class PlanReleaseSentenceTest {
     /** The plan bounds the work rules give, which the test changes after a release. */
     private PlanRules rules = PlanRules.DEFAULT;
 
+    /** The Porelo installation, which a test takes out of reach. */
+    private org.fuin.porelo.planner.core.porelo.Installation.Fact installation =
+            org.fuin.porelo.planner.core.porelo.Installation.Fact.ready();
+
     private int drawn;
 
     private final WorkRun run =
@@ -74,6 +80,7 @@ class PlanReleaseSentenceTest {
                                 }
                             },
                             told::add,
+                            () -> installation,
                             "host-1"));
 
     /** An issue of the repository alpha in Backlog with an estimate. */
@@ -653,5 +660,265 @@ class PlanReleaseSentenceTest {
         assertThat(f.store.board().issue("AA1").orElseThrow().plan())
                 .as("no mark written")
                 .isNull();
+    }
+
+    private String mark() {
+        return String.valueOf(f.store.board().issue("AA1").orElseThrow().plan());
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "TaskControl",
+                "TaskReports",
+                "TaskHistory",
+                "TaskCertificates",
+                "Projects",
+                "Gate",
+                "Machine",
+                "Messaging"
+            })
+    void aReleaseOnAMachineThatLacksAFunctionIsRefusedNamingItAndMarksNothing(
+            final String function) {
+        // Harm: a plan is released where none of its tasks can start: its issues carry its mark,
+        // and the person finds out from the first refused start.
+        final PlanReleases.Draft draft = draft(oneStory());
+        final FakeOfferedFunctions functions = new FakeOfferedFunctions();
+        run.functions(functions);
+        functions.lacks(function);
+        final int saves = f.store.saves;
+
+        assertThatThrownBy(() -> release(draft, GIVEN))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("FunctionsNotOffered");
+                            assertThat(refused.parameters())
+                                    .isEqualTo(
+                                            Map.of(
+                                                    "project",
+                                                    "project",
+                                                    "functions",
+                                                    List.of(function)));
+                        });
+
+        assertThat(f.store.saves).as("nothing is written").isEqualTo(saves);
+        assertThat(mark()).as("no plan mark").isEqualTo("null");
+        assertThat(run.releases().ordersLack()).as("and nothing is left to order").isEmpty();
+    }
+
+    @Test
+    void aReleaseWithOpenChecksOnAMachineThatLacksAFunctionNamesTheFunction() {
+        // Harm: the person settles every check of a draft this machine can never run.
+        final PlanReleases.Draft draft = draft(oneStory());
+        final FakeOfferedFunctions functions = new FakeOfferedFunctions();
+        run.functions(functions);
+        functions.lacks("Gate", "Messaging");
+        // An issue without an estimate opens a check.
+        board(
+                Map.of(
+                        "ST1",
+                        List.of(
+                                new Issue(
+                                        "AA1",
+                                        "alpha",
+                                        "Title AA1",
+                                        "Backlog",
+                                        null,
+                                        List.of(),
+                                        null,
+                                        null,
+                                        "**What must be true.** Preserve work."))));
+
+        assertThatThrownBy(() -> release(draft, GIVEN))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused ->
+                                assertThat(refused.parameters())
+                                        .isEqualTo(
+                                                Map.of(
+                                                        "project",
+                                                        "project",
+                                                        "functions",
+                                                        List.of("Gate", "Messaging"))));
+
+        functions.lacks();
+        assertThatThrownBy(() -> release(draft, GIVEN))
+                .as("the check was open all the while")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("DraftNotReady"));
+    }
+
+    @Test
+    void ordersAStopCutOffWaitForAMissingFunctionAndAreMadeOnceItIsOffered() {
+        // Harm: a released plan whose orders a stop cut off orders into a machine that cannot
+        // carry them, never orders them after the function came back, or orders one twice.
+        final PlanReleases.Draft draft = draft(oneStory());
+        final Plans plans = Objects.requireNonNull(run.plans(draft.plan().id()), "the draft");
+        plans.release(draft.plan().revision(), GIVEN, f.store.board(), "project", () -> Map.of());
+        final FakeOfferedFunctions functions = new FakeOfferedFunctions();
+        run.functions(functions);
+        functions.lacks("Gate");
+
+        assertThat(run.releases().resume("project")).as("nothing is ordered").isEmpty();
+        assertThat(run.releases().ordersLack()).as("the plan can say why").containsExactly("Gate");
+        assertThat(run.releases().resumeLeft("project")).as("nor at a later look").isEmpty();
+        functions.silent();
+        assertThat(run.releases().resumeLeft("project")).as("nor on no answer").isEmpty();
+        assertThat(run.work("ST1")).as("no run is made").isNull();
+
+        functions.lacks();
+        assertThat(run.releases().resumeLeft("project"))
+                .as("once offered the story is ordered")
+                .singleElement()
+                .satisfies(made -> assertThat(made.refused()).isNull());
+        assertThat(run.releases().ordersLack()).as("nothing waits any more").isEmpty();
+
+        final int asks = functions.asks();
+        assertThat(run.releases().resumeLeft("project")).as("never twice").isEmpty();
+        assertThat(functions.asks()).as("and Porelo is not asked again").isEqualTo(asks);
+    }
+
+    /** A released plan of one story whose order a stop cut off. */
+    private FakeOfferedFunctions cutOff(final Map<String, String> modes) {
+        final PlanReleases.Draft draft = draft(oneStory());
+        final PlanReleases.Draft chosen = modes.isEmpty() ? draft : choose(draft, modes);
+        final Plans plans = Objects.requireNonNull(run.plans(chosen.plan().id()), "the draft");
+        plans.release(chosen.plan().revision(), GIVEN, f.store.board(), "project", () -> Map.of());
+        final FakeOfferedFunctions functions = new FakeOfferedFunctions();
+        run.functions(functions);
+        return functions;
+    }
+
+    @Test
+    void anOrderLeftThatFailsOnceTheFunctionsAreBackIsMadeAtALaterLook() {
+        // Harm: the tracker is out of reach for the one look at which the function came back, and
+        // the plan's story is never ordered until the planner starts again.
+        final FakeOfferedFunctions functions = cutOff(Map.of());
+        functions.lacks("Gate");
+        run.releases().resume("project");
+        functions.lacks();
+        final int[] reads = {0};
+        f.store.looks =
+                () -> {
+                    // The look and its orders read the board first; the order itself fails.
+                    if (++reads[0] > 2) {
+                        throw new StoreException.VaultLocked("alpha");
+                    }
+                };
+
+        assertThat(run.releases().resumeLeft("project"))
+                .as("the order fails for now")
+                .singleElement()
+                .satisfies(made -> assertThat(made.refused()).isNotNull());
+        assertThat(run.releases().ordersLack())
+                .as("no function is missing any more, so none is named")
+                .isEmpty();
+        reads[0] = 0;
+        assertThat(run.releases().resumeLeft("project"))
+                .as("the same failure is told once")
+                .isEmpty();
+
+        f.store.looks = () -> {};
+        assertThat(run.releases().resumeLeft("project"))
+                .as("the order is made")
+                .singleElement()
+                .satisfies(made -> assertThat(made.refused()).isNull());
+        assertThat(run.releases().resumeLeft("project")).as("and never twice").isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void anInstallationOutOfReachLosesNoOrderThatWaits(final boolean atTheOpen) {
+        // Harm: no plan is answered while the installation cannot be read, so the plan is taken
+        // for one that waits for nothing and its story is never ordered.
+        final FakeOfferedFunctions functions = cutOff(Map.of());
+        functions.lacks("Gate");
+        if (!atTheOpen) {
+            run.releases().resume("project");
+        }
+        installation =
+                org.fuin.porelo.planner.core.porelo.Installation.Fact.unreadable("no answer");
+        functions.lacks();
+        assertThat(
+                        atTheOpen
+                                ? run.releases().resume("project")
+                                : run.releases().resumeLeft("project"))
+                .as("nothing is ordered")
+                .isEmpty();
+        assertThat(run.releases().ordersLack()).as("and no function named").isEmpty();
+
+        installation = org.fuin.porelo.planner.core.porelo.Installation.Fact.ready();
+        assertThat(run.releases().resumeLeft("project")).as("ordered later").hasSize(1);
+    }
+
+    @Test
+    void aBoardOutOfReachAtTheOpenLosesNoOrderThatWaits() {
+        // Harm: the tracker does not answer once while the project opens, and the plan's story is
+        // never ordered until the planner starts again.
+        final FakeOfferedFunctions functions = cutOff(Map.of());
+        functions.lacks("Gate");
+        f.store.unreadable = new StoreException.VaultLocked("alpha");
+
+        assertThat(run.releases().resume("project")).as("nothing is ordered").isEmpty();
+        assertThat(run.releases().ordersLack()).as("the plan says why").containsExactly("Gate");
+
+        f.store.unreadable = null;
+        functions.lacks();
+        assertThat(run.releases().resumeLeft("project")).as("ordered later").hasSize(1);
+    }
+
+    @Test
+    void anOrderLeftThatIsRefusedForGoodIsNotMadeAgain() {
+        // Harm: each look orders a story whose mode the rules no longer offer, for ever.
+        buildingModes(List.of("AGENT", "UNATTENDED"));
+        final FakeOfferedFunctions functions = cutOff(Map.of("ST1", "AGENT"));
+        functions.lacks("Gate");
+        run.releases().resume("project");
+        buildingModes(List.of("UNATTENDED"));
+        functions.lacks();
+
+        assertThat(run.releases().resumeLeft("project"))
+                .singleElement()
+                .satisfies(made -> assertThat(made.refused()).isNotNull());
+
+        final int asks = functions.asks();
+        assertThat(run.releases().resumeLeft("project")).as("not again").isEmpty();
+        assertThat(functions.asks()).as("nor is Porelo asked").isEqualTo(asks);
+    }
+
+    @Test
+    void aReleaseWhoseTasksAreGivenFilesNeedsTheTaskFiles() {
+        // Harm: a plan of checks is released where Porelo hands no task its files, so each of its
+        // starts is refused.
+        final PlanReleases.Draft draft = draft(oneStory());
+        final WorkRule rule = f.store.work.rules().get("Building");
+        final FakeOfferedFunctions functions = new FakeOfferedFunctions();
+        run.functions(functions);
+        functions.lacks("TaskFiles");
+        f.store.work =
+                NextStepTest.withRule(
+                        f.store.work,
+                        "Building",
+                        new WorkRule(
+                                rule.from(),
+                                rule.done(),
+                                null,
+                                null,
+                                rule.per(),
+                                rule.modes(),
+                                rule.order(),
+                                rule.models(),
+                                rule.risks(),
+                                WorkRule.Result.READINESS,
+                                Roles.forRule(null, WorkRule.Result.READINESS)));
+
+        assertThatThrownBy(() -> release(draft, GIVEN))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused ->
+                                assertThat(refused.parameters())
+                                        .containsEntry("functions", List.of("TaskFiles")));
     }
 }

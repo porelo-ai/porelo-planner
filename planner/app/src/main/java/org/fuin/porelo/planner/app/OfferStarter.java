@@ -445,6 +445,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         }
         final OfferStarts rule = rule(project);
         final WorkRun work = projects.work(project);
+        // First, so the offers of the orders made now are started in this pass.
+        final boolean ordersWait = ordersLeft(project);
         final Snapshot snapshot = work.snapshot();
         final Set<String> present = new HashSet<>();
         snapshot.runs().values().forEach(run -> present.add(run.id()));
@@ -578,7 +580,23 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 kept.keySet().removeIf(offer -> !talks.containsKey(offer));
             }
         }
-        return until == null ? next : OfferStarts.Next.AGAIN;
+        return until == null && !ordersWait ? next : OfferStarts.Next.AGAIN;
+    }
+
+    /**
+     * Makes the orders a missing function kept unmade once Porelo offers it; whether some still
+     * wait. A failure is told and asked again, and keeps no offer back.
+     */
+    private boolean ordersLeft(final String project) {
+        try {
+            return service.ordersLeft(project);
+        } catch (final RuntimeException failed) {
+            LOG.warn(
+                    "The orders left of the released plans of project {} were not made: {}",
+                    LogText.of(project),
+                    LogText.of(String.valueOf(failed)));
+            return true;
+        }
     }
 
     /**
@@ -654,7 +672,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                             keyWait, Clock.systemUTC(), service::asksForKey),
                                     placings.computeIfAbsent(name, this::placing),
                                     takes(name),
-                                    places.apply(name)));
+                                    places.apply(name),
+                                    () -> projects.work(name).offeredFunctions()));
         }
     }
 
@@ -761,7 +780,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                 // Read from the same answer as the holds of this pass.
                                 holds.usage(),
                                 holds.deputyLive(),
-                                recordsRead.getAsBoolean()),
+                                recordsRead.getAsBoolean(),
+                                projects.work(project).releases().ordersLack()),
                 plans -> PlanUsages.of(project, projects.work(project), plans, records),
                 standing -> {
                     for (final Plans plans : projects.work(project).allPlans()) {

@@ -463,6 +463,22 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses work this machine's Porelo cannot carry, before anything of it is written.
+     *
+     * @param project the project's name
+     * @param missing each function the work needs and Porelo does not offer, by the contract's name
+     * @param words the sentence that names them to the person
+     * @return the refusal
+     */
+    public static WorkRefusal functionsNotOffered(
+            final String project, final List<String> missing, final String words) {
+        return new WorkRefusal(
+                "FunctionsNotOffered",
+                words,
+                Map.of("project", project, "functions", List.copyOf(missing)));
+    }
+
+    /**
      * Refuses a change of a plan whose revision is not the one the person saw.
      *
      * @param project the project's name

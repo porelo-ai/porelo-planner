@@ -83,8 +83,10 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.small,
             children: [
-              // A plan's chat out of reach keeps only its new tasks, as its own words say.
-              if (read.heldReasons.any((reason) => reason.code != 'CONVERSATION_UNREACHABLE'))
+              // A plan's chat out of reach or a function not offered may keep only some tasks, as its own words say.
+              if (read.heldReasons.any(
+                (reason) => reason.code != 'CONVERSATION_UNREACHABLE' && reason.code != 'FUNCTION_NOT_OFFERED',
+              ))
                 const Text('The plan starts nothing now:'),
               for (final reason in read.heldReasons) ...[
                 Text(reason.text, key: Key('plan-held-${reason.code}')),

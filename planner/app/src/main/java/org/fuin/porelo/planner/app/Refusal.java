@@ -92,7 +92,8 @@ public final class Refusal extends RuntimeException {
                             "DraftNotReady",
                             "DraftAnalysisNotAccepted",
                             "DraftEmpty",
-                            "HomeserverBeingRemoved" ->
+                            "HomeserverBeingRemoved",
+                            "FunctionsNotOffered" ->
                             HttpStatus.CONFLICT;
                     case "RevisionGone", "NoLongerKept" -> HttpStatus.GONE;
                     case "WorkRecordUnavailable", "SavesUnavailable", "InstallationUnreadable" ->

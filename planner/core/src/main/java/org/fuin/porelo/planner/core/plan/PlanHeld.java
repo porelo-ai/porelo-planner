@@ -43,7 +43,9 @@ public record PlanHeld(Code code, String text, List<Hold> holds) {
         /** Porelo's task records are not read yet. */
         RECORDS_UNREAD("Porelo's task records are not read yet."),
         /** The plan's chat cannot be reached, so its new tasks wait; the others start. */
-        CONVERSATION_UNREACHABLE("The plan's chat cannot be reached.");
+        CONVERSATION_UNREACHABLE("The plan's chat cannot be reached."),
+        /** This machine's Porelo does not offer a function the plan's starts need. */
+        FUNCTION_NOT_OFFERED("This machine's Porelo does not offer what the work needs.");
 
         private final String text;
 

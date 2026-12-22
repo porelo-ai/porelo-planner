@@ -902,6 +902,7 @@ public class StoreConfiguration {
      * @param files the planner's private files
      * @param base a state directory given instead of the account's, or blank
      * @param features holds the features of this computer the plans need
+     * @param calls the calls to porelod, which says what functions it offers
      * @return the registry
      * @throws IllegalStateException outside the mock mode, when the planner's kept host id cannot
      *     be read or made, so the planner does not start
@@ -917,7 +918,8 @@ public class StoreConfiguration {
             final Installation installation,
             final PrivateFiles files,
             @Value("${planner.state.base:}") final String base,
-            final FeatureHolder features) {
+            final FeatureHolder features,
+            final PoreloCalls calls) {
         if (mode.getIfAvailable() != null) {
             final MockStore mock = mocks.getObject();
             return new Projects(
@@ -932,17 +934,22 @@ public class StoreConfiguration {
                     Projects.WAIT);
         }
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
-        return new Projects(
-                tracker,
-                StoreConfiguration::rules,
-                records,
-                taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
-                installation,
-                // The kept id alone: a plan's issues name it, so it never changes between starts.
-                new KeptHost(files, System.getenv(), base).id(),
-                features,
-                factors.retryPause(Projects.PAUSE),
-                factors.machines(Projects.WAIT));
+        final Projects projects =
+                new Projects(
+                        tracker,
+                        StoreConfiguration::rules,
+                        records,
+                        taskRecords.velocities(factors.polling(VelocitySamples.EVERY)),
+                        installation,
+                        // The kept id alone: a plan's issues name it, so it never changes between
+                        // starts.
+                        new KeptHost(files, System.getenv(), base).id(),
+                        features,
+                        factors.retryPause(Projects.PAUSE),
+                        factors.machines(Projects.WAIT));
+        projects.offeredFunctions(
+                new org.fuin.porelo.planner.app.porelo.OfferedFunctionsOverCalls(calls));
+        return projects;
     }
 
     /** The work rules of a project: the file its tracker read beside its own. */

@@ -284,7 +284,14 @@ public final class WorkAnswers {
         return switch (result) {
             case StartResult.Starting starting ->
                     new StartedTask(
-                            offer, offer, StartedTask.StateWords.STARTING, null, null, null, null);
+                            offer,
+                            offer,
+                            StartedTask.StateWords.STARTING,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null);
             case StartResult.Started started ->
                     new StartedTask(
                             offer,
@@ -292,6 +299,7 @@ public final class WorkAnswers {
                             StartedTask.StateWords.STARTED,
                             started.container(),
                             started.machine(),
+                            null,
                             null,
                             null);
             case StartResult.Waiting waiting ->
@@ -308,13 +316,17 @@ public final class WorkAnswers {
                                 case NOT_RELEASED -> StartedTask.WaitsOnWords.NOT_RELEASED;
                                 case CONVERSATION_UNREACHABLE ->
                                         StartedTask.WaitsOnWords.CONVERSATION_UNREACHABLE;
+                                case FUNCTION_NOT_OFFERED ->
+                                        StartedTask.WaitsOnWords.FUNCTION_NOT_OFFERED;
                             },
+                            waiting.functions().isEmpty() ? null : waiting.functions(),
                             null);
             case StartResult.Refused refused ->
                     new StartedTask(
                             offer,
                             offer,
                             StartedTask.StateWords.REFUSED,
+                            null,
                             null,
                             null,
                             null,

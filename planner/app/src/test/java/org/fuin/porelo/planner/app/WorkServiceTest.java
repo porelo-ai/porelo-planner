@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Duration;
@@ -46,6 +47,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Work use cases over the endpoint fixtures' store behavior, without HTTP. */
 class WorkServiceTest {
@@ -112,6 +114,168 @@ class WorkServiceTest {
         service.orderStoryWork(
                 "project", "ST1", start(Basis.of(store.board())), WorkService.FindingsWrite.NONE);
         return projects.work("project").snapshot().runs().get("ST1").offers().getFirst().id();
+    }
+
+    @Test
+    void anOrderOnAMachineThatLacksAFunctionIsRefusedBeforeItsFindingsAreWritten() {
+        // Harm: the person's findings land on an issue for work this machine cannot start, or the
+        // run stands though nothing of it can.
+        final List<String> written = new java.util.ArrayList<>();
+        projects.work("project").functions(() -> java.util.Set.of("TaskControl", "Machine"));
+
+        assertThatThrownBy(
+                        () ->
+                                service.orderStoryWork(
+                                        "project",
+                                        "ST1",
+                                        () ->
+                                                new WorkService.StartBody(
+                                                        new PlanRequests.Request(
+                                                                "project",
+                                                                "ST1",
+                                                                "Building",
+                                                                "AGENT",
+                                                                Basis.of(store.board()),
+                                                                null,
+                                                                1,
+                                                                null,
+                                                                null,
+                                                                null,
+                                                                null,
+                                                                "The findings."),
+                                                        null),
+                                        (given, project, issue, seen, edit) -> {
+                                            written.add(issue);
+                                            throw new AssertionError("findings were written");
+                                        }))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("FunctionsNotOffered");
+                            assertThat(refused.parameters())
+                                    .as("every missing function at once")
+                                    .isEqualTo(
+                                            Map.of(
+                                                    "project",
+                                                    "project",
+                                                    "functions",
+                                                    List.of(
+                                                            "TaskReports",
+                                                            "TaskHistory",
+                                                            "TaskCertificates",
+                                                            "Projects",
+                                                            "Gate")));
+                            assertThat(Refusal.work(refused).status())
+                                    .as("a conflict with this machine")
+                                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+                        });
+
+        assertThat(written).as("no findings").isEmpty();
+        assertThat(projects.work("project").snapshot().runs()).as("no run").isEmpty();
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the issue where it was")
+                .isEqualTo("Backlog");
+    }
+
+    @Test
+    void anOrderAndItsPlansAreJudgedByWhatPoreloDescribesAsThePlannerIsWired(
+            @TempDir final java.nio.file.Path state) {
+        // Harm: the planner is put together without the reader of Porelo's functions, so every
+        // check passes over a machine that lacks one.
+        final ScriptedPorelo porelo =
+                new ScriptedPorelo() {
+                    @Override
+                    public Map<String, Object> call(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Duration limit) {
+                        return Map.of(
+                                "functions",
+                                List.of(
+                                        "TaskControl",
+                                        "TaskReports",
+                                        "TaskHistory",
+                                        "TaskCertificates",
+                                        "Projects",
+                                        "Machine",
+                                        "Messaging",
+                                        "TaskFiles"),
+                                "protections",
+                                List.of());
+                    }
+                };
+        final var absent =
+                new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        changes.close();
+        projects.forgetAll();
+        projects =
+                new StoreConfiguration()
+                        .projects(
+                                new TrackerProjects(
+                                        (project, repository, branch) ->
+                                                new TrackerProjects.Opened(store),
+                                        workRecords.files(),
+                                        new RunnerQueues(),
+                                        TrackerTells.atOnce()),
+                                absent.getBeanProvider(
+                                        org.fuin.porelo.planner.app.mock.MockMode.class),
+                                absent.getBeanProvider(
+                                        org.fuin.porelo.planner.app.mock.MockStore.class),
+                                workRecords,
+                                absent.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
+                                new QueryRecords(
+                                        new PoreloTaskRecords(
+                                                porelo, org.fuin.porelo.wire.LimitFactors.DEFAULT)),
+                                org.fuin.porelo.planner.core.porelo.Installation.READY,
+                                org.fuin.porelo.planner.store.files.PrivateFiles.ofSystem(),
+                                state.toString(),
+                                org.fuin.porelo.planner.core.features.FeatureHolder.none(),
+                                porelo);
+        projects.put("project", "https://example.org/store.git", null);
+        changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor());
+        service = new WorkService(projects, changes);
+
+        assertThatThrownBy(
+                        () ->
+                                service.orderStoryWork(
+                                        "project",
+                                        "ST1",
+                                        start(Basis.of(store.board())),
+                                        WorkService.FindingsWrite.NONE))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("FunctionsNotOffered");
+                            assertThat(refused.parameters())
+                                    .containsEntry("functions", List.of("Gate"));
+                        });
+    }
+
+    @Test
+    void aCheckIsRefusedWherePoreloHandsNoTaskItsFiles() {
+        // Harm: the issues of a check are taken for tasks that are never given their texts.
+        final AnalysisStore stages = analysis();
+        projects.work("project")
+                .functions(
+                        () -> {
+                            final var offered =
+                                    new java.util.HashSet<>(
+                                            org.fuin.porelo.planner.core.porelo.NeededFunctions
+                                                    .EVERY_RUN);
+                            offered.add("Messaging");
+                            return offered;
+                        });
+
+        assertThatThrownBy(() -> stageOffer(stages))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        refused ->
+                                assertThat(refused.parameters())
+                                        .containsEntry("functions", List.of("TaskFiles")));
     }
 
     private Report started(final String offer) {

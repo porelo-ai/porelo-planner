@@ -12,13 +12,14 @@ import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.plan.StoryHolds;
+import org.fuin.porelo.planner.core.porelo.NeededFunctions;
+import org.fuin.porelo.planner.core.porelo.OfferedFunctions;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.work.Order;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Worker;
@@ -50,6 +51,23 @@ public final class PlanReleases {
     private final Consumer<String> told;
     private final FeatureHolder.Place features;
     private final Supplier<DraftAnalyses> analyses;
+    private final Supplier<OfferedFunctions> functions;
+
+    /**
+     * The released plans whose orders a stop cut off and that are not made yet, for a missing
+     * function or a failure.
+     *
+     * @param plans their ids
+     * @param missing the missing functions, none where a failure alone keeps the orders
+     */
+    private record Left(Set<String> plans, List<String> missing) {}
+
+    private static final Left NONE_LEFT = new Left(Set.of(), List.of());
+
+    private volatile Left left = NONE_LEFT;
+
+    /** What the looks at the orders left told already; used only by those synchronized looks. */
+    private final Set<String> said = new java.util.HashSet<>();
 
     PlanReleases(
             final PlanningStore store,
@@ -59,7 +77,9 @@ public final class PlanReleases {
             final Orders orders,
             final Consumer<String> told,
             final FeatureHolder.Place features,
-            final Supplier<DraftAnalyses> analyses) {
+            final Supplier<DraftAnalyses> analyses,
+            final Supplier<OfferedFunctions> functions) {
+        this.functions = functions;
         this.store = store;
         this.rules = rules;
         this.recording = recording;
@@ -482,11 +502,12 @@ public final class PlanReleases {
      * @param project the project's name, for a refusal
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
-     *     revision is not the one seen, {@code DraftNotReady} with the open checks, {@code
-     *     DraftEmpty} when it holds no issue, {@code InvalidSettings} when the end or the tokens
-     *     cannot be taken or a mode chosen is no longer offered, {@code HomeserverBeingRemoved}
-     *     while the homeserver is being taken out, {@code InstallationUnreadable} when that cannot
-     *     be told
+     *     revision is not the one seen, {@code FunctionsNotOffered} when this machine's Porelo
+     *     lacks a function the plan's tasks need, {@code DraftNotReady} with the open checks,
+     *     {@code DraftEmpty} when it holds no issue, {@code InvalidSettings} when the end or the
+     *     tokens cannot be taken or a mode chosen is no longer offered, {@code
+     *     HomeserverBeingRemoved} while the homeserver is being taken out, {@code
+     *     InstallationUnreadable} when that cannot be told
      * @throws StoreException when a mark was refused: the draft is not released; a mark refused as
      *     changed is told as {@code DraftNotReady} with the checks the whole board read after it
      *     opens, such as another plan holding the issue, caused by that refusal
@@ -507,6 +528,8 @@ public final class PlanReleases {
         }
         final PlanRecording plans = plans(project);
         plans.requireRelease(project);
+        // Asked before the feature is held and the board is read, as the answer may take its time.
+        final @Nullable Set<String> offered = functions.get().read();
         // Held from here on, so the homeserver cannot go between this check and the plan's start.
         return switch (features.release()) {
             case FeatureHolder.Removed removed -> throw WorkRefusal.homeserverBeingRemoved(project);
@@ -517,7 +540,7 @@ public final class PlanReleases {
                     if (!held.locked()) {
                         plans.requireRelease(project);
                     }
-                    yield released(own, plans.host(), draft, seen, given, project);
+                    yield released(own, plans.host(), draft, seen, given, project, offered);
                 }
             }
         };
@@ -529,7 +552,8 @@ public final class PlanReleases {
             final Plans draft,
             final long seen,
             final PlanDrafts.Given given,
-            final String project) {
+            final String project,
+            final @Nullable Set<String> offered) {
         final Board board = store.board();
         // Judged before any mark is written, so a draft that is not released marks nothing.
         final Plan judged = draft.draft(project);
@@ -538,6 +562,11 @@ public final class PlanReleases {
         }
         if (judged.scope().issues().isEmpty()) {
             throw WorkRefusal.draftEmpty(project);
+        }
+        // Before the open checks: settling them helps nothing on a machine that lacks a function.
+        final List<String> missing = missing(offered, board);
+        if (!missing.isEmpty()) {
+            throw WorkRefusal.functionsNotOffered(project, missing, NeededFunctions.words(missing));
         }
         final PlanRecording recording = plans(project);
         final List<DraftCheck.Check> open = open(judged, board, host, held(recording, judged.id()));
@@ -629,37 +658,194 @@ public final class PlanReleases {
     /**
      * Orders, once, each story and issue of no story of a released plan whose order a stop of the
      * planner cut off, in every running plan of the project; a plan whose log cannot be read is
-     * told and passed over.
+     * told and passed over. Where this machine's Porelo lacks a function they need, or an order
+     * fails for a store or a record out of reach, they are left for {@link #resumeLeft}.
      *
      * @param project the project's name, for a refusal
      * @return what became of each order made now
      */
-    public List<Ordered> resume(final String project) {
-        final List<Ordered> made = new ArrayList<>();
+    public synchronized List<Ordered> resume(final String project) {
         if (recording == null) {
-            return made;
+            return List.of();
         }
+        final List<Plans> due = new ArrayList<>();
         for (final Plans plans : recording.allPlans()) {
             try {
-                final @Nullable Plan plan = plans.plan();
-                final List<String> left = plans.unordered();
-                if (plan != null && !left.isEmpty()) {
-                    made.addAll(order(plans, plan, left, project));
+                if (owed(plans)) {
+                    due.add(plans);
                 }
-            } catch (final PlanStore.Unavailable | WorkRefusal unread) {
-                told.accept(
+            } catch (final RuntimeException unread) {
+                // It may be a draft, whose release makes its orders itself.
+                unread(plans, unread);
+            }
+        }
+        return orderDue(due, functions.get()::read, project);
+    }
+
+    /**
+     * Makes the orders {@link #resume} left, once Porelo offers all they need, and those that
+     * failed for a store or a record out of reach; asks Porelo only while such orders wait. Only
+     * the plans left then are looked at, so an order a release is making now is never made twice.
+     *
+     * @param project the project's name, for a refusal
+     * @return what became of each order made now, a failure that repeats only once; none while a
+     *     function is missing or Porelo does not say whether it still is
+     */
+    public synchronized List<Ordered> resumeLeft(final String project) {
+        final Left waiting = left;
+        if (waiting.plans().isEmpty()) {
+            return List.of();
+        }
+        final @Nullable Set<String> offered = functions.get().read();
+        if (offered == null && !waiting.missing().isEmpty()) {
+            return List.of();
+        }
+        final List<Plans> due =
+                plans(project).allPlans().stream()
+                        .filter(plans -> waiting.plans().contains(plans.id()))
+                        .filter(this::waits)
+                        .toList();
+        return orderDue(due, () -> offered, project);
+    }
+
+    /**
+     * Makes the orders the plans still wait for and keeps in {@link #left} each plan that waits
+     * after it. An order refused for good is written to its plan's log, so it waits no more.
+     */
+    private List<Ordered> orderDue(
+            final List<Plans> due,
+            final Supplier<@Nullable Set<String>> functions,
+            final String project) {
+        if (due.isEmpty()) {
+            left = NONE_LEFT;
+            said.clear();
+            return List.of();
+        }
+        final @Nullable Set<String> offered = functions.get();
+        List<String> missing;
+        try {
+            missing = missing(offered, store.board());
+        } catch (final RuntimeException unread) {
+            // Whether their tasks are given files is not known, so only what every plan needs, or
+            // what they waited for already, is named.
+            missing =
+                    NeededFunctions.missing(
+                            offered, true, left.missing().contains(NeededFunctions.FILES));
+            left = new Left(ids(due), missing);
+            due.forEach(plans -> unread(plans, unread));
+            return List.of();
+        }
+        if (!missing.isEmpty()) {
+            left = new Left(ids(due), missing);
+            for (final Plans plans : due) {
+                tell(
                         "The orders of the released plan "
                                 + plans.id()
-                                + " were not looked at: "
-                                + unread.getMessage());
+                                + " wait: "
+                                + NeededFunctions.words(missing));
             }
+            return List.of();
+        }
+        final List<Ordered> made = new ArrayList<>();
+        for (final Plans plans : due) {
+            try {
+                final @Nullable Plan plan = plans.plan();
+                final List<String> unordered = plans.unordered();
+                if (plan != null && !unordered.isEmpty()) {
+                    for (final Ordered ordered : order(plans, plan, unordered, project)) {
+                        final @Nullable WorkRefusal refused = ordered.refused();
+                        if (refused == null
+                                || said.add(
+                                        plans.id() + " " + ordered.run() + " " + refused.name())) {
+                            made.add(ordered);
+                        }
+                    }
+                }
+            } catch (final RuntimeException unread) {
+                unread(plans, unread);
+            }
+        }
+        final Set<String> kept = ids(due.stream().filter(this::waits).toList());
+        left = kept.isEmpty() ? NONE_LEFT : new Left(kept, List.of());
+        if (kept.isEmpty()) {
+            said.clear();
         }
         return made;
     }
 
+    private static Set<String> ids(final List<Plans> plans) {
+        return plans.stream()
+                .map(Plans::id)
+                .collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * Whether a plan names a story not ordered yet. While the installation cannot be read or has no
+     * homeserver no plan is answered, so a plan its record shows running may still name one.
+     */
+    private static boolean owed(final Plans plans) {
+        if (plans.plan() == null) {
+            final @Nullable Plan recorded = plans.recorded();
+            return recorded != null && recorded.running();
+        }
+        return !plans.unordered().isEmpty();
+    }
+
+    /** Whether a plan still waits for an order; one that cannot be read may. */
+    private boolean waits(final Plans plans) {
+        try {
+            return owed(plans);
+        } catch (final RuntimeException unread) {
+            unread(plans, unread);
+            return true;
+        }
+    }
+
+    /**
+     * The functions for which orders a stop cut off are not made yet.
+     *
+     * @return the missing functions, none where no such order waits for one
+     */
+    public List<String> ordersLack() {
+        return left.missing();
+    }
+
+    /**
+     * Whether orders a stop cut off are not made yet, for a missing function or a failure.
+     *
+     * @return whether {@link #resumeLeft} has something to look at
+     */
+    public boolean ordersWait() {
+        return !left.plans().isEmpty();
+    }
+
+    /** What the orders of a plan need that Porelo does not offer: each names the plan's chat. */
+    private List<String> missing(final @Nullable Set<String> offered, final Board board) {
+        final @Nullable WorkRule building =
+                StoryState.of(board.workflow(), List.of())
+                        .map(state -> rules.current().rules().get(state.building()))
+                        .orElse(null);
+        return NeededFunctions.missing(offered, true, StageOrder.givesFiles(building));
+    }
+
+    /** Tells what stands at every look once, until no order waits any more. */
+    private void tell(final String sentence) {
+        if (said.add(sentence)) {
+            told.accept(sentence);
+        }
+    }
+
+    private void unread(final Plans plans, final RuntimeException unread) {
+        tell(
+                "The orders of the released plan "
+                        + plans.id()
+                        + " were not looked at: "
+                        + unread.getMessage());
+    }
+
     /**
      * Orders each run named, writing each refusal to the plan's log; an order that failed for a
-     * store or a record that could not be reached is not written, so the next start orders it.
+     * store or a record that could not be reached is not written, so the next look orders it.
      */
     private List<Ordered> order(
             final Plans plans, final Plan plan, final List<String> runs, final String project) {

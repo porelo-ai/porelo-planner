@@ -842,6 +842,10 @@ void main() {
       'waiting for the hold on starts': start('waiting', {'waitsOn': 'startsHeld'}),
       'waiting for a key': start('waiting', {'waitsOn': 'noCertifiedKey'}),
       'waiting for a release': start('waiting', {'waitsOn': 'notReleased'}),
+      'waiting for functions': start('waiting', {
+        'waitsOn': 'functionNotOffered',
+        'functions': ['Gate', 'Unheard'],
+      }),
       'refused': start('refused', {'refusal': refusal}),
       'refused with no words': start('refused', {
         'refusal': {'name': 'No', 'parameters': <String, dynamic>{}, 'detail': ''},
@@ -858,6 +862,7 @@ void main() {
         expect(read.container, entry.value['container'], reason: 'the container only a started one names');
         expect(read.machine, entry.value['machine'], reason: 'the machine only a started one names');
         expect(read.waitsOn, entry.value['waitsOn'], reason: 'what only a waiting one waits for');
+        expect(read.functions, entry.value['functions'], reason: 'every function it waits for');
         expect(read.refusal?.name, (entry.value['refusal'] as Map?)?['name'], reason: 'Porelo\'s name for a refusal');
       });
     }
@@ -873,6 +878,18 @@ void main() {
       ('a waiting start with a refusal', start('waiting', {'waitsOn': 'startsHeld', 'refusal': refusal})),
       ('a waiting start that says not what for', start('waiting')),
       ('a waiting start for a thing unknown', start('waiting', {'waitsOn': 'weather'})),
+      ('a waiting start for functions it does not name', start('waiting', {'waitsOn': 'functionNotOffered'})),
+      (
+        'a waiting start for no function at all',
+        start('waiting', {'waitsOn': 'functionNotOffered', 'functions': <String>[]}),
+      ),
+      (
+        'a waiting start for the vault that names functions',
+        start('waiting', {
+          'waitsOn': 'vaultLocked',
+          'functions': ['Gate'],
+        }),
+      ),
       ('a refused start with a container', start('refused', {'refusal': refusal, 'container': 'c-1'})),
       ('a refused start with no refusal', start('refused')),
       ('a start of an offer that is no UUID', {'offer': 'o-1', 'key': 'o-1', 'state': 'starting'}),

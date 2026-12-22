@@ -33,9 +33,23 @@ public final class PlanStarts implements OfferStarts.Placing {
      * @param usage the agents' usage limits Porelo names
      * @param deputyLive whether the deputy that answers for the person is live
      * @param recordsRead whether Porelo's task records were read
+     * @param ordersLack the missing functions for which orders of a released plan are not made yet
      */
     public record Conditions(
-            boolean vaultLocked, PlanHolds.Usage usage, boolean deputyLive, boolean recordsRead) {
+            boolean vaultLocked,
+            PlanHolds.Usage usage,
+            boolean deputyLive,
+            boolean recordsRead,
+            List<String> ordersLack) {
+
+        /** Conditions under which no order of a released plan waits. */
+        public Conditions(
+                final boolean vaultLocked,
+                final PlanHolds.Usage usage,
+                final boolean deputyLive,
+                final boolean recordsRead) {
+            this(vaultLocked, usage, deputyLive, recordsRead, List.of());
+        }
 
         /** Nothing beside the starts holds keeps the plan. */
         public static final Conditions FREE =
@@ -101,7 +115,8 @@ public final class PlanStarts implements OfferStarts.Placing {
     public synchronized PlacedOffers.@Nullable Decision decide(
             final List<OfferStarts.Candidate> candidates,
             final Set<String> inFlight,
-            final StartsHolds.Held starts) {
+            final StartsHolds.Held starts,
+            final List<String> missing) {
         final boolean runs = groups.running();
         // A plan read only after the measure may be past its bound: it waits for the next pass.
         final Set<String> unread = new HashSet<>(groups.runningIds());
@@ -122,7 +137,8 @@ public final class PlanStarts implements OfferStarts.Placing {
                                 now.vaultLocked(),
                                 now.usage(),
                                 now.deputyLive(),
-                                now.recordsRead()));
+                                now.recordsRead(),
+                                NeededFunctions.together(missing, now.ordersLack())));
         found = runs ? reasons.shown() : null;
         return placed.decide(candidates, inFlight, reasons, overBound, unread);
     }

@@ -39,6 +39,10 @@ public final class WorkRun implements RefusedEventResave {
 
     private volatile DraftAnalyses drafts = DraftAnalyses.NONE;
 
+    /** Which functions this machine's Porelo offers. */
+    private volatile org.fuin.porelo.planner.core.porelo.OfferedFunctions functions =
+            org.fuin.porelo.planner.core.porelo.OfferedFunctions.UNSAID;
+
     private final RunParts parts;
     private final ItemSaves itemSaves;
     private final IdeaReports ideas;
@@ -256,7 +260,8 @@ public final class WorkRun implements RefusedEventResave {
                                 parts.orders.order(story, to, decision, start),
                         told,
                         features,
-                        () -> drafts);
+                        () -> drafts,
+                        () -> functions);
     }
 
     /**
@@ -1118,6 +1123,54 @@ public final class WorkRun implements RefusedEventResave {
      */
     public void draftAnalyses(final DraftAnalyses drafts) {
         this.drafts = drafts;
+    }
+
+    /**
+     * Sets what says which functions this machine's Porelo offers.
+     *
+     * @param functions asks Porelo
+     */
+    public void functions(final org.fuin.porelo.planner.core.porelo.OfferedFunctions functions) {
+        this.functions = functions;
+    }
+
+    /**
+     * Which functions this machine's Porelo offers, asked anew.
+     *
+     * @return the functions, or null where Porelo did not say
+     */
+    public java.util.@Nullable Set<String> offeredFunctions() {
+        return functions.read();
+    }
+
+    /**
+     * Refuses the order of a story's work this machine's Porelo cannot carry. It asks Porelo anew,
+     * so it is never called under the record's lock. An order that replaces a run of a running plan
+     * stays in that plan, so its starts name the plan's conversation; any other joins no plan.
+     *
+     * @param project the project's name, for the refusal
+     * @param story the story ordered
+     * @param start the Start as given, which may name the run it replaces
+     * @param to the working state ordered
+     * @throws WorkRefusal {@code FunctionsNotOffered} naming every missing function, or as the
+     *     order itself where the installation cannot be read for a run of a plan
+     */
+    public void requireFunctions(
+            final String project, final String story, final Start start, final String to) {
+        final Snapshot stands = snapshot();
+        final @Nullable Run replaced = stands.runs().get(StartOrders.key(stands, story, start));
+        final boolean conversation = recording != null && recording.planFor(replaced, null) != null;
+        final List<String> missing =
+                org.fuin.porelo.planner.core.porelo.NeededFunctions.missing(
+                        functions.read(),
+                        conversation,
+                        StageOrder.givesFiles(rules.current().rules().get(to)));
+        if (!missing.isEmpty()) {
+            throw WorkRefusal.functionsNotOffered(
+                    project,
+                    missing,
+                    org.fuin.porelo.planner.core.porelo.NeededFunctions.words(missing));
+        }
     }
 
     /**

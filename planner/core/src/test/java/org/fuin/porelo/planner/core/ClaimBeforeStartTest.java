@@ -51,6 +51,8 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         int keys = 1;
         List<KeyStocks.Release> released = List.of();
         java.time.@Nullable Instant until;
+        final org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions functions =
+                new org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions();
         final OfferStarts starts;
 
         Planner(final Fixture f, final Memory record) {
@@ -111,7 +113,9 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                     },
                                     (p, o, on) -> {}),
                             null,
-                            takes(run));
+                            takes(run),
+                            org.fuin.porelo.planner.core.porelo.StartPlaces.NONE,
+                            functions);
         }
 
         Offered order(final Fixture f) {
@@ -750,6 +754,47 @@ class ClaimBeforeStartTest extends WorkRunSupport {
 
         assertThat(planner.calls).as("once the stock changed it is taken and started").hasSize(2);
         assertThat(state(f)).as("the issue is taken again").isEqualTo("Building");
+    }
+
+    @Test
+    void anOfferWhoseMachineLostAFunctionGivesItsTakeBackAndTakesNothingUntilItIsOffered() {
+        // Harm: the issues of a run stay in their working state on a machine that cannot work
+        // them, or move back and forth on the board at each period.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of()));
+        planner.pass(offered);
+        assertThat(state(f)).as("taken for its Start").isEqualTo("Building");
+
+        planner.functions.lacks("Gate");
+        planner.pass(offered);
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+
+        assertThat(Objects.requireNonNull(planner.offer(offered).claim()).owedBack())
+                .as("the take is owed back after one period")
+                .isTrue();
+        givenBack(f);
+        final int saves = f.store.saves;
+        for (int pass = 0; pass < 3; pass++) {
+            planner.now = planner.now.plus(Duration.ofMinutes(2));
+            planner.pass(offered);
+        }
+
+        assertThat(f.store.saves).as("no take is written meanwhile").isEqualTo(saves);
+        assertThat(planner.calls).as("nor is a Start sent").hasSize(1);
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("its issue asks nobody")
+                .isFalse();
+
+        planner.functions.lacks();
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.pass(offered);
+
+        assertThat(state(f)).as("taken again once it is offered").isEqualTo("Building");
+        assertThat(planner.calls).as("and started").hasSize(2);
     }
 
     @Test

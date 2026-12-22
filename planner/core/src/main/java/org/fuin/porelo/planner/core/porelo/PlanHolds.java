@@ -75,20 +75,38 @@ public final class PlanHolds {
      * @param usage the agents' usage limits Porelo names
      * @param deputyLive whether the deputy that answers for the person is live
      * @param recordsRead whether Porelo's task records were read
+     * @param missing the functions the plans' starts need that Porelo does not offer
      */
     public record Inputs(
             StartsHolds.Held starts,
             boolean vaultLocked,
             Usage usage,
             boolean deputyLive,
-            boolean recordsRead) {}
+            boolean recordsRead,
+            List<String> missing) {
+        /** Keeps the functions. */
+        public Inputs {
+            missing = List.copyOf(missing);
+        }
+
+        /** Inputs of a machine that lacks no function. */
+        public Inputs(
+                final StartsHolds.Held starts,
+                final boolean vaultLocked,
+                final Usage usage,
+                final boolean deputyLive,
+                final boolean recordsRead) {
+            this(starts, vaultLocked, usage, deputyLive, recordsRead, List.of());
+        }
+    }
 
     /**
      * Why the plan starts nothing, or nothing of an agent.
      *
      * @param shown the reasons the plan shows, in the codes' order
      * @param startsNothing whether the plan starts nothing of any agent: a reason other than a
-     *     usage limit is shown, or Porelo's restart holds the starts
+     *     usage limit or a function only some starts need is shown, or Porelo's restart holds the
+     *     starts
      * @param usage the usage limits, which keep only the starts of their agents
      */
     public record Reasons(List<PlanHeld> shown, boolean startsNothing, Usage usage) {
@@ -116,6 +134,24 @@ public final class PlanHolds {
          */
         public boolean startsNothing(final String agent) {
             return startsNothing || usage.keeps(agent);
+        }
+
+        /**
+         * Whether the plan keeps even the look for a task that a Start sent before may have made. A
+         * missing function does not, as nothing is started. Porelo's restart hold is not among the
+         * reasons, so the caller judges it.
+         *
+         * @param agent the agent the offer starts, blank where it names none
+         * @return whether the look waits
+         */
+        boolean keepsLookup(final String agent) {
+            return usage.keeps(agent)
+                    || shown.stream()
+                            .map(PlanHeld::code)
+                            .anyMatch(
+                                    code ->
+                                            code != PlanHeld.Code.USAGE_REACHED
+                                                    && code != PlanHeld.Code.FUNCTION_NOT_OFFERED);
         }
 
         /**
@@ -185,7 +221,15 @@ public final class PlanHolds {
         }
         // A usage limit keeps its agents' starts alone, so it does not stop the plan as a whole.
         final boolean planWide =
-                shown.stream().anyMatch(each -> each.code() != PlanHeld.Code.USAGE_REACHED);
+                shown.stream().anyMatch(each -> each.code() != PlanHeld.Code.USAGE_REACHED)
+                        || NeededFunctions.stopEveryStart(inputs.missing());
+        if (!inputs.missing().isEmpty()) {
+            shown.add(
+                    new PlanHeld(
+                            PlanHeld.Code.FUNCTION_NOT_OFFERED,
+                            NeededFunctions.words(inputs.missing()),
+                            List.of()));
+        }
         return new Reasons(shown, restart || planWide, inputs.usage());
     }
 
