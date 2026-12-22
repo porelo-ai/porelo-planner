@@ -319,7 +319,9 @@ class StoryWorkHttpTest {
                 .isEqualTo(task.get("offer").asString());
 
         assertThat(task.propertyNames())
-                .as("a Start argument record without a repository or a file it hands back")
+                .as(
+                        "a Start argument record without a repository, a file it hands back or"
+                                + " readOnly, which Start refuses beside allRepositories")
                 .containsExactlyInAnyOrder(
                         "offer",
                         "issues",
@@ -331,7 +333,6 @@ class StoryWorkHttpTest {
                         "mode",
                         "prompt",
                         "screenGiven",
-                        "readOnly",
                         "allRepositories",
                         "rights",
                         "readLanded",
@@ -349,10 +350,9 @@ class StoryWorkHttpTest {
                                 task.get("rights").toString(),
                                 task.get("readLanded").toString(),
                                 task.get("projectServices").asBoolean(),
-                                task.get("readOnly").asBoolean(),
                                 task.get("allRepositories").asBoolean()))
                 .as("every repository read only, with the project's services, and its report")
-                .containsExactly("[\"report\"]", "[]", true, true, true);
+                .containsExactly("[\"report\"]", "[]", true, true);
         assertThat(task.get("issues").size()).as("no issue is the discussion's").isZero();
         assertThat(task.get("prompt").asString())
                 .as("the brief names both repositories and the person's words")

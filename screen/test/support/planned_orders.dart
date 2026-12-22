@@ -57,7 +57,7 @@ Map<String, dynamic> workOrder(Map<String, dynamic> role, Map<String, dynamic> m
     'place': <String, dynamic>{
       'gatePush': <String, dynamic>{'name': 'the-work'},
     },
-  if (role['workspace'] == 'readOnly' || role['workspace'] == 'allRepositories') 'readOnly': true,
+  if (role['workspace'] == 'readOnly') 'readOnly': true,
   if (role['workspace'] == 'allRepositories') 'allRepositories': true,
   if (role['workspace'] == 'none') 'noGate': true,
   ...members,
@@ -70,7 +70,6 @@ Map<String, dynamic> discussionOrderOf(Map<String, dynamic> members) => <String,
   'readLanded': <String>[],
   'projectServices': true,
   'screenGiven': true,
-  'readOnly': true,
   'allRepositories': true,
   ...members,
 };

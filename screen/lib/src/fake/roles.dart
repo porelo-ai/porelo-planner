@@ -30,7 +30,7 @@ Map<String, dynamic> _role(
 
 /// Start's workspace members for a role's [workspace], as the planner names them: each only as true.
 Map<String, dynamic> planningWorkspaceMembers(String workspace) => {
-  if (workspace == 'readOnly' || workspace == 'allRepositories') 'readOnly': true,
+  if (workspace == 'readOnly') 'readOnly': true,
   if (workspace == 'allRepositories') 'allRepositories': true,
   if (workspace == 'none') 'noGate': true,
 };

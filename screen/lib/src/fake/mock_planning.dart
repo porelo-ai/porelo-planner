@@ -1670,7 +1670,6 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       'model': model,
       'mode': 'AGENT',
       // It reads every repository of the project and reports the idea back, with no workspace of its own.
-      'readOnly': true,
       'allRepositories': true,
       'rights': ['report'],
       'readLanded': <String>[],

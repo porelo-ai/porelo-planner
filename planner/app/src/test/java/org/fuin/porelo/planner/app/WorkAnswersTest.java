@@ -1277,6 +1277,44 @@ class WorkAnswersTest {
                 .containsExactly("work", "[\"report\"]", "[]", true, true);
     }
 
+    // Harm: the window hands Start readOnly beside allRepositories, and Porelo refuses every task
+    // of a role that reads every repository.
+    @Test
+    void aTaskOverEveryRepositoryIsServedWithoutReadOnly() throws Exception {
+        final org.fuin.porelo.planner.core.Role overseer =
+                new org.fuin.porelo.planner.core.Role(
+                        "overseer",
+                        org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
+                        org.fuin.porelo.planner.core.Role.Workspace.ALL_REPOSITORIES,
+                        false,
+                        true,
+                        List.of(org.fuin.porelo.planner.core.Role.Right.REPORT));
+        final org.fuin.porelo.planner.core.WorkOrder.Task task =
+                new org.fuin.porelo.planner.core.WorkOrder.Task(
+                        "repo",
+                        List.of("PR1"),
+                        overseer,
+                        "codex",
+                        "model",
+                        null,
+                        "UNATTENDED",
+                        "Analyze.",
+                        List.of(),
+                        "",
+                        null,
+                        "analysis.json",
+                        List.of(),
+                        java.util.Map.of());
+
+        final tools.jackson.databind.JsonNode order = served(Map.of(), task).getFirst();
+
+        assertThat(order.propertyNames())
+                .as("Start's one member for the workspace")
+                .contains("allRepositories")
+                .doesNotContain("readOnly", "noGate");
+        assertThat(order.get("allRepositories").asBoolean()).as("named as true").isTrue();
+    }
+
     // Harm: a role holding no right is started with Porelo's default rights, an account to write
     // as reaches Start, which refuses one everywhere, or a task at another task's work starts at
     // its own.

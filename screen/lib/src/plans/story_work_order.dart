@@ -420,9 +420,10 @@ extension PlanningStartTaskView on PlanningStartTask {
     if (role != null && projectServices != role.projectServices) {
       _invalid('The task has the project services other than its role.');
     }
-    // Start's workspace members are the role's workspace in Start's words; a discussion reads every repository.
+    // Start's workspace members are the role's workspace in Start's words, one at most, since Start refuses two; a
+    // discussion reads every repository.
     final workspace = role?.workspace ?? TaskWorkspace.allRepositories;
-    if ((readOnly == true) != (workspace == TaskWorkspace.readOnly || workspace == TaskWorkspace.allRepositories) ||
+    if ((readOnly == true) != (workspace == TaskWorkspace.readOnly) ||
         (allRepositories == true) != (workspace == TaskWorkspace.allRepositories) ||
         (noGate == true) != (workspace == TaskWorkspace.none)) {
       _invalid("The task's workspace members are not its role's workspace.");

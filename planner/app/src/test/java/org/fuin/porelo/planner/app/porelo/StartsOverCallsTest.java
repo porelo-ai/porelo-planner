@@ -98,14 +98,20 @@ class StartsOverCallsTest {
     }
 
     private static PoreloStarts.Offer offer(final String certified, final String mode) {
-        final Role role =
+        return offer(
+                certified,
+                mode,
                 new Role(
                         "author",
                         Role.End.PUSHES_WORK,
                         Role.Workspace.OWN,
                         true,
                         true,
-                        List.of(Role.Right.PUSH, Role.Right.REPLY));
+                        List.of(Role.Right.PUSH, Role.Right.REPLY)));
+    }
+
+    private static PoreloStarts.Offer offer(
+            final String certified, final String mode, final Role role) {
         return new PoreloStarts.Offer(
                 "example",
                 new Offered(
@@ -119,7 +125,7 @@ class StartsOverCallsTest {
                                 "high",
                                 mode,
                                 "build it",
-                                List.of("main"),
+                                role.readLanded() ? List.of("main") : List.of(),
                                 "",
                                 null,
                                 null,
@@ -685,8 +691,8 @@ class StartsOverCallsTest {
                 .isEqualTo("SignInNeeded");
     }
 
-    // Harm: a discussion started with an empty repository name, which Start refuses, or without
-    // its read only workspace over every repository.
+    // Harm: a discussion started with an empty repository name or with readOnly beside every
+    // repository, each of which Start refuses, or without its workspace over every repository.
     @Test
     void aDiscussionIsStartedWithNoRepositoryAndEveryRepositoryReadOnly() {
         final Role discussing =
@@ -735,10 +741,48 @@ class StartsOverCallsTest {
                 .satisfies(
                         p ->
                                 assertThat(p)
-                                        .doesNotContainKey("repository")
-                                        .containsEntry("readOnly", true)
+                                        .doesNotContainKeys("repository", "readOnly")
                                         .containsEntry("allRepositories", true)
                                         .containsEntry("rights", List.of("report")));
+    }
+
+    // Harm: Porelo refuses every start of a role whose workspace is named by two members, or a task
+    // meant to read alone starts with a gate of its own.
+    @ParameterizedTest
+    @CsvSource({
+        "OWN,",
+        "READ_ONLY, readOnly",
+        "ALL_REPOSITORIES, allRepositories",
+        "NONE, noGate",
+    })
+    void aRolesWorkspaceIsNamedByItsOneMemberAlone(
+            final Role.Workspace workspace, final @Nullable String member) {
+        final Role role =
+                new Role(
+                        "overseer",
+                        Role.End.REPORTS_FINDINGS,
+                        workspace,
+                        false,
+                        true,
+                        List.of(Role.Right.REPORT));
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(offer(null, "UNATTENDED", role));
+
+        final Map<String, Object> asked = calls.asked.getFirst();
+        assertThat(
+                        java.util.stream.Stream.of("readOnly", "allRepositories", "noGate")
+                                .filter(asked::containsKey))
+                .as("the workspace members of " + workspace)
+                .isEqualTo(member == null ? List.of() : List.of(member));
+        if (member != null) {
+            assertThat(asked).containsEntry(member, true);
+        }
+        assertThat(asked.get("repository"))
+                .as("Start refuses a repository beside every repository")
+                .isEqualTo(workspace == Role.Workspace.ALL_REPOSITORIES ? null : "repo");
     }
 
     // Harm: an agent that takes no model is ordered one and Porelo refuses every start of it.

@@ -36,7 +36,6 @@ Map<String, Object?> _discussion() => {
     'agent': 'claude',
     'model': 'm',
     'mode': 'AGENT',
-    'readOnly': true,
     'allRepositories': true,
     'rights': ['report'],
     'readLanded': <String>[],

@@ -16,7 +16,6 @@ Map<String, dynamic> _discussion() => {
   'model': 'idea-model',
   'mode': 'AGENT',
   'prompt': 'Discuss the idea.\n',
-  'readOnly': true,
   'allRepositories': true,
   'rights': ['report'],
   'readLanded': <String>[],
@@ -28,6 +27,14 @@ Map<String, dynamic> _discussion() => {
 Map<String, dynamic> _atPullRequest(String role) => servedFollowUp(1, role: role)
   ..addAll({
     'place': {'pullRequest': 'https://github.com/acme/shop/pull/12'},
+  });
+
+/// A stage whose role reads every repository, with Start's one member for that workspace.
+Map<String, dynamic> _overEveryRepository() => servedFollowUp(1, role: 'analyst')
+  ..remove('readOnly')
+  ..addAll({
+    'role': {...mockRole('analyst'), 'workspace': 'allRepositories'},
+    'allRepositories': true,
   });
 
 /// A stage of the analyst, which hands back a result, over PR1.
@@ -66,7 +73,7 @@ void main() {
         'Discuss the idea.\n',
         null,
         true,
-        true,
+        null,
         true,
         ['report'],
       ],
@@ -184,6 +191,8 @@ void main() {
     expect(reading.readLanded, ['builder-task'], reason: 'the tasks whose work it reads besides, as served');
     expect(reading.readOnly == true, isFalse, reason: 'a reader has a clone of its own to fetch that work in');
     expect(readTask(servedFollowUp(1, role: 'analyst')).readOnly, isTrue, reason: 'taken as served');
+    final everywhere = readTask(_overEveryRepository());
+    expect([everywhere.readOnly, everywhere.allRepositories], [null, true], reason: 'Start refuses readOnly beside it');
     final changes = <String, Map<String, dynamic>>{
       'no rights': servedFollowUp(1)..remove('rights'),
       'other rights than the role': servedFollowUp(1)..['rights'] = ['openThreads', 'report', 'push'],
@@ -207,7 +216,11 @@ void main() {
       'a role at another task\'s work read only': _atPullRequest('tester')..['readOnly'] = true,
       'a role at another task\'s work without a gate': _atPullRequest('tester')..['noGate'] = true,
       'a discussion not over every repository': _discussion()..remove('allRepositories'),
-      'a discussion not read only': _discussion()..remove('readOnly'),
+      'a discussion with readOnly beside every repository': _discussion()..['readOnly'] = true,
+      'a role over every repository with readOnly beside it': _overEveryRepository()..['readOnly'] = true,
+      'a role over every repository with readOnly alone': _overEveryRepository()
+        ..remove('allRepositories')
+        ..['readOnly'] = true,
       'a discussion without a gate': _discussion()..['noGate'] = true,
       // A task at another task's work always names that work's place, and asks Start under a name of its own.
       'another task\'s work at no place': servedFollowUp(1, role: 'tester'),

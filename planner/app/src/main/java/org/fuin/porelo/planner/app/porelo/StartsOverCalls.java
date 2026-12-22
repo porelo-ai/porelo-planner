@@ -353,12 +353,13 @@ public final class StartsOverCalls implements PoreloStarts {
         if (role != null) {
             request.rights(DaemonWords.rights(role.rights()))
                     .projectServices(role.projectServices());
-            if (role.workspace() == Role.Workspace.READ_ONLY
-                    || role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
+            if (role.workspace() == Role.Workspace.READ_ONLY) {
                 request.readOnly(true);
             }
             if (role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
-                request.allRepositories(true);
+                // Read only by itself: Porelo refuses readOnly beside it, and the repository a
+                // run's task is ordered for.
+                request.allRepositories(true).repository(null);
             }
             if (role.workspace() == Role.Workspace.NONE) {
                 request.noGate(true);

@@ -85,7 +85,8 @@ public final class WorkAnswers {
                 null,
                 null,
                 StageOrder.SCREEN_GIVEN,
-                true,
+                // Start refuses readOnly beside allRepositories, which is read only by itself.
+                null,
                 true,
                 null,
                 words(List.of(Role.Right.REPORT)),
@@ -412,10 +413,8 @@ public final class WorkAnswers {
                                 .map(given -> new GivenFile(given.name(), given.text()))
                                 .toList(),
                 task.screenGiven(),
-                workspace == Role.Workspace.READ_ONLY
-                                || workspace == Role.Workspace.ALL_REPOSITORIES
-                        ? true
-                        : null,
+                // Never beside allRepositories, as for a discussion.
+                workspace == Role.Workspace.READ_ONLY ? true : null,
                 workspace == Role.Workspace.ALL_REPOSITORIES ? true : null,
                 workspace == Role.Workspace.NONE ? true : null,
                 words(role.rights()),
