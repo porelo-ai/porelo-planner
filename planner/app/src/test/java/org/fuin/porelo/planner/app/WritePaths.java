@@ -723,6 +723,73 @@ final class WritePaths {
                                 }
                             };
                         }));
+        // As above, each issue of the story blocked by an issue of another story in the draft, as
+        // its analysis's agents set it: the blockers are written as one group after the marks.
+        all.add(
+                path(
+                        "releasePlan, with the blockers its analysis set",
+                        "releasePlan",
+                        "PlanMarks.noted PlanMarks.forget",
+                        (rig, n) -> {
+                            final String story = WritePathRig.story(storyOf(n));
+                            final String other = WritePathRig.story(3);
+                            final String blocker = rig.issuesOf(3).getFirst();
+                            rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
+                            rig.tracker.estimated(blocker, 30);
+                            rig.givePlannable();
+                            final List<Scope.Entry> entries = new ArrayList<>();
+                            entries.add(new Scope.Entry(blocker, other));
+                            final Map<String, List<String>> blockers = new LinkedHashMap<>();
+                            for (final String id : rig.issuesOf(storyOf(n))) {
+                                entries.add(new Scope.Entry(id, story));
+                                blockers.put(id, List.of(blocker));
+                            }
+                            final Plan made =
+                                    rig.work()
+                                            .releases()
+                                            .create(new Scope(entries), WritePathRig.PROJECT)
+                                            .plan();
+                            final org.fuin.porelo.planner.core.Plans plans =
+                                    java.util.Objects.requireNonNull(rig.work().plans(made.id()));
+                            if (!plans.orderDraft(
+                                    "a1", 1, made.revision(), "analyst", made.scope(), blockers)) {
+                                throw new AssertionError("The draft is not ordered.");
+                            }
+                            final Plan draft = java.util.Objects.requireNonNull(plans.plan());
+                            return () -> {
+                                final JsonNode released =
+                                        rig.call(
+                                                "POST",
+                                                "/plans/{plan}/release",
+                                                List.of(draft.id()),
+                                                "{\"seen\":{\"revision\":"
+                                                        + draft.revision()
+                                                        + "},\"end\":\"2099-01-01T00:00:00Z\","
+                                                        + "\"tokens\":600000000}");
+                                if (rig.work().work(story) == null) {
+                                    throw new AssertionError(
+                                            "The story is ordered, but: " + released);
+                                }
+                            };
+                        }));
+        // The moves of a draft's accepted analysis: its issues that stand where the analysis
+        // takes from move to its done state, as one group, holding no lock. The acceptance makes
+        // them, and the analyses' poll again for moves that failed; neither is an HTTP call of its
+        // own.
+        all.add(
+                path(
+                        "the moves of a draft's accepted analysis",
+                        "",
+                        "",
+                        (rig, n) -> {
+                            rig.rules = StandInBoard.analyzing();
+                            final List<String> issues = rig.issuesOf(storyOf(n));
+                            return () -> {
+                                if (!rig.work().draftAnalysisAccepted("a1", issues)) {
+                                    throw new AssertionError("The moves were not written.");
+                                }
+                            };
+                        }));
         all.add(
                 path(
                         "stopStoryWork",
@@ -1269,14 +1336,29 @@ final class WritePaths {
                         "createDraft",
                         "It writes one event to a new plan's log alone, under the record's lock,"
                                 + " reads the board as last read for the draft's checks and its"
-                                + " placement and asks no store or tracker."));
+                                + " placement and asks no store or tracker. Where the work rules"
+                                + " ask for an analysis it makes the draft's analysis, as"
+                                + " makeAnalysis writes it, outside the lock."));
         all.add(
                 undriven(
                         "putDraft",
                         "It writes one event to the plan's log alone, under the record's lock, reads"
                                 + " the board as last read for the draft's checks and its placement"
                                 + " and the work rules for the modes each story may take, and asks"
-                                + " no store or tracker."));
+                                + " no store or tracker. Where its stories changed it ends"
+                                + " the draft's analysis and makes a new one, as makeAnalysis"
+                                + " writes it, outside the lock."));
+        all.add(
+                new Entry(
+                        "reorderDraft, the draft's order an analysis's agent gives",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No call makes it: a poll that takes an agent's result with an order"
+                                + " writes one event to the draft's log alone, under the record's"
+                                + " lock, as putDraft writes its event, and asks no store or"
+                                + " tracker; its blockers reach the"
+                                + " board at releasePlan, whose rows count them."));
         all.add(
                 undriven(
                         "deleteDraft",
@@ -1357,7 +1439,9 @@ final class WritePaths {
                                 + " analysis it then takes the work record's lock, through the"
                                 + " moves of a story's accepted analysis, whose entry says what"
                                 + " that costs: one group of moves of the run's waiting issues,"
-                                + " written holding no lock."));
+                                + " written holding no lock. Where the analysis is a draft's, it"
+                                + " then writes the moves of a draft's accepted analysis, whose"
+                                + " rows count them."));
         all.add(
                 new Entry(
                         "orderStoryWork, into a state whose rule asks for the story's analysis",

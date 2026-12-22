@@ -36,4 +36,9 @@ final class StoryAnalysesOver implements StoryAnalyses {
     public boolean accepted(final String id) {
         return analyses.accepted(project, id);
     }
+
+    @Override
+    public void end(final String id) {
+        analyses.end(project, id);
+    }
 }

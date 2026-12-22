@@ -32,6 +32,7 @@ final class AnalysisFrames {
             final boolean skipped =
                     first
                             ? analysis.state() == Analysis.StateEnum.ACCEPTED
+                                    || analysis.state() == Analysis.StateEnum.ENDED
                             : analysis.equals(sent.get(each.getKey()));
             if (!skipped) {
                 emitter.send(

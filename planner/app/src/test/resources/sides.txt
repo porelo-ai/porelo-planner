@@ -52,6 +52,8 @@ app.CorrectionService tracker
 app.Description wiring
 app.DescriptionController wiring
 app.DirectSaves tracker
+app.DraftAnalysesOver planner
+app.DraftOrder planner
 app.DurableFile neutral
 app.EditRequests tracker
 app.EditsController tracker
@@ -218,6 +220,7 @@ core.Changes tracker
 core.Choice planner
 core.Corrections tracker
 core.Draft planner
+core.DraftAnalyses planner
 core.DraftRefusals planner
 core.Edits tracker
 core.FieldsOfMany tracker

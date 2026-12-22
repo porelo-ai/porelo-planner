@@ -60,6 +60,20 @@ class AnalysisConfiguration {
     }
 
     /**
+     * Gives each project's work run the analysis module for a plan's draft, so a draft is analyzed
+     * where the work rules ask for an analysis.
+     *
+     * @param analyses the analyses
+     * @param projects the projects the planner plans
+     * @return the hook that gives it once every bean stands
+     */
+    @Bean
+    org.springframework.beans.factory.SmartInitializingSingleton draftAnalyses(
+            final AnalysisService analyses, final Projects projects) {
+        return () -> projects.draftAnalyses(analyses::ofDraft);
+    }
+
+    /**
      * Polls every analysis of the projects the planner plans once it serves, never in the mock
      * mode.
      *

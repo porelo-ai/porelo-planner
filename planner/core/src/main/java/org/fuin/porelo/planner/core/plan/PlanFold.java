@@ -84,6 +84,22 @@ public final class PlanFold {
     /** The member of a first end by estimates that names the whole estimate at joining. */
     public static final String ESTIMATED_MINUTES = "estimatedMinutes";
 
+    /**
+     * The member of a draft's change, and of the start that releases it, that names the blockers
+     * the draft's analysis set between its issues: each {@code <issue>;<blocker>;<blocker>...},
+     * joined by commas, absent where it set none.
+     */
+    public static final String BLOCKERS = "blockers";
+
+    /** The member of a draft's change by its analysis's agent that names that analysis. */
+    public static final String ANALYSIS = "analysis";
+
+    /**
+     * The member of a draft's change by its analysis's agent that names the analysis's revision
+     * whose result it applies, so a restart never applies one result twice.
+     */
+    public static final String ANALYSIS_REVISION = "analysisRevision";
+
     private PlanFold() {}
 
     /**
@@ -281,7 +297,7 @@ public final class PlanFold {
                         event.at(),
                         scope,
                         new Bounds(end, tokens, Map.of(), Map.of(), owners(change.get(OWNERS))),
-                        Inputs.EMPTY,
+                        inputs(change),
                         List.of(),
                         baselines,
                         forecasts,
@@ -333,7 +349,7 @@ public final class PlanFold {
                                 Map.of(),
                                 Map.of(),
                                 owners(change.get(OWNERS))),
-                        Inputs.EMPTY,
+                        inputs(change),
                         List.of(),
                         Map.of(),
                         Map.of(),
@@ -341,6 +357,52 @@ public final class PlanFold {
                         null,
                         plan == null ? null : plan.name())
                 .withModes(owners(change.get(MODES)));
+    }
+
+    /** The inputs a draft's change or its start names: the blockers its analysis set. */
+    private static Inputs inputs(final Map<String, String> change) {
+        final @Nullable String blockers = change.get(BLOCKERS);
+        return blockers == null || blockers.isEmpty()
+                ? Inputs.EMPTY
+                : new Inputs(List.of(), Map.of(), blockers(blockers), Map.of(), null, Map.of());
+    }
+
+    /**
+     * The blockers as a draft's change or a release carries them.
+     *
+     * @param blockers each issue's blockers, by the issue's id
+     * @return the text of {@link #BLOCKERS}
+     */
+    public static String blockers(final Map<String, List<String>> blockers) {
+        final List<String> entries = new ArrayList<>();
+        blockers.forEach(
+                (issue, by) -> {
+                    if (!by.isEmpty()) {
+                        entries.add(issue + ";" + String.join(";", by));
+                    }
+                });
+        return String.join(",", entries);
+    }
+
+    /**
+     * The blockers a draft's change or a release carries.
+     *
+     * @param text the text of {@link #BLOCKERS}
+     * @return each issue's blockers, by the issue's id
+     */
+    public static Map<String, List<String>> blockers(final String text) {
+        final Map<String, List<String>> blockers = new LinkedHashMap<>();
+        if (text.isEmpty()) {
+            return blockers;
+        }
+        for (final String entry : text.split(",")) {
+            final String[] parts = entry.split(";");
+            if (parts.length < 2) {
+                throw new IllegalArgumentException("A blockers' entry is <issue>;<blocker>...");
+            }
+            blockers.put(parts[0], List.of(parts).subList(1, parts.length));
+        }
+        return blockers;
     }
 
     /**

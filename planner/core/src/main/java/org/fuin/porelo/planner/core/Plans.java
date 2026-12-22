@@ -484,11 +484,13 @@ public final class Plans {
                     } else if (plan.revision() != seen.longValue()) {
                         throw WorkRefusal.planChanged(project);
                     }
+                    // The blockers the draft's analysis set stay between the issues it keeps.
                     final PlanEvent event =
                             PlanDrafts.drafted(
                                             id,
                                             scope,
                                             kept,
+                                            plan == null ? Map.of() : plan.inputs().blockers(),
                                             setup.rules().get(),
                                             Maker.PERSON,
                                             null,
@@ -498,6 +500,93 @@ public final class Plans {
                     return setup.codec().line(event);
                 });
         return java.util.Objects.requireNonNull(drafted[0], "drafted");
+    }
+
+    /**
+     * Sets a draft's order as its analysis's agent gave it: the draft's issues in that order, with
+     * the blockers it set and the work modes the draft holds, as one change of the planner's whose
+     * reason names the agent. It applies one result of the analysis once: a change that names the
+     * analysis and revision already stands is not written again. A plan that is no draft any more
+     * takes nothing, nor one changed since it was read, so a person's change made meanwhile stands.
+     *
+     * @param analysis the analysis's id
+     * @param revision the analysis's revision whose result it applies
+     * @param read the draft's revision the order was formed on
+     * @param agent the agent's name
+     * @param scope the draft's issues in the agent's order, the same issues the draft holds
+     * @param blockers the draft's blockers as the agent leaves them, by the issue's id
+     * @return whether the change stands now: written, or written before
+     * @throws PlanStore.Unavailable when the plan's log cannot be read or written
+     */
+    public boolean orderDraft(
+            final String analysis,
+            final int revision,
+            final long read,
+            final String agent,
+            final Scope scope,
+            final Map<String, List<String>> blockers) {
+        if (ordered(analysis, revision)) {
+            return true;
+        }
+        try {
+            record.commitPlan(
+                    id,
+                    number -> {
+                        final @Nullable Plan plan = standing();
+                        if (plan == null
+                                || plan.state() != PlanState.DRAFT
+                                || plan.revision() != read
+                                || !new java.util.HashSet<>(plan.scope().ids())
+                                        .equals(new java.util.HashSet<>(scope.ids()))) {
+                            throw new NotOrdered();
+                        }
+                        final PlanEvent event =
+                                PlanDrafts.ordered(
+                                                id,
+                                                scope,
+                                                plan.modes(),
+                                                blockers,
+                                                setup.rules().get(),
+                                                agent,
+                                                analysis,
+                                                revision,
+                                                clock.instant())
+                                        .withRevision(number);
+                        return setup.codec().line(event);
+                    });
+        } catch (final NotOrdered taken) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether the order of an analysis's result stands in the draft already.
+     *
+     * @param analysis the analysis's id
+     * @param revision the analysis's revision whose result it applies
+     * @return true where a change of the draft names both
+     * @throws PlanStore.Unavailable when the plan's log cannot be read
+     */
+    public boolean ordered(final String analysis, final int revision) {
+        final String applies = Integer.toString(revision);
+        for (final PlanEvent event : kept()) {
+            if (event.kind() == EventKind.DRAFT_CHANGED
+                    && analysis.equals(event.change().get(PlanFold.ANALYSIS))
+                    && applies.equals(event.change().get(PlanFold.ANALYSIS_REVISION))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Refuses an order of a plan that is no draft, or no longer holds the issues ordered. */
+    private static final class NotOrdered extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        NotOrdered() {
+            super("The plan is no draft holding these issues.", null, false, false);
+        }
     }
 
     /**

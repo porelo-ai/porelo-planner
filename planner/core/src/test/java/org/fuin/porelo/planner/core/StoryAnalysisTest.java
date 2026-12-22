@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -120,6 +121,81 @@ class StoryAnalysisTest {
 
         assertThat(order.tasks()).as("the readiness task offered").hasSize(1);
         assertThat(analyses.made).as("no analysis made").isEmpty();
+    }
+
+    @Test
+    void anAnalysisMadeForARunThatIsNotWrittenIsEnded() {
+        // Harm: an analysis no run names stays open, its keys released and its agents started
+        // for a Start that never stood.
+        analyses.onMake = () -> s.record.refuseWrite = new IllegalStateException("record full");
+
+        assertThatThrownBy(s::order).as("the Start refused").hasMessage("record full");
+
+        assertThat(analyses.made).as("made").hasSize(1);
+        assertThat(analyses.ended).as("and ended").containsExactly("analysis-1");
+        assertThat(s.run.work("ST1")).as("no run").isNull();
+    }
+
+    @Test
+    void aSecondStartThatReplacesTheRunEndsItsAnalysis() {
+        // Harm: the replaced run's analysis runs on beside the new one, its agents writing to
+        // issues nobody waits on.
+        s.order();
+        final Run first = halted();
+
+        s.run.order(
+                "ST1",
+                HandedResultsTest.WORKING,
+                new WorkOrder.Decision("AGENT", Basis.of(s.store.board()), null, "", 1, null),
+                new Start(
+                        null,
+                        new org.fuin.porelo.planner.core.work.PassOver(
+                                "AA1", "SAVE_REFUSED", first.id())));
+
+        assertThat(Objects.requireNonNull(s.run.work("ST1"), "the new run").analysis())
+                .isEqualTo("analysis-2");
+        assertThat(analyses.ended).as("the first ended").containsExactly("analysis-1");
+    }
+
+    @Test
+    void anAcceptedAnalysisStaysAcceptedWhenTheNextStartReplacesItsRun() {
+        // Harm: the analysis the person accepted reads as ended once the story goes on.
+        s.order();
+        analyses.accepted.add("analysis-1");
+        halted();
+
+        s.run.order(
+                "ST1",
+                HandedResultsTest.WORKING,
+                new WorkOrder.Decision("AGENT", Basis.of(s.store.board()), null, "", 1, null),
+                new Start(
+                        null,
+                        new org.fuin.porelo.planner.core.work.PassOver(
+                                "AA1",
+                                "SAVE_REFUSED",
+                                Objects.requireNonNull(s.run.work("ST1")).id())));
+
+        assertThat(analyses.ended).as("nothing ended").isEmpty();
+    }
+
+    @Test
+    void aStoppedRunsAnalysisIsEnded() {
+        // Harm: the person stops the story's work, but its analysis's agents run on.
+        s.order();
+
+        s.run.stop("ST1");
+
+        assertThat(analyses.ended).containsExactly("analysis-1");
+    }
+
+    /** The story's run halted, as a refused save leaves it, for a new Start. */
+    private Run halted() {
+        final Run run = Objects.requireNonNull(s.run.work("ST1"), "the run");
+        final Draft draft = new Draft(run);
+        draft.halted = true;
+        draft.progress.replaceAll((id, progress) -> progress.attention("SAVE_REFUSED"));
+        s.record.value = RunSaves.replace(s.record.value, draft.freeze());
+        return Objects.requireNonNull(s.run.work("ST1"), "the halted run");
     }
 
     @Test
@@ -266,6 +342,10 @@ class StoryAnalysisTest {
     private static final class Analyses implements StoryAnalyses {
         final List<String> made = new ArrayList<>();
         final Set<String> accepted = new HashSet<>();
+        final List<String> ended = new ArrayList<>();
+
+        /** Runs at the next make, once. */
+        @org.jspecify.annotations.Nullable Runnable onMake;
 
         /** Runs once at the next question whether an analysis is accepted. */
         @org.jspecify.annotations.Nullable Runnable onAccepted;
@@ -274,7 +354,17 @@ class StoryAnalysisTest {
         public String make(
                 final String story, final List<String> issues, final Map<String, String> seen) {
             made.add(story + ":" + issues);
+            final Runnable hook = onMake;
+            onMake = null;
+            if (hook != null) {
+                hook.run();
+            }
             return "analysis-" + made.size();
+        }
+
+        @Override
+        public void end(final String id) {
+            ended.add(id);
         }
 
         @Override

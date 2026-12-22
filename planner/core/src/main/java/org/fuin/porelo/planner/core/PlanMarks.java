@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.work.Marking;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
@@ -104,6 +105,29 @@ final class PlanMarks {
      * @throws RuntimeException the release's own refusal, after the marks it wrote were cleared
      */
     <T> T released(final Plan draft, final Board board, final Supplier<T> release) {
+        return released(draft, board, Map.of(), release);
+    }
+
+    /**
+     * Releases a draft behind its marks as {@link #released(Plan, Board, Supplier)} does, and
+     * writes the blockers its analysis set to the board after the marks and before the release
+     * runs, each issue's blockers on the board and the draft's together, so every reader of the
+     * board holds the issue back. A blocker write that is refused refuses the release as a refused
+     * mark does: the marks are cleared again and nothing starts; a write refused part-way may leave
+     * some of the blockers on the board.
+     *
+     * @param draft the draft as judged
+     * @param board the board the draft was judged on
+     * @param blockers the draft's blockers, by the issue's id
+     * @param release starts the draft as a running plan
+     * @param <T> what the release answers
+     * @return what the release answered
+     */
+    <T> T released(
+            final Plan draft,
+            final Board board,
+            final Map<String, List<String>> blockers,
+            final Supplier<T> release) {
         final String mark = new PlanMark(host.get(), draft.id()).text();
         final Map<String, String> marks = new LinkedHashMap<>();
         for (final String id : draft.scope().ids()) {
@@ -125,7 +149,7 @@ final class PlanMarks {
             throw new StoreException.Busy("");
         }
         try {
-            return released(draft, board, mark, marks, release);
+            return released(draft, board, mark, marks, blockers, release);
         } finally {
             busy.remove(draft.id());
         }
@@ -136,6 +160,7 @@ final class PlanMarks {
             final Board board,
             final String mark,
             final Map<String, String> marks,
+            final Map<String, List<String>> blockers,
             final Supplier<T> release) {
         final String group = UUID.randomUUID().toString();
         final Marking noted = noted(draft, group);
@@ -150,9 +175,14 @@ final class PlanMarks {
             }
         }
         final T answer;
+        @Nullable Blocked written = null;
         try {
+            written = blocked(draft.id(), blockers, marked == null ? board : marked);
             answer = release.get();
         } catch (final RuntimeException refused) {
+            if (written != null) {
+                unblocked(draft.id(), written, refused);
+            }
             unmark(draft.id(), noted, group, mark, marked, refused);
             throw refused;
         }
@@ -472,6 +502,89 @@ final class PlanMarks {
      *
      * @param id the group's id, under which the queue writes it once
      */
+    /**
+     * The blockers a release wrote: each issue's blockers as they stood before, and the board after
+     * the write.
+     */
+    private record Blocked(Map<String, List<String>> before, Board after) {}
+
+    /**
+     * Writes the draft's blockers beside those each issue holds on the board, as one group, and
+     * answers what they were before, or null where nothing was written.
+     */
+    private @Nullable Blocked blocked(
+            final String plan, final Map<String, List<String>> blockers, final Board board) {
+        final String id = "blockers-" + plan + "-" + UUID.randomUUID();
+        final List<Command> commands = new ArrayList<>();
+        final Map<String, List<String>> before = new java.util.LinkedHashMap<>();
+        final Basis basis = Basis.of(board);
+        blockers.forEach(
+                (issue, by) -> {
+                    final List<String> held =
+                            board.issue(issue).map(Issue::blockedBy).orElse(List.of());
+                    final Set<String> all = new LinkedHashSet<>(held);
+                    all.addAll(by);
+                    if (all.size() != held.size()) {
+                        before.put(issue, List.copyOf(held));
+                        commands.add(
+                                new Command.SetBlockers(
+                                        id + "/" + commands.size(),
+                                        issue,
+                                        List.copyOf(all),
+                                        basis,
+                                        Recheck.none()));
+                    }
+                });
+        if (commands.isEmpty()) {
+            return null;
+        }
+        return switch (queue.submit(new CommandGroup(id, commands, false))) {
+            case CommandOutcome.Done done ->
+                    new Blocked(before, java.util.Objects.requireNonNullElse(done.board(), board));
+            case CommandOutcome.Refused refused -> throw SaveOutcomes.passedOn(refused.cause());
+            case CommandOutcome.Held held ->
+                    throw held.mayHaveWritten()
+                            ? SaveOutcomes.heldInPart(held)
+                            : new StoreException.Busy("");
+        };
+    }
+
+    /**
+     * Writes back the blockers a refused release wrote, as each issue held them before, as one
+     * group; what fails is added to the refusal and told.
+     */
+    private void unblocked(
+            final String plan, final Blocked written, final RuntimeException refused) {
+        final String id = "unblockers-" + plan + "-" + UUID.randomUUID();
+        final List<Command> commands = new ArrayList<>();
+        final Basis basis = Basis.of(written.after());
+        written.before()
+                .forEach(
+                        (issue, by) ->
+                                commands.add(
+                                        new Command.SetBlockers(
+                                                id + "/" + commands.size(),
+                                                issue,
+                                                by,
+                                                basis,
+                                                Recheck.none())));
+        try {
+            if (!(queue.submit(new CommandGroup(id, commands, false))
+                    instanceof CommandOutcome.Done)) {
+                throw new StoreException.Busy("");
+            }
+        } catch (final RuntimeException left) {
+            refused.addSuppressed(left);
+            told.accept(
+                    "The blockers the release of plan "
+                            + plan
+                            + " wrote stay on "
+                            + written.before().keySet()
+                            + ": "
+                            + left.getMessage());
+        }
+    }
+
     private @Nullable Board written(final String id, final Writes writes, final Board board) {
         final CommandGroup group =
                 RunCommands.group(id, false, writes, Basis.of(board), Recheck.none(), board);

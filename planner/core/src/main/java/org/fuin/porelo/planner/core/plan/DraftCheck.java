@@ -51,7 +51,14 @@ public final class DraftCheck {
          * Its story, or the issue of no story itself, is worked in another plan that runs, until
          * that plan ends; {@code names} is that plan's id.
          */
-        STORY_HELD
+        STORY_HELD,
+        /**
+         * The work rules ask for an analysis and the draft's analysis is not accepted; {@code
+         * names} is the analysis, absent while none is made. It stands on the draft's first issue
+         * alone, after every other check, and is settled in the analysis, by its acceptance, not in
+         * the draft.
+         */
+        ANALYSIS_NOT_ACCEPTED
     }
 
     /** What the person may do to settle a check. */
@@ -69,14 +76,17 @@ public final class DraftCheck {
      * @param issue the draft's issue it stands on
      * @param names the issue, plan or state it names besides, or null when it names none
      * @param settles what the person may do in the draft, in this order; empty only for {@link
-     *     Kind#NO_PLAN_FIELD}, which is settled outside the planner
+     *     Kind#NO_PLAN_FIELD}, which is settled outside the planner, and {@link
+     *     Kind#ANALYSIS_NOT_ACCEPTED}, which is settled in the analysis
      */
     public record Check(Kind kind, String issue, @Nullable String names, List<Settle> settles) {
 
         /** Copies the ways to settle it and refuses a check of the draft that offers none. */
         public Check {
             settles = List.copyOf(settles);
-            if (settles.isEmpty() && kind != Kind.NO_PLAN_FIELD) {
+            if (settles.isEmpty()
+                    && kind != Kind.NO_PLAN_FIELD
+                    && kind != Kind.ANALYSIS_NOT_ACCEPTED) {
                 throw new IllegalArgumentException("A check names how it is settled");
             }
         }

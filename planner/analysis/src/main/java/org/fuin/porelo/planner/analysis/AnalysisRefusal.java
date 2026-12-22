@@ -34,7 +34,9 @@ public final class AnalysisRefusal extends RuntimeException {
         /** The analysis cannot be accepted yet; the reasons say why. */
         NOT_ACCEPTABLE,
         /** The analysis was accepted and takes no more answers. */
-        ACCEPTED
+        ACCEPTED,
+        /** The analysis was ended and takes no more answers. */
+        ENDED
     }
 
     private final Code code;

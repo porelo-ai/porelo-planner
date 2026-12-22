@@ -72,6 +72,12 @@ public class AnalysisService {
     private final Clock clock;
     private final Map<String, Analyses> held = new ConcurrentHashMap<>();
 
+    /** What each project's draft analyses are made under, one at a time. */
+    private final Map<String, Object> makes = new ConcurrentHashMap<>();
+
+    /** The projects whose analyses formed the revisions a stop left unformed, once each. */
+    private final java.util.Set<String> resumed = ConcurrentHashMap.newKeySet();
+
     /** Hands each changed analysis's project to its streams, so the module is never held up. */
     private final Executor told = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
 
@@ -292,6 +298,23 @@ public class AnalysisService {
                     LogText.of(project),
                     LogText.of(String.valueOf(unmoved.getMessage())));
         }
+        // A draft's analysis moves on its issues that wait where an analysis takes from; a failure
+        // is told and leaves the acceptance standing.
+        try {
+            final AnalysisView accepted = view(project, id);
+            if (accepted.extension() != null) {
+                final List<String> issues = new ArrayList<>();
+                accepted.stories()
+                        .forEach(story -> story.issues().forEach(i -> issues.add(i.id())));
+                projects.work(project).draftAnalysisAccepted(id, issues);
+            }
+        } catch (final RuntimeException unmoved) {
+            LOG.warn(
+                    "The issues of the accepted draft analysis {} of {} were not moved on: {}",
+                    LogText.of(id),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unmoved.getMessage())));
+        }
         return answer(project, id);
     }
 
@@ -359,6 +382,14 @@ public class AnalysisService {
             } catch (final RuntimeException failed) {
                 LOG.warn(
                         "Moving on the issues of the accepted analyses of {} failed: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+            try {
+                projects.work(project).draftAnalysesAccepted();
+            } catch (final RuntimeException failed) {
+                LOG.warn(
+                        "Moving on the issues of the accepted draft analyses of {} failed: {}",
                         LogText.of(project),
                         LogText.of(String.valueOf(failed.getMessage())));
             }
@@ -532,8 +563,130 @@ public class AnalysisService {
         return refused(project, id, () -> analyses(project).accepted(id));
     }
 
+    /**
+     * The analysis module as the project's work run uses it for a plan's draft.
+     *
+     * @param project the project's checked name
+     * @return the module over the project's analyses, none in the mock mode
+     */
+    public org.fuin.porelo.planner.core.DraftAnalyses ofDraft(final String project) {
+        // The mock mode serves the window's mock board alone, with no analysis.
+        return ports.mock()
+                ? org.fuin.porelo.planner.core.DraftAnalyses.NONE
+                : new DraftAnalysesOver(this, project);
+    }
+
+    /**
+     * Makes the draft's analysis of its stories with its order, ending first the one it had of
+     * other stories; starts nothing.
+     *
+     * @param project the project's checked name
+     * @param draft the draft's id
+     * @param stories the draft's stories, none for a draft of issues of no story alone
+     * @return the analysis's id, or null where the draft holds no story
+     */
+    @Nullable String makeOfDraft(
+            final String project, final String draft, final List<String> stories) {
+        // One make at a time per project, so two changes of a draft leave one live analysis.
+        synchronized (makes.computeIfAbsent(project, any -> new Object())) {
+            return refused(
+                    project,
+                    null,
+                    () -> {
+                        final Analyses analyses = analyses(project);
+                        final @Nullable String standing =
+                                analyses.ofExtension(DraftOrder.keyOf(draft));
+                        if (standing != null) {
+                            if (covers(project, standing, stories)) {
+                                return standing;
+                            }
+                            end(project, standing);
+                        }
+                        if (stories.isEmpty()) {
+                            return null;
+                        }
+                        return analyses.make(
+                                        new Scope(stories, order(project, draft)),
+                                        new Seen(Map.of()))
+                                .id();
+                    });
+        }
+    }
+
+    /**
+     * The draft's analysis that stands, not ended.
+     *
+     * @param project the project's checked name
+     * @param draft the draft's id
+     * @return its id, or null for none
+     */
+    @Nullable String analysisOfDraft(final String project, final String draft) {
+        return refused(project, null, () -> analyses(project).ofExtension(DraftOrder.keyOf(draft)));
+    }
+
+    /**
+     * Whether an analysis analyzes exactly these stories, in any order.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @param stories the stories
+     * @return true where it analyzes those and no others
+     */
+    boolean covers(final String project, final String id, final List<String> stories) {
+        final java.util.Set<String> analyzed = new java.util.HashSet<>();
+        view(project, id).stories().forEach(story -> analyzed.add(story.id()));
+        return analyzed.equals(java.util.Set.copyOf(stories));
+    }
+
+    /**
+     * Ends an analysis whose run or draft is gone: its agents stop, its key stock ends, and it
+     * takes no more answers.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     */
+    void end(final String project, final String id) {
+        refused(
+                project,
+                id,
+                () -> {
+                    analyses(project).end(id);
+                    return null;
+                });
+        endStock(project, id);
+    }
+
+    private DraftOrder order(final String project, final String draft) {
+        return new DraftOrder(draft, () -> projects.work(project));
+    }
+
+    private void endStock(final String project, final String id) {
+        if (ports.stocks().end(project, StockPurposes.analysis(id))
+                instanceof KeyStocks.EndStock.Failed failed) {
+            LOG.warn(
+                    "The key stock of the ended analysis {} of {} could not be ended: {}",
+                    LogText.of(id),
+                    LogText.of(project),
+                    LogText.of(failed.reason()));
+        }
+    }
+
     private Analyses analyses(final String project) {
-        return held.computeIfAbsent(project, this::open);
+        final Analyses analyses = held.computeIfAbsent(project, this::open);
+        // Outside the map's hold: a revision left unformed applies the draft's order through the
+        // work run, which may itself ask for the project's analyses.
+        if (resumed.add(project)) {
+            try {
+                analyses.resume();
+            } catch (final RuntimeException failed) {
+                resumed.remove(project);
+                LOG.warn(
+                        "The analyses of {} could not form the revisions a stop left: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+        }
+        return analyses;
     }
 
     private Analyses open(final String project) {
@@ -556,7 +709,12 @@ public class AnalysisService {
                 ports.journal(project),
                 clock,
                 () -> "a" + UUID.randomUUID().toString().replace("-", "").substring(0, 20),
-                key -> null,
+                // Made for any key of a draft's order, also one a restart reads, without asking
+                // the work run: the order reaches its draft only when it applies.
+                key -> {
+                    final @Nullable String draft = DraftOrder.draftOf(key);
+                    return draft == null ? null : order(project, draft);
+                },
                 id -> told.execute(() -> changes.changedAside(project)));
     }
 

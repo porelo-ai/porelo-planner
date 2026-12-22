@@ -57,10 +57,10 @@ class PlanDraftCheck {
     );
   }
 
-  /// The checks a `DraftNotReady` refusal names in its `checks` parameter; none for every other refusal or a
-  /// parameter that cannot be read.
+  /// The checks a `DraftNotReady` refusal names in its `checks` parameter, and the one check ANALYSIS_NOT_ACCEPTED a
+  /// `DraftAnalysisNotAccepted` refusal names there; none for every other refusal or a parameter that cannot be read.
   static List<PlanDraftCheck> ofRefusal(PlanningRefusal refusal) {
-    if (refusal.name != 'DraftNotReady') return const [];
+    if (refusal.name != 'DraftNotReady' && refusal.name != 'DraftAnalysisNotAccepted') return const [];
     try {
       return [
         for (final check in refusal.parameters['checks'] as List) PlanDraftCheck.from(_object(check, 'checks[]')),
@@ -71,14 +71,15 @@ class PlanDraftCheck {
   }
 
   /// What stands against the issue: NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE,
-  /// DEPENDENCY_OUTSIDE, HELD_BY_PLAN or STORY_HELD; a kind the screen does not know is shown by its name.
+  /// DEPENDENCY_OUTSIDE, HELD_BY_PLAN, STORY_HELD or ANALYSIS_NOT_ACCEPTED, which stands on the draft's first issue and
+  /// names its analysis; a kind the screen does not know is shown by its name.
   final String kind;
 
   /// The draft's issue the check stands on.
   final String issue;
 
-  /// What it names besides: the field, the state, the story, the blocker, or the plan's id or the Plan field's text;
-  /// null for the others.
+  /// What it names besides: the field, the state, the story, the blocker, the plan's id or the Plan field's text, or
+  /// the draft's analysis; null for the others.
   final String? names;
 
   /// How the person may settle it in the draft, in the planner's order; empty for a check settled outside the planner.
@@ -94,6 +95,7 @@ class PlanDraftCheck {
     'DEPENDENCY_OUTSIDE' => '$issue waits for ${names ?? 'an issue'}, which is not done and no plan holds.',
     'HELD_BY_PLAN' => '$issue is held by the running plan${names == null ? '' : ' $names'}.',
     'STORY_HELD' => "$issue's story is held by the running plan${names == null ? '' : ' $names'}.",
+    'ANALYSIS_NOT_ACCEPTED' => "The plan's analysis is not accepted yet.",
     _ => '$issue: $kind${names == null ? '' : ' ($names)'}.',
   };
 }
@@ -110,6 +112,7 @@ class PlanDraft {
     required this.id,
     this.name,
     required this.revision,
+    this.draftAnalysis,
     required this.issues,
     required this.checks,
     this.modes = const [],
@@ -122,6 +125,7 @@ class PlanDraft {
     id: _string(json, 'id'),
     name: _optional(json, 'name'),
     revision: _int(json, 'revision'),
+    draftAnalysis: _optional(json, 'draftAnalysis'),
     issues: [for (final issue in _list(json, 'issues')) PlanDraftIssue.from(_object(issue, 'issues[]'))],
     checks: [for (final check in _list(json, 'checks')) PlanDraftCheck.from(_object(check, 'checks[]'))],
     modes: [for (final modes in _list(json, 'modes')) PlanDraftModes.from(_object(modes, 'modes[]'))],
@@ -136,6 +140,10 @@ class PlanDraft {
 
   /// The revision of its last event, which putDraft, deleteDraft and releasePlan send back as seen.
   final int revision;
+
+  /// The id of its analysis, which the analysis page opens; null where the work rules ask for none, it holds no story,
+  /// or none is made yet.
+  final String? draftAnalysis;
 
   /// Its issues in the person's order.
   final List<PlanDraftIssue> issues;

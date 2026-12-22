@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.plan.DraftCheck;
 import org.fuin.porelo.planner.core.plan.Plan;
@@ -48,6 +49,7 @@ public final class PlanReleases {
     private final Orders orders;
     private final Consumer<String> told;
     private final FeatureHolder.Place features;
+    private final Supplier<DraftAnalyses> analyses;
 
     PlanReleases(
             final PlanningStore store,
@@ -56,7 +58,8 @@ public final class PlanReleases {
             final @Nullable PlanMarks marks,
             final Orders orders,
             final Consumer<String> told,
-            final FeatureHolder.Place features) {
+            final FeatureHolder.Place features,
+            final Supplier<DraftAnalyses> analyses) {
         this.store = store;
         this.rules = rules;
         this.recording = recording;
@@ -64,6 +67,7 @@ public final class PlanReleases {
         this.orders = orders;
         this.told = told;
         this.features = features;
+        this.analyses = analyses;
     }
 
     /**
@@ -178,7 +182,8 @@ public final class PlanReleases {
     public Draft create(final Scope scope, final String project) {
         final PlanRecording plans = plans(project);
         final Plans made = plans.plans(plans.newId());
-        return checked(made, made.setDraft(null, scope, project), project);
+        analyzable(made.id(), scope, project);
+        return checked(made, analyzed(made.setDraft(null, scope, project)), project);
     }
 
     /**
@@ -250,7 +255,104 @@ public final class PlanReleases {
                         }
                     });
         }
-        return checked(draft, draft.setDraft(seen, scope, modes, project), project);
+        analyzable(draft.id(), scope, project);
+        return checked(draft, analyzed(draft.setDraft(seen, scope, modes, project)), project);
+    }
+
+    /**
+     * Deletes a draft the person saw, and ends its analysis.
+     *
+     * @param draft the plan's operations
+     * @param seen the draft's revision the person saw
+     * @param project the project's name, for a refusal
+     * @throws WorkRefusal {@code NoPlan} when the plan is no draft, {@code PlanChanged} when its
+     *     revision is not the one seen
+     */
+    public void delete(final Plans draft, final long seen, final String project) {
+        draft.deleteDraft(seen, project);
+        ended(draft.id());
+    }
+
+    // The draft's analysis, in this one place: its chat, its making at a change, its check, its
+    // gate at the release, its end with the draft and the blockers its agents set.
+
+    /** Ends a deleted draft's analysis; a failure is told, and the draft stays deleted. */
+    private void ended(final String draft) {
+        final DraftAnalyses module = analyses.get();
+        if (!module.runs()) {
+            return;
+        }
+        try {
+            module.ended(draft);
+        } catch (final RuntimeException failed) {
+            told.accept(
+                    "The analysis of the deleted draft "
+                            + draft
+                            + " was not ended: "
+                            + failed.getMessage());
+        }
+    }
+
+    /**
+     * Refuses, before anything is written, a draft to be analyzed whose id gives no chat name
+     * Porelo takes, as the analysis's chat is the plan's.
+     */
+    private void analyzable(final String id, final Scope scope, final String project) {
+        final DraftAnalyses module = analyses.get();
+        if (module.runs()
+                && DraftAnalyses.asked(rules.current())
+                && !DraftAnalyses.stories(scope).isEmpty()
+                && org.fuin.porelo.planner.core.porelo.PlanChat.name(id) == null) {
+            throw WorkRefusal.invalidSettings(
+                    "The draft's id "
+                            + id
+                            + " gives no chat name Porelo takes, so its stories cannot be"
+                            + " analyzed.");
+        }
+    }
+
+    /**
+     * Makes the draft's analysis anew where its stories changed; a failure is told and leaves the
+     * check open, as the draft was written already.
+     */
+    private Plan analyzed(final Plan draft) {
+        final DraftAnalyses module = analyses.get();
+        if (module.runs() && DraftAnalyses.asked(rules.current())) {
+            try {
+                module.made(draft);
+            } catch (final RuntimeException failed) {
+                told.accept(
+                        "The analysis of the draft "
+                                + draft.id()
+                                + " was not made: "
+                                + failed.getMessage());
+            }
+        }
+        return draft;
+    }
+
+    /** The draft's open checks on a board, its analysis's last. */
+    private List<DraftCheck.Check> open(
+            final Plan draft,
+            final Board board,
+            final String host,
+            final Map<String, String> held) {
+        return DraftAnalyses.checked(
+                DraftCheck.check(draft, board, host, store.keepsPlanMarks(), held),
+                draft,
+                rules.current(),
+                analyses.get());
+    }
+
+    /**
+     * The refusal of a release while checks are open: DraftAnalysisNotAccepted where the draft's
+     * analysis is the only one, else DraftNotReady naming each.
+     */
+    private static WorkRefusal notReady(final String project, final List<DraftCheck.Check> open) {
+        if (open.size() == 1 && open.getFirst().kind() == DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED) {
+            return DraftRefusals.draftAnalysisNotAccepted(project, open.getFirst());
+        }
+        return DraftRefusals.draftNotReady(project, open);
     }
 
     /** The draft placed and checked, both on the one board the store holds now. */
@@ -260,12 +362,7 @@ public final class PlanReleases {
         final Work work = rules.current();
         return new Draft(
                 plans.placedDraft(draft, board, work),
-                DraftCheck.check(
-                        draft,
-                        board,
-                        recording.host(),
-                        store.keepsPlanMarks(),
-                        held(recording, draft.id())),
+                open(draft, board, recording.host(), held(recording, draft.id())),
                 board,
                 releaseOf(draft, board, work));
     }
@@ -443,11 +540,9 @@ public final class PlanReleases {
             throw WorkRefusal.draftEmpty(project);
         }
         final PlanRecording recording = plans(project);
-        final List<DraftCheck.Check> open =
-                DraftCheck.check(
-                        judged, board, host, store.keepsPlanMarks(), held(recording, judged.id()));
+        final List<DraftCheck.Check> open = open(judged, board, host, held(recording, judged.id()));
         if (!open.isEmpty()) {
-            throw DraftRefusals.draftNotReady(project, open);
+            throw notReady(project, open);
         }
         // A mode the person chose that the rules no longer offer is refused before any mark, so
         // the story is never ordered in another mode nor refused at its order.
@@ -470,6 +565,7 @@ public final class PlanReleases {
                     own.released(
                             judged,
                             board,
+                            judged.inputs().blockers(),
                             () ->
                                     draft.release(
                                             seen,
@@ -499,7 +595,7 @@ public final class PlanReleases {
         try {
             // A whole read: the board held may be the one from before the refusal, as a store
             // that refuses on a read of the items named throws before it lays them on its board.
-            after = DraftCheck.check(judged, store.refresh(), host, store.keepsPlanMarks());
+            after = open(judged, store.refresh(), host, Map.of());
         } catch (final RuntimeException unread) {
             changed.addSuppressed(unread);
             return changed;
@@ -507,7 +603,7 @@ public final class PlanReleases {
         if (after.isEmpty()) {
             return changed;
         }
-        final WorkRefusal notReady = DraftRefusals.draftNotReady(project, after);
+        final WorkRefusal notReady = notReady(project, after);
         notReady.initCause(changed);
         return notReady;
     }

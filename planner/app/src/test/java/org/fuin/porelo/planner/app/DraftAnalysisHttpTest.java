@@ -1,0 +1,793 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.planner.analysis.AgentTasks;
+import org.fuin.porelo.planner.analysis.Event;
+import org.fuin.porelo.planner.analysis.Journal;
+import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
+import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
+import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.TaskRecord;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.PlanChat;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Where the work rules ask for an analysis, a plan's draft is analyzed whole in the plan's chat:
+ * its agents set the draft's order as revisions by the planner, the person accepts the analysis,
+ * and only then is the draft released, the blockers its agents set written to the board.
+ */
+class DraftAnalysisHttpTest {
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private static final Instant START = Instant.parse("2026-12-21T10:00:00Z");
+
+    private static final String PLANS = "/projects/project/plans";
+
+    private static final String ANALYSES = "/projects/project/analyses";
+
+    /** ST1's two issues, in its order. */
+    private static final String BOTH =
+            "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},{\"issue\":\"AA2\",\"story\":\"ST1\"}]}";
+
+    /** The analysis takes an issue from Idea to Analyzed; the build from the backlog. */
+    private static final Work RULES =
+            new Work(
+                    Map.of(
+                            "In analysis",
+                            new WorkRule(
+                                    List.of("Idea"),
+                                    "Analyzed",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Analyze {story}: {issues}; {tasks}",
+                                    Map.of("claude", "opus"),
+                                    Map.of(),
+                                    WorkRule.Result.ANALYSIS,
+                                    Roles.forRule(null, WorkRule.Result.ANALYSIS)),
+                            "Building",
+                            new WorkRule(
+                                    List.of("Backlog"),
+                                    "Review",
+                                    null,
+                                    null,
+                                    WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Build {story}: {issues}; {tasks}",
+                                    Map.of("codex", "model-a"),
+                                    Map.of(),
+                                    null,
+                                    Roles.forRule(null, null))),
+                    List.of(),
+                    Map.of("analyst", Roles.ANALYST, "author", Roles.AUTHOR),
+                    null,
+                    new Work.AnalysisRules(
+                            null, null, new Work.Lane(Roles.ANALYST, "claude", "opus"), List.of()));
+
+    private final FakePorelo porelo = new FakePorelo();
+
+    private final Map<String, String> results = new ConcurrentHashMap<>();
+
+    private final List<TaskRecord> records = new CopyOnWriteArrayList<>();
+
+    private final AtomicInteger containers = new AtomicInteger();
+
+    private final Clock clock = Clock.fixed(START, ZoneOffset.UTC);
+
+    private final StoppingJournal journal = new StoppingJournal();
+
+    private volatile Board board = startBoard();
+
+    /** The blockers the store was asked to set, by issue. */
+    private final Map<String, List<String>> blockersSet = new ConcurrentHashMap<>();
+
+    /** Refuses the next blocker write while set, as a tracker that is down. */
+    private volatile boolean refuseBlockers;
+
+    private Projects projects;
+
+    private ChangesRegistry changes;
+
+    private AnalysisService service;
+
+    private MockMvc mvc;
+
+    @BeforeEach
+    void serveDraftsAndAnalysesOverAFakePoreloAndBoard() {
+        porelo.answers(this::answer);
+        final PlanningStore store =
+                new PlanningStore() {
+                    @Override
+                    public boolean keepsPlanMarks() {
+                        return true;
+                    }
+
+                    @Override
+                    public Board board() {
+                        return board;
+                    }
+
+                    @Override
+                    public java.util.Optional<Revision> held() {
+                        return java.util.Optional.of(board.revision());
+                    }
+
+                    @Override
+                    public Board refresh() {
+                        return board;
+                    }
+
+                    @Override
+                    public Board save(final Revision revision, final Writes writes) {
+                        board = PlanDraftHttpTest.written(board, writes);
+                        return board;
+                    }
+
+                    @Override
+                    public Board setBlockedBy(
+                            final Revision revision, final String issue, final List<String> by) {
+                        if (refuseBlockers) {
+                            throw new org.fuin.porelo.planner.store.StoreException.Unreachable(
+                                    "alpha", "timed out");
+                        }
+                        blockersSet.put(issue, List.copyOf(by));
+                        board =
+                                new Board(
+                                        new Revision(board.revision().value() + "b"),
+                                        board.workflow(),
+                                        board.stories(),
+                                        board.issues().stream()
+                                                .map(
+                                                        i ->
+                                                                i.id().equals(issue)
+                                                                        ? i.withBlockedBy(by)
+                                                                        : i)
+                                                .toList(),
+                                        board.repositories());
+                        return board;
+                    }
+                };
+        projects =
+                TestProjects.of(
+                        Openers.ruled(() -> store, () -> RULES),
+                        new WorkRecord(Map.of(), true),
+                        new RunnerQueues(),
+                        PlanVelocities.NONE,
+                        () -> Installation.Fact.ready());
+        projects.put("project", "https://example.org/p/project.git", null);
+        changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        java.time.Duration.ofHours(1),
+                        java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
+        restart();
+    }
+
+    @AfterEach
+    void closeTheFollower() {
+        changes.close();
+    }
+
+    /** A new analysis service over the same journal, plans and board, as after a stop. */
+    private void restart() {
+        final AnalysisPorts ports =
+                new AnalysisPorts() {
+                    @Override
+                    public boolean mock() {
+                        return false;
+                    }
+
+                    @Override
+                    public Journal journal(final String project) {
+                        return journal;
+                    }
+
+                    @Override
+                    public AgentTasks tasks(
+                            final String project,
+                            final java.util.function.Function<String, @Nullable Role> roles) {
+                        return new AnalysisTasks(
+                                porelo,
+                                project,
+                                "machine-a",
+                                roles,
+                                java.util.Set::of,
+                                (name, since) -> List.copyOf(records));
+                    }
+
+                    @Override
+                    public KeyStocks stocks() {
+                        return new PoreloKeyStocks(porelo);
+                    }
+                };
+        service =
+                new AnalysisService(
+                        projects,
+                        changes,
+                        BoardService.of(
+                                projects.tracker(),
+                                changes,
+                                CommandQueues.DIRECT,
+                                Problems.ITEMS,
+                                CallBudget.DEFAULT),
+                        ports,
+                        clock);
+        projects.storyAnalyses(service::ofStory);
+        projects.draftAnalyses(service::ofDraft);
+        mvc =
+                MockMvcBuilders.standaloneSetup(
+                                new AnalysisController(service),
+                                new PlanController(new PlanService(projects, changes)))
+                        .setControllerAdvice(new Problems(projects.tracker()))
+                        .addFilters(new AccessFilter(PlannerRun.random()))
+                        .build();
+    }
+
+    @Test
+    void aDraftIsAnalyzedInThePlansChatAndReleasedOnlyOnceItsAnalysisIsAccepted() throws Exception {
+        // Harm: a plan is released on an order and a scope nobody analyzed, or its analysis runs
+        // in a chat the released plan does not keep.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+
+        assertThat(analysis).as("the draft's analysis made with it").isNotBlank();
+        assertThat(draft.path("checks"))
+                .as("its one check names the analysis")
+                .singleElement()
+                .satisfies(
+                        check -> {
+                            assertThat(check.path("kind").asString())
+                                    .isEqualTo("ANALYSIS_NOT_ACCEPTED");
+                            assertThat(check.path("names").asString()).isEqualTo(analysis);
+                        });
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("chat").asString())
+                .as("in the plan's chat")
+                .isEqualTo(PlanChat.name(id));
+        assertThat(methods()).as("nothing started").doesNotContain("Start");
+        assertThat(listedChecks(id))
+                .as("the Plans page's words")
+                .containsExactly("The plan's analysis is not accepted yet.");
+
+        final JsonNode refused = json(release(id, draft.path("revision").asLong()), 409);
+        assertThat(refused.path("title").asString() + refused.path("type").asString())
+                .contains("DraftAnalysisNotAccepted");
+        assertThat(refused.path("parameters").path("analysis").asString()).isEqualTo(analysis);
+        assertThat(refused.path("parameters").path("checks").findValuesAsString("kind"))
+                .as("naming the one check")
+                .containsExactly("ANALYSIS_NOT_ACCEPTED");
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("no mark").isNull();
+
+        accepted(analysis);
+
+        final JsonNode again = json(send(get(PLANS + "/" + id + "/draft"), null), 200);
+        assertThat(again.path("checks")).as("no check once accepted").isEmpty();
+        json(release(id, again.path("revision").asLong()), 200);
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("marked").isNotNull();
+    }
+
+    @Test
+    void theReleasedPlanKeepsTheDraftsChat() throws Exception {
+        // Harm: the plan's agents talk in another chat than the analysis's, or the release ends
+        // the analysis's tasks and their chat with them.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        final String chat = json(read(ANALYSES + "/" + analysis), 200).path("chat").asString();
+        accepted(analysis);
+        final int before = methods().size();
+
+        json(release(id, draft.path("revision").asLong()), 200);
+
+        assertThat(PlanChat.name(id)).as("the plan's chat is the analysis's").isEqualTo(chat);
+        assertThat(methods().subList(before, methods().size()))
+                .as("no task removed at the release")
+                .doesNotContain("Remove");
+    }
+
+    @Test
+    void anAgentsOrderIsARevisionOfTheDraftByThePlannerAndItsBlockerHoldsFromTheRelease()
+            throws Exception {
+        // Harm: the agents' order waits for the person, is not told as theirs, or its blocker
+        // never reaches the board, so the blocked issue starts beside its blocker.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+
+        giveAll(ORDER);
+
+        final JsonNode ordered = json(send(get(PLANS + "/" + id + "/draft"), null), 200);
+        assertThat(ordered.path("issues").findValuesAsString("issue"))
+                .as("in the agent's order")
+                .containsExactly("AA2", "AA1");
+        final PlanEvent event = kept(id).getLast();
+        assertThat(event.kind()).isEqualTo(EventKind.DRAFT_CHANGED);
+        assertThat(event.maker().kind()).as("by the planner").isEqualTo(Maker.Kind.PLANNER);
+        assertThat(event.reason().text()).as("naming the agent").contains("Agent ");
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .as("a revision of the analysis")
+                .isEqualTo(2);
+        assertThat(blockersSet).as("the board not written before the release").isEmpty();
+
+        accepted(analysis);
+        json(release(id, ordered.path("revision").asLong()), 200);
+
+        assertThat(board.issue("AA1").orElseThrow().blockedBy())
+                .as("the blocker written at the release")
+                .containsExactly("AA2");
+    }
+
+    @Test
+    void anOrderTheDraftHoldsAlreadyFormsNoRevision() throws Exception {
+        // Harm: an agent that writes its order again makes a revision with nothing changed, and
+        // every agent is told of it and reads the analysis anew.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        giveAll(ORDER);
+
+        hand(2, ORDER);
+        service.tick(List.of("project"));
+
+        assertThat(ordersOf(id)).as("one change of the draft").isEqualTo(1);
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .as("no new revision")
+                .isEqualTo(2);
+    }
+
+    @Test
+    void anOrderWhoseBlockersCloseACircleIsRefused() throws Exception {
+        // Harm: two issues of the plan wait on each other, so neither ever starts.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+
+        giveAll(
+                "\"order\":{\"blockers\":[{\"issue\":\"AA1\",\"blocker\":\"AA2\",\"added\":true},"
+                        + "{\"issue\":\"AA2\",\"blocker\":\"AA1\",\"added\":true}]}");
+
+        assertThat(ordersOf(id)).as("nothing applied").isZero();
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedBlockerWriteReleasesNothing() throws Exception {
+        // Harm: the plan runs without the blocker its analysis set.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        giveAll(ORDER);
+        accepted(analysis);
+        refuseBlockers = true;
+
+        final long seen =
+                json(send(get(PLANS + "/" + id + "/draft"), null), 200).path("revision").asLong();
+        assertThat(release(id, seen).getStatus()).as("refused").isGreaterThanOrEqualTo(400);
+
+        assertThat(board.issue("AA1").orElseThrow().plan()).as("its marks cleared").isNull();
+        assertThat(json(send(get(PLANS + "/" + id + "/draft"), null), 200).path("id").asString())
+                .as("still a draft")
+                .isEqualTo(id);
+    }
+
+    @Test
+    void aChangeOfTheDraftsStoriesEndsItsAnalysisAndMakesANewOneAlsoOnceAccepted()
+            throws Exception {
+        // Harm: a draft is released on the analysis of other stories than it holds.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String first = draft.path("draftAnalysis").asString();
+        accepted(first);
+
+        final JsonNode changed =
+                json(
+                        send(
+                                put(PLANS + "/" + id + "/draft"),
+                                "{\"seen\":{\"revision\":"
+                                        + draft.path("revision").asLong()
+                                        + "},\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA3\",\"story\":\"ST2\"}]}"),
+                        200);
+
+        final String second = changed.path("draftAnalysis").asString();
+        assertThat(second).as("a new analysis").isNotBlank().isNotEqualTo(first);
+        assertThat(json(read(ANALYSES + "/" + first), 200).path("state").asString())
+                .as("the accepted one ended")
+                .isEqualTo("ENDED");
+        assertThat(changed.path("checks").findValuesAsString("kind"))
+                .as("the gate open again")
+                .contains("ANALYSIS_NOT_ACCEPTED");
+    }
+
+    @Test
+    void anAcceptedDraftAnalysisMovesOnlyTheIssuesWaitingForAnAnalysis() throws Exception {
+        // Harm: an issue the draft's analysis covered waits for an analysis of its own, or one
+        // in the backlog leaves it, so the draft can never be released.
+        final JsonNode draft =
+                json(
+                        send(
+                                post(PLANS),
+                                "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"},"
+                                        + "{\"issue\":\"AA3\",\"story\":\"ST2\"}]}"),
+                        200);
+
+        accepted(draft.path("draftAnalysis").asString());
+
+        assertThat(board.issue("AA1").orElseThrow().state()).isEqualTo("Backlog");
+        assertThat(board.issue("AA3").orElseThrow().state()).isEqualTo("Analyzed");
+    }
+
+    @Test
+    void aStopAfterATakenOrderBeforeTheDraftChangedAppliesItOnceAtTheRestart() throws Exception {
+        // Harm: an order the agent gave is lost at a stop, or applied twice.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        journal.stopAfter = Event.ResultTaken.class;
+
+        giveAllStopped(ORDER);
+        assertThat(ordersOf(id)).as("not applied before the stop").isZero();
+
+        restart();
+        json(read(ANALYSES + "/" + analysis), 200);
+
+        assertThat(ordersOf(id)).as("applied once").isEqualTo(1);
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aStopAfterTheDraftChangedBeforeTheRevisionFormsItOnceAtTheRestart() throws Exception {
+        // Harm: the draft carries the order but the analysis never forms its revision, or forms
+        // it with the order written twice.
+        final JsonNode draft = json(send(post(PLANS), BOTH), 200);
+        final String id = draft.path("id").asString();
+        final String analysis = draft.path("draftAnalysis").asString();
+        json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        journal.refuse = Event.Revised.class;
+
+        giveAllStopped(ORDER);
+        assertThat(ordersOf(id)).as("applied before the stop").isEqualTo(1);
+        journal.refuse = null;
+
+        restart();
+        json(read(ANALYSES + "/" + analysis), 200);
+
+        assertThat(ordersOf(id)).as("not applied again").isEqualTo(1);
+        assertThat(json(read(ANALYSES + "/" + analysis), 200).path("revision").asInt())
+                .as("the revision formed")
+                .isEqualTo(2);
+    }
+
+    @Test
+    void aDeletedDraftsAnalysisLeavesTheProjectsOtherAnalysesOpenAfterARestart() throws Exception {
+        // Harm: a restart fails on the analysis of a draft that is gone, and every analysis of
+        // the project with it.
+        final JsonNode gone = json(send(post(PLANS), BOTH), 200);
+        final JsonNode kept =
+                json(
+                        send(post(PLANS), "{\"issues\":[{\"issue\":\"AA3\",\"story\":\"ST2\"}]}"),
+                        200);
+        final MockHttpServletResponse deleted =
+                mvc.perform(
+                                delete(
+                                                PLANS
+                                                        + "/"
+                                                        + gone.path("id").asString()
+                                                        + "/draft?seen="
+                                                        + gone.path("revision").asLong())
+                                        .with(PersonCalls.mvc()))
+                        .andReturn()
+                        .getResponse();
+        assertThat(deleted.getStatus()).as(deleted.getContentAsString()).isEqualTo(204);
+
+        restart();
+
+        assertThat(
+                        json(read(ANALYSES + "/" + kept.path("draftAnalysis").asString()), 200)
+                                .path("state")
+                                .asString())
+                .isEqualTo("MADE");
+        assertThat(
+                        json(read(ANALYSES + "/" + gone.path("draftAnalysis").asString()), 200)
+                                .path("state")
+                                .asString())
+                .as("the deleted draft's analysis ended, and read again so")
+                .isEqualTo("ENDED");
+    }
+
+    @Test
+    void aDraftWhoseIdGivesNoChatNameCannotBeAnalyzed() {
+        // Harm: a draft is written whose analysis can never be made, so it is never released.
+        final org.fuin.porelo.planner.core.Plans draft =
+                Objects.requireNonNull(projects.work("project").plans("x".repeat(60)));
+        final long seen =
+                draft.setDraft(
+                                null,
+                                new org.fuin.porelo.planner.core.plan.Scope(
+                                        List.of(
+                                                new org.fuin.porelo.planner.core.plan.Scope.Entry(
+                                                        "AA3", null))),
+                                "project")
+                        .revision();
+        assertThatThrownBy(
+                        () ->
+                                projects.work("project")
+                                        .releases()
+                                        .set(
+                                                draft,
+                                                seen,
+                                                new org.fuin.porelo.planner.core.plan.Scope(
+                                                        List.of(
+                                                                new org.fuin.porelo.planner.core
+                                                                        .plan.Scope.Entry(
+                                                                        "AA1", "ST1"))),
+                                                "project"))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+    }
+
+    // -- Helpers --
+
+    /** AA2 first, AA1 blocked by AA2. */
+    private static final String ORDER =
+            "\"order\":{\"moves\":[{\"issue\":\"AA2\",\"place\":1}],"
+                    + "\"blockers\":[{\"issue\":\"AA1\",\"blocker\":\"AA2\",\"added\":true}]}";
+
+    private static Board startBoard() {
+        return new Board(
+                new Revision("board@1"),
+                new Workflow(
+                                List.of(
+                                        "Idea",
+                                        "In analysis",
+                                        "Analyzed",
+                                        "Backlog",
+                                        "Building",
+                                        "Review",
+                                        "Done"),
+                                List.of(),
+                                List.of("Done"),
+                                List.of("Building"))
+                        .marked(List.of("In analysis", "Building"), "Review"),
+                List.of(
+                        PlanDraftHttpTest.story("ST1", "AA1", "AA2"),
+                        PlanDraftHttpTest.story("ST2", "AA3")),
+                List.of(
+                        PlanDraftHttpTest.issue("AA1", 60.0),
+                        PlanDraftHttpTest.issue("AA2", 30.0),
+                        PlanDraftHttpTest.issue("AA3", 20.0).withState("Idea")),
+                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
+    }
+
+    private Map<String, Object> answer(final FakePorelo.Asked call) {
+        return switch (call.method()) {
+            case "StockLeft" -> {
+                final List<Map<String, Object>> left = new ArrayList<>();
+                for (int i = 0; i < 4; i++) {
+                    left.add(Map.of());
+                }
+                yield Map.of("left", left);
+            }
+            case "Start" -> {
+                final String container = "task-" + containers.incrementAndGet();
+                records.add(
+                        new TaskRecord(
+                                        container, container, "project", null, List.of(), START,
+                                        null, null, List.of(), null, null, null, null)
+                                .withTokens(1000L));
+                yield Map.of("container", container);
+            }
+            case "Result" -> {
+                final String content = results.get(String.valueOf(call.parameters().get("task")));
+                yield content == null
+                        ? Map.of("state", "none")
+                        : Map.of("state", "handed", "content", content);
+            }
+            case "Stop" -> Map.of("outcome", "STOPPED");
+            default -> Map.of();
+        };
+    }
+
+    /** Each started agent hands in a result with the member given, and the poll takes it. */
+    private void giveAll(final String member) {
+        hand(member);
+        service.tick(List.of("project"));
+    }
+
+    /** As {@link #giveAll}, the poll stopped by the journal. */
+    private void giveAllStopped(final String member) {
+        hand(member);
+        try {
+            service.tick(List.of("project"));
+        } catch (final RuntimeException | Stopped stopped) {
+            // The stop the journal made.
+        }
+    }
+
+    private void hand(final String member) {
+        hand(1, member);
+    }
+
+    private void hand(final int revision, final String member) {
+        for (int task = 1; task <= containers.get(); task++) {
+            results.put(
+                    "task-" + task,
+                    "{\"format\":\"porelo-analysis-result-1\",\"revision\":"
+                            + revision
+                            + ","
+                            + "\"state\":\"RUNNING\","
+                            + member
+                            + "}");
+        }
+    }
+
+    /**
+     * Accepts the analysis once its agents ran and each gave a result to its revision, with nothing
+     * more to say.
+     */
+    private void accepted(final String analysis) throws Exception {
+        final JsonNode view = json(read(ANALYSES + "/" + analysis), 200);
+        if ("MADE".equals(view.path("state").asString())) {
+            json(send(post(ANALYSES + "/" + analysis + "/start"), ""), 200);
+        }
+        hand(view.path("revision").asInt(), "\"findings\":[]");
+        service.tick(List.of("project"));
+        json(send(post(ANALYSES + "/" + analysis + "/accept"), ""), 200);
+    }
+
+    private List<PlanEvent> kept(final String id) {
+        final Plans plans = Objects.requireNonNull(projects.work("project").plans(id));
+        return plans.kept();
+    }
+
+    /** The draft changes the agents' order made. */
+    private long ordersOf(final String id) {
+        return kept(id).stream()
+                .filter(event -> event.maker().kind() == Maker.Kind.PLANNER)
+                .filter(event -> event.kind() == EventKind.DRAFT_CHANGED)
+                .count();
+    }
+
+    /** The words of a draft's checks the Plans page lists. */
+    private List<String> listedChecks(final String id) {
+        final List<String> words = new ArrayList<>();
+        for (final var summary :
+                new PlanListService(projects, (project, since) -> List.of()).list().plans()) {
+            if (summary.id().equals(id) && summary.checks() != null) {
+                summary.checks().forEach(check -> words.add(check.text()));
+            }
+        }
+        return words;
+    }
+
+    private List<String> methods() {
+        return porelo.asked.stream().map(FakePorelo.Asked::method).toList();
+    }
+
+    private MockHttpServletResponse release(final String id, final long seen) throws Exception {
+        return mvc.perform(
+                        post(PLANS + "/" + id + "/release")
+                                .contentType("application/json")
+                                .content(
+                                        "{\"seen\":{\"revision\":"
+                                                + seen
+                                                + "},\"end\":\"2099-01-01T00:00:00Z\","
+                                                + "\"tokens\":600000000}")
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private static RequestBuilder send(
+            final org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+                    request,
+            final @Nullable String body) {
+        return body == null
+                ? request.with(PersonCalls.mvc())
+                : request.contentType("application/json").content(body).with(PersonCalls.mvc());
+    }
+
+    private static RequestBuilder read(final String path) {
+        return get(path).with(PersonCalls.mvc());
+    }
+
+    private JsonNode json(final RequestBuilder request, final int status) throws Exception {
+        return json(mvc.perform(request).andReturn().getResponse(), status);
+    }
+
+    private static JsonNode json(final MockHttpServletResponse response, final int status)
+            throws Exception {
+        assertThat(response.getStatus()).as(response.getContentAsString()).isEqualTo(status);
+        return JSON.readTree(response.getContentAsString());
+    }
+
+    /** The planner stopped, which nothing on the way catches. */
+    private static final class Stopped extends Error {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /** Keeps the analyses' events in memory, and stops as told. */
+    private static final class StoppingJournal implements Journal {
+        private final Map<String, List<Event>> events = new LinkedHashMap<>();
+
+        /** Stops the planner once an event of this kind is kept. */
+        volatile @Nullable Class<? extends Event> stopAfter;
+
+        /** Refuses to keep an event of this kind, as a stop before it was written. */
+        volatile @Nullable Class<? extends Event> refuse;
+
+        @Override
+        public synchronized void append(final String analysis, final Event event) {
+            final @Nullable Class<? extends Event> refused = refuse;
+            if (refused != null && refused.isInstance(event)) {
+                throw new Stopped();
+            }
+            events.computeIfAbsent(analysis, any -> new ArrayList<>())
+                    .add(AnalysisCodec.read(AnalysisCodec.write(event)));
+            final @Nullable Class<? extends Event> stop = stopAfter;
+            if (stop != null && stop.isInstance(event)) {
+                stopAfter = null;
+                throw new Stopped();
+            }
+        }
+
+        @Override
+        public synchronized List<String> analyses() {
+            return List.copyOf(events.keySet());
+        }
+
+        @Override
+        public synchronized List<Event> events(final String analysis) {
+            return List.copyOf(events.getOrDefault(analysis, List.of()));
+        }
+    }
+}

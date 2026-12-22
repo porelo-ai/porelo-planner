@@ -29,6 +29,11 @@ public interface StoryAnalyses {
                 public boolean accepted(final String id) {
                     return false;
                 }
+
+                @Override
+                public void end(final String id) {
+                    // No analysis was made.
+                }
             };
 
     /**
@@ -61,4 +66,12 @@ public interface StoryAnalyses {
      * @return true once accepted
      */
     boolean accepted(String id);
+
+    /**
+     * Ends an analysis whose run is gone: its agents stop, and it takes no more answers. An ended
+     * one is left as it is.
+     *
+     * @param id the analysis's id
+     */
+    void end(String id);
 }

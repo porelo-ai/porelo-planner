@@ -116,13 +116,12 @@ public final class PlanDrafts {
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
-        return drafted(id, scope, Map.of(), rules, maker, reason, now);
+        return drafted(id, scope, Map.of(), Map.of(), rules, maker, reason, now);
     }
 
     /**
-     * The event that sets a draft's scope and the work modes chosen, and makes the draft when it is
-     * the first: its bounds are those the work rules give now, set anew at its release. The modes
-     * are kept as given; which a run may take is judged before, where its work rule is read.
+     * The event that sets a draft's scope and the work modes chosen, with no blockers, as {@link
+     * #drafted(String, Scope, Map, Map, PlanRules, Maker, Reason, Instant)}.
      *
      * @param id the draft's plan id
      * @param scope its issues, each with its story
@@ -141,10 +140,43 @@ public final class PlanDrafts {
             final Maker maker,
             final @Nullable Reason reason,
             final Instant now) {
+        return drafted(id, scope, modes, Map.of(), rules, maker, reason, now);
+    }
+
+    /**
+     * The event that sets a draft's scope, the work modes chosen and the blockers its analysis set
+     * between its issues, and makes the draft when it is the first: its bounds are those the work
+     * rules give now, set anew at its release. The modes are kept as given; which a run may take is
+     * judged before, where its work rule is read. A blocker of an issue the scope no longer holds,
+     * or by one, is left out.
+     *
+     * @param id the draft's plan id
+     * @param scope its issues, each with its story
+     * @param modes the mode chosen for each story and issue of no story, by its id
+     * @param blockers the blockers its analysis set, by the issue's id
+     * @param rules the work rules' bounds
+     * @param maker who drafts
+     * @param reason the reason the maker gave, or null for none
+     * @param now the time
+     * @return the event, not yet numbered
+     */
+    public static PlanEvent drafted(
+            final String id,
+            final Scope scope,
+            final Map<String, String> modes,
+            final Map<String, List<String>> blockers,
+            final PlanRules rules,
+            final Maker maker,
+            final @Nullable Reason reason,
+            final Instant now) {
         final Map<String, String> change = bounds(rules, Given.of(rules, now));
         change.put(PlanFold.SCOPE, PlanFold.scope(scope));
         if (!modes.isEmpty()) {
             change.put(PlanFold.MODES, PlanFold.pairs(modes));
+        }
+        final String kept = PlanFold.blockers(within(blockers, scope));
+        if (!kept.isEmpty()) {
+            change.put(PlanFold.BLOCKERS, kept);
         }
         return new PlanEvent(
                 0,
@@ -220,6 +252,10 @@ public final class PlanDrafts {
             final Instant now) {
         final Map<String, String> change = bounds(rules, given);
         change.put(PlanFold.SCOPE, PlanFold.scope(draft.scope()));
+        final String blockers = PlanFold.blockers(draft.inputs().blockers());
+        if (!blockers.isEmpty()) {
+            change.put(PlanFold.BLOCKERS, blockers);
+        }
         draft.calibration().write(change);
         if (!draft.modes().isEmpty()) {
             change.put(PlanFold.MODES, PlanFold.pairs(draft.modes()));
@@ -237,6 +273,67 @@ public final class PlanDrafts {
                 null,
                 draft.id(),
                 change);
+    }
+
+    /**
+     * The change of a draft's order by its analysis's agent: the draft's scope in the agent's
+     * order, with the blockers it set, by the planner, the reason naming the agent, and the
+     * analysis and its revision whose result it applies.
+     *
+     * @param id the draft's plan id
+     * @param scope its issues in the agent's order
+     * @param modes the work modes the draft holds, kept as they stand
+     * @param blockers the blockers between them
+     * @param rules the work rules' bounds
+     * @param agent the agent's name
+     * @param analysis the analysis's id
+     * @param revision the analysis's revision whose result it applies
+     * @param now the time
+     * @return the event, not yet numbered
+     */
+    public static PlanEvent ordered(
+            final String id,
+            final Scope scope,
+            final Map<String, String> modes,
+            final Map<String, List<String>> blockers,
+            final PlanRules rules,
+            final String agent,
+            final String analysis,
+            final int revision,
+            final Instant now) {
+        final PlanEvent drafted =
+                drafted(
+                        id,
+                        scope,
+                        modes,
+                        blockers,
+                        rules,
+                        Maker.PLANNER,
+                        PlanReasons.orderSet(agent),
+                        now);
+        final Map<String, String> change = new LinkedHashMap<>(drafted.change());
+        change.put(PlanFold.ANALYSIS, analysis);
+        change.put(PlanFold.ANALYSIS_REVISION, Integer.toString(revision));
+        return new PlanEvent(
+                0, now, EventKind.DRAFT_CHANGED, Maker.PLANNER, drafted.reason(), null, id, change);
+    }
+
+    /** The blockers between issues the scope holds, each blocker once. */
+    private static Map<String, List<String>> within(
+            final Map<String, List<String>> blockers, final Scope scope) {
+        final java.util.Set<String> ids = new java.util.HashSet<>(scope.ids());
+        final Map<String, List<String>> kept = new LinkedHashMap<>();
+        blockers.forEach(
+                (issue, by) -> {
+                    if (ids.contains(issue)) {
+                        final List<String> held =
+                                by.stream().filter(ids::contains).distinct().toList();
+                        if (!held.isEmpty()) {
+                            kept.put(issue, held);
+                        }
+                    }
+                });
+        return kept;
     }
 
     /** The end and usage bound given, and the owners the work rules give a plan now. */

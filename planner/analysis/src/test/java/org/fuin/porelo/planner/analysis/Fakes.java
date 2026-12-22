@@ -438,6 +438,17 @@ final class Fakes {
         final List<String> applied = new ArrayList<>();
         final List<Object> checked = new ArrayList<>();
 
+        /** Each application asked, as "analysis@revision". */
+        final List<String> asked = new ArrayList<>();
+
+        /** Fails each application while set, as a stop before it was written. */
+        boolean failing;
+
+        @Override
+        public String noun() {
+            return "plan";
+        }
+
         @Override
         public String key() {
             return "plan/d1";
@@ -470,14 +481,26 @@ final class Fakes {
         }
 
         @Override
-        public List<String> apply(final String agent, final String member, final Object value) {
+        public List<String> apply(
+                final String analysis,
+                final int revision,
+                final String agent,
+                final String member,
+                final Object value) {
+            if (failing) {
+                throw new IllegalStateException("apply failed");
+            }
+            final boolean again = asked.contains(analysis + "@" + revision);
+            asked.add(analysis + "@" + revision);
             final List<String> lines = new ArrayList<>();
             if (value == Extension.JSON_NULL) {
                 return lines;
             }
             for (final Object move : (List<?>) value) {
                 lines.add("moved " + move);
-                applied.add(String.valueOf(move));
+                if (!again) {
+                    applied.add(String.valueOf(move));
+                }
             }
             return lines;
         }

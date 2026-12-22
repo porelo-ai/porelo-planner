@@ -28,6 +28,13 @@ public interface Extension {
     String chat();
 
     /**
+     * What the analysis's revisions are of, as each revision's notice to the agents names it.
+     *
+     * @return the noun, such as "plan"
+     */
+    String noun();
+
+    /**
      * The files given to every agent besides the analysis's own, by their names.
      *
      * @return the files
@@ -53,13 +60,18 @@ public interface Extension {
     List<String> check(String agent, String member, Object value);
 
     /**
-     * Applies the proposals of a member the extension reads, without an answer of the person.
+     * Applies the proposals of a member the extension reads, without an answer of the person. A
+     * stop may hand the same analysis's revision again after a restart: the extension then writes
+     * nothing it wrote for it already, and answers the same lines.
      *
+     * @param analysis the analysis's id
+     * @param revision the analysis's revision the result was given to, which this application forms
+     *     the next one after
      * @param agent the agent that gave it
      * @param member the member's name
      * @param value its JSON value, checked
      * @return one line per change applied; empty when nothing changed. Changes form a revision that
      *     stays out of the change list and blocks nothing.
      */
-    List<String> apply(String agent, String member, Object value);
+    List<String> apply(String analysis, int revision, String agent, String member, Object value);
 }

@@ -40,7 +40,7 @@ public final class Analyses {
     public static final String RESULT_FILE = "analysis-result.json";
 
     /** The fixed first line of a revision notice in an agent's inbox. */
-    static final String NOTICE = "Revision %d of the analysis, from the planner:";
+    static final String NOTICE = "Revision %d of the %s, from the planner:";
 
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,38}");
 
@@ -202,7 +202,7 @@ public final class Analyses {
     public void poll(final String id) {
         final boolean accepted;
         synchronized (this) {
-            accepted = state(id).accepted;
+            accepted = state(id).closed();
         }
         if (accepted) {
             stopLeft(id);
@@ -215,7 +215,7 @@ public final class Analyses {
         final boolean bounded;
         synchronized (this) {
             final State state = state(id);
-            if (!state.started || state.accepted) {
+            if (!state.started || state.closed()) {
                 return;
             }
             tasks = new LinkedHashMap<>(state.tasks);
@@ -240,7 +240,7 @@ public final class Analyses {
         long reachedAt = 0;
         synchronized (this) {
             final State state = state(id);
-            if (state.starts == starts && !state.accepted) {
+            if (state.starts == starts && !state.closed()) {
                 boolean found = false;
                 for (final Map.Entry<String, AgentTasks.Newest> entry : read.entrySet()) {
                     final String agent = entry.getKey();
@@ -283,7 +283,7 @@ public final class Analyses {
                         synchronized (this) {
                             final State state = state(id);
                             if (state.starts == starts
-                                    && !state.accepted
+                                    && !state.closed()
                                     && state.stoppedBy == null) {
                                 record(state, new Event.BoundReached(now(), bound, at));
                             }
@@ -316,7 +316,7 @@ public final class Analyses {
         if (!state.started) {
             throw new AnalysisRefusal(Code.NOT_STARTED, "The analysis's agents are not started.");
         }
-        if (state.accepted) {
+        if (state.closed()) {
             return;
         }
         final List<Runnable> tells = new ArrayList<>();
@@ -631,6 +631,84 @@ public final class Analyses {
     }
 
     /**
+     * Ends an analysis that is no longer wanted: each agent is stopped as an acceptance stops it,
+     * the end is journaled, and the analysis takes no more answers. Ending an ended one changes
+     * nothing.
+     *
+     * @param id the analysis
+     */
+    public synchronized void end(final String id) {
+        final State state = state(id);
+        if (state.ended) {
+            return;
+        }
+        final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
+        record(state, new Event.Ended(now(), unstopped));
+    }
+
+    /**
+     * The analysis made with an extension of the key that is not ended; a new one with that key is
+     * made only once the earlier one ended, so at most one stands.
+     *
+     * @param key the extension's key
+     * @return its id, or null for none
+     */
+    public synchronized @Nullable String ofExtension(final String key) {
+        for (final State state : analyses.values()) {
+            if (!state.ended && key.equals(state.extensionKey)) {
+                return state.id;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Forms the revision a stop left unformed: a result taken whose extension members were applied,
+     * or not yet, before its revision was journaled. Each such member is applied again, which the
+     * extension takes as the one application it may already have written, and the revision is
+     * formed. Called once the analyses are read, outside the extension's own hold.
+     */
+    public void resume() {
+        final Failures failures = new Failures();
+        for (final String id : ids()) {
+            failures.run(
+                    () -> {
+                        final List<Runnable> tells = new ArrayList<>();
+                        synchronized (this) {
+                            final State state = state(id);
+                            final String agent = state.pendingAgent;
+                            final Extension extension = state.extension;
+                            final Result result = agent == null ? null : state.results.get(agent);
+                            if (agent == null
+                                    || extension == null
+                                    || result == null
+                                    || state.closed()) {
+                                return;
+                            }
+                            final List<String> lines = new ArrayList<>();
+                            result.extension()
+                                    .forEach(
+                                            (member, value) ->
+                                                    lines.addAll(
+                                                            extension.apply(
+                                                                    id,
+                                                                    state.revision,
+                                                                    agent,
+                                                                    member,
+                                                                    value)));
+                            // Cleared once applied, so an application that threw is tried again.
+                            state.pendingAgent = null;
+                            if (!lines.isEmpty()) {
+                                revise(state, lines, false, tells);
+                            }
+                        }
+                        tells.forEach(Runnable::run);
+                    });
+        }
+        failures.throwFirst();
+    }
+
+    /**
      * The ids of every analysis whose journal was read, so the app finds them after a restart.
      *
      * @return the ids, in the order they were made
@@ -712,13 +790,15 @@ public final class Analyses {
                 state.chat,
                 state.extensionKey,
                 state.revision,
-                state.accepted
-                        ? AnalysisView.State.ACCEPTED
-                        : !state.started
-                                ? AnalysisView.State.MADE
-                                : state.stoppedBy != null
-                                        ? AnalysisView.State.STOPPED
-                                        : AnalysisView.State.RUNNING,
+                state.ended
+                        ? AnalysisView.State.ENDED
+                        : state.accepted
+                                ? AnalysisView.State.ACCEPTED
+                                : !state.started
+                                        ? AnalysisView.State.MADE
+                                        : state.stoppedBy != null
+                                                ? AnalysisView.State.STOPPED
+                                                : AnalysisView.State.RUNNING,
                 state.stoppedBy,
                 state.started ? state.end : null,
                 state.started ? state.hours : null,
@@ -730,7 +810,7 @@ public final class Analyses {
                 questions,
                 between,
                 state.changes,
-                state.accepted ? List.of() : state.waiting());
+                state.closed() ? List.of() : state.waiting());
     }
 
     // -- What the calls share --
@@ -878,7 +958,14 @@ public final class Analyses {
             final List<String> lines = new ArrayList<>();
             result.extension()
                     .forEach(
-                            (member, value) -> lines.addAll(extension.apply(agent, member, value)));
+                            (member, value) ->
+                                    lines.addAll(
+                                            extension.apply(
+                                                    state.id,
+                                                    state.revision,
+                                                    agent,
+                                                    member,
+                                                    value)));
             if (!lines.isEmpty()) {
                 revise(state, lines, false, tells);
             }
@@ -1006,7 +1093,11 @@ public final class Analyses {
         if (!state.running()) {
             return;
         }
-        final String notice = NOTICE.formatted(revision) + "\n- " + String.join("\n- ", lines);
+        final Extension extension = state.extension;
+        final String notice =
+                NOTICE.formatted(revision, extension == null ? "analysis" : extension.noun())
+                        + "\n- "
+                        + String.join("\n- ", lines);
         for (final Task task : List.copyOf(state.tasks.values())) {
             tells.add(() -> agents.tell(task, notice));
         }
@@ -1222,6 +1313,11 @@ public final class Analyses {
         int starts;
         Instant firstStart = Instant.EPOCH;
         boolean accepted;
+        boolean ended;
+
+        /** A result taken whose extension members were not yet formed into a revision. */
+        @Nullable String pendingAgent;
+
         Instant end = Instant.EPOCH;
         int hours;
         long bound;
@@ -1303,6 +1399,13 @@ public final class Analyses {
                             taken.faults().isEmpty()
                                     ? read(taken.agent(), taken.content()).result()
                                     : null;
+                    pendingAgent =
+                            result != null
+                                            && extension != null
+                                            && result.revision() == revision
+                                            && !result.extension().isEmpty()
+                                    ? taken.agent()
+                                    : null;
                     if (result == null) {
                         refused.put(
                                 taken.agent(),
@@ -1335,6 +1438,7 @@ public final class Analyses {
                         answered.answers()
                                 .forEach(answer -> questionAnswers.put(answer.question(), answer));
                 case Event.Revised revised -> {
+                    pendingAgent = null;
                     revision = revised.revision();
                     if (revised.byPerson()) {
                         revised.lines()
@@ -1353,6 +1457,11 @@ public final class Analyses {
                     unstopped.addAll(done.unstopped());
                 }
                 case Event.Stopped stopped -> stopped.tasks().forEach(unstopped::remove);
+                case Event.Ended done -> {
+                    ended = true;
+                    pendingAgent = null;
+                    unstopped.addAll(done.unstopped());
+                }
             }
         }
 
@@ -1386,13 +1495,20 @@ public final class Analyses {
         }
 
         void open() {
+            if (ended) {
+                throw new AnalysisRefusal(Code.ENDED, "The analysis was ended.");
+            }
             if (accepted) {
                 throw new AnalysisRefusal(Code.ACCEPTED, "The analysis was accepted.");
             }
         }
 
+        boolean closed() {
+            return accepted || ended;
+        }
+
         boolean running() {
-            return started && stoppedBy == null && !accepted;
+            return started && stoppedBy == null && !closed();
         }
 
         List<String> storyIds() {

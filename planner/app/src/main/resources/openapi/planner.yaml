@@ -3110,7 +3110,12 @@ paths:
         Its bounds are the work rules' `plan`, else the planner's defaults, as a plan started by a run takes them. The
         change is one DRAFT_CHANGED event of the person's; nothing runs, nothing is written on the board, and no store
         or tracker is asked beside the board as last read, on which the answer names the draft's open checks and places
-        its plan as getDraft does. An issue named twice, an id of no form, or more than 500 issues are refused as
+        its plan as getDraft does. Where the work rules name a working state whose rule asks for an analysis or an estimate, the draft's stories
+        are analyzed whole: the change makes an analysis of them in the analysis module, starting nothing, whose chat is the
+        draft's `plan-<plan id>` and whose agents set the plan's order themselves; the person starts it from the analysis's
+        page. A change of the draft's stories ends the analysis it had, its agents stopped, and makes a new one over the
+        new stories, also after the old one was accepted; a draft of issues of no story alone has no analysis. A draft whose
+        id gives no chat name Porelo takes is refused as InvalidSettings (400), writing nothing. An issue named twice, an id of no form, or more than 500 issues are refused as
         InvalidSettings (400). Without the Matrix homeserver it answers PlansNeedHomeserver (403) to the person, and
         while the installation cannot be read InstallationUnreadable (503), before its request is read. The mock mode
         keeps no draft and answers NoPlan (404).
@@ -3469,8 +3474,14 @@ paths:
         state, worked here or by the planner of another computer, is waited for in the plan), one whose field Plan, its
         parent's or an open sub-issue's names another plan of any computer, or holds a text that is no plan's mark
         (HELD_BY_PLAN), and one whose story, or which as an issue of no story, another running plan of this planner
-        holds, by its run or by its scope before its runs are ordered, until that plan ends (STORY_HELD), each with
-        what it names and how the person settles it. A story whose other issue a task of no plan, or of an ended plan,
+        holds, by its run or by its scope before its runs are ordered, until that plan ends (STORY_HELD), and, last,
+        where the work rules ask for an analysis and the draft holds a story, a draft whose analysis is not accepted
+        (ANALYSIS_NOT_ACCEPTED, once, on the draft's first issue, naming the analysis, settled in the analysis by its
+        acceptance and not in the draft), each with what it names and how the person settles it. `draftAnalysis` names
+        the draft's analysis. Its agents set the plan's order as revisions of the draft by the planner: a move of an
+        issue to a place in the order, and a blocker between two of its issues, which the draft keeps and its plan is
+        placed by; the board is not written. Each such revision is one DRAFT_CHANGED event of the planner's whose reason
+        names the agent. A story whose other issue a task of no plan, or of an ended plan,
         works is held by none: its issue starts in the plan beside that work. It also answers the plan a release now would start, placed as a running plan is, each open
         issue counted as ready to start: an open check stops no placement, and placing it writes nothing, no event, no
         mark on the board and no order. A draft is the person's choice in the making: nothing of it runs, and it is not
@@ -3515,10 +3526,17 @@ paths:
         before the modes. The change is one DRAFT_CHANGED event of the person's, which sets the draft's bounds anew from
         the work rules and keeps a choice only for a run its issues still name; a run the request names no mode for
         takes the plan's default, which follows the work rules. Nothing runs and nothing is written on the board.
-        Answers the draft with its open checks and its plan placed, as getDraft does. An issue named twice, an id of no
-        form, or more than 500 issues, and a mode for a run the issues do not name, named twice, or one its work rule
-        does not offer are refused as InvalidSettings (400). Answers NoPlan (404) for a plan the project does not hold,
-        one that is no draft, and a deleted draft; a new draft is made by createDraft. Without the Matrix homeserver it answers
+        Answers the draft with its open checks and its plan placed, as getDraft does. The blockers the analysis's agents
+        set between the draft's issues stay where both issues stay in it. Where the work rules name a working state whose
+        rule asks for an analysis or an estimate, the draft's stories are analyzed whole: the change makes an analysis of
+        them in the analysis module, starting nothing, whose chat is the draft's `plan-<plan id>` and whose agents set the
+        plan's order themselves, keeping the draft's modes; the person starts it from the analysis's page. A change of the
+        draft's stories ends the analysis it had, its agents stopped, and makes a new one over the new stories, also after
+        the old one was accepted; a draft of issues of no story alone has no analysis. A draft whose id gives no chat name
+        Porelo takes is refused as InvalidSettings (400), writing nothing. An issue named twice, an id of no form, or more
+        than 500 issues, and a mode for a run the issues do not name, named twice, or one its work rule does not offer
+        are refused as InvalidSettings (400). Answers NoPlan (404) for a plan the project does not hold, one that is no
+        draft, and a deleted draft; a new draft is made by createDraft. Without the Matrix homeserver it answers
         PlansNeedHomeserver (403) to the person, and while the installation cannot be read InstallationUnreadable
         (503), before its request is read. The mock mode keeps no draft and answers NoPlan (404).
       tags: [plan]
@@ -3617,7 +3635,14 @@ paths:
         100,000,000,000, or a mode the draft chose that its work rule no longer offers, as InvalidSettings (400)
         before anything is written; a draft with an open check as
         DraftNotReady (409) naming each check in `parameters.checks`, and a draft of no issue as DraftEmpty (409);
-        none of them changes anything. STORY_HELD
+        none of them changes anything. A draft whose only open check is ANALYSIS_NOT_ACCEPTED is refused as
+        DraftAnalysisNotAccepted (409) naming the analysis in `parameters.analysis`, or none while no analysis is made,
+        and that one check in `parameters.checks` as DraftNotReady names its checks; with other checks open it is
+        DraftNotReady naming that check among them. The blockers the draft's analysis set between its issues are
+        written to the board, each issue's blockers on the board and the draft's together, after the marks and before
+        the plan starts; a refused write is refused as a mark is and releases nothing, though a write refused part-way
+        may leave some of them on the board. A release refused after that write writes each issue's blockers back as
+        they stood before, beside clearing its marks. STORY_HELD
         is judged once more where the plan's start is recorded, so of two releases over one story only the first
         starts; the other is refused as DraftNotReady and any mark it wrote is cleared again. A story's order refused
         because another running plan holds it is named with PlanRunning, its `story` and that `plan`. Before the
@@ -5275,7 +5300,8 @@ components:
       description: >-
         AnalysisChanged: a story or issue changed since the person saw it, each named in `reasons`; nothing is made.
         AnalysisRefused: the answer does not fit where the analysis stands, `code` saying why (and `reasons` for
-        NOT_ACCEPTABLE); nothing changes. AnalysisKeysNotReleased: the analysis's key stock holds fewer keys left than
+        NOT_ACCEPTABLE), ENDED for an analysis a change of its draft's stories ended; nothing changes.
+        AnalysisKeysNotReleased: the analysis's key stock holds fewer keys left than
         the agents to start, `release` the values to release it with; no agent starts.
       content:
         application/problem+json:
@@ -5320,8 +5346,10 @@ components:
       description: >-
         PlanChanged(project) when the draft's revision is not the one `seen` names, DraftEmpty(project) for a draft
         that holds no issue, or DraftNotReady(project,checks) while a check of the draft is open, each check in
-        `parameters.checks` as getDraft names it; read the draft again, settle its checks and release anew. None of them
-        changes anything. ItemChanged(changed,items) when an issue of the draft changed on the tracker since the board
+        `parameters.checks` as getDraft names it; read the draft again, settle its checks and release anew.
+        DraftAnalysisNotAccepted(project,analysis,checks) while the draft's analysis, the only open check, is not
+        accepted, that check in `parameters.checks`.
+        None of them changes anything. ItemChanged(changed,items) when an issue of the draft changed on the tracker since the board
         was read, so its field Plan was not written; the draft stays a draft. HomeserverBeingRemoved(project) when the
         Matrix homeserver is being removed from this computer, so no draft is released.
       content:
@@ -5341,6 +5369,20 @@ components:
                     - kind: NO_ESTIMATE
                       issue: 'example#12'
                       settles: [LEAVE_OUT]
+            DraftAnalysisNotAccepted:
+              value:
+                type: urn:porelo-planner:DraftAnalysisNotAccepted
+                title: DraftAnalysisNotAccepted
+                status: 409
+                detail: The plan's analysis is not accepted yet; accept it before the release.
+                parameters:
+                  project: example
+                  analysis: a1b2c3d4e5f6a7b8c9d0
+                  checks:
+                    - kind: ANALYSIS_NOT_ACCEPTED
+                      issue: 'example#12'
+                      names: a1b2c3d4e5f6a7b8c9d0
+                      settles: []
             HomeserverBeingRemoved:
               value:
                 type: urn:porelo-planner:HomeserverBeingRemoved
@@ -10665,7 +10707,11 @@ components:
           description: The analysis's revision, 1 at its start and one more for each change the person accepted.
         state:
           type: string
-          enum: [MADE, RUNNING, STOPPED, ACCEPTED]
+          enum: [MADE, RUNNING, STOPPED, ACCEPTED, ENDED]
+          description: >-
+            MADE before its agents start, RUNNING while they run, STOPPED once a bound stopped them, ACCEPTED once the
+            person accepted it, and ENDED once a change of its draft's stories ended it, its agents stopped; an ended
+            analysis takes no more answers.
         stoppedBy:
           x-jackson-json-include-policy: NON_NULL
           type: string
@@ -10985,7 +11031,7 @@ components:
           type: string
         code:
           type: string
-          enum: [UNKNOWN_POINT, ANSWERED, UNKNOWN_CHOICE, STARTED, NOT_STARTED, STOPPED, NOT_STOPPED, BOUNDS, NOT_ACCEPTABLE, ACCEPTED]
+          enum: [UNKNOWN_POINT, ANSWERED, UNKNOWN_CHOICE, STARTED, NOT_STARTED, STOPPED, NOT_STOPPED, BOUNDS, NOT_ACCEPTABLE, ACCEPTED, ENDED]
           description: For AnalysisRefused, what was refused.
         reasons:
           type: array
@@ -11032,10 +11078,15 @@ components:
               type: integer
             checks:
               type: array
-              description: For DraftNotReady, each open check of the draft, as getDraft names it.
+              description: >-
+                For DraftNotReady, each open check of the draft, as getDraft names it; for DraftAnalysisNotAccepted, the
+                one check ANALYSIS_NOT_ACCEPTED.
               maxItems: 3000
               items:
                 $ref: '#/components/schemas/PlanDraftCheck'
+            analysis:
+              type: string
+              description: For DraftAnalysisNotAccepted, the draft's analysis, absent while none is made.
     Outline:
       description: The board in short, as getOutline answers it.
       type: object
@@ -11998,8 +12049,8 @@ components:
           description: >-
             For a draft, the checks that stand before its release over the board the store holds, empty when it may be
             released; absent for a plan that is no draft and while the store holds no board. The code is one of
-            NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN
-            and STORY_HELD; a reader shows the words of a code it does not know.
+            NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN,
+            STORY_HELD and ANALYSIS_NOT_ACCEPTED; a reader shows the words of a code it does not know.
           items:
             $ref: '#/components/schemas/PlanReason'
     PlanSummaryStory:
@@ -12280,7 +12331,7 @@ components:
     PlanDraftCheckKind:
       description: What stands against an issue of a draft.
       type: string
-      enum: [NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN, STORY_HELD]
+      enum: [NO_PLAN_FIELD, NOT_ON_BOARD, NOT_IN_STORY, NOT_IN_BACKLOG, NO_ESTIMATE, DEPENDENCY_OUTSIDE, HELD_BY_PLAN, STORY_HELD, ANALYSIS_NOT_ACCEPTED]
     PlanDraftSettle:
       description: >-
         What the person may do to settle a check: take the issue it names into the draft, or leave the checked issue
@@ -12302,12 +12353,13 @@ components:
           description: >-
             What the check names besides: the field for NO_PLAN_FIELD, the state for NOT_IN_BACKLOG, the story for
             NOT_IN_STORY, the blocker for DEPENDENCY_OUTSIDE, the plan's id for HELD_BY_PLAN and STORY_HELD, or the field's text where
-            it is no plan's mark; absent for the others.
+            it is no plan's mark, the draft's analysis for ANALYSIS_NOT_ACCEPTED while one is made; absent for the others.
           type: string
         settles:
           description: >-
-            How the person may settle it in the draft, in this order; empty for a check settled outside the planner,
-            NO_PLAN_FIELD, which the person settles by adding the text field Plan to the project's board.
+            How the person may settle it in the draft, in this order; empty for a check settled outside the draft:
+            NO_PLAN_FIELD, which the person settles by adding the text field Plan to the project's board, and
+            ANALYSIS_NOT_ACCEPTED, which the person settles by accepting the draft's analysis.
           type: array
           items:
             $ref: '#/components/schemas/PlanDraftSettle'
@@ -12332,6 +12384,12 @@ components:
           format: int64
           minimum: 1
           description: The revision of the draft's last event; putDraft, deleteDraft and releasePlan send it back as `seen`.
+        draftAnalysis:
+          x-field-extra-annotation: "@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)"
+          type: string
+          description: >-
+            The id of the draft's analysis, which getAnalysis answers; absent where the work rules ask for none, the
+            draft holds no story, or none is made yet.
         issues:
           type: array
           description: The draft's issues in the person's order.

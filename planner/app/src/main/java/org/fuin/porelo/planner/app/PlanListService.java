@@ -247,7 +247,13 @@ public class PlanListService {
                                     + (overBound || plansAsking.contains(plan.id()) ? 1 : 0),
                             List.<PlanLane>of(),
                             draft && board != null
-                                    ? checks(plan, board, projects.host(), marks(project), held)
+                                    ? checks(
+                                            projects.work(project),
+                                            plan,
+                                            board,
+                                            projects.host(),
+                                            marks(project),
+                                            held)
                                     : null));
         }
         return summaries;
@@ -340,12 +346,13 @@ public class PlanListService {
 
     /** A draft's open checks over the board, each as its kind and its words. */
     private static List<PlanReason> checks(
+            final WorkRun work,
             final Plan draft,
             final Board board,
             final String host,
             final boolean marks,
             final Map<String, String> held) {
-        return DraftCheck.check(draft, board, host, marks, held).stream()
+        return work.draftChecked(DraftCheck.check(draft, board, host, marks, held), draft).stream()
                 .map(check -> new PlanReason(check.kind().name(), words(draft, check)))
                 .toList();
     }
@@ -372,6 +379,7 @@ public class PlanListService {
                             + " release a plan. A project kept in a local directory keeps no"
                             + " plans.";
             case NO_ESTIMATE -> issue + " has no estimate.";
+            case ANALYSIS_NOT_ACCEPTED -> "The plan's analysis is not accepted yet.";
             case DEPENDENCY_OUTSIDE ->
                     issue
                             + " waits on "

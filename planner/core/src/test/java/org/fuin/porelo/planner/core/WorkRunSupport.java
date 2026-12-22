@@ -1899,6 +1899,9 @@ abstract class WorkRunSupport {
         /** Whether another call holds the writer lock, so a try for it is declined. */
         volatile boolean busy;
 
+        /** Refuses the next write of a whole generation, as a record that cannot be written. */
+        volatile @Nullable RuntimeException refuseWrite;
+
         @Override
         public <T extends @Nullable Object> boolean tryLocked(final WorkRun.Action<T> action) {
             if (busy) {
@@ -1943,6 +1946,11 @@ abstract class WorkRunSupport {
                         /** Replaces one complete generation. */
                         @Override
                         public void write(final Snapshot snapshot) {
+                            final RuntimeException refused = refuseWrite;
+                            if (refused != null) {
+                                refuseWrite = null;
+                                throw refused;
+                            }
                             writes++;
                             wentBack |= snapshot.generation() <= value.generation();
                             value = snapshot;

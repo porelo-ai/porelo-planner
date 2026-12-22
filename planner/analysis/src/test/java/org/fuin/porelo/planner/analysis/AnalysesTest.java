@@ -50,6 +50,143 @@ class AnalysesTest {
                 .containsKey("order.md");
     }
 
+    // Harm: an agent reads a plan's revision as the analysis's and asks for the wrong thing.
+    @Test
+    void aRevisionNoticeOfAPlanNamesThePlan() {
+        final Fakes.Order order = new Fakes.Order();
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+
+        analyses.resultGiven(
+                made.id(),
+                "porelo",
+                Fakes.result(1, "RUNNING", "\"order\":[\"o/porelo#13 first\"]"));
+
+        assertThat(fakes.agents.told)
+                .as("each agent is told the plan's revision")
+                .isNotEmpty()
+                .allSatisfy(
+                        told ->
+                                assertThat(told.getValue())
+                                        .startsWith("Revision 2 of the plan, from the planner:"));
+        assertThat(order.asked)
+                .as("the extension is handed the analysis and the revision it applies to")
+                .containsExactly(made.id() + "@1");
+    }
+
+    // Harm: a stop after the result was taken and before the order's revision was written loses
+    // the agents' move for good.
+    @Test
+    void aStopAfterATakenResultBeforeItsDraftChangeAppliesItAtTheRestart() {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+        order.failing = true;
+        org.assertj.core.api.Assertions.catchThrowable(
+                () ->
+                        analyses.resultGiven(
+                                made.id(),
+                                "porelo",
+                                Fakes.result(1, "RUNNING", "\"order\":[\"a\"]")));
+        order.failing = false;
+
+        final Analyses restarted = fakes.analyses();
+        restarted.resume();
+
+        assertThat(order.applied).as("the move applied once, at the restart").containsExactly("a");
+        assertThat(restarted.view(made.id()).revision()).as("its revision formed").isEqualTo(2);
+    }
+
+    // Harm: an application that throws at the restart is never tried again in the same process,
+    // so the agent's order is lost until the next restart.
+    @Test
+    void aResumeWhoseApplicationThrewTriesItAgain() {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+        order.failing = true;
+        org.assertj.core.api.Assertions.catchThrowable(
+                () ->
+                        analyses.resultGiven(
+                                made.id(),
+                                "porelo",
+                                Fakes.result(1, "RUNNING", "\"order\":[\"a\"]")));
+        final Analyses restarted = fakes.analyses();
+        org.assertj.core.api.Assertions.catchThrowable(restarted::resume);
+        order.failing = false;
+
+        restarted.resume();
+
+        assertThat(order.applied).as("applied at the second try").containsExactly("a");
+        assertThat(restarted.view(made.id()).revision()).as("its revision formed").isEqualTo(2);
+    }
+
+    // Harm: a stop after the order's revision was written and before the analysis journaled it
+    // applies the move twice, or never forms the revision.
+    @Test
+    void aStopAfterTheDraftChangeBeforeItsRevisionFormsItOnceAtTheRestart() {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+        fakes.journal.failingKind = Event.Revised.class;
+        org.assertj.core.api.Assertions.catchThrowable(
+                () ->
+                        analyses.resultGiven(
+                                made.id(),
+                                "porelo",
+                                Fakes.result(1, "RUNNING", "\"order\":[\"a\"]")));
+        fakes.journal.failingKind = null;
+
+        final Analyses restarted = fakes.analyses();
+        restarted.resume();
+
+        assertThat(order.asked)
+                .as("the same revision handed again")
+                .containsExactly(made.id() + "@1", made.id() + "@1");
+        assertThat(order.applied).as("the move written once").containsExactly("a");
+        assertThat(restarted.view(made.id()).revision()).as("its revision formed").isEqualTo(2);
+    }
+
+    // Harm: an analysis of a draft whose stories changed runs on, drawing keys and answering for
+    // stories the plan no longer holds.
+    @Test
+    void anEndedAnalysisStopsItsAgentsAndTakesNoMoreAnswersAlsoAfterARestart() {
+        final Fakes.Order order = new Fakes.Order();
+        fakes.extensions.put(order.key(), order);
+        final Made made = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.start(made.id());
+
+        analyses.end(made.id());
+
+        assertThat(fakes.agents.stopped).as("every agent stopped").hasSize(3);
+        assertThat(analyses.view(made.id()).state()).isEqualTo(AnalysisView.State.ENDED);
+        assertThat(analyses.ofExtension(order.key())).as("no analysis of the key stands").isNull();
+        final Analyses restarted = fakes.analyses();
+        assertThat(restarted.view(made.id()).state())
+                .as("ended after a restart")
+                .isEqualTo(AnalysisView.State.ENDED);
+        assertThatThrownBy(() -> restarted.acceptAll(made.id()))
+                .as("no more answers")
+                .isInstanceOf(AnalysisRefusal.class)
+                .extracting(AnalysesTest::code)
+                .isEqualTo(AnalysisRefusal.Code.ENDED);
+    }
+
+    // Harm: the draft finds an ended analysis, or none, for its key.
+    @Test
+    void theAnalysisOfAnExtensionsKeyIsTheOneNotEnded() {
+        final Fakes.Order order = new Fakes.Order();
+        final Made first = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+        analyses.end(first.id());
+        final Made second = analyses.make(new Scope(List.of("o/p#1"), order), new Seen(Map.of()));
+
+        assertThat(analyses.ofExtension(order.key())).isEqualTo(second.id());
+        assertThat(analyses.ofExtension("plan/other")).isNull();
+    }
+
     // Harm: the plan's reader cannot tell an agent's JSON null from a value and applies it.
     @Test
     void anExtensionIsHandedJsonNullAsItsOwnValue() {

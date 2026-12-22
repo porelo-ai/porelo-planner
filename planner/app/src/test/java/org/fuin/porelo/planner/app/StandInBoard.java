@@ -101,6 +101,18 @@ final class StandInBoard {
         return new Work(rules, List.of(), roles);
     }
 
+    /** The same rules, the analysis state's rule asking for the story's analysis. */
+    static Work analyzing() {
+        final Work plain = rules();
+        final Map<String, WorkRule> rules = new LinkedHashMap<>(plain.rules());
+        rules.put(
+                "In analysis",
+                rule(List.of("Backlog"), "Analyzed", null, null, WorkRule.Result.ANALYSIS));
+        final Map<String, Role> roles = new LinkedHashMap<>(plain.roles());
+        rules.values().forEach(rule -> roles.put(rule.role().name(), rule.role()));
+        return new Work(rules, List.of(), roles);
+    }
+
     private static WorkRule rule(
             final List<String> from,
             final String done,

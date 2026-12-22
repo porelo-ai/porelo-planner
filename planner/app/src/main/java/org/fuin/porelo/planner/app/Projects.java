@@ -110,6 +110,10 @@ public final class Projects implements WorkProjects, TrackerListener {
     private volatile java.util.function.Function<String, org.fuin.porelo.planner.core.StoryAnalyses>
             storyAnalyses = project -> org.fuin.porelo.planner.core.StoryAnalyses.NONE;
 
+    /** The analysis module each project's work run analyzes a draft through, none until given. */
+    private volatile java.util.function.Function<String, org.fuin.porelo.planner.core.DraftAnalyses>
+            draftAnalyses = project -> org.fuin.porelo.planner.core.DraftAnalyses.NONE;
+
     private final TrackerProjects tracker;
 
     private final RulesOf rules;
@@ -633,6 +637,7 @@ public final class Projects implements WorkProjects, TrackerListener {
                                     () -> records.calibration(project)),
                             place);
             work.analyses(storyAnalyses.apply(project));
+            work.draftAnalyses(draftAnalyses.apply(project));
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
             work.opened();
@@ -1046,6 +1051,24 @@ public final class Projects implements WorkProjects, TrackerListener {
                     if (open != null) {
                         open.work().analyses(by.apply(project));
                         accepted(project, open.work());
+                    }
+                });
+    }
+
+    /**
+     * Gives each project's work run the analysis module, as the app runs it for a plan's draft.
+     *
+     * @param by the draft analyses of a project, by its name
+     */
+    public void draftAnalyses(
+            final java.util.function.Function<String, org.fuin.porelo.planner.core.DraftAnalyses>
+                    by) {
+        draftAnalyses = by;
+        lanes.forEach(
+                (project, lane) -> {
+                    final @Nullable Part open = lane.part;
+                    if (open != null) {
+                        open.work().draftAnalyses(by.apply(project));
                     }
                 });
     }

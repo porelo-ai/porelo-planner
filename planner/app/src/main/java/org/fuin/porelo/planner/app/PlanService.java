@@ -558,7 +558,9 @@ public class PlanService {
     public PlanDraft createDraft(final String project, final Scope scope) {
         refuseMockDraft(project);
         try {
-            return draft(projects.work(project).releases().create(scope, project), true);
+            final WorkRun work = projects.work(project);
+            final PlanReleases.Draft made = work.releases().create(scope, project);
+            return draft(made, true, work.draftAnalysis(made.plan().id()));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
@@ -578,7 +580,10 @@ public class PlanService {
         refuseMockDraft(project);
         try {
             final WorkRun work = projects.work(project);
-            return draft(work.releases().read(plans(project, id), project), placements);
+            return draft(
+                    work.releases().read(plans(project, id), project),
+                    placements,
+                    work.draftAnalysis(id));
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -611,7 +616,9 @@ public class PlanService {
         try {
             final WorkRun work = projects.work(project);
             return draft(
-                    work.releases().set(plans(project, id), seen, scope, modes, project), true);
+                    work.releases().set(plans(project, id), seen, scope, modes, project),
+                    true,
+                    work.draftAnalysis(id));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -632,7 +639,7 @@ public class PlanService {
     public void deleteDraft(final String project, final String id, final long seen) {
         refuseMockDraft(project);
         try {
-            plans(project, id).deleteDraft(seen, project);
+            projects.work(project).releases().delete(plans(project, id), seen, project);
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -702,14 +709,19 @@ public class PlanService {
      *
      * @param draft the draft, placed, with its checks
      * @param placements whether its plan names the placements
+     * @param analysis the draft's analysis, or null for none
      * @return the answer
      */
-    static PlanDraft draft(final PlanReleases.Draft draft, final boolean placements) {
+    static PlanDraft draft(
+            final PlanReleases.Draft draft,
+            final boolean placements,
+            final @Nullable String analysis) {
         final org.fuin.porelo.planner.core.plan.Plan plan = draft.plan();
         return new PlanDraft(
                 plan.id(),
                 plan.name(),
                 plan.revision(),
+                analysis,
                 plan.scope().issues().stream()
                         .map(entry -> new PlanDraftIssue(entry.issue(), entry.story()))
                         .toList(),

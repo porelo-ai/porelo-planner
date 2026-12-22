@@ -1,0 +1,653 @@
+package org.fuin.porelo.planner.core;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.plan.DraftCheck;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.Plan;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Where the work rules ask for an analysis, a plan's draft is analyzed whole: its agents set its
+ * order as revisions of the draft, and it is released only once the person accepted its analysis;
+ * the blockers its agents set hold their issues on the board from the release on.
+ */
+class DraftAnalysisReleaseTest {
+
+    private final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
+
+    private final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+
+    private final List<String> told = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    private final FakePlanCodec codec = new FakePlanCodec();
+
+    private int drawn;
+
+    private final PlannedRecord planned = new PlannedRecord(f.record, codec, clock);
+
+    private final Drafts drafts = new Drafts();
+
+    private final WorkRun run =
+            new WorkRun(
+                    f.store,
+                    f.store.rules,
+                    planned,
+                    clock,
+                    told::add,
+                    f.queue,
+                    new PlanSetup(
+                            codec,
+                            new org.fuin.porelo.planner.core.plan.PlanSchedule(
+                                    f.store::board, Map::of),
+                            work -> Maker.PERSON,
+                            () -> PlanRules.DEFAULT,
+                            new Supplier<>() {
+
+                                @Override
+                                public String get() {
+                                    return "d" + ++drawn;
+                                }
+                            },
+                            told::add,
+                            "host-1"));
+
+    DraftAnalysisReleaseTest() {
+        f.store.current = board("Backlog");
+        f.store.work = analyzing();
+        run.draftAnalyses(drafts);
+    }
+
+    /**
+     * The stories ST1 with AA1 and ST3 with AA2 in the state given, AA3 waiting for its analysis in
+     * Idea, on a workflow whose analysis comes before the backlog.
+     */
+    private static Board board(final String state) {
+        return new Board(
+                new Revision("board@1"),
+                new Workflow(
+                                List.of(
+                                        "Idea",
+                                        "In analysis",
+                                        "Analyzed",
+                                        "Backlog",
+                                        "Building",
+                                        "Reading",
+                                        "Review",
+                                        "Reworking",
+                                        "Finished"),
+                                List.of(),
+                                List.of("Finished"),
+                                List.of("Building", "Reading", "Review", "Reworking", "Finished"))
+                        .marked(
+                                List.of("In analysis", "Building", "Reading", "Reworking"),
+                                "Review"),
+                List.of(
+                        new Story("ST1", "Story", state, "High", null, List.of("AA1"), "", null),
+                        new Story("ST3", "Third", state, "High", null, List.of("AA2"), "", null),
+                        new Story("ST2", "Other", "Idea", "High", null, List.of("AA3"), "", null)),
+                List.of(issue("AA1", state), issue("AA2", state), issue("AA3", "Idea")),
+                org.fuin.porelo.planner.store.ProjectRepository.named(List.of("alpha")));
+    }
+
+    /** An issue in the state given, with an estimate, as a draft asks of each issue it releases. */
+    private static Issue issue(final String id, final String state) {
+        final Issue plain =
+                new Issue(
+                        id,
+                        "alpha",
+                        "Issue " + id,
+                        state,
+                        null,
+                        List.of(),
+                        null,
+                        null,
+                        "**What must be true.** Preserve work.");
+        return new Issue(
+                plain.id(),
+                plain.repository(),
+                plain.title(),
+                plain.state(),
+                plain.size(),
+                plain.blockedBy(),
+                plain.parent(),
+                plain.link(),
+                plain.text(),
+                plain.worker(),
+                plain.risk(),
+                2.0,
+                plain.minutes(),
+                plain.priority(),
+                plain.warnings(),
+                plain.waitsOn(),
+                plain.version(),
+                plain.labels(),
+                plain.stateSince(),
+                plain.created());
+    }
+
+    /** The fixture's rules with a working state whose rule asks for an analysis. */
+    private static Work analyzing() {
+        final Work plain = NextStepTest.rules();
+        final Map<String, WorkRule> rules = new LinkedHashMap<>(plain.rules());
+        rules.put(
+                "In analysis",
+                new WorkRule(
+                        List.of("Idea"),
+                        "Analyzed",
+                        null,
+                        null,
+                        WorkRule.Per.REPOSITORY,
+                        List.of("AGENT"),
+                        "Analyze {story}: {issues}; {tasks}",
+                        Map.of("codex", "model"),
+                        Map.of(),
+                        WorkRule.Result.ANALYSIS,
+                        Roles.forRule(null, WorkRule.Result.ANALYSIS)));
+        return new Work(rules, List.of());
+    }
+
+    private PlanReleases.Draft drafted(final String... issues) {
+        final List<Scope.Entry> entries = new ArrayList<>();
+        for (final String issue : issues) {
+            entries.add(new Scope.Entry(issue, issue.equals("AA2") ? "ST3" : "ST1"));
+        }
+        return run.releases().create(new Scope(entries), "project");
+    }
+
+    private Plans plans(final PlanReleases.Draft draft) {
+        return Objects.requireNonNull(run.plans(draft.plan().id()), "the draft");
+    }
+
+    private PlanReleases.Released release(final String id) {
+        final Plans plans = Objects.requireNonNull(run.plans(id), "the draft");
+        final Plan plan = Objects.requireNonNull(plans.plan(), "the plan");
+        return run.releases().release(plans, plan.revision(), given(plan), "project");
+    }
+
+    /** The end and tokens the draft shows, as the person releases it with. */
+    private static org.fuin.porelo.planner.core.plan.PlanDrafts.Given given(final Plan plan) {
+        return new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                plan.bounds().end(), plan.bounds().tokens());
+    }
+
+    @Test
+    void aDraftIsNotReleasableUntilItsAnalysisIsAccepted() {
+        // Harm: a plan whose analysis nobody accepted is released and its agents start on an order
+        // and a scope the person never saw settled.
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        assertThat(drafts.made)
+                .as("the draft's analysis made at its change")
+                .containsExactly("d1:[ST1]");
+        assertThat(draft.checks())
+                .as("its one open check, naming its analysis")
+                .singleElement()
+                .satisfies(
+                        check -> {
+                            assertThat(check.kind())
+                                    .isEqualTo(DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED);
+                            assertThat(check.issue()).isEqualTo("AA1");
+                            assertThat(check.names()).isEqualTo("analysis-1");
+                            assertThat(check.settles()).isEmpty();
+                        });
+        assertThatThrownBy(() -> release(draft.plan().id()))
+                .as("the release refused")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("DraftAnalysisNotAccepted");
+                            assertThat(refused.parameters())
+                                    .containsEntry("analysis", "analysis-1");
+                            assertThat(refused.parameters().get("checks"))
+                                    .as("naming its one check")
+                                    .asInstanceOf(
+                                            org.assertj.core.api.InstanceOfAssertFactories.LIST)
+                                    .singleElement()
+                                    .asInstanceOf(
+                                            org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                                    .containsEntry("kind", "ANALYSIS_NOT_ACCEPTED")
+                                    .containsEntry("names", "analysis-1");
+                        });
+        assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
+
+        drafts.accepted.add("analysis-1");
+
+        assertThat(run.releases().read(plans(draft), "project").checks())
+                .as("no check once it is accepted")
+                .isEmpty();
+        assertThat(release(draft.plan().id()).orders()).as("then released").hasSize(1);
+    }
+
+    @Test
+    void aDraftOfAProjectWhoseRulesAskForNoAnalysisIsReleasedAsBefore() {
+        // Harm: a project with no analysis in its work rules can never release a draft again.
+        f.store.work = NextStepTest.rules();
+
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        assertThat(drafts.made).as("no analysis made").isEmpty();
+        assertThat(draft.checks()).as("no check").isEmpty();
+        assertThat(release(draft.plan().id()).orders()).as("released").hasSize(1);
+    }
+
+    @Test
+    void anOpenAnalysisBesideAnotherCheckIsNamedAmongTheDraftsChecks() {
+        // Harm: the person settles the named check and is refused again for one never named.
+        f.store.current = board("Building");
+
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        assertThat(draft.checks().stream().map(DraftCheck.Check::kind))
+                .as("the analysis's check after the others")
+                .containsExactly(
+                        DraftCheck.Kind.NOT_IN_BACKLOG, DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED);
+        assertThatThrownBy(() -> release(draft.plan().id()))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("DraftNotReady"));
+    }
+
+    @Test
+    void aChangeOfTheDraftsStoriesMakesItsAnalysisAnewAlsoOnceAccepted() {
+        // Harm: a draft whose stories changed after its analysis was accepted is released on an
+        // analysis of other stories.
+        final PlanReleases.Draft draft = drafted("AA1");
+        drafts.accepted.add("analysis-1");
+
+        final PlanReleases.Draft changed =
+                run.releases()
+                        .set(
+                                plans(draft),
+                                draft.plan().revision(),
+                                new Scope(
+                                        List.of(
+                                                new Scope.Entry("AA1", "ST1"),
+                                                new Scope.Entry("AA3", "ST2"))),
+                                "project");
+
+        assertThat(drafts.made).as("made anew").containsExactly("d1:[ST1]", "d1:[ST1, ST2]");
+        assertThat(changed.checks().getLast().kind())
+                .as("the gate open again for the new one")
+                .isEqualTo(DraftCheck.Kind.ANALYSIS_NOT_ACCEPTED);
+        assertThat(changed.checks().getLast().names()).isEqualTo("analysis-2");
+    }
+
+    @Test
+    void aDraftWhoseIdGivesNoChatNameIsRefusedWritingNothing() {
+        // Harm: the analysis of a plan runs in a chat the released plan cannot keep, or a draft
+        // is written whose analysis can never be made.
+        final Plans draft = Objects.requireNonNull(run.plans("x".repeat(60)), "a plan");
+        // Made at the plan alone, which makes no analysis.
+        final long seen =
+                draft.setDraft(null, new Scope(List.of(new Scope.Entry("AA3", null))), "project")
+                        .revision();
+
+        assertThatThrownBy(
+                        () ->
+                                run.releases()
+                                        .set(
+                                                draft,
+                                                seen,
+                                                new Scope(List.of(new Scope.Entry("AA1", "ST1"))),
+                                                "project"))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("InvalidSettings"));
+        assertThat(drafts.made).as("no analysis made").isEmpty();
+    }
+
+    @Test
+    void anAgentsOrderBecomesARevisionOfTheDraftByThePlannerOnce() {
+        // Harm: an agent's move needs the person's answer, names nobody, or is applied twice
+        // after a restart.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        final Scope reordered =
+                new Scope(List.of(new Scope.Entry("AA2", "ST3"), new Scope.Entry("AA1", "ST1")));
+
+        assertThat(
+                        plans.orderDraft(
+                                "analysis-1",
+                                1,
+                                draft.plan().revision(),
+                                "porelo",
+                                reordered,
+                                Map.of("AA1", List.of("AA2"))))
+                .as("written")
+                .isTrue();
+        assertThat(
+                        plans.orderDraft(
+                                "analysis-1",
+                                1,
+                                draft.plan().revision(),
+                                "porelo",
+                                reordered,
+                                Map.of("AA1", List.of("AA2"))))
+                .as("standing already")
+                .isTrue();
+
+        final List<PlanEvent> events = plans.kept();
+        assertThat(events).as("one change of the order").hasSize(2);
+        final PlanEvent ordered = events.getLast();
+        assertThat(ordered.kind()).isEqualTo(EventKind.DRAFT_CHANGED);
+        assertThat(ordered.maker().kind()).as("by the planner").isEqualTo(Maker.Kind.PLANNER);
+        assertThat(ordered.reason().text()).as("naming the agent").contains("porelo");
+        final Plan now = Objects.requireNonNull(plans.plan(), "the draft");
+        assertThat(now.scope().ids()).as("in the agent's order").containsExactly("AA2", "AA1");
+        assertThat(now.inputs().blockers())
+                .as("the agent's blocker kept in the draft")
+                .containsEntry("AA1", List.of("AA2"));
+        assertThat(f.store.blockers).as("the board not written").isEmpty();
+
+        run.releases()
+                .set(
+                        plans,
+                        now.revision(),
+                        new Scope(List.of(new Scope.Entry("AA1", "ST1"))),
+                        "project");
+        assertThat(Objects.requireNonNull(plans.plan(), "the draft").inputs().blockers())
+                .as("a blocker on an issue the person took out goes with it")
+                .isEmpty();
+    }
+
+    @Test
+    void anAgentsOrderKeepsTheModesThePersonChose() {
+        // Harm: the agent's revision drops the person's modes, so the release orders each story
+        // in the plan's default mode instead.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        final Plan chosen =
+                plans.setDraft(
+                        draft.plan().revision(),
+                        draft.plan().scope(),
+                        Map.of("ST1", "AGENT", "ST3", "UNATTENDED"),
+                        "project");
+
+        assertThat(
+                        plans.orderDraft(
+                                "analysis-1",
+                                1,
+                                chosen.revision(),
+                                "porelo",
+                                new Scope(
+                                        List.of(
+                                                new Scope.Entry("AA2", "ST3"),
+                                                new Scope.Entry("AA1", "ST1"))),
+                                Map.of()))
+                .as("written")
+                .isTrue();
+
+        final PlanEvent ordered = plans.kept().getLast();
+        assertThat(ordered.maker().kind()).as("the agent's revision").isEqualTo(Maker.Kind.PLANNER);
+        final Plan now = Objects.requireNonNull(plans.plan(), "the draft");
+        assertThat(now.scope().ids()).as("in the agent's order").containsExactly("AA2", "AA1");
+        assertThat(now.modes())
+                .as("the person's modes, folded from the agent's revision")
+                .containsExactlyInAnyOrderEntriesOf(Map.of("ST1", "AGENT", "ST3", "UNATTENDED"));
+    }
+
+    @Test
+    void anAgentsOrderFormedBeforeThePersonsChangeWritesNothing() {
+        // Harm: the agent's order, formed on the draft as it was, overwrites the change the person
+        // made meanwhile.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        final long read = draft.plan().revision();
+        run.releases()
+                .set(
+                        plans,
+                        read,
+                        new Scope(
+                                List.of(
+                                        new Scope.Entry("AA2", "ST3"),
+                                        new Scope.Entry("AA1", "ST1"))),
+                        "project");
+        final long after = Objects.requireNonNull(plans.plan(), "the draft").revision();
+
+        assertThat(
+                        plans.orderDraft(
+                                "analysis-1",
+                                1,
+                                read,
+                                "porelo",
+                                new Scope(
+                                        List.of(
+                                                new Scope.Entry("AA1", "ST1"),
+                                                new Scope.Entry("AA2", "ST3"))),
+                                Map.of()))
+                .as("not written")
+                .isFalse();
+        final Plan now = Objects.requireNonNull(plans.plan(), "the draft");
+        assertThat(now.revision()).as("the person's change stands").isEqualTo(after);
+        assertThat(now.scope().ids()).containsExactly("AA2", "AA1");
+    }
+
+    @Test
+    void aDraftBlockerHoldsItsIssuesStartAfterTheRelease() {
+        // Harm: a blocker the analysis set orders only the plan's picture, and the blocked issue
+        // starts beside its blocker.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        plans.orderDraft(
+                "analysis-1",
+                1,
+                draft.plan().revision(),
+                "porelo",
+                draft.plan().scope(),
+                Map.of("AA2", List.of("AA1")));
+        drafts.accepted.add("analysis-1");
+
+        final PlanReleases.Released released = release(draft.plan().id());
+
+        assertThat(released.orders()).allSatisfy(order -> assertThat(order.refused()).isNull());
+        assertThat(f.store.board().issue("AA2").orElseThrow().blockedBy())
+                .as("written to the board at the release")
+                .containsExactly("AA1");
+        final Run work = Objects.requireNonNull(run.work("ST3"), "the blocked story's run");
+        assertThat(work.heldBack()).as("the blocked issue held back").containsExactly("AA2");
+    }
+
+    @Test
+    void aDeletedDraftsAnalysisIsEnded() {
+        // Harm: the analysis of a draft that is gone runs on, its agents working for no plan.
+        final PlanReleases.Draft draft = drafted("AA1");
+
+        run.releases().delete(plans(draft), draft.plan().revision(), "project");
+
+        assertThat(drafts.ended).containsExactly("analysis-1");
+    }
+
+    @Test
+    void aReleaseRefusedAfterItsBlockerWriteWritesTheBlockersBack() {
+        // Harm: a release refused after the blockers reached the board leaves them there, so the
+        // draft's issues are held by blockers of a plan that never started.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        plans.orderDraft(
+                "analysis-1",
+                1,
+                draft.plan().revision(),
+                "porelo",
+                draft.plan().scope(),
+                Map.of("AA2", List.of("AA1")));
+        drafts.accepted.add("analysis-1");
+        final Plan seen = Objects.requireNonNull(plans.plan(), "the draft");
+        // A person's change of the draft while the release writes its marks.
+        f.store.onSave =
+                () -> {
+                    f.store.onSave = null;
+                    run.releases().set(plans, seen.revision(), seen.scope(), "project");
+                };
+
+        assertThatThrownBy(
+                        () ->
+                                run.releases()
+                                        .release(plans, seen.revision(), given(seen), "project"))
+                .as("the release refused as changed")
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> assertThat(refused.name()).isEqualTo("PlanChanged"));
+
+        assertThat(f.store.blockers)
+                .as("the blocker written, and then written back")
+                .containsEntry("AA2", List.of());
+        assertThat(f.store.board().issue("AA2").orElseThrow().blockedBy())
+                .as("no blocker left on the board")
+                .isEmpty();
+        assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
+    }
+
+    @Test
+    void aRefusedBlockerWriteReleasesNothing() {
+        // Harm: the plan runs without the blocker its analysis set, so the blocked issue starts
+        // first.
+        final PlanReleases.Draft draft = drafted("AA1", "AA2");
+        final Plans plans = plans(draft);
+        plans.orderDraft(
+                "analysis-1",
+                1,
+                draft.plan().revision(),
+                "porelo",
+                draft.plan().scope(),
+                Map.of("AA2", List.of("AA1")));
+        drafts.accepted.add("analysis-1");
+        f.store.onSave =
+                () -> {
+                    f.store.onSave = null;
+                    f.queue.failure = new StoreException.Unreachable("alpha", "timed out");
+                };
+
+        assertThatThrownBy(() -> release(draft.plan().id()))
+                .as("the release refused")
+                .isInstanceOf(StoreException.Unreachable.class);
+        assertThat(Objects.requireNonNull(plans.plan(), "the draft").state().name())
+                .as("still a draft")
+                .isEqualTo("DRAFT");
+        assertThat(run.snapshot().runs()).as("nothing ordered").isEmpty();
+        assertThat(f.store.board().issue("AA1").orElseThrow().plan())
+                .as("its marks cleared")
+                .isNullOrEmpty();
+    }
+
+    @Test
+    void anAcceptedDraftAnalysisMovesItsStoriesIssuesToAnalyzed() {
+        // Harm: an issue the draft's analysis covered still waits for an analysis of its own, or
+        // one in the backlog is moved back out of it, so no draft can release it.
+        assertThat(run.draftAnalysisAccepted("analysis-1", List.of("AA1", "AA3")))
+                .as("written")
+                .isTrue();
+
+        assertThat(f.store.board().issue("AA1").orElseThrow().state())
+                .as("an issue in the backlog stays")
+                .isEqualTo("Backlog");
+        assertThat(f.store.board().issue("AA3").orElseThrow().state())
+                .as("one where the analysis rule takes from moves to its done state")
+                .isEqualTo("Analyzed");
+    }
+
+    @Test
+    void refusedMovesOfAnAcceptedDraftAnalysisAreTriedAgainOnThePoll() {
+        // Harm: the tracker refuses the moves once at the acceptance, and the issues wait for an
+        // analysis forever, though nobody can accept it again.
+        f.queue.answer =
+                new org.fuin.porelo.planner.store.CommandOutcome.Refused(
+                        new org.fuin.porelo.planner.store.Command.Comment("c1", "AA3", "x"),
+                        new StoreException.Changed(List.of("AA3")),
+                        List.of(),
+                        List.of());
+
+        assertThat(run.draftAnalysisAccepted("analysis-1", List.of("AA1", "AA3")))
+                .as("refused")
+                .isFalse();
+        assertThat(f.store.board().issue("AA3").orElseThrow().state()).isEqualTo("Idea");
+
+        run.draftAnalysesAccepted();
+
+        assertThat(f.store.board().issue("AA3").orElseThrow().state())
+                .as("moved at the next poll")
+                .isEqualTo("Analyzed");
+    }
+
+    /** The analysis module as the app runs it for drafts, its analyses made and accepted. */
+    private static final class Drafts implements DraftAnalyses {
+        final List<String> made = new ArrayList<>();
+        final List<String> ended = new ArrayList<>();
+        final Set<String> accepted = new HashSet<>();
+        final Map<String, String> standing = new HashMap<>();
+        final Map<String, List<String>> stories = new HashMap<>();
+
+        @Override
+        public @Nullable String made(final Plan draft) {
+            final List<String> of = DraftAnalyses.stories(draft.scope());
+            final @Nullable String now = standing.get(draft.id());
+            if (now != null && covers(now, of)) {
+                return now;
+            }
+            if (of.isEmpty()) {
+                standing.remove(draft.id());
+                return null;
+            }
+            made.add(draft.id() + ":" + of);
+            final String id = "analysis-" + made.size();
+            standing.put(draft.id(), id);
+            stories.put(id, of);
+            return id;
+        }
+
+        @Override
+        public @Nullable String of(final String draft) {
+            return standing.get(draft);
+        }
+
+        @Override
+        public boolean accepted(final String analysis) {
+            return accepted.contains(analysis);
+        }
+
+        @Override
+        public boolean covers(final String analysis, final List<String> of) {
+            final @Nullable List<String> made = stories.get(analysis);
+            return made != null && Set.copyOf(made).equals(Set.copyOf(of));
+        }
+
+        @Override
+        public boolean runs() {
+            return true;
+        }
+
+        @Override
+        public void ended(final String draft) {
+            final @Nullable String analysis = standing.remove(draft);
+            if (analysis != null) {
+                ended.add(analysis);
+            }
+        }
+    }
+}

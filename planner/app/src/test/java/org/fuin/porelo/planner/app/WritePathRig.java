@@ -12,6 +12,7 @@ import java.util.TreeMap;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -133,6 +134,9 @@ final class WritePathRig implements AutoCloseable {
 
     final VirtualClock clock = new VirtualClock();
 
+    /** The project's work rules, read anew at each use; a path may give others first. */
+    volatile Work rules = StandInBoard.rules();
+
     /**
      * The turns of the calls and of the project's worker on the one clock: calls take it shared,
      * the worker alone for each group, so the clock never moves for the worker's write while a
@@ -244,7 +248,7 @@ final class WritePathRig implements AutoCloseable {
         StandInBoard.fill(tracker);
         projects =
                 TestProjects.of(
-                        Openers.ruled(() -> open(), StandInBoard::rules),
+                        Openers.ruled(() -> open(), () -> rules),
                         records,
                         submitting(
                                 new RunnerQueues(clock, LimitFactors.DEFAULT, this::later)

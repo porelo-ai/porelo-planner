@@ -135,7 +135,8 @@ class AnalysisCodecTest {
                 new Event.BoundReached(AT, Event.Bound.USAGE, 7000L),
                 new Event.Accepted(AT),
                 new Event.Accepted(AT, List.of(TASK)),
-                new Event.Stopped(AT, List.of(TASK)));
+                new Event.Stopped(AT, List.of(TASK)),
+                new Event.Ended(AT, List.of(TASK)));
     }
 
     // Harm: a restart reads back an analysis other than the one journaled.

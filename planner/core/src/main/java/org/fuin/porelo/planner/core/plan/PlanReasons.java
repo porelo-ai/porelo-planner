@@ -18,6 +18,20 @@ public final class PlanReasons {
     public static final Reason DRAFTED =
             new Reason("DRAFTED", "The person changed the plan's draft.");
 
+    /** The code of a draft's change its analysis's agent made to the draft's order. */
+    public static final String ORDER_SET = "ORDER_SET";
+
+    /**
+     * The reason of a draft's change its analysis's agent made to the draft's order.
+     *
+     * @param agent the agent's name
+     * @return the reason, naming the agent
+     */
+    public static Reason orderSet(final String agent) {
+        return new Reason(
+                ORDER_SET, "Agent " + agent + " of the plan's analysis set the plan's order.");
+    }
+
     /** The person released a plan's draft, which started as a plan of its own. */
     public static final Reason RELEASED =
             new Reason("RELEASED", "The person released the plan's draft as a plan of its own.");

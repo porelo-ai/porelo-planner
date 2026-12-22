@@ -15,7 +15,8 @@ public sealed interface Event
                 Event.Revised,
                 Event.BoundReached,
                 Event.Accepted,
-                Event.Stopped {
+                Event.Stopped,
+                Event.Ended {
 
     /**
      * When it happened.
@@ -209,6 +210,20 @@ public sealed interface Event
         /** Keeps the tasks. */
         public Stopped {
             tasks = List.copyOf(tasks);
+        }
+    }
+
+    /**
+     * The analysis was ended, as a change of its draft's stories ends it; its agents were stopped
+     * but those whose Stop failed, and it takes no more answers.
+     *
+     * @param at when
+     * @param unstopped the tasks whose Stop failed, stopped again at each poll until they stop
+     */
+    record Ended(Instant at, List<Task> unstopped) implements Event {
+        /** Keeps the tasks. */
+        public Ended {
+            unstopped = List.copyOf(unstopped);
         }
     }
 }

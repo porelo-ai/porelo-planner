@@ -111,6 +111,11 @@ final class AnalysisCodec {
                 final ArrayNode tasks = node.putArray("tasks");
                 stopped.tasks().forEach(task -> task(tasks.addObject(), task));
             }
+            case Event.Ended ended -> {
+                node.put("kind", "ended");
+                final ArrayNode tasks = node.putArray("unstopped");
+                ended.unstopped().forEach(task -> task(tasks.addObject(), task));
+            }
         }
         return JSON.writeValueAsString(node);
     }
@@ -203,6 +208,7 @@ final class AnalysisCodec {
                                 number(node, "usage"));
                 case "accepted" -> new Event.Accepted(at, tasks(node.path("unstopped")));
                 case "stopped" -> new Event.Stopped(at, tasks(node.path("tasks")));
+                case "ended" -> new Event.Ended(at, tasks(node.path("unstopped")));
                 default ->
                         throw new IllegalArgumentException(
                                 "An analysis's event is of no known kind.");

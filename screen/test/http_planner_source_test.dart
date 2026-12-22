@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
+import 'package:porelo_planning/src/plans/planner_draft_analysis.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/served_story_work.dart';
@@ -310,6 +311,32 @@ void main() {
     expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) (check.issue, check.kind)], [('B1', 'NO_ESTIMATE')]);
   });
 
+  // Harm: a release refused because the plan's analysis is not accepted names no check, so the person is not shown
+  // that the analysis waits for them.
+  test('a release refused while the analysis is not accepted names the analysis check', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['POST /projects/demo/plans/d1/release'] = () => HttpReply.problem(
+      'DraftAnalysisNotAccepted',
+      {
+        'project': 'demo',
+        'analysis': 'a1',
+        'checks': [
+          {'kind': 'ANALYSIS_NOT_ACCEPTED', 'issue': 'B1', 'names': 'a1', 'settles': <Object?>[]},
+        ],
+      },
+      "The plan's analysis is not accepted yet; accept it before the release.",
+      409,
+    );
+    final refusal = await refusalOf(
+      source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000),
+    );
+    expect(refusal.name, 'DraftAnalysisNotAccepted');
+    expect(
+      [for (final check in PlanDraftCheck.ofRefusal(refusal)) (check.issue, check.kind, check.names)],
+      [('B1', 'ANALYSIS_NOT_ACCEPTED', 'a1')],
+    );
+  });
+
   // Harm: a check settled outside the planner, or one naming a way this screen does not know, refuses the whole
   // draft as a bad answer, so the person sees no draft at all.
   test('a check with no way, or only unknown ways, is read with no way', () {
@@ -336,6 +363,35 @@ void main() {
     expect(draft.checks.last.settles, [PlanDraftSettle.leaveOut], reason: 'the unknown way is passed over');
     expect(draft.checks.first.words, contains('no text field Plan'));
     expect(draft.releasable, isFalse);
+  });
+
+  // Harm: the draft's page cannot open the analysis its release waits for, or shows the waiting check as an unknown
+  // code, so the person does not see why the plan cannot be released.
+  test("a draft names its analysis and the check that waits for the analysis's acceptance", () {
+    Map<String, dynamic> served(String? analysis) => {
+      'id': 'd1',
+      'revision': 2,
+      'draftAnalysis': ?analysis,
+      'issues': [
+        {'issue': 'B1', 'story': 'ST1'},
+      ],
+      'checks': [
+        if (analysis != null)
+          {'kind': 'ANALYSIS_NOT_ACCEPTED', 'issue': 'B1', 'names': analysis, 'settles': <Object?>[]},
+      ],
+      'modes': <Object>[],
+      'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
+      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+    };
+    const analyses = PlannerDraftAnalysis();
+    final draft = PlanDraft.from(served('a1'));
+    expect(analyses.analysisOf(draft), 'a1');
+    expect(analyses.waitsForAnalysis(draft.checks.single), isTrue);
+    expect(draft.checks.single.words, "The plan's analysis is not accepted yet.");
+    expect(draft.checks.single.settles, isEmpty, reason: 'settled in the analysis');
+    expect(planCheckCodes, contains('ANALYSIS_NOT_ACCEPTED'));
+    final none = PlanDraft.from(served(null));
+    expect(analyses.analysisOf(none), isNull, reason: 'a draft the rules ask no analysis of, or the mock mode');
   });
 
   // Harm: a move of one issue proposes and starts the work of the whole story, so agents start on issues nobody moved.

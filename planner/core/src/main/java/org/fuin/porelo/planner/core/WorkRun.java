@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -35,6 +36,8 @@ public final class WorkRun implements RefusedEventResave {
 
     /** The analysis module a story's analysis or estimate runs through. */
     private volatile StoryAnalyses analyses = StoryAnalyses.NONE;
+
+    private volatile DraftAnalyses drafts = DraftAnalyses.NONE;
 
     private final RunParts parts;
     private final ItemSaves itemSaves;
@@ -252,7 +255,8 @@ public final class WorkRun implements RefusedEventResave {
                         (story, to, decision, start) ->
                                 parts.orders.order(story, to, decision, start),
                         told,
-                        features);
+                        features,
+                        () -> drafts);
     }
 
     /**
@@ -1108,12 +1112,86 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Sets the analysis module the planner runs a draft's analysis through.
+     *
+     * @param drafts the module, as the app runs it
+     */
+    public void draftAnalyses(final DraftAnalyses drafts) {
+        this.drafts = drafts;
+    }
+
+    /**
+     * A draft's checks with its analysis's, as a release judges them.
+     *
+     * @param checks the draft's other checks
+     * @param draft the draft
+     * @return the checks, ANALYSIS_NOT_ACCEPTED last while its analysis is not accepted
+     */
+    public List<org.fuin.porelo.planner.core.plan.DraftCheck.Check> draftChecked(
+            final List<org.fuin.porelo.planner.core.plan.DraftCheck.Check> checks,
+            final org.fuin.porelo.planner.core.plan.Plan draft) {
+        return DraftAnalyses.checked(checks, draft, rules().current(), drafts);
+    }
+
+    /**
+     * The draft's analysis that stands, as the module answers it.
+     *
+     * @param draft the draft's id
+     * @return the analysis's id, or null where none was made or no module runs
+     */
+    public @Nullable String draftAnalysis(final String draft) {
+        return drafts.runs() ? drafts.of(draft) : null;
+    }
+
+    /**
+     * Moves on the issues of an accepted draft's analysis that stand where a rule asking for an
+     * analysis or an estimate takes from, each to that rule's done state, as an accepted story
+     * analysis moves its issues; an issue standing anywhere else stays.
+     *
+     * @param analysis the analysis's id
+     * @param issues the issues of its stories
+     * @return whether the moves were written, or there were none
+     */
+    public boolean draftAnalysisAccepted(final String analysis, final List<String> issues) {
+        return parts.orders.analyzed(analysis, issues);
+    }
+
+    /**
      * Moves on the issues of every run whose analysis the person accepted and whose moves did not
      * stand yet: tried again on the analyses' poll and at the project's opening.
      */
     public void analysesAccepted() {
         parts.orders.analysesAccepted();
     }
+
+    /**
+     * Tries again the moves of accepted drafts' analyses that were not written; the first call
+     * after the project opened also tries each draft whose analysis is accepted, as a stop may have
+     * come between the acceptance and its moves. Called on the analyses' poll, never at the
+     * opening.
+     */
+    public void draftAnalysesAccepted() {
+        final Map<String, List<String>> more = new java.util.LinkedHashMap<>();
+        if (!draftsSeeded) {
+            draftsSeeded = true;
+            for (final Plans plans : allPlans()) {
+                final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.plan();
+                final @Nullable String analysis =
+                        plan == null
+                                        || plan.state()
+                                                != org.fuin.porelo.planner.core.plan.PlanState.DRAFT
+                                ? null
+                                : draftAnalysis(plan.id());
+                if (plan != null && analysis != null && drafts.accepted(analysis)) {
+                    more.put(analysis, plan.scope().ids());
+                }
+            }
+        }
+        parts.orders.draftAnalysesAccepted(more);
+    }
+
+    /** Whether the drafts' accepted analyses were looked at once since the project opened. */
+    private volatile boolean draftsSeeded;
 
     /**
      * Reads the run as last written, without waiting for a save in flight and without inferring
@@ -1192,7 +1270,7 @@ public final class WorkRun implements RefusedEventResave {
 
     /** Records cancellation without clearing activity until the follow reports a terminal event. */
     public @Nullable Run stop(final String story) {
-        return parts.saves.stop(story);
+        return parts.orders.ended(parts.saves.stop(story));
     }
 
     /**
@@ -1349,7 +1427,7 @@ public final class WorkRun implements RefusedEventResave {
      * @throws WorkRefusal {@code RunChanged} when the run named is not the one standing
      */
     public @Nullable Run stop(final String story, final @Nullable String named) {
-        return parts.saves.stop(story, named);
+        return parts.orders.ended(parts.saves.stop(story, named));
     }
 
     /**
@@ -1368,7 +1446,7 @@ public final class WorkRun implements RefusedEventResave {
             final String story,
             final ShownRun shown,
             final java.util.function.Supplier<Set<String>> judged) {
-        return parts.saves.stop(story, shown, judged);
+        return parts.orders.ended(parts.saves.stop(story, shown, judged));
     }
 
     /**

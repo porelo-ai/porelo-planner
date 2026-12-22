@@ -68,7 +68,9 @@ public record AnalysisView(
         /** A bound stopped its agents. */
         STOPPED,
         /** The person accepted it. */
-        ACCEPTED
+        ACCEPTED,
+        /** It was ended, as a change of its draft's stories ends it. */
+        ENDED
     }
 
     /** An agent's live state. */

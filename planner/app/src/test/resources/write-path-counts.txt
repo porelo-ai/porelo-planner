@@ -173,6 +173,14 @@ releasePlan, of one story
   one:  saves 1 | before - | writes batches 1, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
   four: saves 1 | before - | writes batches 4, execute 1 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
 
+releasePlan, with the blockers its analysis set
+  one:  saves 2 | before - | writes batches 3, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
+  four: saves 2 | before - | writes batches 9, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
+
+the moves of a draft's accepted analysis
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  four: saves 1 | before - | writes batches 4, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+
 stopStoryWork
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -

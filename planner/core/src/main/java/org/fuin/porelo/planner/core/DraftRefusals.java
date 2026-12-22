@@ -19,6 +19,20 @@ final class DraftRefusals {
      * @return the refusal
      */
     static WorkRefusal draftNotReady(final String project, final List<DraftCheck.Check> checks) {
+        return new WorkRefusal(
+                "DraftNotReady",
+                "The draft has "
+                        + checks.size()
+                        + " open check"
+                        + (checks.size() == 1 ? "" : "s")
+                        + "; settle "
+                        + (checks.size() == 1 ? "it" : "each")
+                        + " before the release.",
+                Map.of("project", project, "checks", named(checks)));
+    }
+
+    /** The checks as a refusal's parameter {@code checks} names them. */
+    private static List<Map<String, Object>> named(final List<DraftCheck.Check> checks) {
         final List<Map<String, Object>> named = new java.util.ArrayList<>();
         for (final DraftCheck.Check check : checks) {
             final Map<String, Object> one = new java.util.LinkedHashMap<>();
@@ -31,15 +45,28 @@ final class DraftRefusals {
             one.put("settles", check.settles().stream().map(Enum::name).toList());
             named.add(java.util.Collections.unmodifiableMap(one));
         }
+        return List.copyOf(named);
+    }
+
+    /**
+     * Refuses the release of a draft whose one open check is its analysis, not accepted yet.
+     *
+     * @param project the project's name
+     * @param check the open check, which names the draft's analysis, or none while none is made
+     * @return the refusal
+     */
+    static WorkRefusal draftAnalysisNotAccepted(
+            final String project, final DraftCheck.Check check) {
+        final Map<String, Object> parameters = new java.util.LinkedHashMap<>();
+        parameters.put("project", project);
+        final @Nullable String analysis = check.names();
+        if (analysis != null) {
+            parameters.put("analysis", analysis);
+        }
+        parameters.put("checks", named(List.of(check)));
         return new WorkRefusal(
-                "DraftNotReady",
-                "The draft has "
-                        + checks.size()
-                        + " open check"
-                        + (checks.size() == 1 ? "" : "s")
-                        + "; settle "
-                        + (checks.size() == 1 ? "it" : "each")
-                        + " before the release.",
-                Map.of("project", project, "checks", List.copyOf(named)));
+                "DraftAnalysisNotAccepted",
+                "The plan's analysis is not accepted yet; accept it before the release.",
+                java.util.Collections.unmodifiableMap(parameters));
     }
 }
