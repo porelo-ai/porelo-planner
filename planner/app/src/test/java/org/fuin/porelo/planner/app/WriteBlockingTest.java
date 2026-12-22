@@ -257,6 +257,7 @@ class WriteBlockingTest {
                         "/plans",
                         "/plans/{plan}",
                         "/plans/{plan}/events?since=1",
+                        "/plans/{plan}/variants",
                         "/plans/{plan}/draft",
                         "/analyses/{analysis}");
 
@@ -269,6 +270,8 @@ class WriteBlockingTest {
                         "/plans/{plan}",
                         404,
                         "/plans/{plan}/events?since=1",
+                        404,
+                        "/plans/{plan}/variants",
                         404,
                         "/plans/{plan}/draft",
                         404,

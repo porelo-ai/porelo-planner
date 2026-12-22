@@ -27,6 +27,7 @@ class AgentOperationsTest {
                     "GET /projects/{project}/plans/{plan}",
                     "GET /projects/{project}/plans/{plan}/draft",
                     "GET /projects/{project}/plans/{plan}/events",
+                    "GET /projects/{project}/plans/{plan}/variants",
                     "GET /projects/{project}/saves/{save}",
                     "GET /projects/{project}/search",
                     "GET /projects/{project}/stories",

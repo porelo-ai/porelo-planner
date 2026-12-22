@@ -136,6 +136,13 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
     }
 
     @Override
+    public int size(final PlanVariant variant) {
+        final ObjectNode node = JSON.createObjectNode();
+        variant(node, variant);
+        return JSON.writeValueAsBytes(node).length;
+    }
+
+    @Override
     public PlanFile file(final byte[] bytes) {
         try {
             final JsonNode node = JSON.readTree(bytes);
@@ -361,6 +368,9 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                             if (p80 != null) {
                                 one.put("withEveryIssueAtP80", p80.toString());
                             }
+                            if (end.alone()) {
+                                one.put("alone", true);
+                            }
                         });
         calibration(node.putObject("calibration"), variant.calibration());
     }
@@ -380,7 +390,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                                         new PlanVariant.Ends(
                                                 Instant.parse(
                                                         text(e.getValue().required("byEstimates"))),
-                                                instant(e.getValue(), "withEveryIssueAtP80"))));
+                                                instant(e.getValue(), "withEveryIssueAtP80"),
+                                                e.getValue().path("alone").asBoolean(false))));
         return new PlanVariant(
                 text(node.required("name")),
                 Instant.parse(text(node.required("at"))),

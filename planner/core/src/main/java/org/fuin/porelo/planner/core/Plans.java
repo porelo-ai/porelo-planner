@@ -5,6 +5,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
 import org.fuin.porelo.planner.core.plan.BoardStates;
@@ -24,6 +26,7 @@ import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanSchedule;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.PlanVariant;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.Scope;
@@ -321,7 +324,12 @@ public final class Plans {
 
     /** The plan over a snapshot of the work record; one whose end passed reads as ended. */
     private @Nullable Plan current(final Snapshot work, final Instant now) {
-        final @Nullable Plan plan = current(work);
+        return expired(current(work), work, now);
+    }
+
+    /** A plan as read from a snapshot of the work record; one whose end passed reads as ended. */
+    private @Nullable Plan expired(
+            final @Nullable Plan plan, final Snapshot work, final Instant now) {
         final @Nullable PlanEvent expired = PlanWrites.expired(plan, reached(plan, work, now));
         if (plan == null || expired == null) {
             return plan;
@@ -789,6 +797,63 @@ public final class Plans {
      *     PlanSchedule#MOST_SUB_AGENTS}
      */
     public Plan setInputs(final long seen, final InputsChange change, final String project) {
+        return changed(
+                seen,
+                plan -> {
+                    checked(plan, change, project);
+                    return change.change();
+                },
+                project);
+    }
+
+    /**
+     * Makes a kept variant's inputs the running plan's, as one event of the person's that names the
+     * variant and holds only the members that differ from the plan's own, then places the groups
+     * anew. What the variant names that the plan no longer has is left out.
+     *
+     * @param seen the plan's revision the person saw
+     * @param name the variant's name
+     * @param project the project's name, for a refusal
+     * @return the plan with its new placements
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
+     *     revision is not the one seen, {@code NoVariant} when it keeps no variant of the name,
+     *     {@code InvalidInput} for a name outside the rules, a variant whose end has passed, or
+     *     inputs longer than one event may be
+     */
+    public Plan takeVariant(final long seen, final String name, final String project) {
+        final String kept = PlanVariants.name(name, project);
+        return changed(
+                seen,
+                plan -> {
+                    final @Nullable PlanFile file = file();
+                    final PlanVariant variant =
+                            PlanVariants.find(file == null ? List.of() : file.variants(), kept);
+                    if (variant == null) {
+                        throw WorkRefusal.noVariant(project);
+                    }
+                    final InputsChange change =
+                            PlanVariants.differing(
+                                    plan,
+                                    lanes(plan),
+                                    variant,
+                                    now(plan, record.latest()),
+                                    project);
+                    checked(plan, change, project);
+                    return PlanVariants.taken(change, variant);
+                },
+                project);
+    }
+
+    /**
+     * Commits the inputs a change of the running plan gives as one event of the person's, then
+     * places its groups anew.
+     *
+     * @param change the event's members for the plan as it stands under the record's lock
+     */
+    private Plan changed(
+            final long seen,
+            final Function<Plan, java.util.Map<String, String>> change,
+            final String project) {
         final Plan[] set = new Plan[1];
         final PlanStore.Line committed =
                 record.commitPlan(
@@ -801,7 +866,6 @@ public final class Plans {
                             if (plan.revision() != seen) {
                                 throw WorkRefusal.planChanged(project);
                             }
-                            checked(plan, change, project);
                             final PlanEvent event =
                                     new PlanEvent(
                                             revision,
@@ -811,9 +875,18 @@ public final class Plans {
                                             PlanReasons.INPUTS_SET,
                                             null,
                                             plan.id(),
-                                            change.change());
+                                            change.apply(plan));
                             set[0] = PlanFold.apply(plan, event);
-                            return setup.codec().line(event);
+                            try {
+                                return setup.codec().line(event);
+                            } catch (final IllegalArgumentException tooLong) {
+                                throw WorkRefusal.invalidInput(
+                                        project,
+                                        "The inputs take more than the "
+                                                + PlanStore.MOST_EVENT
+                                                + " bytes one change of a plan may take.",
+                                        null);
+                            }
                         });
         Plan plan = java.util.Objects.requireNonNull(set[0], "set");
         final Instant now = clock.instant();
@@ -870,6 +943,33 @@ public final class Plans {
             final InputsChange change,
             final @Nullable String story,
             final String project) {
+        final Weighed weighed = weighed(seen, change, story, project);
+        return org.fuin.porelo.planner.core.plan.PlanPreview.of(
+                placed(weighed.running(), weighed.work(), weighed.now()), weighed.placed());
+    }
+
+    /**
+     * Inputs weighed on the running plan over a copy.
+     *
+     * @param running the plan as it runs
+     * @param work the work record it was read from
+     * @param now the time everything was placed for
+     * @param schedule what the inputs give, with the estimates it was computed with
+     * @param placed the plan with the inputs and that schedule
+     */
+    private record Weighed(
+            Plan running,
+            Snapshot work,
+            Instant now,
+            PlanPlacements.Schedule schedule,
+            Plan placed) {}
+
+    /** Weighs inputs as {@link #preview} answers them. */
+    private Weighed weighed(
+            final long seen,
+            final InputsChange change,
+            final @Nullable String story,
+            final String project) {
         // One read: the plan checked against `seen` is the one placed over the same work.
         final Snapshot work = record.latest();
         final Instant now = clock.instant();
@@ -922,8 +1022,142 @@ public final class Plans {
                                         running.id(),
                                         change.change())),
                         "given");
-        return org.fuin.porelo.planner.core.plan.PlanPreview.of(
-                placed(running, work, now), placed(given, work, now));
+        final PlanPlacements.Schedule schedule =
+                setup.placements().place(given, work, setup.host(), now);
+        return new Weighed(running, work, now, schedule, placed(given, schedule, now));
+    }
+
+    /**
+     * Keeps inputs under a name beside the running plan, with what they give now: the result {@link
+     * #preview} gives for them. It is no change of the plan, so it makes no event and moves no
+     * revision; a variant of the same name is replaced, unless it holds the same inputs at the same
+     * revision, which is then the answer.
+     *
+     * @param seen the plan's revision the person saw
+     * @param name the variant's name, its blanks at the ends taken off
+     * @param change the inputs; a member left null stands for the plan's own
+     * @param project the project's name, for a refusal
+     * @return the variant as kept
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code PlanChanged} when its
+     *     revision is not the one seen, {@code InvalidInput} as {@link #setInputs} and for a name
+     *     outside the rules, {@code VariantLimit} for a further name beside the most, {@code
+     *     VariantTooLarge} for one longer than a variant may be
+     * @throws PlanStore.Unavailable when the plan's file cannot be read or written
+     */
+    public PlanVariant keepVariant(
+            final long seen, final String name, final InputsChange change, final String project) {
+        final String kept = PlanVariants.name(name, project);
+        // Placed before the lock, which other writes wait for; the revision is judged under it.
+        final Weighed weighed = weighed(seen, change, null, project);
+        final PlanVariant made =
+                PlanVariants.of(kept, weighed.now(), weighed.placed(), weighed.schedule());
+        final PlanVariant[] answer = new PlanVariant[1];
+        besideRunning(
+                (plan, file) -> {
+                    if (plan.revision() != seen) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    final @Nullable PlanVariant was = PlanVariants.find(file.variants(), kept);
+                    if (was != null && PlanVariants.same(was, made)) {
+                        answer[0] = was;
+                        return file;
+                    }
+                    answer[0] = made;
+                    return file.withVariants(
+                            PlanVariants.with(
+                                    file.variants(), made, setup.codec().size(made), project));
+                },
+                project);
+        return java.util.Objects.requireNonNull(answer[0], "answer");
+    }
+
+    /**
+     * Removes a variant of the running plan; no event is made and no revision moves.
+     *
+     * @param name the variant's name
+     * @param project the project's name, for a refusal
+     * @throws WorkRefusal {@code NoPlan} when the plan does not run, {@code NoVariant} when it
+     *     keeps no variant of the name, {@code InvalidInput} for a name outside the rules
+     * @throws PlanStore.Unavailable when the plan's file cannot be read or written
+     */
+    public void removeVariant(final String name, final String project) {
+        final String kept = PlanVariants.name(name, project);
+        final @Nullable Plan plan = standing();
+        if (plan == null || !plan.running()) {
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
+        }
+        besideRunning(
+                (current, file) -> {
+                    if (PlanVariants.find(file.variants(), kept) == null) {
+                        throw WorkRefusal.noVariant(project);
+                    }
+                    return file.withVariants(PlanVariant.without(file.variants(), kept));
+                },
+                project);
+    }
+
+    /**
+     * One page of the plan's variants, by name: whole variants while their sizes and one separator
+     * between each two stay within the most, at least one where any is left.
+     *
+     * @param after the name the page starts after, or null for the first page
+     * @param most the most the page's variants may measure together
+     * @param size measures one variant as its answer writes it
+     * @param project the project's name, for a refusal
+     * @return the page; none for an ended plan
+     * @throws WorkRefusal {@code NoPlan} for a draft and a plan of no event
+     * @throws PlanStore.Unavailable when the plan's file cannot be read
+     */
+    public VariantPage variants(
+            final @Nullable String after,
+            final int most,
+            final ToIntFunction<PlanVariant> size,
+            final String project) {
+        // The record first: an end it no longer carries is in the file read after it.
+        final Snapshot work = record.latest();
+        final @Nullable PlanFile file = file();
+        final @Nullable Plan plan = expired(current(work, file), work, clock.instant());
+        if (plan == null || plan.state() == PlanState.DRAFT || deleted(plan)) {
+            throw WorkRefusal.noPlan(project, "The project has no such plan.");
+        }
+        return PlanVariants.page(
+                file == null || !plan.running() ? List.of() : file.variants(), after, most, size);
+    }
+
+    /**
+     * One page of the plan's variants.
+     *
+     * @param variants the variants, by name
+     * @param next the name the next page starts after, or null on the last
+     */
+    public record VariantPage(List<PlanVariant> variants, @Nullable String next) {
+
+        /** Keeps the variants as they are. */
+        public VariantPage {
+            variants = List.copyOf(variants);
+        }
+    }
+
+    /**
+     * Changes what is kept beside the plan under the record's lock while the plan runs, as the
+     * record holds it then: an end the plan's file has not taken yet counts.
+     *
+     * @param change the file after the change; the very file given writes nothing
+     */
+    private void besideRunning(
+            final BiFunction<Plan, PlanFile, PlanFile> change, final String project) {
+        record.rewritePlan(
+                id,
+                bytes -> {
+                    final PlanFile file = setup.codec().file(bytes);
+                    final Snapshot work = record.latest();
+                    final @Nullable Plan plan = expired(current(work, file), work, clock.instant());
+                    if (plan == null || !plan.running()) {
+                        throw WorkRefusal.noPlan(project, "The plan does not run.");
+                    }
+                    final PlanFile after = change.apply(plan, file);
+                    return after == file ? bytes : setup.codec().file(after);
+                });
     }
 
     /**
@@ -1101,10 +1335,7 @@ public final class Plans {
         }
         final java.util.Map<String, Integer> subAgents = change.subAgents();
         if (subAgents != null) {
-            // The plan knows the lanes it places on and those of its owners.
-            final java.util.Set<String> lanes = new java.util.HashSet<>();
-            plan.placements().forEach(placement -> lanes.add(placement.lane()));
-            lanes.addAll(plan.bounds().owners().values());
+            final java.util.Set<String> lanes = lanes(plan);
             for (final java.util.Map.Entry<String, Integer> lane : subAgents.entrySet()) {
                 if (!lanes.contains(lane.getKey())) {
                     throw WorkRefusal.invalidInput(
@@ -1120,6 +1351,14 @@ public final class Plans {
                 }
             }
         }
+    }
+
+    /** The lanes a plan knows: those it places on and those of its owners. */
+    private static java.util.Set<String> lanes(final Plan plan) {
+        final java.util.Set<String> lanes = new java.util.HashSet<>();
+        plan.placements().forEach(placement -> lanes.add(placement.lane()));
+        lanes.addAll(plan.bounds().owners().values());
+        return lanes;
     }
 
     /** The plan changed since what a write rests on was read. */
@@ -1898,8 +2137,16 @@ public final class Plans {
      * @return the plan, or null for none
      */
     @Nullable Plan current(final Snapshot work) {
+        return current(work, file());
+    }
+
+    /** The plan's file with every event of its log, or null for none. */
+    private @Nullable PlanFile file() {
         final byte[] bytes = record.plan(id).plan();
-        final PlanFile file = bytes == null ? null : setup.codec().file(bytes);
+        return bytes == null ? null : setup.codec().file(bytes);
+    }
+
+    private @Nullable Plan current(final Snapshot work, final @Nullable PlanFile file) {
         final long taken = file == null ? 0 : file.taken();
         final List<PlanStore.Line> carried =
                 work.planEvents().getOrDefault(id, List.of()).stream()

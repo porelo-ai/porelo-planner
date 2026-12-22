@@ -792,6 +792,27 @@ baselines and forecasts are kept per story, and per issue of no story.
   Nothing is written: no event, no revision, no board, no lock of the work record, and no window is told. A task's
   signed call is answered too, since only setting the inputs is the person's. A stale revision is refused as
   PlanChanged.
+- **The person keeps variants of a running plan** (`GET`, `PUT` and `DELETE /projects/{project}/plans/{plan}/variants`):
+  inputs under a name, at most 10 for a plan and each at most 64 KiB as the plan's file writes it. A variant holds every
+  input it stands for, each story's two ends as a preview of those inputs gives them, and the estimates and the
+  calibration they were computed with, all from one read. While the velocity is not read, the end at the 80th percentile
+  is left out. It is no plan: nothing of it is placed, started or shown on the board, and keeping, replacing or removing
+  one makes no event and moves no revision. Keeping the same inputs under the same name at the same revision answers the
+  variant kept before. Whether the plan still runs, its revision, the count and the size are judged under the record's
+  lock, so a variant that meets the plan's end is refused. An ended plan has none, and no plan reads another's. Keeping
+  and removing are the person's; a task may read the variants, paged by name.
+- **Taking a variant over makes its inputs the plan's** (`POST .../variants/take` with the revision seen), as one
+  INPUT_CHANGED event of the person's that names the variant in `variant` and holds only the members that differ from
+  the plan's; the groups are then placed anew, as when the person sets the inputs. Issues, stories and lanes the plan no
+  longer has are left out, and an issue the variant does not name follows the named ones in the plan's present order.
+  What the person set for a story that was not in the plan when the variant was kept stays; for a story it knew, a bound
+  it does not have is taken away. A variant does not tell which lanes it knew, so a lane it does not name keeps its
+  present sub-agents. A variant without a WIP limit, an end or a usage bound leaves the plan's present one as it is, as
+  a preview of its inputs does, since the inputs have no word for none. Only what then differs from the plan is told as
+  a change. A preview of a variant's inputs weighs them alone, so its ends can differ from the plan's after the
+  take-over where something was set for a story, an issue or a lane the variant does not name. A variant whose end has
+  passed is refused, since it would end the plan, and so are inputs longer than one event may be; nothing is written
+  then.
 - **The person names the plan** (`PUT /projects/{project}/plans/{plan}/name` with the revision seen): 1 to 120 code
   points without a control character, a line or paragraph separator or an unpaired surrogate, blanks at its ends taken
   off. The rename is one PLAN_RENAMED event of the person's in the plan's log; it places nothing anew, reads no board
@@ -940,6 +961,9 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   plan had a folder, is deleted at the start with one line in the log, since nothing is kept compatible with it.
 - **`plan.json` holds the plan as its events built it**, with `taken`, the last revision it took, and
   `oldest`, the oldest revision the log keeps; it is replaced whole and forced, at most 16 MiB.
+- **What the person keeps beside a plan is in `plan.json` alone**, its variants among it: no event tells it. It is
+  replaced under the record's lock with every event of the log applied, carried through each later event, and refused
+  with the file as it was while the record or the plan cannot be written.
 - **`events-<first revision>.jsonl` hold the events**, one JSON line each, starting with its revision, at most 4 KiB;
   only appended, each append forced before anything answers, a new segment begun at 1 MiB with its name forced.
 - **A change of a run is committed by the work record** that carries its events as pending: the record's write is

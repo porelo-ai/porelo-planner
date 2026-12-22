@@ -30,6 +30,14 @@ public interface PlanCodec {
     byte[] file(PlanFile file);
 
     /**
+     * How long a variant is as the plan's file writes it.
+     *
+     * @param variant the variant
+     * @return its bytes
+     */
+    int size(PlanVariant variant);
+
+    /**
      * The plan's file read from its bytes.
      *
      * @param bytes the bytes

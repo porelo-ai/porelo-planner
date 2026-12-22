@@ -34,8 +34,9 @@ public record PlanVariant(
      * @param byEstimates the end its estimates give
      * @param withEveryIssueAtP80 the end with every issue at its 80th percentile, or null where
      *     that is not measured
+     * @param alone whether they are those of an issue of no story, which its id does not tell
      */
-    public record Ends(Instant byEstimates, @Nullable Instant withEveryIssueAtP80) {}
+    public record Ends(Instant byEstimates, @Nullable Instant withEveryIssueAtP80, boolean alone) {}
 
     /** Keeps the maps in their order. */
     public PlanVariant {

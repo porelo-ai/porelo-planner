@@ -34,6 +34,9 @@ final class PlanFacts {
     private static final String ENDED = "ENDED";
     private static final String VOID = "VOID";
 
+    /** The source of an estimate the board gives, beside those the plan's inputs name. */
+    private static final String TRACKER = "TRACKER";
+
     private PlanFacts() {}
 
     /**
@@ -158,6 +161,24 @@ final class PlanFacts {
             }
         }
         return estimates;
+    }
+
+    /** The estimate each issue is placed with, by its id, from where {@link #minutes} took it. */
+    static Map<String, Inputs.Estimate> used(final Inputs inputs, final PlanSchedule.Facts facts) {
+        final Map<String, Inputs.Estimate> used = new LinkedHashMap<>();
+        for (final PlanSchedule.Item item : facts.items()) {
+            final @Nullable Double minutes = item.minutes();
+            final Inputs.@Nullable Estimate set = inputs.estimates().get(item.issue());
+            used.put(
+                    item.issue(),
+                    set != null && (set.remaining() != null || set.estimate() != null)
+                            ? set
+                            : new Inputs.Estimate(
+                                    minutes == null ? null : Math.toIntExact(Math.round(minutes)),
+                                    null,
+                                    TRACKER));
+        }
+        return used;
     }
 
     private static PlanSchedule.Item item(

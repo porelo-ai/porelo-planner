@@ -13,6 +13,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.contracts.base.DraftReading;
 import org.fuin.porelo.contracts.base.Fault;
 import org.fuin.porelo.contracts.base.JsonException;
+import org.fuin.porelo.contracts.base.Reading;
 import org.fuin.porelo.contracts.base.StrictJson;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.jspecify.annotations.Nullable;
@@ -146,6 +147,26 @@ final class SentBody {
      */
     <D> Draft<D> as(final Function<@Nullable Object, DraftReading<D>> reading) {
         return new Draft<>(document, reading.apply(document));
+    }
+
+    /**
+     * Reads the body as one of the contract's requests whose every fault is refused alike.
+     *
+     * @param <T> the request
+     * @param reading the request's own reading
+     * @param refused what refuses a body with a fault, a member the request does not name or a null
+     *     where it takes none
+     * @return the request
+     */
+    <T> T whole(
+            final Function<@Nullable Object, Reading<T>> reading,
+            final Supplier<RuntimeException> refused) {
+        final Reading<T> read = reading.apply(document);
+        final @Nullable T request = read.value();
+        if (request == null || !read.unknown().isEmpty() || !read.nulls().isEmpty()) {
+            throw refused.get();
+        }
+        return request;
     }
 
     /**

@@ -135,6 +135,19 @@ final class PlannedRecord implements WorkRun.Record {
         return plan(id).commit(line, List.of());
     }
 
+    /**
+     * Runs right before a change beside a plan takes the lock, as a write that comes first does.
+     */
+    volatile Runnable beforeRewrite = () -> {};
+
+    @Override
+    public void rewritePlan(final String id, final UnaryOperator<byte[]> change) {
+        beforeRewrite.run();
+        synchronized (this) {
+            plan(id).rewrite(change);
+        }
+    }
+
     @Override
     public synchronized java.util.Set<String> planIds() {
         return java.util.Set.copyOf(journals.keySet());

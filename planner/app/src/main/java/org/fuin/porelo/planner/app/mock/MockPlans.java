@@ -11,6 +11,7 @@ import org.fuin.porelo.contracts.planner.Plan;
 import org.fuin.porelo.contracts.planner.PlansList;
 import org.fuin.porelo.planner.app.FixedPlans;
 import org.fuin.porelo.planner.app.PlanChanges;
+import org.fuin.porelo.planner.core.plan.PlanVariant;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ClassPathResource;
@@ -78,6 +79,16 @@ public class MockPlans implements FixedPlans {
     public void rename(final String name) {
         store.getObject().planName(name);
         changes.told();
+    }
+
+    @Override
+    public List<PlanVariant> variants() {
+        return store.getObject().planVariants();
+    }
+
+    @Override
+    public void variants(final List<PlanVariant> variants) {
+        store.getObject().planVariants(variants);
     }
 
     @Override

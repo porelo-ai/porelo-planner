@@ -38,6 +38,11 @@ class PlanWritesTest {
                                 }
 
                                 @Override
+                                public int size(final PlanVariant variant) {
+                                    throw new AssertionError("no variant is measured");
+                                }
+
+                                @Override
                                 public PlanFile file(final byte[] bytes) {
                                     throw new AssertionError("no file is read");
                                 }
@@ -193,7 +198,8 @@ class PlanWritesTest {
                                 List.of(),
                                 Map.of("ST1", new PlanPlacements.Ends(first, null)),
                                 true,
-                                Map.of("ST1", 120.0)),
+                                Map.of("ST1", 120.0),
+                                Map.of()),
                         0,
                         T0);
         assertThat(events)

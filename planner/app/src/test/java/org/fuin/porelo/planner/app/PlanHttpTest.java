@@ -827,6 +827,156 @@ class PlanHttpTest {
                 .isEqualTo(120);
     }
 
+    @Test
+    void aVariantIsKeptReadTakenOverAndRemovedAsTheDescriptionSays() throws Exception {
+        // Harm: the window cannot read back what the person kept, or a take-over leaves the plan
+        // as it was while the answer says it changed.
+        json(start(), 200);
+        final long seen = json(read(plan()), 200).path("revision").asLong();
+        final String at = "\"seen\":{\"revision\":" + seen + "}}";
+        announced.clear();
+
+        final JsonNode kept =
+                json(
+                        variant(
+                                put(plan() + "/variants"),
+                                "{\"name\":\"Friday / two\",\"inputs\":{\"wip\":2}," + at),
+                        200);
+
+        assertThat(kept.path("name").asString()).as("its name").isEqualTo("Friday / two");
+        assertThat(kept.path("revision").asLong()).as("computed at").isEqualTo(seen);
+        assertThat(kept.path("inputs").path("wip").asLong()).as("the input given").isEqualTo(2);
+        assertThat(kept.path("inputs").path("usage").path("tokens").asLong())
+                .as("an input left out is the plan's own")
+                .isEqualTo(600_000_000L);
+        assertThat(kept.path("estimates").toString())
+                .as("the estimates used")
+                .isEqualTo("[{\"issue\":\"AA1\",\"estimate\":60,\"source\":\"TRACKER\"}]");
+        assertThat(kept.path("ends")).as("each story's ends").hasSize(1);
+        assertThat(kept.path("ends").get(0).path("story").asString())
+                .as("the story")
+                .isEqualTo("ST1");
+        assertThat(kept.path("calibration").path("source").asString())
+                .as("its calibration")
+                .isEqualTo("NONE");
+        final JsonNode page = json(read(plan() + "/variants"), 200);
+        assertThat(page.path("variants")).as("the variants read").containsExactly(kept);
+        assertThat(page.has("next")).as("no further page").isFalse();
+        assertThat(json(read(plan() + "/variants?after=Friday / two"), 200).path("variants"))
+                .as("after the last")
+                .isEmpty();
+        assertThat(announced).as("no window told of a change that is none").isEmpty();
+
+        final JsonNode placed =
+                json(
+                        variant(
+                                post(plan() + "/variants/take"),
+                                "{\"name\":\"Friday / two\"," + at),
+                        200);
+
+        assertThat(placed.path("revision").asLong()).as("a new revision").isGreaterThan(seen);
+        assertThat(placed.path("placements")).as("the placements").isNotEmpty();
+        assertThat(announced).as("the project is told").contains("project");
+        final JsonNode events = json(read(plan() + "/events?since=" + (seen + 1)), 200);
+        assertThat(events.path("events").get(0).path("change").path("variant").asString())
+                .as("the variant the event names")
+                .isEqualTo("Friday / two");
+
+        assertThat(remove("Friday / two").getStatus()).as("removed").isEqualTo(204);
+        assertThat(json(read(plan() + "/variants"), 200).path("variants"))
+                .as("the variants left")
+                .isEmpty();
+    }
+
+    @Test
+    void aVariantOfAnotherShapeNameRevisionOrPlanIsRefusedWithItsLimits() throws Exception {
+        // Harm: the window cannot tell why nothing was kept, or something is kept that was never
+        // sent.
+        final String first = "{\"name\":\"A\",\"seen\":{\"revision\":1}}";
+        assertThat(title(variant(put(PLANS + "/no-such-plan/variants"), first), 404))
+                .as("of no plan")
+                .isEqualTo("NoPlan");
+        json(start(), 200);
+        final long seen = json(read(plan()), 200).path("revision").asLong();
+        final String at = ",\"seen\":{\"revision\":" + seen + "}}";
+        final String variants = plan() + "/variants";
+
+        assertThat(
+                        title(
+                                variant(
+                                        put(variants),
+                                        "{\"name\":\"A\",\"seen\":{\"revision\":"
+                                                + (seen + 5)
+                                                + "}}"),
+                                409))
+                .as("a stale revision")
+                .isEqualTo("PlanChanged");
+        for (final String wrong :
+                List.of(
+                        "{\"name\":\"A\",\"more\":1" + at,
+                        "{\"name\":\"A\",\"inputs\":null" + at,
+                        "{\"name\":\"A\",\"inputs\":{\"wip\":0}" + at,
+                        "{\"name\":\"A\",\"inputs\":{\"seen\":{}}" + at,
+                        "{\"inputs\":{}" + at)) {
+            assertThat(title(variant(put(variants), wrong), 400))
+                    .as("%s", wrong)
+                    .isEqualTo("InvalidSettings");
+        }
+        assertThat(title(variant(put(variants), "{\"name\":\"a\\tb\"" + at), 400))
+                .as("a name against the rules")
+                .isEqualTo("InvalidInput");
+        assertThat(
+                        title(
+                                variant(
+                                        put(variants),
+                                        "{\"name\":\"A\",\"inputs\":{\"subAgents\":{\"alpha\":5}}"
+                                                + at),
+                                400))
+                .as("too many sub-agents")
+                .isEqualTo("InvalidInput");
+        assertThat(title(variant(post(variants + "/take"), "{\"name\":\"A\"" + at), 404))
+                .as("a take-over of a name not kept")
+                .isEqualTo("NoVariant");
+        assertThat(title(remove("A"), 404)).as("a removal of one").isEqualTo("NoVariant");
+        assertThat(title(read(variants + "?after="), 400)).as("no name").isEqualTo("InvalidName");
+        for (int each = 0; each < 10; each++) {
+            json(variant(put(variants), "{\"name\":\"" + each + "\"" + at), 200);
+        }
+        final JsonNode limit = json(variant(put(variants), "{\"name\":\"A\"" + at), 409);
+        assertThat(limit.path("title").asString()).as("an eleventh").isEqualTo("VariantLimit");
+        assertThat(limit.path("parameters").path("most").asLong()).as("the most").isEqualTo(10);
+        // As long as a body may be, it is longer with what the variant holds beside its inputs.
+        final String opening =
+                "{\"name\":\"0\",\"inputs\":{\"usage\":{\"tokens\":1,\"perModel\":{\"";
+        final String closing = "\":1000}}}" + at;
+        final String model = "m".repeat(SentBody.MOST - opening.length() - closing.length());
+        final JsonNode large = json(variant(put(variants), opening + model + closing), 400);
+        assertThat(large.path("title").asString()).as("a long one").isEqualTo("VariantTooLarge");
+        assertThat(large.path("parameters").path("most").asLong())
+                .as("the most bytes")
+                .isEqualTo(65536);
+    }
+
+    private MockHttpServletResponse variant(
+            final org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder call,
+            final String body)
+            throws Exception {
+        return mvc.perform(
+                        call.contentType("application/json").content(body).with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
+    private MockHttpServletResponse remove(final String name) throws Exception {
+        return mvc.perform(
+                        org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete(
+                                        plan() + "/variants")
+                                .queryParam("name", name)
+                                .with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
+    }
+
     private MockHttpServletResponse rename(final String body) throws Exception {
         return mvc.perform(
                         put(plan() + "/name")

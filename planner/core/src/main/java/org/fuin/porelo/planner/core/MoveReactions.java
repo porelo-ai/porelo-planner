@@ -765,4 +765,9 @@ final class MoveReactions implements WorkRun.Record {
             final String id, final java.util.function.LongFunction<String> line) {
         return record.commitPlan(id, line);
     }
+
+    @Override
+    public void rewritePlan(final String id, final UnaryOperator<byte[]> change) {
+        record.rewritePlan(id, change);
+    }
 }

@@ -350,7 +350,7 @@ public final class PlanJournal {
      * last revision it took stays. A crash leaves the file as it was or as it is after the change.
      *
      * @param change the file's bytes after the change, made from those with every event applied;
-     *     what it throws leaves the file as it was
+     *     the very bytes given write nothing, and what it throws leaves the file as it was
      * @throws PlanStore.Unavailable when the plan is damaged, stale or not written; the change is
      *     then refused
      */
@@ -360,6 +360,9 @@ public final class PlanJournal {
             throw new PlanStore.Unavailable("The plan has no file yet.");
         }
         final byte[] after = change.apply(before);
+        if (after == before) {
+            return;
+        }
         if (applier.taken(after) != taken) {
             throw new IllegalArgumentException("A change beside the log keeps the revision taken");
         }

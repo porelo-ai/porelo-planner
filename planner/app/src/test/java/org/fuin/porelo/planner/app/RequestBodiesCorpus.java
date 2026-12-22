@@ -1090,6 +1090,31 @@ final class RequestBodiesCorpus {
                         "renamePlan",
                         "PUT " + plans + "/{plan}/name",
                         plan -> seen(json("{'name':'The first'}"), plan)));
+        forms.add(
+                plan(
+                        "putVariant",
+                        "PUT " + plans + "/{plan}/variants",
+                        plan -> {
+                            final ObjectNode body = json("{'name':'Friday'}");
+                            body.set("inputs", inputs());
+                            return seen(body, plan);
+                        }));
+        forms.add(
+                form(
+                        "takeVariant",
+                        "POST " + plans + "/{plan}/variants/take",
+                        calls -> {
+                            final JsonNode plan = plan(calls);
+                            final String variants =
+                                    calls.path("/plans/{}/variants", plan.path("id").asString());
+                            final ObjectNode kept = json("{'name':'Friday'}");
+                            kept.set("inputs", inputs());
+                            calls.ok("PUT", variants, seen(kept, plan));
+                            return new Prepared(
+                                    variants + "/take",
+                                    seen(json("{'name':'Friday'}"), plan),
+                                    null);
+                        }));
     }
 
     // ---- analyses ----

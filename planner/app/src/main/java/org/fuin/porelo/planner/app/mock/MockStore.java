@@ -1203,9 +1203,32 @@ public final class MockStore implements PlanningStore {
         planName = name;
     }
 
+    /** The variants kept of the mock plan until the next reset. */
+    private List<org.fuin.porelo.planner.core.plan.PlanVariant> planVariants = List.of();
+
+    /**
+     * The variants kept of the mock plan.
+     *
+     * @return the variants, none after a reset
+     */
+    public synchronized List<org.fuin.porelo.planner.core.plan.PlanVariant> planVariants() {
+        return planVariants;
+    }
+
+    /**
+     * Keeps these variants of the mock plan until the next reset.
+     *
+     * @param variants the variants
+     */
+    public synchronized void planVariants(
+            final List<org.fuin.porelo.planner.core.plan.PlanVariant> variants) {
+        planVariants = List.copyOf(variants);
+    }
+
     /** Restores the board the store was made with, so each of the window's tests starts alike. */
     public synchronized void reset() {
         planName = null;
+        planVariants = List.of();
         current = initial;
         saves = 0;
         kept.clear();

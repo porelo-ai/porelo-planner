@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
+import org.fuin.porelo.planner.core.plan.PlanVariant;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -27,8 +28,21 @@ final class FakePlanCodec implements PlanCodec, PlanJournal.Applier {
     private final Map<Integer, PlanFile> files = new ConcurrentHashMap<>();
     private final AtomicInteger next = new AtomicInteger();
 
+    /** How long a variant is in the plan's file, set by the test. */
+    volatile java.util.function.ToIntFunction<PlanVariant> sizes = variant -> 1;
+
+    @Override
+    public int size(final PlanVariant variant) {
+        return sizes.applyAsInt(variant);
+    }
+
     @Override
     public String line(final PlanEvent event) {
+        // As the real one, it writes no line longer than the log takes; its members alone count.
+        if (event.change().values().stream().mapToInt(String::length).sum()
+                > PlanStore.MOST_EVENT) {
+            throw new IllegalArgumentException("over " + PlanStore.MOST_EVENT + " bytes");
+        }
         final int key = next.incrementAndGet();
         events.put(key, event);
         return "{\"revision\":" + event.revision() + ",\"e\":" + key + "}";

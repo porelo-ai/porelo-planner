@@ -1557,23 +1557,46 @@ public final class WorkRecord implements AutoCloseable {
             }
         }
 
+        /** Refuses a change of a plan that cannot stand now; under the mutex. */
+        private void requirePlanWritable(final String id) {
+            if (!PlanIds.valid(id)) {
+                throw new IllegalArgumentException("A plan's id is 1 to 64 of a-z, 0-9 and -.");
+            }
+            if (closing || closed) {
+                throw closedRefusal();
+            }
+            if (unsure) {
+                throw new PlanStore.Unavailable(
+                        "The work record's last write is not known to stand; the plan waits"
+                                + " for its next write");
+            }
+        }
+
+        /** Replaces what is kept beside a plan under the mutex, so no event of it is lost. */
+        @Override
+        public void rewritePlan(
+                final String id, final java.util.function.UnaryOperator<byte[]> change) {
+            mutex.lock();
+            try {
+                requirePlanWritable(id);
+                // Never opened here: a plan the record does not know gets no folder by this.
+                final PlanJournal plan = journals.get(id);
+                if (plan == null) {
+                    throw new PlanStore.Unavailable("The plan has no file yet.");
+                }
+                plan.rewrite(change);
+            } finally {
+                mutex.unlock();
+            }
+        }
+
         /** Commits a change of the plan alone under the mutex, so no write shares its revision. */
         @Override
         public PlanStore.Line commitPlan(
                 final String id, final java.util.function.LongFunction<String> line) {
-            if (!PlanIds.valid(id)) {
-                throw new IllegalArgumentException("A plan's id is 1 to 64 of a-z, 0-9 and -.");
-            }
             mutex.lock();
             try {
-                if (closing || closed) {
-                    throw closedRefusal();
-                }
-                if (unsure) {
-                    throw new PlanStore.Unavailable(
-                            "The work record's last write is not known to stand; the plan waits"
-                                    + " for its next write");
-                }
+                requirePlanWritable(id);
                 final PlanJournal plan = journalOf(id);
                 final List<PlanStore.Line> pending =
                         stored.planEvents().getOrDefault(id, List.of());

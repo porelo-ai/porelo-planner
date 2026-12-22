@@ -400,6 +400,11 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     @Override
+    public void rewritePlan(final String id, final UnaryOperator<byte[]> change) {
+        record.rewritePlan(id, change);
+    }
+
+    @Override
     public Set<String> planIds() {
         return record.planIds();
     }

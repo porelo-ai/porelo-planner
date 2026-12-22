@@ -220,6 +220,32 @@ class AccessFilterTaskTest {
     }
 
     @Test
+    void aTaskReadsThePlansVariantsAndMayNotKeepRemoveOrTakeOne() throws Exception {
+        // Harm: a task changes the inputs of the plan that places its own work by way of a variant,
+        // or an assistant cannot read what the person compares.
+        final String variants = "/projects/walk357/plans/plan-1/variants";
+        final MockHttpServletResponse read = new MockHttpServletResponse();
+        filter.doFilter(request("GET", variants), read, new Chain());
+        assertThat(read.getStatus()).as("the read").isEqualTo(200);
+        asked.clear();
+        for (final MockHttpServletRequest write :
+                List.of(
+                        request("PUT", variants),
+                        request("DELETE", variants),
+                        request("POST", variants + "/take"))) {
+            final MockHttpServletResponse response = new MockHttpServletResponse();
+            final Chain chain = new Chain();
+            filter.doFilter(write, response, chain);
+            assertThat(response.getStatus()).as("%s", write.getMethod()).isEqualTo(403);
+            assertThat(problem(response).get("type").asString())
+                    .as("the refusal of %s", write.getMethod())
+                    .isEqualTo("urn:porelo-planner:NotForAgents");
+            assertThat(chain.bodies).as("nothing handed on").isEmpty();
+        }
+        assertThat(asked).as("Porelo never asked").isEmpty();
+    }
+
+    @Test
     void aTasksWriteOfAnAnalysisIsRefusedAsNotForAgents() throws Exception {
         // Harm: an agent of an analysis accepts its own points or the analysis itself.
         final MockHttpServletResponse response = new MockHttpServletResponse();

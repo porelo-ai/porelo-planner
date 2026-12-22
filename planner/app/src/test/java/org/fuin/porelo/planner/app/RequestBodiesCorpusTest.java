@@ -89,6 +89,7 @@ class RequestBodiesCorpusTest {
                     "stopStoryWork move/moves/0/to: another text: the answer",
                     "setPlanInputs issueOrder/0: another text: the answer",
                     "previewPlan inputs/issueOrder/0: another text: the answer",
+                    "putVariant inputs/issueOrder/0: another text: the answer",
                     "makeAnalysis seen: an unknown member: the answer",
                     "answerAnalysisPoint point: another text: the answer",
                     "answerAnalysisQuestions answers/0/choice: another text: the answer",
@@ -346,7 +347,7 @@ class RequestBodiesCorpusTest {
     void everyFileIsOneFormsRecord() throws IOException {
         assertThat(RequestBodiesCorpus.FORMS.stream().map(Form::operation).distinct())
                 .as("the operations that take a body")
-                .hasSize(41);
+                .hasSize(43);
         if (Boolean.getBoolean(RECORD)) {
             return;
         }

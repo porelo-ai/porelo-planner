@@ -1,8 +1,10 @@
 package org.fuin.porelo.planner.app;
 
 import java.time.Instant;
+import java.util.List;
 import org.fuin.porelo.contracts.planner.Plan;
 import org.fuin.porelo.contracts.planner.PlansList;
+import org.fuin.porelo.planner.core.plan.PlanVariant;
 import org.jspecify.annotations.Nullable;
 
 /** Plans answered as they are written down, in place of the plans the projects hold. */
@@ -36,6 +38,20 @@ public interface FixedPlans {
      * @param name the checked name
      */
     void rename(String name);
+
+    /**
+     * The variants kept of the fixed plan since the last reset.
+     *
+     * @return the variants
+     */
+    List<PlanVariant> variants();
+
+    /**
+     * Keeps these variants of the fixed plan, in place of those before, until the next reset.
+     *
+     * @param variants the variants
+     */
+    void variants(List<PlanVariant> variants);
 
     /**
      * The fixed plans of every project.

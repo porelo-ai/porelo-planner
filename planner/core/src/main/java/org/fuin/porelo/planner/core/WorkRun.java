@@ -601,6 +601,24 @@ public final class WorkRun implements RefusedEventResave {
                 final String id, final java.util.function.LongFunction<String> line) {
             throw new UnsupportedOperationException("This work record keeps no plan");
         }
+
+        /**
+         * Replaces a plan's file under the record's lock by a change that is none of the plan's
+         * own: what is kept beside the plan. It makes no event and moves no revision, and nobody is
+         * told.
+         *
+         * @param id the plan's id
+         * @param change the file's bytes after the change, made from those with every event of the
+         *     log applied; the very bytes given write nothing, and what it throws refuses the
+         *     change with the file as it was
+         * @throws org.fuin.porelo.planner.store.PlanStore.Unavailable when the plan has no file yet
+         *     or it cannot be read or written; the change is then refused
+         * @throws UnsupportedOperationException for a record that keeps no plan
+         */
+        default void rewritePlan(
+                final String id, final java.util.function.UnaryOperator<byte[]> change) {
+            throw new UnsupportedOperationException("This work record keeps no plan");
+        }
     }
 
     /** A save's mark on the record, between the step that marks and the one that settles it. */

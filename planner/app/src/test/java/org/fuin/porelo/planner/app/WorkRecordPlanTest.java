@@ -280,6 +280,68 @@ class WorkRecordPlanTest {
         }
     }
 
+    // Harm: what the person keeps beside a plan is gone after a restart, or a refused change of it
+    // leaves the plan's file broken.
+    @Test
+    void whatIsKeptBesideAPlanSurvivesARestartAndARefusedChangeLeavesTheFileAsItWas()
+            throws Exception {
+        final org.fuin.porelo.planner.core.plan.PlanVariant variant =
+                new org.fuin.porelo.planner.core.plan.PlanVariant(
+                        "Friday",
+                        Instant.parse("2026-12-10T09:00:00Z"),
+                        1,
+                        new org.fuin.porelo.planner.core.plan.InputsChange(
+                                List.of("AA1"), Map.of(), 2, null, null, Map.of(), Map.of()),
+                        Map.of(),
+                        Map.of(),
+                        org.fuin.porelo.planner.core.plan.Calibration.NONE);
+        try (WorkRecord records = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = records.open("project", SOURCE, null);
+            write(record, event("one"));
+
+            record.rewritePlan(
+                    "plan-1",
+                    bytes -> CODEC.file(CODEC.file(bytes).withVariants(List.of(variant))));
+
+            final Map<Path, String> before = contents();
+            assertThatThrownBy(
+                            () ->
+                                    record.rewritePlan(
+                                            "plan-1",
+                                            bytes -> {
+                                                throw new IllegalStateException("refused");
+                                            }))
+                    .as("what the change threw")
+                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> record.rewritePlan("plan-unknown", bytes -> bytes))
+                    .as("a plan the record does not hold")
+                    .isInstanceOf(PlanStore.Unavailable.class);
+            assertThat(contents()).as("the plans' files, none more").isEqualTo(before);
+            assertThat(record.plan("plan-1").last()).as("no revision").isEqualTo(1);
+        }
+        try (WorkRecord again = new WorkRecord(environment(directory), false)) {
+            final WorkRun.Record record = again.open("project", SOURCE, null);
+            assertThat(CODEC.file(record.plan("plan-1").plan()).variants())
+                    .as("the variant after a restart")
+                    .containsExactly(variant);
+        }
+    }
+
+    /** Every file and folder of the project's plans, a file with its bytes. */
+    private Map<Path, String> contents() throws Exception {
+        final Map<Path, String> contents = new java.util.TreeMap<>();
+        try (Stream<Path> all = Files.walk(projectDirectory().resolve("plans"))) {
+            for (final Path each : all.toList()) {
+                contents.put(
+                        each,
+                        Files.isDirectory(each)
+                                ? "a folder"
+                                : Files.readString(each, StandardCharsets.UTF_8));
+            }
+        }
+        return contents;
+    }
+
     // Harm: a read of a plan the project does not hold, or a change of a plan the record refuses,
     // leaves an empty folder that every later start lists as one more plan of the project.
     @Test

@@ -192,6 +192,7 @@ app.TrackerService tracker
 app.UnforeseenLog neutral
 app.UnitReload neutral
 app.UnknownOutcomes tracker
+app.VariantAnswers planner
 app.WorkAnswers planner
 app.WorkCommands wiring
 app.WorkFacts planner
@@ -253,6 +254,7 @@ core.PlaceReviews planner
 core.PlanMarks planner
 core.PlanRecording planner
 core.PlanReleases planner
+core.PlanVariants planner
 core.Plans planner
 core.Priorities tracker
 core.ProjectRules planner

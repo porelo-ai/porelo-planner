@@ -36,8 +36,8 @@ class PlanTest {
     private static final Instant T0 = Instant.parse("2026-01-01T00:00:00Z");
 
     /** A clock the test moves. */
-    private static final class Moving extends Clock {
-        private volatile Instant now = T0;
+    static final class Moving extends Clock {
+        volatile Instant now = T0;
 
         @Override
         public ZoneId getZone() {
@@ -56,7 +56,7 @@ class PlanTest {
     }
 
     /** A run of the fixture's board that writes its plan. */
-    private static final class Planned {
+    static final class Planned {
         final WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
         final Moving clock = new Moving();
         final FakePlanCodec codec = new FakePlanCodec();
@@ -232,7 +232,7 @@ class PlanTest {
     }
 
     /** The fixture's board with AA1 of size M estimated at an hour, beside five finished of M. */
-    private static org.fuin.porelo.planner.store.Board measuredBoard() {
+    static org.fuin.porelo.planner.store.Board measuredBoard() {
         final org.fuin.porelo.planner.store.Board source =
                 NextStepTest.board("Backlog", "Finished");
         final org.fuin.porelo.planner.store.Issue first = source.issues().getFirst();
@@ -274,7 +274,7 @@ class PlanTest {
     }
 
     /** One ended task per finished issue of M, of 10, 20, 30, 40 and 50 minutes. */
-    private static List<TaskRecord> measured() {
+    static List<TaskRecord> measured() {
         final List<TaskRecord> records = new java.util.ArrayList<>();
         for (int i = 0; i < 5; i++) {
             records.add(

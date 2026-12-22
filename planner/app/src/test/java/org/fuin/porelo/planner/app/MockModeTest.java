@@ -260,6 +260,64 @@ class MockModeTest {
     }
 
     @Test
+    void theMockKeepsVariantsOfItsPlanUntilItsResetAndTakesOneOver() throws Exception {
+        // Harm: the window's tests of the variants meet no answer, or a variant of one test leaks
+        // into the next.
+        final String variants = "/projects/any/plans/mock-plan/variants";
+        final long seen =
+                json(call(runtime, "GET", "/projects/any/plans/mock-plan", null))
+                        .get("revision")
+                        .asLong();
+        final String at = ",\"seen\":{\"revision\":" + seen + "}}";
+
+        final JsonNode kept =
+                json(
+                        call(
+                                runtime,
+                                "PUT",
+                                variants,
+                                "{\"name\":\"Friday\",\"inputs\":{\"wip\":2}" + at));
+
+        assertThat(
+                        json(
+                                call(
+                                        runtime,
+                                        "PUT",
+                                        variants,
+                                        "{\"name\":\"Friday\",\"inputs\":{\"wip\":2}" + at)))
+                .as("the same inputs kept again, answered as kept first")
+                .isEqualTo(kept);
+        assertThat(kept.path("inputs").path("storyBounds").isObject())
+                .as("an input the plan has none of stands empty, as the planner answers it")
+                .isTrue();
+        assertThat(kept.path("ends").valueStream().filter(end -> end.has("story")).count())
+                .as("its stories' ends")
+                .isEqualTo(5);
+        assertThat(kept.path("ends").valueStream().filter(end -> end.has("issue")).count())
+                .as("the end of its issue of no story")
+                .isEqualTo(1);
+        assertThat(json(call(runtime, "GET", variants, null)).path("variants"))
+                .as("the variants read")
+                .containsExactly(kept);
+        assertThat(
+                        json(call(runtime, "POST", variants + "/take", "{\"name\":\"Friday\"" + at))
+                                .path("placements"))
+                .as("the placements of the one taken over")
+                .isNotEmpty();
+        assertThat(call(runtime, "DELETE", variants + "?name=Friday", null).statusCode())
+                .as("the removal")
+                .isEqualTo(204);
+        assertThat(call(runtime, "DELETE", variants + "?name=Friday", null).statusCode())
+                .as("a second one")
+                .isEqualTo(404);
+        call(runtime, "PUT", variants, "{\"name\":\"Left\"" + at);
+        call(runtime, "POST", "/mock/reset", null);
+        assertThat(json(call(runtime, "GET", variants, null)).path("variants"))
+                .as("after a reset")
+                .isEmpty();
+    }
+
+    @Test
     void theMockListsFivePlansOfItsTwoOpenProjectsTimedFromTheRead() throws Exception {
         // Harm: the window's tests of the list of every plan meet no plan, one state alone, or
         // times that lie ever further in the past.

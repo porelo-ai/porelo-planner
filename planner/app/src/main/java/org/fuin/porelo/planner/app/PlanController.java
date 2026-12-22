@@ -29,6 +29,10 @@ import org.fuin.porelo.contracts.planner.PlanRenameRequest;
 import org.fuin.porelo.contracts.planner.PlanSeen;
 import org.fuin.porelo.contracts.planner.PlanStoryBound;
 import org.fuin.porelo.contracts.planner.PlanTokens;
+import org.fuin.porelo.contracts.planner.PlanVariant;
+import org.fuin.porelo.contracts.planner.PlanVariantRequest;
+import org.fuin.porelo.contracts.planner.PlanVariantTakeRequest;
+import org.fuin.porelo.contracts.planner.PlanVariants;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.InputsChange;
@@ -435,6 +439,127 @@ public class PlanController {
                 placements);
     }
 
+    /**
+     * Answers one page of the variants the person kept of a plan.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose {@code after} names the variant the page starts after
+     * @return the page
+     */
+    @GetMapping("/projects/{project}/plans/{plan}/variants")
+    public PlanVariants getVariants(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final String @Nullable [] after = request.getParameterValues("after");
+        return plans.variants(name, id, after == null ? null : variant(after, "after", name));
+    }
+
+    /**
+     * Keeps inputs of a running plan as a variant under a name.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the variant, its inputs and the revision seen
+     * @return the variant as kept
+     */
+    @PutMapping("/projects/{project}/plans/{plan}/variants")
+    public PlanVariant putVariant(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final PlanVariantRequest body =
+                SentBody.of(request, SentBody.MOST)
+                        .whole(PlanVariantRequest::read, PlanController::variantRefused);
+        final @Nullable PlanInputs inputs = body.inputs();
+        return plans.keepVariant(
+                name,
+                id,
+                seen(body.seen()),
+                body.name(),
+                inputs(
+                        inputs == null
+                                ? PlanInputs.Draft.EMPTY
+                                : PlanInputs.readDraft(inputs.toDocument()).draft()));
+    }
+
+    /**
+     * Removes a variant of a running plan.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose {@code name} names the variant
+     * @return no content
+     */
+    @DeleteMapping("/projects/{project}/plans/{plan}/variants")
+    public ResponseEntity<Void> removeVariant(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        plans.removeVariant(name, id, variant(request.getParameterValues("name"), "name", name));
+        return ResponseEntity.noContent().build();
+    }
+
+    /**
+     * Makes a variant's inputs the running plan's and answers the placements they give.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the variant and the revision seen
+     * @return the placements at the plan's revision after them
+     */
+    @PostMapping("/projects/{project}/plans/{plan}/variants/take")
+    public PlanPlacements takeVariant(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final PlanVariantTakeRequest body =
+                SentBody.of(request, SentBody.MOST)
+                        .whole(PlanVariantTakeRequest::read, PlanController::variantRefused);
+        return plans.takeVariant(name, id, seen(body.seen()), body.name());
+    }
+
+    private static WorkRefusal variantRefused() {
+        return WorkRefusal.invalidSettings(
+                "A variant names name, seen and, to keep it, inputs, each in its shape.");
+    }
+
+    /** The revision the person saw. */
+    private static long seen(final PlanSeen seen) {
+        if (seen.revision() < 1) {
+            throw WorkRefusal.invalidSettings("The call names the plan's revision seen.");
+        }
+        return seen.revision();
+    }
+
+    /** The variant's name a query parameter gives, once. */
+    private static String variant(
+            final String @Nullable [] given, final String parameter, final String project) {
+        final @Nullable String kept =
+                given == null || given.length != 1
+                        ? null
+                        : org.fuin.porelo.planner.core.plan.PlanFold.checkedName(given[0]);
+        if (kept == null) {
+            throw Refusal.invalidName(
+                    "The " + parameter + " query parameter is one variant's name.",
+                    Map.of("project", project));
+        }
+        return kept;
+    }
+
     private static WorkRefusal previewRefused() {
         return WorkRefusal.invalidSettings(
                 "A preview names the inputs in their shape, a further story by its id, and the"
@@ -483,6 +608,11 @@ public class PlanController {
         if (!body.whole()) {
             throw inputsRefused();
         }
+        return inputs(inputs);
+    }
+
+    /** The inputs a sound body names; a count or a time outside its range is refused. */
+    private static InputsChange inputs(final PlanInputs.Draft inputs) {
         final PlanTokens.Draft usage = inputs.usage();
         final String end = inputs.end();
         try {

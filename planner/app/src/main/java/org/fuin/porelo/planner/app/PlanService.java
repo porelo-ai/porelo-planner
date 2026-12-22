@@ -26,6 +26,8 @@ import org.fuin.porelo.contracts.planner.PlanReleased;
 import org.fuin.porelo.contracts.planner.PlanSpot;
 import org.fuin.porelo.contracts.planner.PlanStory;
 import org.fuin.porelo.contracts.planner.PlanStoryBound;
+import org.fuin.porelo.contracts.planner.PlanVariant;
+import org.fuin.porelo.contracts.planner.PlanVariants;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -363,9 +365,16 @@ public class PlanService {
             final String id,
             final long seen,
             final org.fuin.porelo.planner.core.plan.InputsChange change) {
+        return placed(project, () -> plans(project, id).setInputs(seen, change, project));
+    }
+
+    /** Sets a running plan's inputs, tells of it and answers the placements they give. */
+    private PlanPlacements placed(
+            final String project,
+            final java.util.function.Supplier<org.fuin.porelo.planner.core.plan.Plan> set) {
         final org.fuin.porelo.planner.core.plan.Plan plan;
         try {
-            plan = plans(project, id).setInputs(seen, change, project);
+            plan = set.get();
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -378,6 +387,154 @@ public class PlanService {
         return new PlanPlacements(
                 plan.revision(),
                 plan.placements().stream().map(placed -> placement(placed, null)).toList());
+    }
+
+    /**
+     * One page of the variants the person kept of a plan, by name.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param after the checked name the page starts after, or null for the first page
+     * @return the page, its JSON under {@link #MOST_PAGE} characters unless one variant alone is
+     *     longer
+     * @throws WorkRefusal {@code NoPlan} for a draft and a plan the project does not hold, {@code
+     *     WorkRecordUnavailable} when the plan's files cannot be read
+     */
+    public PlanVariants variants(
+            final String project, final String id, final @Nullable String after) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            return VariantAnswers.page(
+                    org.fuin.porelo.planner.core.PlanVariants.page(
+                            mock.variants(), after, VariantAnswers.MOST, VariantAnswers::size));
+        }
+        try {
+            return VariantAnswers.page(
+                    plans(project, id)
+                            .variants(after, VariantAnswers.MOST, VariantAnswers::size, project));
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    /**
+     * Keeps inputs of a running plan under a name. No window is told: the plan did not change.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param seen the revision the person saw
+     * @param name the variant's name
+     * @param change the inputs, a member left out standing for the plan's own
+     * @return the variant as kept
+     * @throws WorkRefusal as {@link Plans#keepVariant}, {@code NoPlan} for a plan the project does
+     *     not hold, {@code WorkRecordUnavailable} when the plan's file cannot be written
+     */
+    public PlanVariant keepVariant(
+            final String project,
+            final String id,
+            final long seen,
+            final String name,
+            final org.fuin.porelo.planner.core.plan.InputsChange change) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            final String kept = org.fuin.porelo.planner.core.PlanVariants.name(name, project);
+            final Plan plan = seenFixed(mock, project, id, seen);
+            final org.fuin.porelo.planner.core.plan.PlanVariant made =
+                    VariantAnswers.ofFixed(plan, kept, change, Instant.now());
+            final org.fuin.porelo.planner.core.plan.@Nullable PlanVariant was =
+                    org.fuin.porelo.planner.core.PlanVariants.find(mock.variants(), kept);
+            if (was != null
+                    && org.fuin.porelo.planner.core.PlanVariants.same(
+                            was, VariantAnswers.endingAs(made, change, was))) {
+                return VariantAnswers.answer(was);
+            }
+            mock.variants(
+                    org.fuin.porelo.planner.core.PlanVariants.with(
+                            mock.variants(), made, new PlanFileCodec().size(made), project));
+            return VariantAnswers.answer(made);
+        }
+        try {
+            return VariantAnswers.answer(
+                    plans(project, id).keepVariant(seen, name, change, project));
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
+        }
+    }
+
+    /**
+     * Removes a variant of a running plan.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param name the variant's name
+     * @throws WorkRefusal as {@link Plans#removeVariant}, {@code NoPlan} for a plan the project
+     *     does not hold, {@code WorkRecordUnavailable} when the plan's file cannot be written
+     */
+    public void removeVariant(final String project, final String id, final String name) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            requireVariant(mock, project, name);
+            mock.variants(
+                    org.fuin.porelo.planner.core.plan.PlanVariant.without(mock.variants(), name));
+            return;
+        }
+        try {
+            plans(project, id).removeVariant(name, project);
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw WorkRefusal.noPlan(project, "The plan does not run.");
+        }
+    }
+
+    /**
+     * Makes a variant's inputs the running plan's and answers the placements they give; the fixed
+     * plan stays as it is written down and answers its own.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param seen the revision the person saw
+     * @param name the variant's name
+     * @return the placements at the plan's revision after it
+     * @throws WorkRefusal as {@link Plans#takeVariant}, {@code NoPlan} for a plan the project does
+     *     not hold, {@code WorkRecordUnavailable} when the plan's log cannot be written
+     */
+    public PlanPlacements takeVariant(
+            final String project, final String id, final long seen, final String name) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            final Plan plan = seenFixed(mock, project, id, seen);
+            requireVariant(
+                    mock, project, org.fuin.porelo.planner.core.PlanVariants.name(name, project));
+            return new PlanPlacements(
+                    plan.revision(),
+                    java.util.Objects.requireNonNullElse(plan.placements(), List.of()));
+        }
+        return placed(project, () -> plans(project, id).takeVariant(seen, name, project));
+    }
+
+    /** The fixed plan with its placements, at the revision the person saw. */
+    private static Plan seenFixed(
+            final FixedPlans mock, final String project, final String id, final long seen) {
+        requireFixed(mock, project, id);
+        final Plan plan = mock.plan(true);
+        if (plan.revision() != seen) {
+            throw WorkRefusal.planChanged(project);
+        }
+        return plan;
+    }
+
+    private static void requireVariant(
+            final FixedPlans mock, final String project, final String name) {
+        if (org.fuin.porelo.planner.core.PlanVariants.find(mock.variants(), name) == null) {
+            throw WorkRefusal.noVariant(project);
+        }
     }
 
     /**

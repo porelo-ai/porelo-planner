@@ -549,6 +549,45 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses to remove or take over a variant the plan does not keep.
+     *
+     * @param project the project's name
+     * @return the refusal
+     */
+    public static WorkRefusal noVariant(final String project) {
+        return new WorkRefusal(
+                "NoVariant", "The plan keeps no variant of this name.", Map.of("project", project));
+    }
+
+    /**
+     * Refuses a variant of a further name beside the most a plan keeps.
+     *
+     * @param project the project's name
+     * @param most how many variants a plan keeps at most
+     * @return the refusal
+     */
+    public static WorkRefusal variantLimit(final String project, final int most) {
+        return new WorkRefusal(
+                "VariantLimit",
+                "The plan keeps " + most + " variants, the most; remove one first.",
+                Map.of("project", project, "most", most));
+    }
+
+    /**
+     * Refuses a variant longer than the plan's file takes for one.
+     *
+     * @param project the project's name
+     * @param most the most bytes a variant takes
+     * @return the refusal
+     */
+    public static WorkRefusal variantTooLarge(final String project, final int most) {
+        return new WorkRefusal(
+                "VariantTooLarge",
+                "The variant takes more than the " + most + " bytes one may take.",
+                Map.of("project", project, "most", most));
+    }
+
+    /**
      * Refuses a write of a deputy or an assistant that names no reason code.
      *
      * @param maker the maker's kind

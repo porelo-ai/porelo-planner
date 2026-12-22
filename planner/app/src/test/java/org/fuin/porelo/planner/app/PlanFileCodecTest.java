@@ -614,7 +614,11 @@ class PlanFileCodecTest {
                                 Map.of("opus", 400L),
                                 Map.of("ST1", new Bounds.StoryBound(1, 30))),
                         Map.of("AA1", new Inputs.Estimate(60, null, "TRACKER")),
-                        Map.of("ST1", new PlanVariant.Ends(AT.plusSeconds(60), null)),
+                        Map.of(
+                                "ST1",
+                                new PlanVariant.Ends(AT.plusSeconds(60), null, false),
+                                "AA3",
+                                new PlanVariant.Ends(AT.plusSeconds(60), AT, true)),
                         new Calibration(1.5, 4, 2, Calibration.Source.MEASURED));
         final PlanFile first =
                 codec.file(
@@ -626,6 +630,13 @@ class PlanFileCodecTest {
         final PlanFile ended =
                 codec.file(codec.apply(codec.file(after), List.of(line(3, ended())), 1));
 
+        // Harm: the most a variant may take is judged by another length than the file's.
+        assertThat(codec.size(variant))
+                .as("the variant's length as the file writes it")
+                .isEqualTo(
+                        codec.file(first.withVariants(List.of(variant))).length
+                                - codec.file(first).length
+                                - ",\"variants\":[]".length());
         assertThat(after.variants()).as("the variant after a later event").containsExactly(variant);
         assertThat(after.readTo()).as("the mark after a later event").isEqualTo(1);
         assertThat(ended.variants()).as("the variants of an ended plan").isEmpty();

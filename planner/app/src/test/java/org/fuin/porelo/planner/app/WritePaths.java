@@ -1328,6 +1328,21 @@ final class WritePaths {
                                 + " as last read and asks no store or tracker."));
         all.add(
                 undriven(
+                        "putVariant",
+                        "It writes the plan's file alone, under the record's lock, reads the board"
+                                + " as last read before it and asks no store or tracker."));
+        all.add(
+                undriven(
+                        "removeVariant",
+                        "It writes the plan's file alone, under the record's lock, reads no board"
+                                + " and asks no store or tracker."));
+        all.add(
+                undriven(
+                        "takeVariant",
+                        "It writes the plan's log alone, under the record's lock, as setPlanInputs"
+                                + " writes it, and asks no store or tracker."));
+        all.add(
+                undriven(
                         "renamePlan",
                         "It writes one event to the plan's log alone, under the record's lock, reads"
                                 + " no board and asks no store or tracker."));

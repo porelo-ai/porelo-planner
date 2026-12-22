@@ -371,7 +371,12 @@ public final class PlanSchedule implements PlanPlacements {
                 ends.put(story, new Ends(end, measured ? end80 : null));
             }
         }
-        return new Schedule(placements, ends, true, PlanFacts.estimates(plan, facts));
+        return new Schedule(
+                placements,
+                ends,
+                true,
+                PlanFacts.estimates(plan, facts),
+                PlanFacts.used(plan.inputs(), facts));
     }
 
     private static int phase(final Simulation out, final Group group) {
