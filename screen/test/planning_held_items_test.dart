@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, State, Story;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -100,12 +101,12 @@ Future<ProjectBoard> _board({MockPlanningSource? given}) async {
   return board;
 }
 
-BoardStory _of(ProjectBoard board, String id) => board.stories.firstWhere((story) => story.id == id);
+Story _of(ProjectBoard board, String id) => board.stories.firstWhere((story) => story.id == id);
 
-BoardIssue _issueOf(ProjectBoard board, String id) =>
+Issue _issueOf(ProjectBoard board, String id) =>
     board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == id);
 
-List<String> _into(ProjectBoard board, bool Function(BoardState) enters) => [
+List<String> _into(ProjectBoard board, bool Function(State) enters) => [
   for (final state in board.states)
     if (enters(state)) state.name,
 ];
@@ -190,9 +191,9 @@ void main() {
     final closedUnder = _issueOf(board, 'I4');
     final openUnder = _issueOf(board, 'I5');
 
-    expect(BoardWarning.holding(closedUnder.warnings), isTrue, reason: 'no work starts on it');
-    expect(BoardWarning.holdingChange(closedUnder.warnings), isFalse);
-    expect(BoardWarning.holding(openUnder.warnings), isFalse);
+    expect(closedUnder.warnings.holding, isTrue, reason: 'no work starts on it');
+    expect(closedUnder.warnings.holdingChange, isFalse);
+    expect(openUnder.warnings.holding, isFalse);
     expect(_into(board, (state) => board.issueMayEnter(closedUnder, state)), [
       'Ready',
       'Building',

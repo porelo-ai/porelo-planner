@@ -86,7 +86,11 @@ class UnexpectedFaultTest {
     void serve() {
         lines.start();
         logger.addAppender(lines);
-        mvc = MockMvcBuilders.standaloneSetup(new Failing()).setControllerAdvice(problems).build();
+        mvc =
+                MockMvcBuilders.standaloneSetup(new Failing())
+                        .setMessageConverters(AnswerMvc.converters())
+                        .setControllerAdvice(problems)
+                        .build();
     }
 
     @AfterEach

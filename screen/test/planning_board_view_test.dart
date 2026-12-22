@@ -3,14 +3,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show Move, MovePreview, MoveWarningKind, Moves, ProjectRow, ProjectRowState, RunAtWork, StoryWorkReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/machine_host.dart';
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
+import 'support/whole_work.dart';
 
 Future<(MockPlanningSource, MachinePlans)> _showBoard(
   WidgetTester tester, {
@@ -66,7 +70,7 @@ Future<(MockPlanningSource, MachinePlans)> _showBoard(
     machines: [machineOf('m1', 'Laptop', host: 'laptop')],
     projects: [
       for (final name in ['checkout', if (twoProjects) 'other'])
-        PlanningProjectEntry(name: name, state: PlanningProjectState.open, needsYou: 0),
+        ProjectRow(name: name, state: ProjectRowState.open, needsYou: 0),
     ],
   );
   addTearDown(() async {
@@ -157,11 +161,11 @@ void _withIssueOf(MockPlanningSource backend, String repository) {
   data['repositories'] = ['own'];
   // Its work done and waiting in Review, so the story's close finishes it along.
   data['work'] = [
-    {
+    wholeWorkRule({
       'state': 'Building',
       'from': ['Ready'],
       'done': 'Review',
-    },
+    }),
   ];
   (data['stories'] as List<dynamic>).first['issues'] = [
     {'id': 'OT1', 'repository': repository, 'title': 'An issue', 'state': 'Review'},
@@ -173,23 +177,23 @@ void _withIssueOf(MockPlanningSource backend, String repository) {
 /// fit them, two issues each, under the digest the save checks.
 class _ThreeWarnings extends MockPlanningSource {
   @override
-  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async => const [
-    RunAtWork(story: 'StoryOne', run: 'run-1', tasks: ['reader-1', 'worker-2']),
+  Future<List<RunAtWork>> movesOverWork(String project, List<Move> moves) async => const [
+    RunAtWork(story: 'StoryOne', from: '', to: '', offers: [], run: 'run-1', tasks: ['reader-1', 'worker-2']),
   ];
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(
+  Future<StoryWorkReply> stopStoryWork(
     String project,
     String story, {
     String? run,
     List<String>? tasks,
     List<String>? offers,
-    MoveBatch? move,
-  }) async => StoryWorkStatus.from(const {'work': null});
+    Moves? move,
+  }) async => readRunReply(const {'work': null});
 
   @override
-  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
-    final preview = previewPlanningMove(board(project), {'moves': moves.map((move) => move.toMap()).toList()});
+  Future<MovePreview> previewMoves(String project, List<Move> moves) async {
+    final preview = previewPlanningMove(board(project), {'moves': moves.map((move) => move.toJson()).toList()});
     Map<String, dynamic> issue(String id) => {'id': id, 'repository': 'other', 'from': 'Ready', 'to': 'Review'};
     Map<String, dynamic> warning(String kind) => {
       'kind': kind,
@@ -198,10 +202,12 @@ class _ThreeWarnings extends MockPlanningSource {
       'to': 'Review',
       'issues': [issue('OT1'), issue('OT2')],
     };
-    return MovePreview.from({
-      ...preview,
-      'warnings': [warning(MoveWarning.issuesAlong), warning(MoveWarning.skipsStates)],
-    });
+    return MovePreview.fromJson(
+      wholeMovePreview({
+        ...preview,
+        'warnings': [warning(MoveWarningKind.issuesAlong), warning(MoveWarningKind.skipsStates)],
+      }),
+    );
   }
 }
 
@@ -355,7 +361,6 @@ void main() {
             {'id': 'I1', 'title': 'Existing issue', 'repository': 'porelo', 'state': 'Ready'},
           ],
         },
-        {'id': 'Partial', 'title': 'Partial story', 'state': 'Ready'},
       ],
       'issues': [
         {'id': 'B900', 'title': 'Planning work in no story', 'repository': 'porelo', 'state': 'Ready'},
@@ -379,9 +384,6 @@ void main() {
     await tapShown('planning-no-story-menu B900');
     await tester.tap(find.text('Hang into a story…'));
     await settle(tester);
-    await tester.enterText(find.byKey(const Key('planning-hang-search')), 'Partial');
-    await settle(tester);
-    expect(find.byKey(const Key('planning-hang-story Partial')), findsNothing);
     await tester.enterText(find.byKey(const Key('planning-hang-search')), 'missing');
     await settle(tester);
     expect(find.byKey(const Key('planning-hang-story StoryOne')), findsNothing);

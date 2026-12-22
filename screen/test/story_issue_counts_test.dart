@@ -7,6 +7,7 @@ import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/board/ui/board_filter_state.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 /// A live board that answers [data].
 Future<ProjectBoard> _board(Map<String, dynamic> data) async {
@@ -73,12 +74,12 @@ Map<String, dynamic> _boardOf(List<Map<String, dynamic>> stories) => {
       'states': ['Backlog', 'Implementing', 'Review', 'Finished'],
     },
   ],
-  'work': const [
-    {
+  'work': [
+    wholeWorkRule({
       'state': 'Implementing',
       'from': ['Backlog'],
       'done': 'Review',
-    },
+    }),
   ],
   'faults': const <Object>[],
   'repositories': const ['repo'],

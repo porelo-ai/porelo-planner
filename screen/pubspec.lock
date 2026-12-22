@@ -164,6 +164,24 @@ packages:
       url: "https://github.com/porelo-ai/porelo-frontend.git"
     source: git
     version: "0.7.0-SNAPSHOT"
+  porelo_contracts_planner:
+    dependency: "direct main"
+    description:
+      path: "generated/dart/porelo_contracts_planner"
+      ref: "3f9bc2326f84652404ce0ef4f66fd5328d217e5c"
+      resolved-ref: "3f9bc2326f84652404ce0ef4f66fd5328d217e5c"
+      url: "https://github.com/porelo-ai/porelo-contracts.git"
+    source: git
+    version: "0.1.0"
+  porelo_contracts_wire:
+    dependency: "direct main"
+    description:
+      path: "generated/dart/porelo_contracts_wire"
+      ref: "3f9bc2326f84652404ce0ef4f66fd5328d217e5c"
+      resolved-ref: "3f9bc2326f84652404ce0ef4f66fd5328d217e5c"
+      url: "https://github.com/porelo-ai/porelo-contracts.git"
+    source: git
+    version: "0.1.0"
   sky_engine:
     dependency: transitive
     description: flutter

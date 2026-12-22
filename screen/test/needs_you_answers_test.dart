@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -206,7 +207,7 @@ void main() {
   testWidgets('a failed builder\'s row starts again With you and has the window certify the key its start waits for', (
     tester,
   ) async {
-    final pressed = <PlanningTaskOrder>[];
+    final pressed = <PlanningStartTask>[];
     final served = _board('FAILED', ended: outOfTime());
     ((served['work'] as List).first as Map)['modes'] = ['AGENT'];
     ((served['work'] as List).last as Map)['modes'] = ['AGENT'];

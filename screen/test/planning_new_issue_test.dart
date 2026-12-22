@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueAdded, IssueWorker;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -43,7 +44,7 @@ class _HeldSource extends _Source {
     String mustBeTrue,
     String? size,
     Map<String, String> seen, {
-    IssueWorker worker = IssueWorker.agent,
+    String worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
     String? requestKey,
@@ -123,7 +124,7 @@ class _WarningSource extends _Source {
     String mustBeTrue,
     String? size,
     Map<String, String> seen, {
-    IssueWorker worker = IssueWorker.agent,
+    String worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
     String? requestKey,

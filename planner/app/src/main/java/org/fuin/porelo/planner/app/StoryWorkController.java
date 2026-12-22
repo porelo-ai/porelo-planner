@@ -2,15 +2,17 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Set;
-import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
-import org.fuin.porelo.planner.app.answers.IssueWorkReply;
-import org.fuin.porelo.planner.app.answers.MovesOverWork;
-import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
-import org.fuin.porelo.planner.app.answers.ReadingReply;
-import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
-import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
-import org.fuin.porelo.planner.app.answers.StoryWorkReply;
-import org.fuin.porelo.planner.app.answers.TaskEventReply;
+import org.fuin.porelo.contracts.planner.IdeaDiscussionRequest;
+import org.fuin.porelo.contracts.planner.IdeaDiscussionStarted;
+import org.fuin.porelo.contracts.planner.IssueWorkReply;
+import org.fuin.porelo.contracts.planner.MovesOverWork;
+import org.fuin.porelo.contracts.planner.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.ReadingReply;
+import org.fuin.porelo.contracts.planner.StoryWorkOrder;
+import org.fuin.porelo.contracts.planner.StoryWorkProposal;
+import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
+import org.fuin.porelo.contracts.planner.StoryWorkReply;
+import org.fuin.porelo.contracts.planner.TaskEventReply;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Report;
@@ -19,13 +21,11 @@ import org.fuin.porelo.planner.store.Ids;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.JsonNode;
 
 /**
- * Serves the runs' operations as {@code openapi/planner.yaml} describes them: what is offered and
- * started for a story, a discussion or a reading, and what its tasks report.
+ * Serves the runs' operations as the contract describes them: what is offered and started for a
+ * story, a discussion or a reading, and what its tasks report.
  */
 @RestController
 public class StoryWorkController {
@@ -54,13 +54,14 @@ public class StoryWorkController {
     public IdeaDiscussionStarted discussIdea(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final PlanRequests.Discussion idea = PlanRequests.idea(RequestBodies.read(request));
-        return work.discussIdea(name, idea.idea(), idea.confirm(), idea.agent(), idea.model());
+        final IdeaDiscussionRequest idea = PlanRequests.idea(SentBody.of(request, SentBody.MOST));
+        return work.discussIdea(
+                name, idea.idea(), Boolean.TRUE.equals(idea.confirm()), idea.agent(), idea.model());
     }
 
     /** Answers the project's sound work rules and what could not be read of them. */
     @GetMapping("/projects/{project}/work/rules")
-    public org.fuin.porelo.planner.app.answers.WorkRules getWorkRules(
+    public org.fuin.porelo.contracts.planner.WorkRules getWorkRules(
             @PathVariable("project") final String project) {
         return work.workRules(BoardController.name(project));
     }
@@ -72,7 +73,8 @@ public class StoryWorkController {
             @PathVariable("story") final String id,
             final HttpServletRequest request) {
         final String checked = BoardController.storyId(project, id);
-        final PlanRequests.Proposal body = PlanRequests.proposal(RequestBodies.read(request));
+        final StoryWorkProposalRequest body =
+                PlanRequests.proposal(SentBody.of(request, SentBody.MOST));
         return work.proposeStoryWork(BoardController.name(project), checked, body);
     }
 
@@ -86,12 +88,12 @@ public class StoryWorkController {
             @PathVariable("story") final String id,
             final HttpServletRequest request) {
         final String checked = BoardController.storyId(project, id);
-        final JsonNode json = RequestBodies.read(request);
+        final SentBody sent = SentBody.of(request, SentBody.MOST);
         return work.orderStoryWork(
                 BoardController.name(project),
                 checked,
                 () -> {
-                    final WorkService.StartBody body = PlanRequests.startBody(json);
+                    final WorkService.StartBody body = PlanRequests.startBody(sent);
                     if (!project.equals(body.request().project())
                             || !checked.equals(body.request().story())) {
                         throw WorkRefusal.invalidSettings();
@@ -111,7 +113,7 @@ public class StoryWorkController {
             @PathVariable("task") final String task,
             final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final Report report = PlanRequests.event(RequestBodies.read(request, 131072));
+        final Report report = PlanRequests.event(SentBody.of(request, 131072));
         WorkInputs.checkedReport(task, report);
         // An end waits for the result Porelo holds, which the planner takes itself first.
         if ((report.event() == Event.ENDED || report.event() == Event.STOPPED)
@@ -149,12 +151,13 @@ public class StoryWorkController {
     }
 
     /** Answers which runs work on what a batch of moves touches, for the question before it. */
-    @PostMapping("/projects/{project}/work/moves")
+    @PostMapping(
+            path = "/projects/{project}/work/moves",
+            consumes = {SentBody.JSON, SentBody.JSON_OF_A_KIND})
     public MovesOverWork movesOverWork(
-            @PathVariable("project") final String project,
-            @RequestBody final BoardController.PreviewBody body) {
+            @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        return work.movesOverWork(name, BoardController.moves(name, body.moves()));
+        return work.movesOverWork(name, BoardController.previewed(name, request));
     }
 
     /**
@@ -190,7 +193,7 @@ public class StoryWorkController {
         return work.resaveWork(
                 BoardController.name(project),
                 checked,
-                PlanRequests.save(project, RequestBodies.read(request)));
+                PlanRequests.save(project, SentBody.of(request, SentBody.MOST)));
     }
 
     /** Applies a choice to the exact stopped reading the window saw. */
@@ -200,7 +203,8 @@ public class StoryWorkController {
             @PathVariable("issue") final String issue,
             final HttpServletRequest request) {
         final String checked = BoardController.checked(project, () -> Ids.issue(issue), "issue");
-        final PlanRequests.ReadingRequest body = PlanRequests.reading(RequestBodies.read(request));
+        final PlanRequests.ReadingRequest body =
+                PlanRequests.reading(SentBody.of(request, SentBody.MOST));
         BoardController.storyId(project, body.story());
         return work.chooseReading(BoardController.name(project), checked, body);
     }

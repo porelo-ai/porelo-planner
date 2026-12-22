@@ -1,8 +1,12 @@
+import 'package:porelo_contracts_planner/planner.dart' show StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'whole_answers.dart';
+import 'read_work.dart';
+
 /// A proposal with the author's main task and a helper that builds the sub-issue, served by the planner.
-Map<String, dynamic> servedProposal() => {
+Map<String, dynamic> servedProposal() => wholeProposal({
   'revision': 'r1',
   'modes': ['AGENT', 'UNATTENDED'],
   'coordinator': 'START',
@@ -35,7 +39,7 @@ Map<String, dynamic> servedProposal() => {
       ],
     },
   ],
-};
+});
 
 /// An order with complete Start arguments and no invented runtime work.
 Map<String, dynamic> servedOrder() => {
@@ -67,14 +71,14 @@ Map<String, dynamic> servedOrder() => {
 };
 
 /// The complete revision-bound choices corresponding to the served order.
-StoryWorkRequest servedRequest({List<StoryWorkChoice> choices = const [], bool defaults = false}) => StoryWorkRequest(
+StoryWorkRequest servedRequest({List<StoryWorkChoice> choices = const [], bool defaults = false}) => chosenRequest(
   project: 'demo',
   story: 'ST1',
   to: 'Building',
   mode: 'AGENT',
   seen: const {'ST1': servedVersion},
   subAgents: choices,
-  proposedRepositories: defaults ? const [] : StoryWorkProposal.from(servedProposal()).repositories,
+  proposedRepositories: defaults ? const [] : readProposal(servedProposal()).repositories,
 );
 
 /// The planner's answer of a start of [offer]: started in a container named after it, unless [state] says otherwise.
@@ -147,7 +151,7 @@ Map<String, dynamic> servedContinuationWork({bool anotherAtWork = false}) => ser
   ];
 
 /// A durable run whose task activity is independent of its permission to continue.
-Map<String, dynamic> servedWork({bool atWork = true}) => {
+Map<String, dynamic> servedWork({bool atWork = true}) => wholeRun({
   'run': '00000000-0000-4000-9000-000000000001',
   'tasks': <Map<String, dynamic>>[],
   'coordinator': null,
@@ -158,10 +162,10 @@ Map<String, dynamic> servedWork({bool atWork = true}) => {
   'readingRounds': 2,
   'issueReadingRounds': <Map<String, dynamic>>[],
   'issues': <Map<String, dynamic>>[],
-};
+});
 
 /// A stopped issue whose round and findings are the source facts for a decision.
-Map<String, dynamic> servedReadingIssue({bool stopped = true, int round = 2}) => {
+Map<String, dynamic> servedReadingIssue({bool stopped = true, int round = 2}) => wholeIssue({
   'id': 'PR1',
   'repository': 'repo',
   'title': 'Read the changes',
@@ -175,7 +179,7 @@ Map<String, dynamic> servedReadingIssue({bool stopped = true, int round = 2}) =>
   'findings': [
     {'number': 1, 'severity': 'BLOCKING', 'text': 'Keep credentials inside.'},
   ],
-};
+});
 
 /// The work record of [servedReadingIssue], as the planner answers it beside the board's issue.
 Map<String, dynamic> servedReadingWork({bool stopped = true, int round = 2}) => {
@@ -193,23 +197,24 @@ Map<String, dynamic> servedReadingWork({bool stopped = true, int round = 2}) => 
 };
 
 /// The runtime record the planner returns after a confirmed start is reported.
-Map<String, dynamic> servedRunTask({String task = 'main-task', bool active = true, Map<String, dynamic>? ended}) => {
-  'task': task,
-  'containerId': 'container-$task',
-  'machine': 'Machine 🚀',
-  'repository': 'repo',
-  'issues': ['PR1'],
-  'state': 'Reading',
-  'done': 'Review',
-  'mode': 'AGENT',
-  'agent': 'codex',
-  'model': 'main-model',
-  'role': mockRole('reader'),
-  'readLanded': ['builder-task'],
-  'since': '',
-  'atWork': active,
-  'ended': ended,
-};
+Map<String, dynamic> servedRunTask({String task = 'main-task', bool active = true, Map<String, dynamic>? ended}) =>
+    wholeRunTask({
+      'task': task,
+      'containerId': 'container-$task',
+      'machine': 'Machine 🚀',
+      'repository': 'repo',
+      'issues': ['PR1'],
+      'state': 'Reading',
+      'done': 'Review',
+      'mode': 'AGENT',
+      'agent': 'codex',
+      'model': 'main-model',
+      'role': mockRole('reader'),
+      'readLanded': ['builder-task'],
+      'since': '',
+      'atWork': active,
+      'ended': ended,
+    });
 
 /// A version as the planner names one, standing for the story the served decisions saw.
 const servedVersion = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2';

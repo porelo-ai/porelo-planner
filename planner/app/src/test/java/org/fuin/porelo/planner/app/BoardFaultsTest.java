@@ -17,11 +17,7 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.json.JsonMapper;
 
 class BoardFaultsTest {
 
@@ -96,7 +92,7 @@ class BoardFaultsTest {
                         List.of(),
                         "example-org");
 
-        final JsonNode event = mapper().valueToTree(boardOf(tracked));
+        final JsonNode event = AnswerMvc.tree(boardOf(tracked));
 
         assertThat(event.has("outside")).as("no list apart").isFalse();
         final JsonNode issue = event.path("stories").path(0).path("issues").path(0);
@@ -154,7 +150,7 @@ class BoardFaultsTest {
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")));
 
-        final JsonNode event = mapper().valueToTree(boardOf(tracked));
+        final JsonNode event = AnswerMvc.tree(boardOf(tracked));
 
         assertThat(event.path("unlisted").findValuesAsString("version"))
                 .as("each with its version")
@@ -173,7 +169,7 @@ class BoardFaultsTest {
                                 + "{\"id\":\"porelo-other#2\",\"repository\":\"porelo-other\","
                                 + "\"title\":\"An issue by hand\",\"kind\":\"issue\",\"link\":"
                                 + "\"https://github.com/example-org/porelo-other/issues/2\"}]");
-        assertThat(mapper().valueToTree(boardOf(git)).path("unlisted").toString())
+        assertThat(AnswerMvc.tree(boardOf(git)).path("unlisted").toString())
                 .as("a Git-kept board's, sent empty")
                 .isEqualTo("[]");
     }
@@ -208,7 +204,7 @@ class BoardFaultsTest {
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store")));
 
-        final JsonNode event = mapper().valueToTree(boardOf(board));
+        final JsonNode event = AnswerMvc.tree(boardOf(board));
 
         assertThat(event.path("rules").toString())
                 .as("each breach with its item, its rule and the planner's words")
@@ -219,10 +215,7 @@ class BoardFaultsTest {
                                 + "{\"item\":\"porelo-store#2\",\"rule\":\"IssueInNoStory\","
                                 + "\"words\":\"porelo-store#2 stands past the workflow's first state in"
                                 + " no story.\"}]");
-        assertThat(
-                        mapper().valueToTree(BoardViews.issue(urgent, Map.of()))
-                                .path("priority")
-                                .asString())
+        assertThat(AnswerMvc.tree(BoardViews.issue(urgent, Map.of())).path("priority").asString())
                 .as("the issue's priority as the board answers it")
                 .isEqualTo("Highest");
     }
@@ -273,7 +266,7 @@ class BoardFaultsTest {
                                         .offered()),
                         List.of());
 
-        final JsonNode warning = mapper().valueToTree(boardOf(board)).path("repositoryWarnings");
+        final JsonNode warning = AnswerMvc.tree(boardOf(board)).path("repositoryWarnings");
 
         assertThat(warning.toString())
                 .isEqualTo(
@@ -281,18 +274,18 @@ class BoardFaultsTest {
                                 + "\"missing\":[\"security\"],\"defaults\":[\"bug\"],"
                                 + "\"differing\":[\"tests\"],"
                                 + "\"correction\":{\"kind\":\"Labels\",\"choices\":[]}}]");
-        assertThat(mapper().valueToTree(boardOf(plain)).path("repositoryWarnings").toString())
+        assertThat(AnswerMvc.tree(boardOf(plain)).path("repositoryWarnings").toString())
                 .as("a board without one")
                 .isEqualTo("[]");
     }
 
-    private static org.fuin.porelo.planner.app.answers.Board boardOf(final Board board) {
+    private static org.fuin.porelo.contracts.planner.Board boardOf(final Board board) {
         return boardOf(
                 board,
                 new BoardAnswers.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
     }
 
-    private static org.fuin.porelo.planner.app.answers.Board boardOf(
+    private static org.fuin.porelo.contracts.planner.Board boardOf(
             final Board board, final BoardAnswers.Freshness freshness) {
         return BoardController.boardOf(
                 board, false, org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED, freshness);
@@ -338,7 +331,7 @@ class BoardFaultsTest {
                 };
 
         final JsonNode json =
-                mapper().valueToTree(boardOf(plain, BoardAnswers.Freshness.of(failing, plain)));
+                AnswerMvc.tree(boardOf(plain, BoardAnswers.Freshness.of(failing, plain)));
 
         assertThat(json.has("confirmedAt"))
                 .as("an unconfirmed board says so, rather than leaving the time out")
@@ -349,17 +342,8 @@ class BoardFaultsTest {
                 .isEqualTo(
                         "{\"kind\":\"RateLimited\",\"message\":\"API rate limit exceeded\","
                                 + "\"retryAt\":\"2026-12-09T14:35:00Z\"}");
-        assertThat(mapper().valueToTree(boardOf(plain)).path("confirmedAt").asString())
+        assertThat(AnswerMvc.tree(boardOf(plain)).path("confirmedAt").asString())
                 .as("a confirmed board names the time")
                 .isEqualTo("2026-12-09T09:00:00Z");
-    }
-
-    /** The mapper the app's Spring Boot sets up, which writes the stream's events. */
-    private static JsonMapper mapper() {
-        final JsonMapper[] found = new JsonMapper[1];
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class))
-                .run(context -> found[0] = context.getBean(JsonMapper.class));
-        return found[0];
     }
 }

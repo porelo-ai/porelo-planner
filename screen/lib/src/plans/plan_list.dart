@@ -66,8 +66,8 @@ class PlanList extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // A draft's page names it above.
-          if (plan.state != 'DRAFT') ...[
-            Text(plan.name ?? 'Plan ${plan.id}', style: theme.textTheme.titleMedium),
+          if (plan.answer.state != 'DRAFT') ...[
+            Text(plan.answer.name ?? 'Plan ${plan.answer.id}', style: theme.textTheme.titleMedium),
             if (chat case final chat?) Align(alignment: AlignmentDirectional.centerStart, child: chat),
           ],
           if (built != null) Text(['all built ${planClock(built)}', ?plan.leftOut].join(', '), style: muted),
@@ -93,15 +93,15 @@ class PlanList extends StatelessWidget {
                 children: [
                   Expanded(
                     child: InkWell(
-                      key: Key('plan-list ${placed.group}'),
+                      key: Key('plan-list ${placed.answer.group}'),
                       onTap: onOpen == null ? null : () => onOpen!(placed),
                       child: Padding(
-                        padding: EdgeInsets.fromLTRB(placed.parent == null ? 12 : 28, 4, 0, 4),
+                        padding: EdgeInsets.fromLTRB(placed.answer.parent == null ? 12 : 28, 4, 0, 4),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              [placed.title, ?placed.issueTitle].join('  '),
+                              [placed.title, ?placed.answer.title].join('  '),
                               style: placed.critical ? const TextStyle(fontWeight: FontWeight.bold) : null,
                             ),
                             Text(
@@ -110,8 +110,8 @@ class PlanList extends StatelessWidget {
                                   placed.untimedWords
                                 else
                                   [planClock(placed.start!), planClock(placed.end!)].join(' – '),
-                                ?placed.size,
-                                ?placed.priority,
+                                ?placed.answer.size,
+                                ?placed.answer.priority,
                                 if (placed.waits && !placed.untimed) 'waits',
                                 if (placed.critical) 'critical path',
                               ].join(' · '),

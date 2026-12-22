@@ -10,7 +10,7 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
-import org.fuin.porelo.planner.app.answers.IssueWork;
+import org.fuin.porelo.contracts.planner.IssueWork;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -91,15 +91,14 @@ final class IssueWorks {
         final boolean raised = !manual && progress != null && progress.needsYou();
         return new IssueWork(
                 issue,
-                progress == null ? null : progress.rounds().rounds(),
-                progress == null ? null : progress.rounds().roundsMost(),
+                progress == null ? null : (long) progress.rounds().rounds(),
+                progress == null ? null : (long) progress.rounds().roundsMost(),
                 runs.stream().anyMatch(run -> WorkAnswers.atWork(board, run, issue)),
                 raised,
                 !manual && progress != null && progress.rounds().stopped(),
                 // A run that raised the issue is this planner's, whatever its offers say.
                 !raised && lost(board, held, issue),
-                IssueWork.AttentionEnum.fromValue(
-                        raised && progress != null ? progress.reason() : "NONE"),
+                raised && progress != null ? progress.reason() : "NONE",
                 progress == null ? null : WorkAnswers.findings(progress.findings()));
     }
 

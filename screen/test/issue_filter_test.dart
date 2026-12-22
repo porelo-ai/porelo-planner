@@ -1,8 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue;
 import 'package:porelo_planning/src/board.dart';
 
-BoardIssue _issue(String id, {String title = '', String repository = '', String state = '', String size = ''}) =>
-    BoardIssue.from({'id': id, 'title': title, 'repository': repository, 'state': state, 'size': size});
+import 'support/whole_answers.dart';
+
+Issue _issue(String id, {String title = '', String repository = '', String state = '', String size = ''}) =>
+    Issue.fromJson(wholeIssue({'id': id, 'title': title, 'repository': repository, 'state': state, 'size': size}));
 
 const _states = ['Backlog', 'Implementing', 'Review', 'Finished'];
 
@@ -13,7 +16,7 @@ final _issues = [
   _issue('item-4'),
 ];
 
-List<String> _ids(Iterable<BoardIssue> issues) => [for (final issue in issues) issue.id];
+List<String> _ids(Iterable<Issue> issues) => [for (final issue in issues) issue.id];
 
 List<String> _shown(BoardIssueFilter filter) => _ids(filter.shown(_issues, _states));
 

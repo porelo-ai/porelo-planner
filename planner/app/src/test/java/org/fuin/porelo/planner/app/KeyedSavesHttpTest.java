@@ -107,6 +107,7 @@ class KeyedSavesHttpTest {
                                                 CallBudget.DEFAULT)),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(
                                 new KeyedSaves(projects.tracker()::opened, Duration.ofSeconds(20)))

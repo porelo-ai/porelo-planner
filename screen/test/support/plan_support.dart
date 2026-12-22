@@ -1,10 +1,12 @@
 /// A small plan for the plan picture's tests: one lane, an issue of no story first and an issue of a story after it.
 library;
 
+import 'whole_answers.dart';
+
 /// The plan as getPlan answers it: the lane Core holds `B900` of no story from 08:00 to 09:00 and `ST9:A1` from 09:00
 /// to 10:00; [mostSubAgents] names the lane's most sub-agents from an analysis, none before one; [notAnalyzed] marks
 /// `ST9:A1` as placed before an analysis.
-Map<String, dynamic> smallPlanJson({int? mostSubAgents, bool notAnalyzed = false}) => {
+Map<String, dynamic> smallPlanJson({int? mostSubAgents, bool notAnalyzed = false}) => wholePlan({
   'id': 'small',
   'name': 'The small round',
   'state': 'RUNNING',
@@ -50,4 +52,4 @@ Map<String, dynamic> smallPlanJson({int? mostSubAgents, bool notAnalyzed = false
     'lanes': [
       {'lane': 'Core', 'subAgentsMost': mostSubAgents},
     ],
-};
+});

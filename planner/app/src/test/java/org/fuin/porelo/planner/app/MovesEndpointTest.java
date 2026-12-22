@@ -145,6 +145,7 @@ class MovesEndpointTest {
                                 RunOperations.over(projects, changes),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

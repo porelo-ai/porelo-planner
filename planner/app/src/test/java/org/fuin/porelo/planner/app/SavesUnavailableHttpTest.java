@@ -136,6 +136,7 @@ class SavesUnavailableHttpTest {
         final CallerQueue queue = new CallerQueue("alpha", runner);
         final MockMvc mvc =
                 MockMvcBuilders.standaloneSetup(new Saving(() -> queue))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(
                                 new Problems(
                                         TestProjects.of((project, repository, branch) -> store)

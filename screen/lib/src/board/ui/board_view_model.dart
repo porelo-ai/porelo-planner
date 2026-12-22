@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -179,7 +181,7 @@ class BoardViewModel {
   BoardPlaces get places => settings.places;
 
   /// What [story]'s menu offers: the actions that fill its place, then the board's own.
-  List<BoardAction> actions(BoardStory story) => [
+  List<BoardAction> actions(Story story) => [
     ...places.actions(context, story, open: () => settings.onStory(story.id)),
     readAnewAction(board, story.id),
     for (final priority in planningPriorities) setPriorityAction(board, story, priority),
@@ -187,15 +189,15 @@ class BoardViewModel {
 
   /// Whether [story]'s card leads to its page: not without an id, nor for an id that names another story too, whose
   /// page no read by that id finds.
-  bool opens(BoardStory story) => story.id.isNotEmpty && !BoardWarning.namesTwice(story.warnings);
+  bool opens(Story story) => story.id.isNotEmpty && !story.warnings.namesTwice;
 
   /// Each story's place among the board's stories, by identity, for an id the board names more than once; made once
   /// per board read.
-  (List<BoardStory>, Map<BoardStory, int>)? copies;
+  (List<Story>, Map<Story, int>)? copies;
 
   /// The key of [story]'s card: by its id, and for an id the board names more than once by its place among the
   /// board's stories too, so no two cards share a key and the search brings the copy it found into view.
-  String cardKey(BoardStory story) {
+  String cardKey(Story story) {
     final stories = board.stories;
     var held = copies;
     if (held == null || !identical(held.$1, stories)) {
@@ -203,7 +205,7 @@ class BoardViewModel {
       for (final each in stories) {
         counts[each.id] = (counts[each.id] ?? 0) + 1;
       }
-      final places = Map<BoardStory, int>.identity();
+      final places = Map<Story, int>.identity();
       for (final (index, each) in stories.indexed) {
         if (counts[each.id]! > 1) places[each] = index;
       }
@@ -214,7 +216,7 @@ class BoardViewModel {
   }
 
   /// The ids of [story]'s issues the current search finds.
-  List<String> foundIn(BoardStory story) {
+  List<String> foundIn(Story story) {
     final found = board.foundIssues;
     return found.isEmpty
         ? const []
@@ -226,7 +228,7 @@ class BoardViewModel {
 
   /// Whether [state] takes [drag]'s story, through its working heading or its box; the Reopen box passes the state a
   /// closed story is reopened into.
-  bool accepts(BoardState state, CardDrag drag) =>
+  bool accepts(planner.State state, CardDrag drag) =>
       (state.kind != 'WORKING' || places.starts) &&
       // A move made while another card's save is out is queued behind it.
       !board.waitsOnItsSave(drag.story) &&
@@ -248,7 +250,7 @@ class BoardViewModel {
     unawaited(board.reopen(drag.story, revision: drag.revision));
   }
 
-  void dropped(BoardState state, CardDrag drag) {
+  void dropped(planner.State state, CardDrag drag) {
     hovered.value = null;
     final story = board.stories.where((story) => story.id == drag.story).firstOrNull;
     if (story == null || board.displayedState(story) == state.name) return;

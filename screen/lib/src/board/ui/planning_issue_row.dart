@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue;
 
 import '../board_models.dart';
 import '../../shared/reading.dart';
@@ -27,7 +28,7 @@ class BoardIssueRow extends StatelessWidget {
   final Widget? correction;
 
   /// The issue as reported at the board's revision.
-  final BoardIssue issue;
+  final Issue issue;
 
   /// Opens the issue's own page.
   final VoidCallback onOpen;
@@ -57,7 +58,7 @@ class BoardIssueRow extends StatelessWidget {
               child: TextButton(
                 key: Key('planning-issue ${issue.id}'),
                 // An id that names another issue too opens no page, since no read by that id finds one.
-                onPressed: issue.id.isEmpty || BoardWarning.namesTwice(issue.warnings) ? null : onOpen,
+                onPressed: issue.id.isEmpty || issue.warnings.namesTwice ? null : onOpen,
                 child: Text(planningShown('${issue.id} · ${issue.repository}', multiline: false)),
               ),
             ),
@@ -74,18 +75,13 @@ class BoardIssueRow extends StatelessWidget {
           ?planningRuleMark(rules, key: Key('planning-rule-issue ${issue.id}')),
           ?planningWarningMark(issue.warnings, key: Key('planning-warned-issue ${issue.id}')),
           ?correction,
-          if (issue.worker case final worker?) Text(planningWorker(worker)),
+          Text(planningWorker(issue.worker)),
           if (noRunHere) Text('worked outside this planner', key: Key('planning-no-run ${issue.id}')),
           ?planningLabels(issue.id, issue.labels),
         ],
       ),
-      if (!issue.blockedByReported)
-        const Text('Blockers not reported')
-      else if (issue.blockedBy.isNotEmpty)
-        Text(planningShown('Blocked by ${issue.blockedBy.join(', ')}', multiline: false)),
-      if (!issue.waitsOnReported)
-        const Text('Waits not reported')
-      else if (issue.waitsHolding.isNotEmpty)
+      if (issue.blockedBy.isNotEmpty) Text(planningShown('Blocked by ${issue.blockedBy.join(', ')}', multiline: false)),
+      if (issue.waitsHolding.isNotEmpty)
         Text(
           planningShown('Waits on ${issue.waitsHolding.map((wait) => wait.spoken).join(', ')}', multiline: false),
           key: Key('planning-waits ${issue.id}'),

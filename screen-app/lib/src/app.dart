@@ -5,6 +5,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:porelo_contracts_planner/planner.dart' show TaskEnded, TaskEventKind;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -333,15 +334,15 @@ class _EventsFormState extends State<_EventsForm> {
 
   StartedTask? get task => window.started.contains(chosen) ? chosen : window.started.lastOrNull;
 
-  void _fire(PlanningTaskEvent event) {
+  void _fire(String event) {
     final task = this.task;
     if (task == null) return;
     window.fire(
       task,
       event,
       machine: machine.text,
-      ended: event == PlanningTaskEvent.ended
-          ? PlanningTaskEnded(
+      ended: event == TaskEventKind.ended
+          ? TaskEnded(
               at: DateTime.now().toUtc().toIso8601String(),
               finished: finished,
               why: why.text,
@@ -402,12 +403,12 @@ class _EventsFormState extends State<_EventsForm> {
           children: [
             TextButton(
               key: const Key('app-event-started'),
-              onPressed: () => _fire(PlanningTaskEvent.started),
+              onPressed: () => _fire(TaskEventKind.started),
               child: const Text('Started'),
             ),
             TextButton(
               key: const Key('app-event-stopped'),
-              onPressed: () => _fire(PlanningTaskEvent.stopped),
+              onPressed: () => _fire(TaskEventKind.stopped),
               child: const Text('Stopped'),
             ),
           ],
@@ -423,7 +424,7 @@ class _EventsFormState extends State<_EventsForm> {
         _field('app-ended-unpushed', 'Unpushed commits', unpushed),
         TextButton(
           key: const Key('app-event-ended'),
-          onPressed: () => _fire(PlanningTaskEvent.ended),
+          onPressed: () => _fire(TaskEventKind.ended),
           child: const Text('Ended'),
         ),
         _heading('The board\'s own events'),

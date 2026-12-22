@@ -271,6 +271,7 @@ class MoveIssuesEndpointTest {
                                         new StoreConfiguration().commandQueues(projects.tracker())),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -311,6 +312,7 @@ class MoveIssuesEndpointTest {
                                 new BoardController(projects.tracker(), changes, projects::queue),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

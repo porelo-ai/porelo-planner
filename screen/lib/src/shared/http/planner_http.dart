@@ -109,8 +109,8 @@ Future<PlannerAnswer> callPlanner(
   }
 }
 
-/// Calls over the window's connection: one request with its limits, answered as a JSON object or as the refusal the
-/// planner named.
+/// What the reading of the planner's event streams shares: the link that opens them, their limits and the refusal a
+/// planner answers in place of a stream.
 class PlannerHttp {
   /// Takes the link, how long one request may take and the most bytes one answer may have.
   PlannerHttp(this.link, {required this.timeout, required this.maxBody});
@@ -130,170 +130,52 @@ class PlannerHttp {
   /// The link to the planner, which opens each request's socket.
   final PlannerLink link;
 
-  /// How long one HTTP request may take, from connecting to the last byte of its answer.
+  /// How long a stream may take to be answered, and as long again the refusal in its place.
   final Duration timeout;
 
-  /// The most bytes one answer may have, and one event of the stream.
+  /// The most bytes a refusal may have, and one event of a stream.
   final int maxBody;
 
-  /// Sends [method] to [uri] with [body] as JSON and answers the JSON object the planner returned; [revision] asks
-  /// that it carry a revision, [most] bounds the answer below [maxBody], [answers] says a PUT or DELETE answers an
-  /// object, and [wait] replaces [timeout].
-  Future<Map<String, dynamic>> call(
-    String method,
-    Uri uri,
-    Map<String, dynamic>? body, {
-    bool revision = true,
-    int? most,
-    bool answers = false,
-    Duration? wait,
-  }) async {
-    final (response, bytes) = await _send(method, uri, body, most: most, wait: wait);
-    return readAnswer(method, response, bytes, revision: revision, answers: answers);
-  }
-
-  /// Sends a GET to [uri] and answers the JSON array the planner returned, or the refusal it named.
-  Future<List<dynamic>> array(Uri uri) async {
-    final (response, bytes) = await _send('GET', uri, null);
-    final status = response.statusCode;
-    final String? type;
-    try {
-      type = response.headers.contentType?.mimeType;
-    } on HttpException {
-      throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer has a malformed content type (HTTP $status)');
-    }
-    if (status >= 200 && status < 300) {
-      final Object? json;
-      try {
-        json = type == 'application/json' ? jsonDecode(utf8.decode(bytes)) : null;
-      } on FormatException {
-        throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer is not JSON (HTTP $status)');
-      }
-      if (json is! List<dynamic>) {
-        throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer is not a JSON array (HTTP $status)');
-      }
-      return json;
-    }
-    // A refusal reads as every other.
-    readAnswer('GET', response, bytes);
-    throw PlanningRefusal('Http$status', const {}, 'the planner answered HTTP $status');
-  }
-
-  Future<(HttpClientResponse, List<int>)> _send(
-    String method,
-    Uri uri,
-    Map<String, dynamic>? body, {
-    int? most,
-    Duration? wait,
-  }) async {
-    final waited = wait ?? timeout;
-    final bytes = body == null ? null : utf8.encode(jsonEncode(body));
-    HttpClientRequest? request;
-    var timedOut = false;
-    try {
-      return await () async {
-        final opened = await link.open(
-          method,
-          uri,
-          body: bytes,
-          type: bytes == null ? null : 'application/json',
-          headers: const {HttpHeaders.acceptHeader: 'application/json, application/problem+json'},
-        );
-        // A request opened after the call gave up writes nothing, and its socket is destroyed.
-        if (timedOut) {
-          opened.abort();
-          throw TimeoutException(null);
-        }
-        request = opened;
-        final response = await opened.close();
-        return (response, await readBytes(response, most: most));
-      }().timeout(waited);
-    } on TimeoutException {
-      timedOut = true;
-      final opened = request;
-      // Without a connection nothing was sent, so nothing can still be under way at the planner.
-      if (opened == null) {
-        throw PlanningRefusal(
-          'PlannerUnreachable',
-          const {},
-          'the planner cannot be reached: no connection within ${secondsOf(waited)} s',
-        );
-      }
-      opened.abort();
-      throw PlanningRefusal('TimedOut', const {}, 'the planner did not answer within ${secondsOf(waited)} s');
-    } on SocketException catch (error) {
-      throw PlanningRefusal(
-        'PlannerUnreachable',
-        const {},
-        'the planner cannot be reached: ${error.osError?.message ?? error.message}',
-      );
-    } on HttpException catch (error) {
-      throw PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}');
-    }
-  }
-
-  Future<List<int>> readBytes(HttpClientResponse response, {int? most}) async {
-    final limit = most == null || most > maxBody ? maxBody : most;
-    if (response.contentLength > limit) {
+  /// Reads the whole body of [response], at most [maxBody] bytes.
+  Future<List<int>> readBytes(HttpClientResponse response) async {
+    if (response.contentLength > maxBody) {
       // Cancelling the unread answer closes its connection; aborting the request no longer does once it answered.
       await response.listen(null).cancel();
-      throw tooLarge(limit);
+      throw tooLarge();
     }
     final bytes = BytesBuilder(copy: false);
     // Leaving the loop cancels the answer, which closes its connection.
     await for (final chunk in response) {
       bytes.add(chunk);
-      if (bytes.length > limit) throw tooLarge(limit);
+      if (bytes.length > maxBody) throw tooLarge();
     }
     return bytes.takeBytes();
   }
 
-  PlanningRefusal tooLarge([int? limit]) =>
-      PlanningRefusal('AnswerTooLarge', const {}, 'the planner answered more than ${limit ?? maxBody} bytes');
+  /// The refusal of an answer, or an event, past [maxBody].
+  PlanningRefusal tooLarge() =>
+      PlanningRefusal('AnswerTooLarge', const {}, 'the planner answered more than $maxBody bytes');
 
-  /// Reads an answer; a PUT answers 204 unless [answers] says it answers a JSON object as a POST does.
-  Map<String, dynamic> readAnswer(
-    String method,
-    HttpClientResponse response,
-    List<int> bytes, {
-    bool revision = true,
-    bool answers = false,
-  }) {
+  /// The refusal the answer [response] with the body [bytes] gives in place of a stream: the one the planner named, or
+  /// one told by its status.
+  PlanningRefusal refusalOf(HttpClientResponse response, List<int> bytes) {
     final status = response.statusCode;
     final String? type;
     try {
       type = response.headers.contentType?.mimeType;
     } on HttpException {
-      throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s answer has a malformed content type (HTTP $status)');
-    }
-    if (status >= 200 && status < 300) {
-      if (method == 'PUT' && !answers) {
-        if (status == HttpStatus.noContent) return const {};
-        throw PlanningRefusal('BadAnswer', const {}, 'the planner answered HTTP $status to naming a project, not 204');
-      }
-      if (method == 'DELETE' && !answers) {
-        if (status == HttpStatus.noContent) return const {};
-        throw PlanningRefusal('BadAnswer', const {}, 'the planner answered HTTP $status to a drop, not 204');
-      }
-      final json = type == 'application/json' ? PlanningJson.object(bytes) : null;
-      if (json == null ||
-          revision && (json['revision'] is! String || (json['revision'] as String).trim().isEmpty) ||
-          json.containsKey('type') ||
-          json.containsKey('error')) {
-        throw PlanningRefusal(
-          'BadAnswer',
-          const {},
-          'the planner\'s answer is not a JSON object${revision ? ' with a revision' : ''} (HTTP $status)',
-        );
-      }
-      return json;
+      return PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner\'s answer has a malformed content type (HTTP $status)',
+      );
     }
     if (type == 'application/problem+json') {
       if (PlanningJson.problem(PlanningJson.object(bytes)) case final refusal?) {
         final retry = int.tryParse(response.headers.value(HttpHeaders.retryAfterHeader)?.trim() ?? '');
         // A board that loads is asked for again after the wait the planner names, which rides with the refusal.
-        if (refusal.name != 'BoardLoading' || retry == null || retry < 1 || retry > 3600) throw refusal;
-        throw PlanningRefusal(
+        if (refusal.name != 'BoardLoading' || retry == null || retry < 1 || retry > 3600) return refusal;
+        return PlanningRefusal(
           refusal.name,
           Map.unmodifiable({...refusal.parameters, PlanningJson.retryAfterKey: retry}),
           refusal.description,
@@ -301,7 +183,7 @@ class PlannerHttp {
         );
       }
     }
-    throw PlanningRefusal(
+    return PlanningRefusal(
       'Http$status',
       const {},
       PlanningJson.bounded('the planner answered HTTP $status ${PlanningJson.text(bytes)}'.trim()),

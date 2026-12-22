@@ -8,11 +8,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.planner.Analysis;
+import org.fuin.porelo.contracts.planner.AnalysisAnswerRequest;
+import org.fuin.porelo.contracts.planner.AnalysisExtendRequest;
+import org.fuin.porelo.contracts.planner.AnalysisMade;
+import org.fuin.porelo.contracts.planner.AnalysisQuestionAnswer;
+import org.fuin.porelo.contracts.planner.AnalysisQuestionsRequest;
+import org.fuin.porelo.contracts.planner.AnalysisRequest;
+import org.fuin.porelo.contracts.planner.AnalysisStarted;
 import org.fuin.porelo.planner.analysis.Answer;
 import org.fuin.porelo.planner.analysis.QuestionAnswer;
-import org.fuin.porelo.planner.app.answers.Analysis;
-import org.fuin.porelo.planner.app.answers.AnalysisMade;
-import org.fuin.porelo.planner.app.answers.AnalysisStarted;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
@@ -20,9 +25,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
-import tools.jackson.databind.JsonNode;
 
-/** Serves a project's analyses of stories, as {@code openapi/planner.yaml} describes them. */
+/** Serves a project's analyses of stories, as the contract describes them. */
 @RestController
 public class AnalysisController {
 
@@ -56,23 +60,24 @@ public class AnalysisController {
     public AnalysisMade makeAnalysis(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = checked(project);
-        final JsonNode body = RequestBodies.read(request);
-        if (!body.isObject() || !only(body, Set.of("stories", "seen"))) {
+        final SentBody.Draft<AnalysisRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(AnalysisRequest::readDraft);
+        if (body.unknown("")) {
             throw refused("An analysis names its stories and the versions seen alone.");
         }
-        final JsonNode stories = body.path("stories");
-        final JsonNode seen = body.path("seen");
-        if (!stories.isArray()
+        final List<@Nullable String> stories = body.read().stories();
+        final Map<String, @Nullable String> seen = body.read().seen();
+        if (stories == null
                 || stories.isEmpty()
                 || stories.size() > MOST_STORIES
-                || !seen.isObject()
+                || seen == null
                 || seen.size() > MOST_SEEN) {
             throw refused("An analysis names 1 to 50 stories and at most 3000 versions seen.");
         }
         final List<String> ids = new ArrayList<>();
         final Set<String> named = new HashSet<>();
-        for (final JsonNode story : stories) {
-            final String id = story.isString() ? story.asString() : "";
+        for (final @Nullable String story : stories) {
+            final String id = story == null ? "" : story;
             try {
                 if (!named.add(Ids.story(id))) {
                     throw refused("An analysis names each story once.");
@@ -83,11 +88,12 @@ public class AnalysisController {
             ids.add(id);
         }
         final Map<String, String> versions = new LinkedHashMap<>();
-        for (final Map.Entry<String, JsonNode> each : seen.properties()) {
-            if (!each.getValue().isString()) {
+        for (final Map.Entry<String, @Nullable String> each : seen.entrySet()) {
+            final String version = each.getValue();
+            if (version == null) {
                 throw refused("A version seen is a text.");
             }
-            versions.put(each.getKey(), each.getValue().asString());
+            versions.put(each.getKey(), version);
         }
         return analyses.make(name, ids, versions);
     }
@@ -137,23 +143,25 @@ public class AnalysisController {
             final HttpServletRequest request) {
         final String name = checked(project);
         final String id = id(analysis, name);
-        final JsonNode body = RequestBodies.read(request);
-        if (!body.isObject() || !only(body, Set.of("point", "answer", "reason"))) {
+        final SentBody.Draft<AnalysisAnswerRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(AnalysisAnswerRequest::readDraft);
+        if (body.unknown("")) {
             throw refused("An answer names its point, the answer and a reason alone.");
         }
-        final String point = text(body.get("point"), 200);
-        final @Nullable String reason = body.has("reason") ? text(body.get("reason"), 2000) : null;
+        final AnalysisAnswerRequest.Draft read = body.read();
+        final String point = text(read.point(), 200);
+        final @Nullable String reason = body.holds("reason") ? text(read.reason(), 2000) : null;
         final Answer answer =
-                switch (body.path("answer").isString() ? body.path("answer").asString() : "") {
-                    case "ACCEPT" -> new Answer.Accept();
-                    case "DISCUSS" -> new Answer.Discuss();
-                    case "REJECT" -> {
+                switch (read.answer()) {
+                    case ACCEPT -> new Answer.Accept();
+                    case DISCUSS -> new Answer.Discuss();
+                    case REJECT -> {
                         if (reason == null) {
                             throw refused("A rejection names its reason.");
                         }
                         yield new Answer.Reject(reason);
                     }
-                    default -> throw refused("An answer is ACCEPT, REJECT or DISCUSS.");
+                    case null -> throw refused("An answer is ACCEPT, REJECT or DISCUSS.");
                 };
         return analyses.answer(name, id, point, answer);
     }
@@ -173,25 +181,23 @@ public class AnalysisController {
             final HttpServletRequest request) {
         final String name = checked(project);
         final String id = id(analysis, name);
-        final JsonNode body = RequestBodies.read(request);
-        final JsonNode answers = body.path("answers");
-        if (!body.isObject()
-                || !only(body, Set.of("answers"))
-                || !answers.isArray()
-                || answers.isEmpty()
-                || answers.size() > 100) {
+        final SentBody.Draft<AnalysisQuestionsRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(AnalysisQuestionsRequest::readDraft);
+        final List<AnalysisQuestionAnswer.@Nullable Draft> answers = body.read().answers();
+        if (body.unknown("") || answers == null || answers.isEmpty() || answers.size() > 100) {
             throw refused("A block of answers names 1 to 100 answers alone.");
         }
         final List<QuestionAnswer> read = new ArrayList<>();
-        for (final JsonNode answer : answers) {
-            if (!answer.isObject() || !only(answer, Set.of("question", "choice", "words"))) {
+        for (final AnalysisQuestionAnswer.@Nullable Draft answer : answers) {
+            final String at = "answers[" + read.size() + "]";
+            if (answer == null || body.unknown(at)) {
                 throw refused("An answer names its question, a choice and words alone.");
             }
             final @Nullable String choice =
-                    answer.has("choice") ? text(answer.get("choice"), 200) : null;
+                    body.holds(at + ".choice") ? text(answer.choice(), 200) : null;
             final @Nullable String words =
-                    answer.has("words") ? text(answer.get("words"), 4000) : null;
-            read.add(new QuestionAnswer(text(answer.get("question"), 200), choice, words));
+                    body.holds(at + ".words") ? text(answer.words(), 4000) : null;
+            read.add(new QuestionAnswer(text(answer.question(), 200), choice, words));
         }
         return analyses.questions(name, id, read);
     }
@@ -256,19 +262,19 @@ public class AnalysisController {
             final HttpServletRequest request) {
         final String name = checked(project);
         final String id = id(analysis, name);
-        final JsonNode body = RequestBodies.read(request);
-        final JsonNode hours = body.path("hours");
-        final JsonNode tokens = body.path("tokensPerIssue");
-        if (!body.isObject()
-                || !only(body, Set.of("hours", "tokensPerIssue"))
-                || !hours.isIntegralNumber()
-                || !tokens.isIntegralNumber()
-                || !tokens.canConvertToLong()) {
+        final SentBody.Draft<AnalysisExtendRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(AnalysisExtendRequest::readDraft);
+        final Long hours = body.read().hours();
+        final Long tokens = body.read().tokensPerIssue();
+        // Hours past any number held are whole all the same, unlike a fraction or a text.
+        final boolean past =
+                body.sent("hours") instanceof final Double sent && sent == Math.rint(sent);
+        if (body.unknown("") || hours == null && !past || tokens == null) {
             throw refused("An extension names its hours and tokens per issue alone.");
         }
         // Hours past an int are out of range all the same, and refused as such by the analysis.
-        final int asked = hours.canConvertToInt() ? hours.asInt() : 0;
-        return analyses.extend(name, id, asked, tokens.asLong());
+        final int asked = hours != null && hours.intValue() == hours ? hours.intValue() : 0;
+        return analyses.extend(name, id, asked, tokens);
     }
 
     /** The project's checked name, once the homeserver the analyses need is there. */
@@ -287,15 +293,10 @@ public class AnalysisController {
         return analysis;
     }
 
-    private static boolean only(final JsonNode node, final Set<String> names) {
-        return node.propertyNames().stream().allMatch(names::contains);
-    }
-
-    private static String text(final @Nullable JsonNode node, final int most) {
-        if (node == null || !node.isString() || node.asString().isEmpty()) {
+    private static String text(final @Nullable String text, final int most) {
+        if (text == null || text.isEmpty()) {
             throw refused("A text that is missing or empty.");
         }
-        final String text = node.asString();
         if (text.length() > most) {
             throw refused("A text longer than " + most + " characters.");
         }

@@ -25,7 +25,7 @@ class PoreloTaskReportsTest {
 
     private static final String AT = "2026-11-25T07:43:09.209888029Z";
 
-    private final FakePorelo porelo = new FakePorelo();
+    private final FakePorelo porelo = new FakePorelo(true);
 
     private static byte[] recorded(final String name) throws IOException {
         try (InputStream in = PoreloTaskReportsTest.class.getResourceAsStream("/porelo/" + name)) {

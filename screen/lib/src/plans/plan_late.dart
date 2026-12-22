@@ -1,6 +1,8 @@
 /// The mark on a running issue's bar whose time passed its size's 80th percentile.
 library;
 
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent;
+
 import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_read.dart';
@@ -26,25 +28,25 @@ class PlanLate {
 /// start known has none.
 PlanLate? planLate(
   PlanPlaced placed,
-  List<PlanEventRead> events,
+  List<PlanEvent> events,
   PlanDurations durations,
   DateTime now, {
   DateTime? keptFrom,
 }) {
   const running = {'AT_WORK', 'WAITS_AT_GATE'};
-  if (!running.contains(placed.reasonCode)) return null;
-  final repository = placed.repository;
-  final size = placed.size;
+  if (!running.contains(placed.answer.reason.code)) return null;
+  final repository = placed.answer.repository;
+  final size = placed.answer.size;
   if (repository == null || size == null) return null;
   final p80 = durations.p80(repository, size);
   if (p80 == null) return null;
   DateTime? stretch = keptFrom;
   for (final event in events) {
-    if (event.kind != 'PLACED' || event.subject != placed.group) continue;
-    if (!running.contains(event.reasonCode)) {
+    if (event.kind != 'PLACED' || event.subject != placed.answer.group) continue;
+    if (!running.contains(event.reason.code)) {
       stretch = null;
-    } else if (stretch == null && event.reasonCode == 'AT_WORK') {
-      stretch = DateTime.tryParse(event.change['start'] ?? '')?.toUtc() ?? event.at;
+    } else if (stretch == null && event.reason.code == 'AT_WORK') {
+      stretch = DateTime.tryParse(event.change['start'] ?? '')?.toUtc() ?? event.time;
     }
   }
   final placedStart = placed.start;

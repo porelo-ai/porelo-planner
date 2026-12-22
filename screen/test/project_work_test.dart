@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkReply;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 
@@ -52,15 +53,15 @@ class _WorkSource extends MockPlanningSource implements PlannerSource {
   final pending = <Completer<Map<String, dynamic>>>[];
 
   @override
-  Future<ProjectWorkRead> readProjectWork(String project) async {
+  Future<ProjectWorkReply> readProjectWork(String project) async {
     reads++;
     if (gated) {
       final held = Completer<Map<String, dynamic>>();
       pending.add(held);
-      return ProjectWorkRead.from(await held.future);
+      return ProjectWorkReply.fromJson(await held.future);
     }
     if (refusal case final refused?) throw refused;
-    return ProjectWorkRead.from(answer);
+    return ProjectWorkReply.fromJson(answer);
   }
 }
 
@@ -87,7 +88,7 @@ void main() {
       final work = read();
       await _settle();
       final known = work.value as ProjectWorkKnown;
-      expect(known.read.tasks, isEmpty);
+      expect(known.read.runs, isEmpty);
     });
 
     // Harm: a planner still loading, a window that offers no connection, or a refused one shows no work.

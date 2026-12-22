@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
@@ -21,7 +22,7 @@ class ProjectsOverCallsTest {
     private Map<String, Object> answer = Map.of("projects", List.of());
 
     private final PoreloCalls calls =
-            new PoreloCalls() {
+            new ScriptedPorelo() {
                 @Override
                 public Map<String, Object> call(
                         final String method,
@@ -96,7 +97,7 @@ class ProjectsOverCallsTest {
 
     @Test
     void an_answer_without_projects_is_no_answer() {
-        answer = Map.of();
+        answer = Map.of("projects", "none");
 
         assertThatThrownBy(projects::list)
                 .as("no list is not an empty list")

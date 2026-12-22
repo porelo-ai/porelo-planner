@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent, PlanPlacement;
 import 'package:porelo_planning/src/plans/plan_durations.dart';
-import 'package:porelo_planning/src/plans/plan_events.dart';
 import 'package:porelo_planning/src/plans/plan_late.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 
@@ -9,19 +9,21 @@ final _durations = PlanDurations.fromRows([
   ['porelo', 'M', 60],
 ]);
 
-PlanPlaced _placed(String reason, {String? start, String size = 'M'}) => PlanPlaced.from({
-  'group': 'ST1:IS1',
-  'lane': 'Agent Core',
-  'repository': 'porelo',
-  'kind': 'GROUP',
-  'order': 1,
-  'reason': {'code': reason, 'text': 'Why.'},
-  'start': ?start,
-  'size': size,
-});
+PlanPlaced _placed(String reason, {String? start, String size = 'M'}) => PlanPlaced(
+  PlanPlacement.fromJson({
+    'group': 'ST1:IS1',
+    'lane': 'Agent Core',
+    'repository': 'porelo',
+    'kind': 'GROUP',
+    'order': 1,
+    'reason': {'code': reason, 'text': 'Why.'},
+    'start': ?start,
+    'size': size,
+  }),
+);
 
-PlanEventRead _placedEvent(String? start, {String reason = 'AT_WORK', String at = '2026-01-01T14:00:00Z'}) =>
-    PlanEventRead.from({
+PlanEvent _placedEvent(String? start, {String reason = 'AT_WORK', String at = '2026-01-01T14:00:00Z'}) =>
+    PlanEvent.fromJson({
       'revision': 3,
       'at': at,
       'kind': 'PLACED',

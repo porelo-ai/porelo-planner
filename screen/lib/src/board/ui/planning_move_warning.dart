@@ -1,9 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ItemWarning, MoveWarning, MoveWarningKind, RunAtWork;
 
 import '../board_models.dart';
-import '../board_work.dart';
 import '../move_models.dart';
 import '../../shared/reading.dart';
 import '../planning_board.dart';
@@ -84,7 +84,7 @@ class BoardMoveWarningPanel extends StatelessWidget {
     if (asked == null) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final preview = asked.preview;
-    final what = asked.warning.correction?.kind == OfferedCorrection.priority ? 'priority' : 'value';
+    final what = asked.warning.offered?.kind == CorrectionKind.priority ? 'priority' : 'value';
     final repository = asked.correction.repository;
     return Card(
       key: const Key('planning-correction'),
@@ -118,7 +118,7 @@ class BoardMoveWarningPanel extends StatelessWidget {
   }
 
   /// What a correction sets right and what it changes, one line each, as its preview answered.
-  static List<Widget> _corrects(BoardWarning warning, List<String> changes) => [
+  static List<Widget> _corrects(ItemWarning warning, List<String> changes) => [
     Text(
       planningShown('It sets right: ${warning.text.isEmpty ? warning.kind : warning.text}', multiline: false),
       key: const Key('planning-correction-warning'),
@@ -160,10 +160,10 @@ class BoardMoveWarningPanel extends StatelessWidget {
       '${[...run.tasks, ...run.offers.map((offer) => 'offer $offer, not started')].join(', ')}.';
 
   static String _said(MoveWarning warning, Set<String> closed) => switch (warning.kind) {
-    MoveWarning.issuesAlong when closed.contains(warning.to) =>
+    MoveWarningKind.issuesAlong when closed.contains(warning.to) =>
       '${warning.item} carries these issues along; their files are deleted as each is closed:',
-    MoveWarning.issuesAlong => '${warning.item} carries these issues along:',
-    MoveWarning.skipsStates =>
+    MoveWarningKind.issuesAlong => '${warning.item} carries these issues along:',
+    MoveWarningKind.skipsStates =>
       '${warning.item} skips ${warning.skipped.join(', ')} on its way from ${warning.from} to ${warning.to}.',
     _ => '${warning.item}: ${warning.kind}',
   };

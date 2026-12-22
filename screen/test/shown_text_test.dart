@@ -1,11 +1,14 @@
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show Move, RunAtWork, StoryWorkOrder, StoryWorkProposal, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/fake_planning.dart';
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
 
@@ -95,7 +98,7 @@ class _Source extends MockPlanningSource {
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
-      StoryWorkOrder.readProposal(_proposal());
+      readProposal(_proposal());
 
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
@@ -109,7 +112,7 @@ class _Source extends MockPlanningSource {
     for (final start in (order['starts'] as List).cast<Map<String, dynamic>>()) {
       start['container'] = 'task-${start['offer'] == servedOffer(1) ? 'PR1-PR1.1' : 'PR1.1'}$_badName';
     }
-    return StoryWorkOrder.from(order, request: request, proposal: StoryWorkOrder.readProposal(_proposal()));
+    return readOrder(order, request: request, proposal: readProposal(_proposal()));
   }
 }
 
@@ -118,8 +121,8 @@ class _RunsOver extends FakePlanningSource {
   _RunsOver(super.board);
 
   @override
-  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async => [
-    const RunAtWork(story: 'S1$_bad', run: 'run$_bad', tasks: ['task$_bad'], offers: ['offer$_bad']),
+  Future<List<RunAtWork>> movesOverWork(String project, List<Move> moves) async => [
+    const RunAtWork(story: 'S1$_bad', from: '', to: '', run: 'run$_bad', tasks: ['task$_bad'], offers: ['offer$_bad']),
   ];
 }
 

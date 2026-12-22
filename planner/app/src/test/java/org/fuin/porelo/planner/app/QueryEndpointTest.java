@@ -84,6 +84,7 @@ class QueryEndpointTest {
                                 new TrackerQueryController(new BoardReads(projects.tracker())),
                                 new PlanQueryController(
                                         new PlanQueries(projects::work, new TaskHelds(), records)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

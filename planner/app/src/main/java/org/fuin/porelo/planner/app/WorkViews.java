@@ -35,33 +35,30 @@ final class WorkViews {
     }
 
     /** Maps the port's fact without treating an unreadable installation as a kind. */
-    static org.fuin.porelo.planner.app.answers.Installation installation(
+    static org.fuin.porelo.contracts.planner.Installation installation(
             final Installation.Fact fact) {
-        return new org.fuin.porelo.planner.app.answers.Installation(
-                org.fuin.porelo.planner.app.answers.Installation.KindEnum.fromValue(
-                        fact.kind().name()),
-                fact.reason());
+        return new org.fuin.porelo.contracts.planner.Installation(
+                fact.kind().name(), fact.reason());
     }
 
     /** The sound work rules of a project and every fault, judged on its workflow. */
-    static org.fuin.porelo.planner.app.answers.WorkRules workRules(
+    static org.fuin.porelo.contracts.planner.WorkRules workRules(
             final Workflow workflow, final Work work) {
         final WorkRules.Checked checked = WorkRules.check(workflow, work);
-        final List<org.fuin.porelo.planner.app.answers.WorkRule> rules = new ArrayList<>();
+        final List<org.fuin.porelo.contracts.planner.WorkRule> rules = new ArrayList<>();
         checked.rules().forEach((state, rule) -> rules.add(rule(state, rule)));
-        return new org.fuin.porelo.planner.app.answers.WorkRules(rules, checked.faults());
+        return new org.fuin.porelo.contracts.planner.WorkRules(rules, checked.faults());
     }
 
-    static org.fuin.porelo.planner.app.answers.WorkRule rule(
+    static org.fuin.porelo.contracts.planner.WorkRule rule(
             final String state, final WorkRule rule) {
-        return new org.fuin.porelo.planner.app.answers.WorkRule(
+        return new org.fuin.porelo.contracts.planner.WorkRule(
                 state,
                 rule.from(),
                 rule.done(),
                 rule.then(),
                 rule.blocked(),
-                org.fuin.porelo.planner.app.answers.WorkRule.PerEnum.fromValue(
-                        rule.per().name().toLowerCase(Locale.ROOT)),
+                rule.per().name().toLowerCase(Locale.ROOT),
                 rule.modes(),
                 rule.order(),
                 rule.models());

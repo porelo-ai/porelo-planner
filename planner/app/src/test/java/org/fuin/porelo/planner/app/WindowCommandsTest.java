@@ -189,6 +189,7 @@ class WindowCommandsTest {
                                         projects.tracker(),
                                         changes,
                                         project -> java.util.Objects.requireNonNull(ends)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

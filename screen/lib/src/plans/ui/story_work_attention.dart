@@ -4,12 +4,15 @@ import '../board_runs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show Finding, IssueWorkReply, PassOver, PlanWork, PlanWorkTask, TaskEnded, WorkRule;
 
 import '../run_models.dart';
 import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
 import '../run_attention.dart';
 import '../story_work.dart';
+import '../work_rule.dart';
 import '../../board/ui/actions.dart';
 import 'plan_keys_notice.dart' show PlanReleaseMore, releaseReasonWords;
 import 'story_work_wizard.dart';
@@ -17,7 +20,6 @@ import '../../shared/ui/style.dart';
 import '../planner_source.dart';
 import '../start_hooks.dart';
 import 'run_widgets.dart';
-import '../work_rule.dart';
 
 /// Story outcomes and reading stops retain the daemon's words until the board clears them.
 ///
@@ -68,7 +70,7 @@ class StoryWorkAttentionView extends StatefulWidget {
 /// The lines of a task's words a row shows; the story's dialog shows them all.
 const _endedLines = 6;
 
-String _endedReason(WorkEnded ended) => planningShown(
+String _endedReason(TaskEnded ended) => planningShown(
   [ended.why, String.fromCharCodes(ended.answer.runes.take(65536))].where((text) => text.isNotEmpty).join('\n'),
 );
 
@@ -80,7 +82,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     _follow();
   }
 
-  void _follow({PlanningIssueDetail? retained, bool read = false}) {
+  void _follow({IssueWorkReply? retained, bool read = false}) {
     if (widget.row.issue?.readingStopped == true && !widget.resolved) {
       final reading = _reading = ReadingDecision(widget.row);
       if (retained != null && reading.detail == null) reading.detail = retained;
@@ -168,7 +170,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                         content: SingleChildScrollView(
                           child: Text(
                             planningShown(
-                              '${row.story.state}\n${row.story.description}\n'
+                              '${row.story.state}\n\n'
                               '${ended.reason.isEmpty ? 'The task gave no words on why it ended' : _endedReason(ended)}',
                             ),
                           ),
@@ -222,7 +224,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                   ),
               if (!widget.resolved && reading?.detail == null && reading?.busy == true)
                 const Text('Reading the last findings…'),
-              for (final finding in reading?.detail?.blockingFirst ?? <RunFinding>[])
+              for (final finding in reading?.detail?.blockingFirst ?? <Finding>[])
                 Text('${_severityWords(finding.severity)}: ${planningShown(finding.text)}'),
               if (reading?.problem case final problem?) Text(problem, key: Key('reading-error ${issue.id}')),
               if (!widget.resolved && reading != null) ...[
@@ -288,7 +290,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   /// The task whose end raised the row's reason for [issue], how the window opens it, and why it cannot; the task is
   /// null where none can be told.
-  (RunTask?, PlanningTaskChanges?, String?) _raising(AttentionIssue issue) {
+  (PlanWorkTask?, PlanningTaskChanges?, String?) _raising(AttentionIssue issue) {
     final row = widget.row;
     final reason = row.reason;
     final task = planningTaskEndReasons.contains(reason)
@@ -347,7 +349,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     final row = widget.row;
     final reason = row.reason;
     final actions = <(String, BoardAction)>[
-      if (PlanningPassOver.reasons.contains(reason)) ('story-work-start ${issue.id}', _start(context, issue)),
+      if (passOverReasons.contains(reason)) ('story-work-start ${issue.id}', _start(context, issue)),
       if (_movesOn.contains(reason)) ('story-work-move-on ${issue.id}', _onward(issue, 'Move on')),
       if (reason == 'INVALID_FINDINGS') ('story-work-review ${issue.id}', _onward(issue, 'Go to')),
       if (reason != 'STOPPED' && planReasonNeedsAttention(reason))
@@ -391,7 +393,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     final target = board.state(issue.state)?.kind == 'WORKING'
         ? board.state(issue.state)
         : board.states.where((state) => state.kind == 'WORKING').firstOrNull;
-    final passOver = run == null ? null : PlanningPassOver(issue: issue.id, reason: row.reason, run: run);
+    final passOver = run == null ? null : PassOver(issue: issue.id, reason: row.reason, run: run);
     final left = _unpushedLeft();
     return BoardAction(
       id: 'story-work.start/${issue.id}',
@@ -406,8 +408,6 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           ? 'the planner did not report the run'
           : target == null
           ? 'no working state was reported'
-          : left == null
-          ? 'the planner did not say whether an ended task left commits unpushed'
           : left > 0
           ? 'an ended task left $left unpushed commit${left == 1 ? '' : 's'}, which only it can push'
           : board.runs.startUnavailable(story, passOver: passOver),
@@ -435,31 +435,27 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   /// The commits the last ended task of each raised issue of the run left unpushed, whatever the reason now says,
-  /// since a stop renames a failure; null where one of those tasks did not say.
-  int? _unpushedLeft() {
+  /// since a stop renames a failure.
+  int _unpushedLeft() {
     final row = widget.row;
     final work = row.board.runs.workOf(row.story);
     if (work == null) return 0;
     var left = 0;
     for (final item in work.issues) {
       if (!planReasonNeedsAttention(item.reason) && item.needsYou != true) continue;
-      final ended = _lastEnded(work, item.issue);
-      if (ended == null) continue;
-      final count = ended.unpushed;
-      if (count == null) return null;
-      left += count;
+      left += _lastEnded(work, item.issue)?.unpushed ?? 0;
     }
     return left;
   }
 
-  /// The commits the last ended task of the row's issue left unpushed, or null where it did not say.
+  /// The commits the last ended task of the row's issue left unpushed, or null where none ended.
   int? _issueUnpushed(AttentionIssue issue) {
     final work = widget.row.board.runs.workOf(widget.row.story);
     return work == null ? null : _lastEnded(work, issue.id)?.unpushed;
   }
 
   /// The end of the last ended task of [issue] in [work], or null where none ended.
-  static WorkEnded? _lastEnded(StoryRun work, String issue) =>
+  static TaskEnded? _lastEnded(PlanWork work, String issue) =>
       work.tasks.reversed.where((task) => task.issues.contains(issue) && task.ended != null).firstOrNull?.ended;
 
   /// Stops the row's run, once the person confirms it.
@@ -618,7 +614,7 @@ class _ReworkingDialog extends StatefulWidget {
   const _ReworkingDialog({required this.findings, required this.blocking, required this.rule});
 
   /// The stopped reading's findings, blocking ones first.
-  final List<RunFinding> findings;
+  final List<Finding> findings;
 
   /// Whether a finding blocks, so a rework needs no words.
   final bool blocking;

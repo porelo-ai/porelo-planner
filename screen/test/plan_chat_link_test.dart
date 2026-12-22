@@ -9,11 +9,11 @@ import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
 
 import 'support/both_blocks.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 /// The planner's mock plan with [change].
 Map<String, dynamic> _plan([Map<String, dynamic> change = const {}]) => {
@@ -86,7 +86,7 @@ Future<MockPlanningSource> _show(
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final start = PlanRead.from(_plan()).placements.first.start!;
+  final start = planRead(_plan()).placements.first.start!;
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(

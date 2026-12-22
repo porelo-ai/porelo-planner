@@ -82,6 +82,7 @@ class AgentReadsEndpointTest {
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())),
                                 new AgentReadsController(projects.tracker()))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -759,6 +760,7 @@ class AgentReadsEndpointTest {
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())),
                                 new AgentReadsController(isolated.tracker(), counting))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(isolated.tracker()))
                         .build();
         GivenInTests.give(isolated, "alpha", SOURCE);

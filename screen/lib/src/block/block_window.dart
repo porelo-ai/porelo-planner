@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -135,7 +136,7 @@ class BlockPlanningHost
   bool get listsProjects => listed != null;
 
   @override
-  List<PlanningProjectEntry>? get projects => listed?.value;
+  List<ProjectRow>? get projects => listed?.value;
 
   @override
   PlanningProjectsGap get gap => listed?.gap ?? PlanningProjectsGap.noAnswer;

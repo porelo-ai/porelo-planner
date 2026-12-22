@@ -17,9 +17,9 @@ import org.fuin.porelo.build.api.Build;
 import org.fuin.porelo.build.api.BuildMain;
 import org.fuin.porelo.build.api.BuildReader;
 import org.fuin.porelo.build.api.Target;
+import org.fuin.porelo.contracts.adapter.issues.IssuesContract;
 import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.issues.api.IssueTracker;
-import org.fuin.porelo.issues.api.IssuesContract;
 import org.fuin.porelo.issues.api.IssuesService;
 import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
@@ -153,7 +153,11 @@ class InstalledAdapterSavesTest {
                     "tracker",
                     List.of(),
                     AdapterDescription.Service.of(
-                            IssuesContract.ISSUES, List.of("token"), "read", "labels", "execute"));
+                            IssuesContract.CONTRACT,
+                            List.of("token"),
+                            "read",
+                            "labels",
+                            "execute"));
         }
 
         @Override

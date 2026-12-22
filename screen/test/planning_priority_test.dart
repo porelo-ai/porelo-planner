@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -73,7 +74,7 @@ Future<MachinePlans> _show(WidgetTester tester, _Source source) async {
   return plans;
 }
 
-List<String> _ids(List<BoardStory> stories) => [for (final story in stories) story.id];
+List<String> _ids(List<Story> stories) => [for (final story in stories) story.id];
 
 void main() {
   // Harm: a priority chosen on the card that never reaches the planner, or one shown as saved before the board

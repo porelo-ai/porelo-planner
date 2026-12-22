@@ -5,9 +5,9 @@ library;
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlansList;
 
 import '../shared/client.dart';
-import 'plan_read.dart';
 import 'planner_source.dart';
 
 /// Reads every plan of the machine through the source [sourceOf] names, and tells its listeners each answer. From the

@@ -113,6 +113,7 @@ class ProjectWorkHttpTest {
                                                 CallBudget.DEFAULT),
                                         service),
                                 new EventsController(service, Duration.ofSeconds(30)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -124,6 +125,7 @@ class ProjectWorkHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new ProjectsController(
                                         rule, planned, service, projects.tracker()::held, null))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -358,7 +360,9 @@ class ProjectWorkHttpTest {
                                 "far",
                                 new Host.Named("other"),
                                 false,
-                                "https://example.org/far.git")));
+                                "https://example.org/far.git"),
+                        new PoreloProject(
+                                "later", new Host.Unknown(), false, "https://example.org/l.git")));
         final var changed =
                 listing.perform(
                                 get("/projects")
@@ -1261,7 +1265,6 @@ class ProjectWorkHttpTest {
                                         "Building",
                                         mode,
                                         Basis.of(store.board()),
-                                        null,
                                         null,
                                         1,
                                         null,

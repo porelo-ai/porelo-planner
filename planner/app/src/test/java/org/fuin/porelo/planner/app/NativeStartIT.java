@@ -11,9 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.http.standin.HttpStandIn;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -440,7 +439,9 @@ class NativeStartIT {
         }
     }
 
-    /** The image's calls to porelod, its peer check and its watch, over the wire's own server. */
+    /**
+     * The image's calls to porelod, its peer check and its watch, over the HTTP library's stand-in.
+     */
     @Test
     void theNativeExecutableReadsPorelodOverItsSocketAndSaysWhenItIsAway(@TempDir final Path dir)
             throws Exception {
@@ -456,19 +457,22 @@ class NativeStartIT {
         final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
         final java.util.concurrent.CountDownLatch end = new java.util.concurrent.CountDownLatch(1);
         try (FixtureProject project = FixtureProject.serve(dir);
-                VarlinkServer porelod =
-                        new VarlinkServer(
-                                runtime.resolve("porelo/porelod.sock"), TasksContract.INTERFACE)) {
+                HttpStandIn porelod = HttpStandIn.at(runtime.resolve("porelo/porelod.sock"))) {
             ProjectsStandIn.on(porelod, "alpha", project.source());
-            porelod.method(
-                    "Limits",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) -> replies.last(Map.of("line", line)));
-            porelod.method(
-                    "Watch",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) -> {
-                        replies.more(Map.of("tasks", List.of(), "unrecognized", List.of()));
+            porelod.on(
+                    org.fuin.porelo.contracts.daemon.machine.Operation.LIMITS,
+                    (asked, answering) ->
+                            answering.document(
+                                    ScriptedPorelo.whole(
+                                            org.fuin.porelo.contracts.daemon.machine.Operation
+                                                    .LIMITS,
+                                            Map.of("line", line))));
+            porelod.on(
+                    Operation.WATCH,
+                    (asked, answering) -> {
+                        final Map<String, Object> none =
+                                ScriptedPorelo.whole(Operation.WATCH, Map.of());
+                        answering.more(none);
                         try {
                             if (!end.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
                                 throw new IllegalStateException(
@@ -477,16 +481,14 @@ class NativeStartIT {
                         } catch (final InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                         }
-                        replies.last(Map.of("tasks", List.of(), "unrecognized", List.of()));
+                        answering.last(none);
                     });
-            porelod.method(
-                    "Records",
-                    Allowed.OWNER,
-                    (caller, parameters, replies) -> {
+            porelod.on(
+                    org.fuin.porelo.contracts.daemon.taskhistory.Operation.RECORDS,
+                    (asked, answering) -> {
                         read.countDown();
-                        replies.last(Map.of("records", List.of()));
+                        answering.document(Map.of("records", List.of()));
                     });
-            Thread.ofPlatform().daemon().start(porelod);
             final ProcessBuilder builder =
                     new ProcessBuilder(executable.toString())
                             .redirectErrorStream(true)
@@ -861,10 +863,7 @@ class NativeStartIT {
                                 "the person's health answer; the planner wrote:%n%s",
                                 Files.readString(output))
                         .startsWith("200 " + expectedHealth());
-                run =
-                        new org.fuin.porelo.planner.client.PlannerClient(
-                                        address.tasks(), Duration.ofSeconds(5))
-                                .run();
+                run = new PlannerClient(address.tasks(), Duration.ofSeconds(5)).run();
                 if (callTheTasksSocket) {
                     assertThat(Sockets.call(address.tasks(), "GET", "/health", null, null).status())
                             .as("an unsigned call over the tasks' socket")

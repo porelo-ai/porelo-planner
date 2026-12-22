@@ -24,7 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLSession;
-import org.fuin.porelo.planner.client.PlannerClient;
+import org.fuin.porelo.planner.client.PlannerSignature;
 import org.jspecify.annotations.Nullable;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
@@ -150,7 +150,7 @@ final class PersonCalls {
     static RequestPostProcessor socket(final PlannerSocket socket) {
         return request -> {
             if (request.getHeader("Host") == null) {
-                request.addHeader("Host", PlannerClient.HOST);
+                request.addHeader("Host", PlannerSignature.HOST);
             }
             request.setAttribute(PlannerSocket.ATTRIBUTE, socket);
             return request;

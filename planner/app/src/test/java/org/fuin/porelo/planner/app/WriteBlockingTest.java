@@ -164,7 +164,8 @@ class WriteBlockingTest {
         final List<String> described = new ArrayList<>();
         try (InputStream in =
                 Objects.requireNonNull(
-                        Description.class.getResourceAsStream("/" + Description.RESOURCE))) {
+                        DescriptionController.class.getResourceAsStream(
+                                "/" + DescriptionController.RESOURCE))) {
             final JsonNode paths = WritePathRig.JSON.readTree(in).path("paths");
             for (final String path : paths.propertyNames()) {
                 if (path.startsWith("/projects/{project}/") && paths.path(path).has("get")) {

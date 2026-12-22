@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -17,7 +18,7 @@ class StateSection extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final BoardState state;
+  final planner.State state;
   final bool phaseFolded;
 
   /// The board shown.
@@ -125,7 +126,7 @@ class StateSection extends StatelessWidget {
                       board: board,
                       state: state.name,
                       onIssue: (id) => model.settings.onIssue('', id),
-                      sizeBadge: (issue) => sizeBadge(context, issue.size, key: 'planning-issue-size ${issue.id}'),
+                      sizeBadge: (issue) => sizeBadge(context, issue.sizeName, key: 'planning-issue-size ${issue.id}'),
                       openLink: model.settings.host.openLink,
                       noRunHere: model.places.noRunHere,
                     ),

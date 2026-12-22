@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanOverBound;
 
 import '../board/board_client.dart';
 import '../board/planning_board.dart';
@@ -28,7 +29,7 @@ class PlanAsking {
   final PlanRunKeys? stock;
 
   /// The bounds it reached, where it starts nothing more for them.
-  final PlanOverBoundRead? overBound;
+  final PlanOverBound? overBound;
 }
 
 class MachinePlans extends ChangeNotifier {
@@ -160,10 +161,10 @@ class MachinePlans extends ChangeNotifier {
   /// that does both is one item with its bound alone, since it starts nothing more while it stands at the bound.
   List<PlanAsking> plansAsking(ProjectBoard board) => switch (_works[board]?.value) {
     ProjectWorkKnown(:final read) => [
-      for (final stock in read.planStocks)
-        if (stock.needsYou && !read.plansOverBound.any((over) => over.plan == stock.run))
+      for (final stock in read.stocks)
+        if (stock.needsYou && !read.overBound.any((over) => over.plan == stock.run))
           PlanAsking(stock.run, stock: stock),
-      for (final over in read.plansOverBound) PlanAsking(over.plan, overBound: over),
+      for (final over in read.overBound) PlanAsking(over.plan, overBound: over),
     ],
     _ => const [],
   };

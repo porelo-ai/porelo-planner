@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/plans/analysis_models.dart';
+import 'package:porelo_contracts_planner/planner.dart' show AnalysisRelease, ReleaseRepository;
 import 'package:porelo_planning/src/plans/analysis_release.dart';
 
-AnalysisReleaseRead _release(List<String> repositories, {bool wholeProject = false}) => AnalysisReleaseRead(
+AnalysisRelease _release(List<String> repositories, {bool wholeProject = false}) => AnalysisRelease(
   stock: 'planner/analysis/7f3a',
   tasksWanted: 3,
-  repositories: [for (final name in repositories) AnalysisReleaseRepository(repository: name, wanted: 1)],
+  releaseRepositories: [for (final name in repositories) ReleaseRepository(repository: name, wanted: 1)],
   wholeProject: wholeProject,
-  until: DateTime.utc(2026, 12, 21, 23),
+  until: '2026-12-21T23:00:00Z',
 );
 
 void main() {

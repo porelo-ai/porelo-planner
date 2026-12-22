@@ -131,14 +131,7 @@ class PlansWatch implements PlansFollowing {
     if (status >= 200 && status < 300) {
       throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s stream is not text/event-stream (HTTP $status)');
     }
-    final Object refusal;
-    try {
-      connection.http.readAnswer('GET', response, bytes);
-      refusal = PlanningRefusal('Http$status', const {}, 'the planner refused the stream');
-    } on Object catch (answered) {
-      if (status >= 400 && status < 500) throw _Final(answered);
-      rethrow;
-    }
+    final refusal = connection.http.refusalOf(response, bytes);
     if (status >= 400 && status < 500) throw _Final(refusal);
     throw refusal;
   }

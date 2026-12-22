@@ -2,7 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -81,8 +81,9 @@ class TrackerAloneTest {
 
     private static List<String> operations() throws IOException {
         final var tagged = new TreeSet<String>();
-        try (var described = TrackerAloneTest.class.getResourceAsStream("/openapi/planner.yaml")) {
-            for (final var path : new YAMLMapper().readTree(described).path("paths")) {
+        try (var described =
+                TrackerAloneTest.class.getResourceAsStream("/" + DescriptionController.RESOURCE)) {
+            for (final var path : new ObjectMapper().readTree(described).path("paths")) {
                 for (final var operation : path) {
                     for (final var tag : operation.path("tags")) {
                         if (tag.asText().equals("tracker")) {

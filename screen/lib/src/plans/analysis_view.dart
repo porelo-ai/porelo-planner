@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:porelo_contracts_planner/planner.dart' hide Size, State;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -10,6 +11,7 @@ import 'analysis_models.dart';
 import 'analysis_release.dart';
 import 'analysis_source.dart';
 import 'plan_keys.dart' show KeyCertifier;
+import 'ui/run_widgets.dart' show planningUnknownWord;
 
 part 'analysis_questions.dart';
 
@@ -144,8 +146,8 @@ class AnalysisView extends StatefulWidget {
 }
 
 class _AnalysisViewState extends State<AnalysisView> {
-  late ValueListenable<AnalysisRead?> _live;
-  AnalysisRead? _shown;
+  late ValueListenable<Analysis?> _live;
+  Analysis? _shown;
   Object? _failed;
   String? _problem;
   bool _busy = false;
@@ -213,11 +215,11 @@ class _AnalysisViewState extends State<AnalysisView> {
       // An agent's task the planner reports ended closes the window's panel where it shows that task.
       final running = {
         for (final agent in before.agents)
-          if (agent.live != AnalysisLive.ended && agent.task != null) agent.name: agent.task!,
+          if (agent.live != AnalysisAgentLive.ended && agent.task != null) agent.name: agent.task!,
       };
       for (final agent in now.agents) {
         final task = running[agent.name];
-        if (agent.live == AnalysisLive.ended && task != null) {
+        if (agent.live == AnalysisAgentLive.ended && task != null) {
           window.closeConsole(machine: task.machine, project: task.project, task: task.name);
         }
       }
@@ -245,7 +247,7 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   /// Releases the keys the analysis's release names until [wanted], kept within the window's latest end, and runs
   /// [then] once the window signed them.
-  Future<void> _released(AnalysisRead read, DateTime wanted, Future<void> Function() then) async {
+  Future<void> _released(Analysis read, DateTime wanted, Future<void> Function() then) async {
     if (widget.machine.isEmpty) {
       throw const PlanningRefusal(
         'NoMachine',
@@ -279,22 +281,22 @@ class _AnalysisViewState extends State<AnalysisView> {
     await then();
   }
 
-  String _work(AnalysisRead read) =>
+  String _work(Analysis read) =>
       analysisWorkWords([for (final story in read.stories) (story, widget.board.storyTitle(story))]);
 
   /// Reads the analysis anew, so the release ends where the planner's answer of now says, and releases it as
   /// [_released] does.
-  Future<void> _releasedAnew(AnalysisRead read, Future<void> Function(AnalysisRead fresh) then) async {
-    final fresh = await widget.source.readAnalysis(widget.project, read.id);
-    await _released(fresh, fresh.release.until, () => then(fresh));
+  Future<void> _releasedAnew(Analysis read, Future<void> Function(Analysis fresh) then) async {
+    final fresh = await widget.source.readAnalysis(widget.project, read.analysis);
+    await _released(fresh, fresh.release.untilTime, () => then(fresh));
   }
 
-  void _start(AnalysisRead read) =>
-      _act(() => _releasedAnew(read, (fresh) => widget.source.startAnalysis(widget.project, fresh.id)));
+  void _start(Analysis read) =>
+      _act(() => _releasedAnew(read, (fresh) => widget.source.startAnalysis(widget.project, fresh.analysis)));
 
-  void _again(AnalysisRead read) => _act(
+  void _again(Analysis read) => _act(
     () => _releasedAnew(read, (fresh) async {
-      await widget.source.analyzeAgain(widget.project, fresh.id);
+      await widget.source.analyzeAgain(widget.project, fresh.analysis);
       // The agents it replaces have ended; their consoles close.
       final window = widget.window;
       if (window is! PlanningConsole) return;
@@ -316,28 +318,33 @@ class _AnalysisViewState extends State<AnalysisView> {
     return value != null && value >= 1 && value <= analysisMostMillionTokens ? value : null;
   }
 
-  void _extend(AnalysisRead read) {
+  void _extend(Analysis read) {
     final hours = _hoursEntered;
     final tokens = _tokensEntered;
     if (hours == null || tokens == null) return;
     _act(
       () => _released(read, widget.now().add(Duration(hours: hours)), () async {
-        await widget.source.extendAnalysis(widget.project, read.id, hours: hours, tokensPerIssue: tokens * 1000000);
+        await widget.source.extendAnalysis(
+          widget.project,
+          read.analysis,
+          hours: hours,
+          tokensPerIssue: tokens * 1000000,
+        );
         if (mounted) setState(() => _extending = false);
       }),
     );
   }
 
-  void _answer(AnalysisPointRead point, AnalysisAnswer answer, {String? reason}) => _act(() async {
+  void _answer(AnalysisPoint point, String answer, {String? reason}) => _act(() async {
     await widget.source.answerPoint(widget.project, widget.analysis, point.key, answer, reason: reason);
-    if (answer == AnalysisAnswer.reject && mounted) setState(() => _rejecting = null);
+    if (answer == AnalysisAnswerKind.reject && mounted) setState(() => _rejecting = null);
   });
 
-  void _discuss(AnalysisPointRead point) {
+  void _discuss(AnalysisPoint point) {
     final task = point.task;
     final console = _console;
     _act(() async {
-      await widget.source.answerPoint(widget.project, widget.analysis, point.key, AnalysisAnswer.discuss);
+      await widget.source.answerPoint(widget.project, widget.analysis, point.key, AnalysisAnswerKind.discuss);
       if (!mounted) return;
       if (task != null && console != null) {
         console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: point.agent);
@@ -345,7 +352,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     });
   }
 
-  void _openTask(AnalysisAgentRead agent) {
+  void _openTask(AnalysisAgent agent) {
     final task = agent.task;
     final console = _console;
     if (task == null || console == null) return;
@@ -362,7 +369,7 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   final _walk = _QuestionWalk();
 
-  Widget _questions(AnalysisRead read, bool narrow) => _QuestionsTab(
+  Widget _questions(Analysis read, bool narrow) => _QuestionsTab(
     read: read,
     board: widget.board,
     walk: _walk,
@@ -370,6 +377,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     busy: _busy,
     // A stopped analysis's agents have no task to discuss in; the planner refuses it then.
     canDiscuss: _console != null && read.state != AnalysisState.stopped,
+    ended: read.over,
     refuse: (problem) => setState(() => _problem = problem),
     submit: (answers, sent) => _act(() async {
       await widget.source.answerQuestions(widget.project, widget.analysis, answers);
@@ -378,11 +386,11 @@ class _AnalysisViewState extends State<AnalysisView> {
     discuss: _discussQuestion,
   );
 
-  void _discussQuestion(AnalysisQuestionRead question) {
+  void _discussQuestion(AnalysisQuestion question) {
     final task = question.task;
     final console = _console;
     _act(() async {
-      await widget.source.answerPoint(widget.project, widget.analysis, question.key, AnalysisAnswer.discuss);
+      await widget.source.answerPoint(widget.project, widget.analysis, question.key, AnalysisAnswerKind.discuss);
       if (!mounted) return;
       if (task != null && console != null) {
         console.showConsole(machine: task.machine, project: task.project, task: task.name, agent: question.agent);
@@ -451,16 +459,16 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   // The head.
 
-  String _title(AnalysisRead read) => switch (read.stories) {
+  String _title(Analysis read) => switch (read.stories) {
     [_] when widget.plan != null => "Analysis of the plan's story",
     final stories when widget.plan != null => "Analysis of the plan's ${stories.length} stories",
     [final story] => 'Analysis of $story ${widget.board.storyTitle(story) ?? ''}'.trimRight(),
     final stories => 'Analysis of ${stories.length} stories',
   };
 
-  int _issueCount(AnalysisRead read) => {for (final story in read.stories) ...widget.board.issuesOf(story)}.length;
+  int _issueCount(Analysis read) => {for (final story in read.stories) ...widget.board.issuesOf(story)}.length;
 
-  String _sub(AnalysisRead read) {
+  String _sub(Analysis read) {
     final issues = _issueCount(read);
     if (widget.plan case final plan?) {
       final count = read.stories.length;
@@ -476,7 +484,7 @@ class _AnalysisViewState extends State<AnalysisView> {
   }
 
   /// What still holds the acceptance, in the design's words; empty where nothing does.
-  List<String> _waits(AnalysisRead read) {
+  List<String> _waits(Analysis read) {
     final behind = [
       for (final agent in read.agents)
         if (agent.resultRevision != read.revision) agent.name,
@@ -493,10 +501,10 @@ class _AnalysisViewState extends State<AnalysisView> {
     ];
   }
 
-  bool _acceptable(AnalysisRead read) =>
+  bool _acceptable(Analysis read) =>
       (read.state == AnalysisState.running || read.state == AnalysisState.stopped) && _waits(read).isEmpty;
 
-  Widget _head(AnalysisRead read, bool narrow) {
+  Widget _head(Analysis read, bool narrow) {
     final waits = _waits(read);
     // Made, the analysis shows its state only by Start analysis at the top right.
     final chip = switch (read.state) {
@@ -504,9 +512,13 @@ class _AnalysisViewState extends State<AnalysisView> {
       AnalysisState.running => ('Analysis running', AnalysisColors.tealSoft, AnalysisColors.tealDeep),
       AnalysisState.stopped => ('Stopped', AnalysisColors.amberSoft, AnalysisColors.waits),
       AnalysisState.accepted => ('Accepted', AnalysisColors.greenSoft, AnalysisColors.green),
+      AnalysisState.ended => ('Ended', AnalysisColors.greySoft, AnalysisColors.grey),
+      // A state this screen does not know is shown as the planner names it, and nothing is offered on it.
+      final unknown => (planningUnknownWord(unknown), AnalysisColors.greySoft, AnalysisColors.grey),
     };
     final (String? why, Color whyColor) = switch (read.state) {
       AnalysisState.made => (null, AnalysisColors.muted),
+      _ when read.over => (null, AnalysisColors.muted),
       AnalysisState.accepted => (
         "Accepted. Each accepted issue's plan, size and estimate is written and its issue moved to Analyzed; the "
             'agents have ended.',
@@ -554,6 +566,8 @@ class _AnalysisViewState extends State<AnalysisView> {
         ],
       ],
     );
+    // An ended analysis takes nothing more: it offers no button but the way to its plan.
+    final ended = read.over;
     final buttons = Wrap(
       spacing: 8,
       runSpacing: 8,
@@ -572,13 +586,13 @@ class _AnalysisViewState extends State<AnalysisView> {
             key: const Key('analysis-extend'),
             onPressed: _busy ? null : () => setState(() => _extending = true),
           ),
-        if (read.state != AnalysisState.made)
+        if (read.state != AnalysisState.made && !ended)
           _outlined(
             'Analyze again',
             key: const Key('analysis-again'),
             onPressed: _busy || read.state == AnalysisState.accepted ? null : () => _again(read),
           ),
-        if (widget.window is PlanningConversation)
+        if (widget.window is PlanningConversation && !ended)
           _outlined(
             'Open chat',
             icon: Icons.forum_outlined,
@@ -591,13 +605,13 @@ class _AnalysisViewState extends State<AnalysisView> {
             key: const Key('analysis-start'),
             onPressed: _busy || widget.certifier == null ? null : () => _start(read),
           )
-        else
+        else if (!ended)
           _filled(
             'Accept analysis',
             key: const Key('analysis-accept'),
             onPressed: _busy || !_acceptable(read)
                 ? null
-                : () => _act(() async => widget.source.acceptAnalysis(widget.project, read.id)),
+                : () => _act(() async => widget.source.acceptAnalysis(widget.project, read.analysis)),
           ),
       ],
     );
@@ -605,7 +619,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     final (String, Key)? releaseLine = switch (read.state) {
       AnalysisState.made => ('Starting', const Key('analysis-release-line')),
       AnalysisState.running || AnalysisState.stopped => ('Analyzing again', const Key('analysis-again-line')),
-      AnalysisState.accepted => null,
+      _ => null,
     };
     final right = releaseLine != null
         ? Column(
@@ -638,9 +652,9 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
   }
 
-  String _stopLine(AnalysisRead read) {
+  String _stopLine(Analysis read) {
     const kept = "every agent's task is stopped. Results, points and your answers are kept. Extend, or Analyze again.";
-    if (read.stoppedBy == AnalysisBound.usage) {
+    if (read.stoppedBy == AnalysisStoppedBy.usage) {
       final issues = _issueCount(read);
       final million = read.bound ~/ 1000000;
       final each = issues == 0 ? million : million ~/ issues;
@@ -651,10 +665,14 @@ class _AnalysisViewState extends State<AnalysisView> {
       1 => ' (1 hour)',
       final hours => ' ($hours hours)',
     };
-    return 'Stopped at its end time$hours: $kept';
+    final at = switch (read.stoppedBy) {
+      null || AnalysisStoppedBy.time => 'end time',
+      final unknown => planningUnknownWord(unknown),
+    };
+    return 'Stopped at its $at$hours: $kept';
   }
 
-  Widget _extendForm(AnalysisRead read) {
+  Widget _extendForm(Analysis read) {
     final issues = _issueCount(read);
     final tokens = _tokensEntered;
     final ready = _hoursEntered != null && tokens != null;
@@ -705,7 +723,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
   }
 
-  Widget _changes(AnalysisRead read) => Container(
+  Widget _changes(Analysis read) => Container(
     key: const Key('analysis-changes'),
     decoration: BoxDecoration(color: AnalysisColors.amberSoft, borderRadius: BorderRadius.circular(8)),
     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -726,12 +744,12 @@ class _AnalysisViewState extends State<AnalysisView> {
   );
 
   /// The revision before the first change the person's answers made.
-  static int _changedFrom(AnalysisRead read) =>
+  static int _changedFrom(Analysis read) =>
       read.changes.map((change) => change.revision).reduce((first, next) => first < next ? first : next) - 1;
 
   // The tabs.
 
-  Widget _tabs(AnalysisRead read) {
+  Widget _tabs(Analysis read) {
     Widget count(int value, bool on) => Container(
       padding: const EdgeInsets.symmetric(horizontal: 6),
       constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
@@ -791,10 +809,10 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   /// The groups of points: each issue of the stories that has points, in the board's order, then the points that name
   /// several issues or none.
-  List<(String, List<AnalysisPointRead>)> _groups(AnalysisRead read) {
+  List<(String, List<AnalysisPoint>)> _groups(Analysis read) {
     final order = [for (final story in read.stories) ...widget.board.issuesOf(story)];
-    final byIssue = <String, List<AnalysisPointRead>>{};
-    final across = <AnalysisPointRead>[];
+    final byIssue = <String, List<AnalysisPoint>>{};
+    final across = <AnalysisPoint>[];
     for (final point in read.points) {
       final named = point.named;
       if (named.length == 1) {
@@ -813,7 +831,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     ];
   }
 
-  String? _storyOf(AnalysisRead read, String issue) {
+  String? _storyOf(Analysis read, String issue) {
     // A plan's analysis notes no story on its rows: the plan, not its stories, is what it analyzes.
     if (read.stories.length < 2 || widget.plan != null) return null;
     for (final story in read.stories) {
@@ -822,7 +840,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     return null;
   }
 
-  Widget _issues(AnalysisRead read, bool narrow) {
+  Widget _issues(Analysis read, bool narrow) {
     final groups = _groups(read);
     final names = [for (final (name, _) in groups) name];
     final allOpen = names.isNotEmpty && names.every(_open.contains);
@@ -839,14 +857,15 @@ class _AnalysisViewState extends State<AnalysisView> {
           onPressed: () => setState(() => allOpen ? _open.removeAll(names) : _open.addAll(names)),
         ),
         Text('$decide to decide', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
-        _outlined(
-          'Accept all',
-          icon: Icons.done_all,
-          key: const Key('analysis-accept-all'),
-          onPressed: _busy || decide == 0 || !answering
-              ? null
-              : () => _act(() async => widget.source.acceptAll(widget.project, read.id)),
-        ),
+        if (!read.over)
+          _outlined(
+            'Accept all',
+            icon: Icons.done_all,
+            key: const Key('analysis-accept-all'),
+            onPressed: _busy || decide == 0 || !answering
+                ? null
+                : () => _act(() async => widget.source.acceptAll(widget.project, read.analysis)),
+          ),
       ],
     );
     const heading = Text(
@@ -872,7 +891,7 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
   }
 
-  Widget _group(AnalysisRead read, String name, List<AnalysisPointRead> points, bool narrow, bool answering) {
+  Widget _group(Analysis read, String name, List<AnalysisPoint> points, bool narrow, bool answering) {
     final open = _open.contains(name);
     final decide = points.where((point) => point.toDecide).length;
     final blocking = points.where((point) => point.blocking).length;
@@ -963,41 +982,43 @@ class _AnalysisViewState extends State<AnalysisView> {
     );
   }
 
-  (String, Color, Color) _pointChip(AnalysisPointRead point) => switch (point.kind) {
+  (String, Color, Color) _pointChip(AnalysisPoint point) => switch (point.kind) {
     AnalysisPointKind.issue => ('ANALYSIS', AnalysisColors.violetSoft, AnalysisColors.violet),
     AnalysisPointKind.proposal => ('PROPOSAL', AnalysisColors.violetSoft, AnalysisColors.violet),
     AnalysisPointKind.finding => (point.findingKind ?? 'FINDING', AnalysisColors.greySoft, AnalysisColors.grey),
+    final unknown => (planningUnknownWord(unknown), AnalysisColors.greySoft, AnalysisColors.grey),
   };
 
-  String _pointHead(AnalysisPointRead point) => switch (point.kind) {
+  String _pointHead(AnalysisPoint point) => switch (point.kind) {
     AnalysisPointKind.issue => [
       if (point.size != null) 'Size ${point.size}',
       if (point.estimate != null) '${point.estimate} min',
     ].join(' · '),
-    AnalysisPointKind.finding => point.issues.join(', '),
+    AnalysisPointKind.finding => (point.issues ?? const []).join(', '),
     AnalysisPointKind.proposal => switch (point.proposalKind) {
-      'NEW_ISSUE' => ['new issue', ?point.repository, ?point.size].join(' · '),
-      'SIZE' => 'size -> ${point.size ?? ''}',
-      'ESTIMATE' => 'estimate -> ${point.estimate ?? ''} min',
-      'BLOCKER_ADDED' => 'waits on ${point.blocker ?? ''}',
-      'BLOCKER_REMOVED' => 'no longer waits on ${point.blocker ?? ''}',
+      AnalysisPointProposalKind.newIssue => ['new issue', ?point.repository, ?point.size].join(' · '),
+      AnalysisPointProposalKind.size => 'size -> ${point.size ?? ''}',
+      AnalysisPointProposalKind.estimate => 'estimate -> ${point.estimate ?? ''} min',
+      AnalysisPointProposalKind.blockerAdded => 'waits on ${point.blocker ?? ''}',
+      AnalysisPointProposalKind.blockerRemoved => 'no longer waits on ${point.blocker ?? ''}',
       _ => 'proposal',
     },
+    _ => '',
   };
 
-  String _pointText(AnalysisPointRead point) => switch (point.kind) {
+  String _pointText(AnalysisPoint point) => switch (point.kind) {
     AnalysisPointKind.issue => point.plan == null ? '' : 'Plan: ${point.plan}',
     AnalysisPointKind.proposal => point.text ?? point.title ?? '',
-    AnalysisPointKind.finding => point.text ?? '',
+    _ => point.text ?? '',
   };
 
-  String _acceptedWords(AnalysisPointRead point) => switch (point.kind) {
+  String _acceptedWords(AnalysisPoint point) => switch (point.kind) {
     AnalysisPointKind.proposal => 'Accepted: applied at revision ${point.revision ?? ''}',
     AnalysisPointKind.issue => 'Accepted: written into the issue when you accept the analysis',
-    AnalysisPointKind.finding => 'Accepted',
+    _ => 'Accepted',
   };
 
-  Widget _point(AnalysisPointRead point, bool narrow, bool answering) {
+  Widget _point(AnalysisPoint point, bool narrow, bool answering) {
     final (label, back, fore) = _pointChip(point);
     final chip = _Chip(label, back: back, fore: fore);
     final head = Wrap(
@@ -1008,10 +1029,11 @@ class _AnalysisViewState extends State<AnalysisView> {
         if (narrow) chip,
         Text(_pointHead(point), style: const TextStyle(fontWeight: FontWeight.w600)),
         Text('by ${point.agent}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
-        if (point.blocks) const _Chip('blocks', back: AnalysisColors.blockingSoft, fore: AnalysisColors.blocking),
+        if (point.blocks ?? false)
+          const _Chip('blocks', back: AnalysisColors.blockingSoft, fore: AnalysisColors.blocking),
       ],
     );
-    final rejecting = _rejecting == point.key;
+    final rejecting = _rejecting == point.key && !(_shown?.over ?? false);
     final console = _console;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1019,7 +1041,7 @@ class _AnalysisViewState extends State<AnalysisView> {
         head,
         const SizedBox(height: 2),
         Text(_pointText(point)),
-        if (point.toDecide && answering && !rejecting) ...[
+        if (point.toDecide && point.answerable && answering && !rejecting) ...[
           const SizedBox(height: 4),
           Wrap(
             spacing: 4,
@@ -1028,7 +1050,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                 'Accept',
                 Icons.check,
                 key: Key('analysis-point-accept ${point.key}'),
-                onPressed: _busy ? null : () => _answer(point, AnalysisAnswer.accept),
+                onPressed: _busy ? null : () => _answer(point, AnalysisAnswerKind.accept),
               ),
               _action(
                 'Reject',
@@ -1041,7 +1063,10 @@ class _AnalysisViewState extends State<AnalysisView> {
                         _reason.clear();
                       }),
               ),
-              if (console != null && point.task != null && _shown?.state != AnalysisState.stopped)
+              if (console != null &&
+                  point.task != null &&
+                  _shown?.state != AnalysisState.stopped &&
+                  !(_shown?.over ?? false))
                 _action(
                   'Discuss in console',
                   Icons.terminal,
@@ -1051,7 +1076,7 @@ class _AnalysisViewState extends State<AnalysisView> {
             ],
           ),
         ],
-        if (point.standing == AnalysisStanding.inDiscussion)
+        if (point.standing == AnalysisPointStanding.inDiscussion)
           const Text(
             'In discussion · decide when ready',
             style: TextStyle(color: AnalysisColors.violet, fontWeight: FontWeight.w500),
@@ -1083,20 +1108,27 @@ class _AnalysisViewState extends State<AnalysisView> {
                 key: Key('analysis-reject-confirm ${point.key}'),
                 onPressed: _busy || _reason.text.trim().isEmpty || _reason.text.trim().length > analysisReasonMost
                     ? null
-                    : () => _answer(point, AnalysisAnswer.reject, reason: _reason.text.trim()),
+                    : () => _answer(point, AnalysisAnswerKind.reject, reason: _reason.text.trim()),
               ),
               _textButton('Cancel', onPressed: () => setState(() => _rejecting = null)),
             ],
           ),
         ],
-        if (point.standing == AnalysisStanding.accepted)
+        if (point.standing == AnalysisPointStanding.accepted)
           Text(
             _acceptedWords(point),
             style: const TextStyle(color: AnalysisColors.green, fontWeight: FontWeight.w500),
           ),
-        if (point.standing == AnalysisStanding.rejected)
+        if (point.standing == AnalysisPointStanding.rejected)
           Text(
             'Rejected: ${point.reason ?? ''}',
+            style: const TextStyle(color: AnalysisColors.muted, fontWeight: FontWeight.w500),
+          ),
+        if (!point.toDecide &&
+            point.standing != AnalysisPointStanding.accepted &&
+            point.standing != AnalysisPointStanding.rejected)
+          Text(
+            planningUnknownWord(point.standing),
             style: const TextStyle(color: AnalysisColors.muted, fontWeight: FontWeight.w500),
           ),
       ],
@@ -1121,7 +1153,7 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   // Agents.
 
-  Widget _agents(AnalysisRead read) => Align(
+  Widget _agents(Analysis read) => Align(
     alignment: Alignment.topLeft,
     child: ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 760),
@@ -1150,38 +1182,48 @@ class _AnalysisViewState extends State<AnalysisView> {
   );
 
   /// An agent's state words, colors and line.
-  (String, Color, Color, String) _agentState(AnalysisRead read, AnalysisAgentRead agent) {
+  (String, Color, Color, String) _agentState(Analysis read, AnalysisAgent agent) {
     final result = agent.resultRevision == 0 ? 'no result yet' : 'result to revision ${agent.resultRevision}';
     if (read.state == AnalysisState.stopped) {
-      final bound = read.stoppedBy == AnalysisBound.usage ? 'usage bound' : 'end time';
+      final bound = switch (read.stoppedBy) {
+        AnalysisStoppedBy.usage => 'usage bound',
+        null || AnalysisStoppedBy.time => 'end time',
+        final unknown => planningUnknownWord(unknown),
+      };
       return ('Stopped', AnalysisColors.greySoft, AnalysisColors.grey, '$result · stopped at the $bound');
     }
     return switch (agent.live) {
-      AnalysisLive.waiting => ('Waiting', AnalysisColors.greySoft, AnalysisColors.grey, 'starts with the analysis'),
-      AnalysisLive.running => (
+      AnalysisAgentLive.waiting => (
+        'Waiting',
+        AnalysisColors.greySoft,
+        AnalysisColors.grey,
+        'starts with the analysis',
+      ),
+      AnalysisAgentLive.running => (
         'Running',
         AnalysisColors.tealSoft,
         AnalysisColors.tealDeep,
         'reads the stories and the repositories',
       ),
-      AnalysisLive.asking => ('Asking', AnalysisColors.violetSoft, AnalysisColors.violet, 'waits for you'),
-      AnalysisLive.resultGiven => (
+      AnalysisAgentLive.asking => ('Asking', AnalysisColors.violetSoft, AnalysisColors.violet, 'waits for you'),
+      AnalysisAgentLive.resultGiven => (
         'Result given · running',
         AnalysisColors.greenSoft,
         AnalysisColors.green,
         'result to revision ${agent.resultRevision} · keeps running until you accept',
       ),
-      AnalysisLive.revising => (
+      AnalysisAgentLive.revising => (
         'Revising',
         AnalysisColors.amberSoft,
         AnalysisColors.waits,
         'result to revision ${agent.resultRevision} · reads revision ${read.revision}',
       ),
-      AnalysisLive.ended => ('Ended', AnalysisColors.greySoft, AnalysisColors.grey, result),
+      AnalysisAgentLive.ended => ('Ended', AnalysisColors.greySoft, AnalysisColors.grey, result),
+      final unknown => (planningUnknownWord(unknown), AnalysisColors.greySoft, AnalysisColors.grey, result),
     };
   }
 
-  Widget _agent(AnalysisRead read, AnalysisAgentRead agent) {
+  Widget _agent(Analysis read, AnalysisAgent agent) {
     final open = _agentsOpen.contains(agent.name);
     final (state, back, fore, line) = _agentState(read, agent);
     final where = agent.wholeProject ? 'every repository, read only' : agent.repositories.join(', ');
@@ -1218,7 +1260,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                 children: [
                   Text('$where · ${agent.model}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
                   Text(line, style: const TextStyle(fontSize: 13, color: AnalysisColors.heading)),
-                  if (console != null && agent.task != null) ...[
+                  if (console != null && agent.task != null && !read.over) ...[
                     const SizedBox(height: 6),
                     _action(
                       'Open task',
@@ -1237,7 +1279,7 @@ class _AnalysisViewState extends State<AnalysisView> {
 
   // Questions between agents.
 
-  Widget _betweens(AnalysisRead read) {
+  Widget _betweens(Analysis read) {
     if (read.between.isEmpty) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 14),
@@ -1261,7 +1303,7 @@ class _AnalysisViewState extends State<AnalysisView> {
                   style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
                 ),
                 Text(question.text),
-                if (widget.window is PlanningConversation) ...[
+                if (widget.window is PlanningConversation && !read.over) ...[
                   const SizedBox(height: 4),
                   _action(
                     'Open in chat',
@@ -1283,17 +1325,17 @@ class _AnalysisViewState extends State<AnalysisView> {
 class _AgentCounts extends StatelessWidget {
   const _AgentCounts(this.read);
 
-  final AnalysisRead read;
+  final Analysis read;
 
   @override
   Widget build(BuildContext context) {
-    int count(AnalysisLive live) => read.agents.where((agent) => agent.live == live).length;
+    int count(String live) => read.agents.where((agent) => agent.live == live).length;
     final states = [
-      ('Result given', count(AnalysisLive.resultGiven), Icons.check_circle_outline, AnalysisColors.green),
-      ('Running', count(AnalysisLive.running), null, AnalysisColors.tealDeep),
-      ('Asking', count(AnalysisLive.asking), Icons.help_outline, AnalysisColors.violet),
-      ('Revising', count(AnalysisLive.revising), Icons.sync, AnalysisColors.waits),
-      ('Ended', count(AnalysisLive.ended), Icons.stop_circle_outlined, AnalysisColors.grey),
+      ('Result given', count(AnalysisAgentLive.resultGiven), Icons.check_circle_outline, AnalysisColors.green),
+      ('Running', count(AnalysisAgentLive.running), null, AnalysisColors.tealDeep),
+      ('Asking', count(AnalysisAgentLive.asking), Icons.help_outline, AnalysisColors.violet),
+      ('Revising', count(AnalysisAgentLive.revising), Icons.sync, AnalysisColors.waits),
+      ('Ended', count(AnalysisAgentLive.ended), Icons.stop_circle_outlined, AnalysisColors.grey),
     ];
     return Row(
       mainAxisSize: MainAxisSize.min,

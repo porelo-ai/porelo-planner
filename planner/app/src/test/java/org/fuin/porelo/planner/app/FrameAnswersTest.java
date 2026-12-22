@@ -24,7 +24,6 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The stream's answers laid from the answer before and a frame's changed items equal the answers
@@ -92,7 +91,7 @@ class FrameAnswersTest {
         final BoardChanges wholeSent = new BoardChanges();
         final Captured laidStream = new Captured();
         final Captured wholeStream = new Captured();
-        org.fuin.porelo.planner.app.answers.Board before =
+        org.fuin.porelo.contracts.planner.Board before =
                 frame(frames, laidSent, wholeSent, laidStream, wholeStream, "the first board")
                         .board();
         assertThat(laidStream.event).as("the first event").startsWith("event:board");
@@ -255,14 +254,14 @@ class FrameAnswersTest {
         final BoardChanges wholeSent = new BoardChanges();
         final Captured laidStream = new Captured();
         final Captured wholeStream = new Captured();
-        final org.fuin.porelo.planner.app.answers.Board first =
+        final org.fuin.porelo.contracts.planner.Board first =
                 frame(frames, laidSent, wholeSent, laidStream, wholeStream, "the first board")
                         .board();
         assertThat(first.stories().getFirst().issues())
                 .as("the story's issue, then the sub-issues below it at any depth, each once")
                 .extracting(
-                        org.fuin.porelo.planner.app.answers.Issue::id,
-                        org.fuin.porelo.planner.app.answers.Issue::version)
+                        org.fuin.porelo.contracts.planner.Issue::id,
+                        org.fuin.porelo.contracts.planner.Issue::version)
                 .containsExactly(
                         tuple(REPOSITORY + "#10", held(10).version().value()),
                         tuple(REPOSITORY + "#12", held(12).version().value()),
@@ -316,7 +315,7 @@ class FrameAnswersTest {
         broken.put("the sub-issue off the board", List.of());
         for (final Map.Entry<String, Runnable> change : changes.entrySet()) {
             change.getValue().run();
-            final List<org.fuin.porelo.planner.app.answers.RuleBreach> rules =
+            final List<org.fuin.porelo.contracts.planner.RuleBreach> rules =
                     frame(frames, laidSent, wholeSent, laidStream, wholeStream, change.getKey())
                             .board()
                             .rules();
@@ -326,7 +325,7 @@ class FrameAnswersTest {
                             breach ->
                                     breach.item().substring(REPOSITORY.length())
                                             + " "
-                                            + breach.rule().getValue())
+                                            + breach.rule())
                     .containsExactlyElementsOf(
                             java.util.Objects.requireNonNull(broken.get(change.getKey())));
         }
@@ -353,8 +352,8 @@ class FrameAnswersTest {
                         org.fuin.porelo.planner.store.Tracker.LOCAL_REFUSED,
                         FRESH,
                         List.of());
-        final org.fuin.porelo.planner.app.answers.Board laid = answer.board();
-        final org.fuin.porelo.planner.app.answers.Board whole =
+        final org.fuin.porelo.contracts.planner.Board laid = answer.board();
+        final org.fuin.porelo.contracts.planner.Board whole =
                 BoardAnswers.boardOf(
                         board,
                         false,
@@ -539,8 +538,6 @@ class FrameAnswersTest {
     /** A stream's emitter that keeps the last event's name and data as the window reads them. */
     private static final class Captured extends SseEmitter {
 
-        private final JsonMapper json = JsonMapper.builder().build();
-
         /** The text of the last event sent, without its data. */
         String event = "";
 
@@ -552,7 +549,7 @@ class FrameAnswersTest {
         }
 
         String json(final Object value) {
-            return json.writeValueAsString(value);
+            return AnswerJson.write(value);
         }
 
         /** Spring 7 writes an event's parts without its set-taking send: each event comes here. */

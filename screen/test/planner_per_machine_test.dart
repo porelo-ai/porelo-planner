@@ -47,6 +47,9 @@ void main() {
                   'revision': 'r1',
                   'states': <Object>[],
                   'phases': <Object>[],
+                  'faults': <String>[],
+                  'reasons': false,
+                  'confirmedAt': null,
                   'tracker': {'kind': 'github'},
                 }
               : {'revision': 'r1', 'stories': <Object>[]},

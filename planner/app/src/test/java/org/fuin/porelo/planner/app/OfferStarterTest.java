@@ -11,8 +11,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
-import org.fuin.porelo.planner.app.answers.StartedTask;
-import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
+import org.fuin.porelo.contracts.planner.StartedTask;
+import org.fuin.porelo.contracts.planner.StoryWorkOrder;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
@@ -144,7 +144,6 @@ class OfferStarterTest {
                                         mode,
                                         Basis.of(projects.store("project").board()),
                                         null,
-                                        null,
                                         1,
                                         null,
                                         null,
@@ -191,7 +190,7 @@ class OfferStarterTest {
                                     .doesNotContain("press");
                         });
         assertThat(answer.key()).as("the key Start was given").isEqualTo(answer.offer());
-        assertThat(answer.state()).as("started").isEqualTo(StartedTask.StateEnum.STARTED);
+        assertThat(answer.state()).as("started").isEqualTo(StartedTask.StateWords.STARTED);
         assertThat(answer.container()).as("its task").isEqualTo("box-1");
         assertThat(answer.machine()).as("on a machine").isNotBlank();
     }
@@ -247,10 +246,10 @@ class OfferStarterTest {
 
         assertThat(answer.state())
                 .as("a hold the planner waits out")
-                .isEqualTo(StartedTask.StateEnum.WAITING);
+                .isEqualTo(StartedTask.StateWords.WAITING);
         assertThat(answer.waitsOn())
                 .as("on the hold")
-                .isEqualTo(StartedTask.WaitsOnEnum.STARTS_HELD);
+                .isEqualTo(StartedTask.WaitsOnWords.STARTS_HELD);
         starts.afterFirst.countDown();
         eventually(() -> starts.asked().size() == 2);
         assertThat(starts.asked())
@@ -285,10 +284,10 @@ class OfferStarterTest {
 
         final StartedTask answer = only(order(service, "UNATTENDED"));
 
-        assertThat(answer.state()).as("waiting").isEqualTo(StartedTask.StateEnum.WAITING);
+        assertThat(answer.state()).as("waiting").isEqualTo(StartedTask.StateWords.WAITING);
         assertThat(answer.waitsOn())
                 .as("on the vault first")
-                .isEqualTo(StartedTask.WaitsOnEnum.VAULT_LOCKED);
+                .isEqualTo(StartedTask.WaitsOnWords.VAULT_LOCKED);
         starts.afterFirst.countDown();
         eventually(() -> starts.asked().size() == 3);
         service.taskEvent(
@@ -354,7 +353,7 @@ class OfferStarterTest {
                 .isEqualTo("OFFERED");
         assertThat(answer.state())
                 .as("it waited for a key")
-                .isEqualTo(StartedTask.StateEnum.WAITING);
+                .isEqualTo(StartedTask.StateWords.WAITING);
     }
 
     @Test
@@ -371,7 +370,7 @@ class OfferStarterTest {
         starter.changed("project");
         eventually(starter::idle);
 
-        assertThat(answer.state()).as("refused").isEqualTo(StartedTask.StateEnum.REFUSED);
+        assertThat(answer.state()).as("refused").isEqualTo(StartedTask.StateWords.REFUSED);
         assertThat(answer.refusal())
                 .as("Porelo's name, parameters and words")
                 .satisfies(
@@ -399,7 +398,7 @@ class OfferStarterTest {
 
         assertThat(answer.state())
                 .as("nothing answered within the bound")
-                .isEqualTo(StartedTask.StateEnum.STARTING);
+                .isEqualTo(StartedTask.StateWords.STARTING);
         assertThat(waited)
                 .as("the call waited for the bound and then answered")
                 .isBetween(SHORT.minusMillis(50), SHORT.plus(Duration.ofSeconds(5)));
@@ -416,7 +415,7 @@ class OfferStarterTest {
 
         final var answer = service.discussIdea("project", "Keep the data.", false, null, null);
 
-        assertThat(answer.start().state()).as("started").isEqualTo(StartedTask.StateEnum.STARTED);
+        assertThat(answer.start().state()).as("started").isEqualTo(StartedTask.StateWords.STARTED);
         assertThat(answer.start().container()).as("its task").isEqualTo("talk-1");
         assertThat(answer.start().offer()).as("the offer").isEqualTo(answer.task().offer());
         assertThat(starts.asked())
@@ -439,7 +438,7 @@ class OfferStarterTest {
 
         final StartedTask answer = only(order(service, "UNATTENDED"));
 
-        assertThat(answer.state()).as("found by the key").isEqualTo(StartedTask.StateEnum.STARTED);
+        assertThat(answer.state()).as("found by the key").isEqualTo(StartedTask.StateWords.STARTED);
         assertThat(answer.container()).as("its task").isEqualTo("box-9");
     }
 
@@ -617,7 +616,7 @@ class OfferStarterTest {
         final java.util.concurrent.atomic.AtomicBoolean standing =
                 new java.util.concurrent.atomic.AtomicBoolean(true);
         final PoreloCalls calls =
-                new PoreloCalls() {
+                new ScriptedPorelo() {
                     @Override
                     public Map<String, Object> call(
                             final String method,
@@ -807,7 +806,7 @@ class OfferStarterTest {
         service.handingOver(closing);
         starts.then(new PoreloStarts.Outcome.Started("box-1"));
         final StartedTask answer = only(order(service, "UNATTENDED"));
-        assertThat(answer.state()).as("started").isEqualTo(StartedTask.StateEnum.STARTED);
+        assertThat(answer.state()).as("started").isEqualTo(StartedTask.StateWords.STARTED);
         // Longer than several passes, between which the starter is idle but for the record.
         for (int at = 0; at < 20; at++) {
             assertThat(closing.closeIfIdle()).as("the record still offers the task").isFalse();
@@ -889,7 +888,6 @@ class OfferStarterTest {
                                             "Building",
                                             "UNATTENDED",
                                             Basis.of(projects.store("project").board()),
-                                            null,
                                             null,
                                             1,
                                             null,

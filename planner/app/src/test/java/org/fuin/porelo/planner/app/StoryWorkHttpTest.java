@@ -134,6 +134,7 @@ class StoryWorkHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
                                 RunOperations.over(projects, changes))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -380,7 +381,7 @@ class StoryWorkHttpTest {
                             return new org.fuin.porelo.planner.core.TaskReports.Page(
                                     List.of(), 0, false);
                         },
-                        PlanRequests::ideaText);
+                        AgentTexts::ideaText);
         assertThat(asked)
                 .as("the reports of the task started with the offer answered are read")
                 .containsExactly("porelo-project_talk");

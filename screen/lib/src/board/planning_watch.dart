@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Board;
 
 import '../shared/directory_path.dart';
 import '../shared/client.dart';
@@ -11,7 +12,6 @@ import 'board_models.dart';
 import '../shared/seconds.dart';
 import '../shared/http/planning_json.dart';
 import 'board_json.dart';
-import '../shared/http/project_calls.dart';
 import '../shared/http/planner_http.dart';
 import 'tracker_source.dart';
 import '../shared/planning_load.dart';
@@ -19,10 +19,10 @@ import '../shared/planning_load.dart';
 /// The open watches of one planner's projects: it opens each over the planner's event stream and knows which are
 /// recovering from a lost connection.
 class PlannerWatches {
-  /// Takes the calls the watches make, the limits they follow and what to do when a project starts or stops
+  /// Takes the streams' addresses and link, the limits they follow and what to do when a project starts or stops
   /// reconnecting.
   PlannerWatches({
-    required this.calls,
+    required this.eventsOf,
     required this.http,
     required this.loadStale,
     required this.silence,
@@ -33,10 +33,10 @@ class PlannerWatches {
     required this.passOn,
   });
 
-  /// The planner's project calls.
-  final ProjectCalls calls;
+  /// The address of a project's event stream; a name no project can have is refused.
+  final Uri Function(String project) eventsOf;
 
-  /// The calls over the window's connection.
+  /// The link the streams are opened over, and their limits.
   final PlannerHttp http;
 
   /// How long a read the planner told may go untold before it counts as ended.
@@ -168,11 +168,11 @@ class PlannerWatch {
   /// The revision answered last, null before the first board.
   String? _last;
 
-  /// The text of the whole board answered last; null after a change, whose merged board is [_lastMerged].
+  /// The whole board answered last, written out; null after a change, whose merged board is [_lastMerged].
   String? _lastBoard;
 
   /// The board a change answered last, written out only when a whole board of its revision follows.
-  Map<String, dynamic>? _lastMerged;
+  Board? _lastMerged;
   HttpClientRequest? _request;
   StreamSubscription<List<int>>? _reading;
 
@@ -275,7 +275,7 @@ class PlannerWatch {
         try {
           request = await watches.http.link.open(
             'GET',
-            watches.calls.uri(project, const ['events']),
+            watches.eventsOf(project),
             headers: {HttpHeaders.acceptHeader: 'text/event-stream, application/problem+json', 'last-event-id': ?_last},
           );
         } on PlanningRefusal catch (refusal) {
@@ -318,14 +318,10 @@ class PlannerWatch {
     if (status >= 200 && status < 300) {
       throw PlanningRefusal('BadAnswer', const {}, 'the planner\'s stream is not text/event-stream (HTTP $status)');
     }
-    try {
-      watches.http.readAnswer('GET', response, bytes);
-    } on PlanningRefusal catch (refusal) {
-      // A planner stopping or a store not answering may mend; one too large to read was thrown before.
-      if (status == HttpStatus.serviceUnavailable || status == HttpStatus.gatewayTimeout) throw _Lost(refusal);
-      rethrow;
-    }
-    throw PlanningRefusal('Http$status', const {}, 'the planner refused the stream');
+    final refusal = watches.http.refusalOf(response, bytes);
+    // A planner stopping or a store not answering may mend; one too large to read was thrown before.
+    if (status == HttpStatus.serviceUnavailable || status == HttpStatus.gatewayTimeout) throw _Lost(refusal);
+    throw refusal;
   }
 
   /// A refusal's body, within the bound and the time an answer may take; cancelling the watch ends it.
@@ -382,9 +378,9 @@ class PlannerWatch {
     String? event;
     var renewed = false;
     var boards = 0;
-    // The last board of this connection as its JSON map, and the frame it stands at: 0 for the whole board, then the
-    // frame of each change applied to it. A change that does not follow it ends the connection.
-    Map<String, dynamic>? heldBoard;
+    // The last board of this connection, and the frame it stands at: 0 for the whole board, then the frame of each
+    // change applied to it. A change that does not follow it ends the connection.
+    Board? heldBoard;
     var frame = 0;
     var gapped = false;
     Timer? quiet;
@@ -528,34 +524,36 @@ class PlannerWatch {
         decoded = null;
       }
       var nextFrame = 0;
+      final Board board;
       if (kind == 'change') {
         // A change applies only to the board and frame it names; any other starts the stream again with a whole board.
-        final merged = heldBoard == null || decoded is! Map<String, dynamic>
-            ? null
-            : BoardJson.merged(heldBoard!, frame, decoded);
+        final held = heldBoard;
+        final change = held == null ? null : BoardJson.change(decoded);
+        final merged = change == null ? null : BoardJson.merged(held!, frame, change);
         if (merged == null) return gap();
-        nextFrame = (decoded as Map<String, dynamic>)['frame'] as int;
-        decoded = merged;
+        nextFrame = change!.frame;
+        board = merged;
+      } else {
+        board = BoardJson.board(decoded);
       }
       final BoardSnapshot snapshot;
       try {
-        snapshot = BoardJson.board(decoded);
+        snapshot = BoardJson.shown(board);
       } on PlanningRefusal {
         // A merged board that fails the checks is a change that did not follow: the stream reads a whole board again.
         if (kind != 'change') rethrow;
         return gap();
       }
-      final json = decoded as Map<String, dynamic>;
       boards++;
-      heldBoard = json;
+      heldBoard = board;
       frame = nextFrame;
       first?.cancel();
       _setLoad(null);
       readFailed.value = null;
-      final revision = json['revision'] as String;
-      // A change frame always changes the board; only a whole board is compared, by its text, to the one held, and a
+      final revision = board.revision;
+      // A change frame always changes the board; only a whole board is compared, written out, to the one held, and a
       // board a change left is written out for that alone.
-      final boardText = kind == 'change' ? null : jsonEncode(json);
+      final boardText = kind == 'change' ? null : jsonEncode(board);
       final restored = _reconnecting;
       _reconnect(false);
       if (boardText != null && revision == _last && !restored) {
@@ -573,7 +571,7 @@ class PlannerWatch {
       }
       _last = revision;
       _lastBoard = boardText;
-      _lastMerged = boardText == null ? json : null;
+      _lastMerged = boardText == null ? board : null;
       renewed = true;
       replies.add(snapshot);
       watches.boardMoved();

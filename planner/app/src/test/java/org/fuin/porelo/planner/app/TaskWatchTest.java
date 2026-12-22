@@ -42,7 +42,7 @@ class TaskWatchTest {
     private volatile List<TaskRecord> kept = List.of();
 
     private final PoreloCalls calls =
-            new PoreloCalls() {
+            new ScriptedPorelo() {
                 @Override
                 public Map<String, Object> call(
                         final String method,
@@ -104,6 +104,14 @@ class TaskWatchTest {
         return Map.of("name", name, "project", project, member, value);
     }
 
+    private static Object value(final String member) {
+        return switch (member) {
+            case "ended" -> Map.of("at", "2026-12-01T00:00:00Z");
+            case "recordUpdatedAt" -> "2026-12-01T00:00:00Z";
+            default -> 9;
+        };
+    }
+
     private String next() throws InterruptedException {
         return told.poll(5, TimeUnit.SECONDS);
     }
@@ -126,7 +134,7 @@ class TaskWatchTest {
 
         replies.add(list(row("a", "one", "reports", 0)));
         for (final String member : List.of("reports", "recordUpdatedAt", "ended", "held")) {
-            replies.add(list(row("a", "one", member, 9)));
+            replies.add(list(row("a", "one", member, value(member))));
             assertThat(next()).as("the changed %s", member).isEqualTo("one");
         }
         replies.add(list(row("a", "one", "held", 9), row("b", "two", "reports", 0)));
@@ -233,7 +241,7 @@ class TaskWatchTest {
         // as answering while it does not.
         assertThat(watch.answers()).as("before the first list").isFalse();
         watch.start();
-        for (final Map<String, Object> end : List.of(BROKEN, ENDED, Map.<String, Object>of())) {
+        for (final Map<String, Object> end : List.of(BROKEN, ENDED)) {
             replies.add(list());
             assertThat(next()).as("each first list").isEqualTo("followed");
             until("porelod answers", watch::answers);
@@ -298,7 +306,7 @@ class TaskWatchTest {
         final CountDownLatch closed = new CountDownLatch(1);
         final BlockingQueue<Boolean> goesOn = new LinkedBlockingQueue<>();
         final PoreloCalls late =
-                new PoreloCalls() {
+                new ScriptedPorelo() {
                     @Override
                     public Map<String, Object> call(
                             final String method,
@@ -353,7 +361,7 @@ class TaskWatchTest {
 
         for (final Map.Entry<Map<String, Set<String>>, Boolean> expected :
                 List.of(
-                        Map.entry(Map.of("one", Set.of("o1")), true),
+                        Map.entry(Map.of("one", Set.of("", "o1")), true),
                         Map.entry(Map.<String, Set<String>>of(), false),
                         Map.entry(Map.<String, Set<String>>of(), true))) {
             assertThat(listed.poll(5, TimeUnit.SECONDS)).as("the next list").isEqualTo(expected);

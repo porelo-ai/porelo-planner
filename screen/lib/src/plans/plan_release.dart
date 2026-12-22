@@ -38,9 +38,6 @@ const releaseTokensLeast = 1000000;
 /// The most tokens a plan may be released with: [releaseTasksMost] tasks of 100 million tokens each.
 const releaseTokensMost = 100000000000;
 
-/// The tokens a plan proposes where the work rules name none.
-const releaseTokensProposed = 600000000;
-
 /// [value] with a comma between each three digits: `600,000,000`.
 String releaseGrouped(int value) => value.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 

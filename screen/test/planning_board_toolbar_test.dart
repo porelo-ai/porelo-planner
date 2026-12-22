@@ -2,14 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
-import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/fake_planning.dart';
 import 'support/machine_host.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 const _workflow = [
   {'name': 'Backlog', 'kind': 'WAITING'},
@@ -40,14 +41,14 @@ Map<String, dynamic> _board({int notes = 1}) => {
       },
   ],
   'work': [
-    {
+    wholeWorkRule({
       'state': 'Implementing',
       'from': ['Backlog'],
       'done': 'Review',
       'per': 'ISSUE',
       'modes': <String>[],
       'order': '',
-    },
+    }),
   ],
   'faults': <Object>[],
   'repositories': ['repo'],
@@ -246,8 +247,8 @@ void main() {
               machine: machineOf('m1', 'Laptop of the person', host: 'laptop'),
               machines: [machineOf('m1', 'Laptop of the person', host: 'laptop')],
               projects: [
-                PlanningProjectEntry(name: 'demo', state: PlanningProjectState.open, needsYou: 2),
-                PlanningProjectEntry(name: 'a-project-with-a-long-name', state: PlanningProjectState.open, needsYou: 0),
+                ProjectRow(name: 'demo', state: ProjectRowState.open, needsYou: 2),
+                ProjectRow(name: 'a-project-with-a-long-name', state: ProjectRowState.open, needsYou: 0),
               ],
             ),
           ),

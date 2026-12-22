@@ -2,9 +2,9 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.CorrectionPreview;
-import org.fuin.porelo.planner.app.answers.CorrectionSaved;
-import org.fuin.porelo.planner.app.answers.LabelCall;
+import org.fuin.porelo.contracts.planner.CorrectionPreview;
+import org.fuin.porelo.contracts.planner.CorrectionSaved;
+import org.fuin.porelo.contracts.planner.LabelCall;
 import org.fuin.porelo.planner.core.Corrections;
 import org.fuin.porelo.planner.core.Operation;
 import org.fuin.porelo.planner.core.Targets;
@@ -204,10 +204,7 @@ public class CorrectionService {
 
     private static LabelCall labelCall(final RepositoryWarning.Call call) {
         return new LabelCall(
-                LabelCall.ActionEnum.fromValue(call.action().spelled()),
-                call.label(),
-                call.color(),
-                call.description());
+                call.action().spelled(), call.label(), call.color(), call.description());
     }
 
     private static WorkRefusal correctionNotOffered(final String name) {

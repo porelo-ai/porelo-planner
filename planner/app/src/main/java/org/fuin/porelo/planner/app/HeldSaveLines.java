@@ -8,14 +8,14 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
-import org.fuin.porelo.planner.app.answers.HeldAnswer;
-import org.fuin.porelo.planner.app.answers.HeldChange;
-import org.fuin.porelo.planner.app.answers.HeldCommand;
-import org.fuin.porelo.planner.app.answers.HeldCreate;
-import org.fuin.porelo.planner.app.answers.HeldOutcome;
-import org.fuin.porelo.planner.app.answers.HeldSave;
-import org.fuin.porelo.planner.app.answers.HeldTry;
-import org.fuin.porelo.planner.app.answers.SaveEnding;
+import org.fuin.porelo.contracts.planner.HeldAnswer;
+import org.fuin.porelo.contracts.planner.HeldChange;
+import org.fuin.porelo.contracts.planner.HeldCommand;
+import org.fuin.porelo.contracts.planner.HeldCreate;
+import org.fuin.porelo.contracts.planner.HeldOutcome;
+import org.fuin.porelo.contracts.planner.HeldSave;
+import org.fuin.porelo.contracts.planner.HeldTry;
+import org.fuin.porelo.contracts.planner.SaveEnding;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Writes;
@@ -75,28 +75,28 @@ final class HeldSaveLines {
                             + "|(?![^#]*\\.\\.)[a-z0-9][a-z0-9._-]{0,99}#[1-9][0-9]{0,8}");
 
     /** The kinds that make a new item in a repository the outbox names as its source does. */
-    private static final Set<HeldCommand.KindEnum> CREATES =
+    private static final Set<String> CREATES =
             Set.of(
-                    HeldCommand.KindEnum.CREATE_ISSUE,
-                    HeldCommand.KindEnum.CREATE_IDEA,
-                    HeldCommand.KindEnum.CREATE_STORY);
+                    HeldCommand.KindWords.CREATE_ISSUE,
+                    HeldCommand.KindWords.CREATE_IDEA,
+                    HeldCommand.KindWords.CREATE_STORY);
 
     /** The board's kind of each of the outbox's kinds. */
-    private static final Map<String, HeldCommand.KindEnum> KINDS =
+    private static final Map<String, String> KINDS =
             Map.ofEntries(
-                    Map.entry("write", HeldCommand.KindEnum.WRITE),
-                    Map.entry("fields", HeldCommand.KindEnum.SET_FIELDS),
-                    Map.entry("text", HeldCommand.KindEnum.SET_TEXT),
-                    Map.entry("blockers", HeldCommand.KindEnum.SET_BLOCKERS),
-                    Map.entry("storyIssues", HeldCommand.KindEnum.SET_STORY_ISSUES),
+                    Map.entry("write", HeldCommand.KindWords.WRITE),
+                    Map.entry("fields", HeldCommand.KindWords.SET_FIELDS),
+                    Map.entry("text", HeldCommand.KindWords.SET_TEXT),
+                    Map.entry("blockers", HeldCommand.KindWords.SET_BLOCKERS),
+                    Map.entry("storyIssues", HeldCommand.KindWords.SET_STORY_ISSUES),
                     // A stage's result moves its issue, as a write does.
-                    Map.entry(CommandOutbox.RESULT_KIND, HeldCommand.KindEnum.WRITE),
-                    Map.entry("labels", HeldCommand.KindEnum.CORRECT_LABELS),
-                    Map.entry("comment", HeldCommand.KindEnum.COMMENT),
-                    Map.entry("createIssue", HeldCommand.KindEnum.CREATE_ISSUE),
-                    Map.entry("createIdea", HeldCommand.KindEnum.CREATE_IDEA),
-                    Map.entry("createStory", HeldCommand.KindEnum.CREATE_STORY),
-                    Map.entry("addUnlisted", HeldCommand.KindEnum.ADD_UNLISTED));
+                    Map.entry(CommandOutbox.RESULT_KIND, HeldCommand.KindWords.WRITE),
+                    Map.entry("labels", HeldCommand.KindWords.CORRECT_LABELS),
+                    Map.entry("comment", HeldCommand.KindWords.COMMENT),
+                    Map.entry("createIssue", HeldCommand.KindWords.CREATE_ISSUE),
+                    Map.entry("createIdea", HeldCommand.KindWords.CREATE_IDEA),
+                    Map.entry("createStory", HeldCommand.KindWords.CREATE_STORY),
+                    Map.entry("addUnlisted", HeldCommand.KindWords.ADD_UNLISTED));
 
     private static final Set<CommandOutbox.State> STOPPED =
             EnumSet.of(CommandOutbox.State.REFUSED, CommandOutbox.State.HELD);
@@ -183,9 +183,9 @@ final class HeldSaveLines {
      * @param readAt when that board was read, or empty when its store tells no time
      * @return at most {@value #MOST_PENDING} saves
      */
-    static List<org.fuin.porelo.planner.app.answers.PendingSave> pending(
+    static List<org.fuin.porelo.contracts.planner.PendingSave> pending(
             final HeldSaves saves, final Board board, final Optional<java.time.Instant> readAt) {
-        final List<org.fuin.porelo.planner.app.answers.PendingSave> pending = new ArrayList<>();
+        final List<org.fuin.porelo.contracts.planner.PendingSave> pending = new ArrayList<>();
         for (final CommandOutbox.Group group : saves.groups()) {
             if (pending.size() == MOST_PENDING) {
                 break;
@@ -217,12 +217,12 @@ final class HeldSaveLines {
                 changes = List.of();
             }
             pending.add(
-                    new org.fuin.porelo.planner.app.answers.PendingSave(
+                    new org.fuin.porelo.contracts.planner.PendingSave(
                             group.id(),
                             saving
-                                    ? org.fuin.porelo.planner.app.answers.PendingSave.StateEnum
+                                    ? org.fuin.porelo.contracts.planner.PendingSave.StateWords
                                             .SAVING
-                                    : org.fuin.porelo.planner.app.answers.PendingSave.StateEnum
+                                    : org.fuin.porelo.contracts.planner.PendingSave.StateWords
                                             .QUEUED,
                             List.copyOf(changes)));
         }
@@ -260,10 +260,10 @@ final class HeldSaveLines {
                             .toList();
             // One folded in that may be written is never hidden by a newer one that is not.
             final HeldSave stands =
-                    newest.ending() != SaveEnding.REFUSED
+                    !SaveEnding.REFUSED.equals(newest.ending())
                             ? newest
                             : saves.stream()
-                                    .filter(each -> each.ending() == SaveEnding.UNKNOWN)
+                                    .filter(each -> SaveEnding.UNKNOWN.equals(each.ending()))
                                     .reduce((older, newer) -> newer)
                                     .orElse(newest);
             return new HeldSave(
@@ -518,8 +518,8 @@ final class HeldSaveLines {
         return new HeldTry(
                 kept.at().toString(),
                 kept.result() == CommandOutbox.State.REFUSED
-                        ? HeldTry.ResultEnum.REFUSED
-                        : HeldTry.ResultEnum.HELD,
+                        ? HeldTry.ResultWords.REFUSED
+                        : HeldTry.ResultWords.HELD,
                 HeldReasons.of(kept.why().name(), clean(kept.why().subject()), kept.why().thrown()),
                 answer.equals(CommandOutbox.Answer.NONE)
                         ? null
@@ -560,7 +560,7 @@ final class HeldSaveLines {
      * @param reason why, in one sentence
      * @param matches the items like what it makes; empty where none is known
      */
-    record Stands(SaveEnding ending, String reason, List<String> matches) {}
+    record Stands(String ending, String reason, List<String> matches) {}
 
     /**
      * Tells how a refused or held group stands, asking the tracker nothing.
@@ -616,7 +616,7 @@ final class HeldSaveLines {
      * @return true for a new issue, idea or story
      */
     static boolean makes(final String kind) {
-        final HeldCommand.KindEnum known = KINDS.get(kind);
+        final String known = KINDS.get(kind);
         return known != null && CREATES.contains(known);
     }
 
@@ -624,8 +624,8 @@ final class HeldSaveLines {
             final CommandOutbox.Told told,
             final CommandOutbox.Group group,
             final @Nullable Board board,
-            final SaveEnding save) {
-        final HeldCommand.KindEnum kind = KINDS.get(told.kind());
+            final String save) {
+        final String kind = KINDS.get(told.kind());
         if (kind == null) {
             return Optional.empty();
         }
@@ -637,14 +637,11 @@ final class HeldSaveLines {
             // A command under way is never told as one at rest.
             return Optional.empty();
         }
-        final HeldCommand.StateEnum state = HeldCommand.StateEnum.fromValue(told.state().name());
+        final String state = told.state().name();
         final @Nullable SaveFailure why = told.why();
-        final HeldCommand.ReasonEnum reason;
+        final String reason;
         try {
-            reason =
-                    why == null
-                            ? HeldCommand.ReasonEnum.NONE
-                            : HeldCommand.ReasonEnum.fromValue(why.name());
+            reason = why == null ? HeldCommand.ReasonWords.NONE : why.name();
         } catch (final IllegalArgumentException unknown) {
             return Optional.empty();
         }

@@ -6,21 +6,22 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Map;
-import java.util.Objects;
 import java.util.function.Predicate;
 import jdk.net.ExtendedSocketOptions;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.ContractOperation;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkException;
 
 /**
- * Calls porelod over its Varlink socket, one connection per call. Whatever keeps it from answering
- * is said as {@link TaskRecords.Unanswered}, never as an empty answer.
+ * Calls porelod over its socket, one connection per call. Whatever keeps it from answering is said
+ * as {@link TaskRecords.Unanswered}, never as an empty answer.
  */
 final class PoreloConnection implements PoreloCalls {
 
@@ -29,6 +30,9 @@ final class PoreloConnection implements PoreloCalls {
 
     /** The daemon's socket within that directory. */
     private static final String SOCKET = "porelod.sock";
+
+    /** How long porelod may take to accept a connection, before the factor {@code services}. */
+    private static final Duration CONNECT = Duration.ofSeconds(10);
 
     private final Path directory;
 
@@ -51,40 +55,43 @@ final class PoreloConnection implements PoreloCalls {
     }
 
     @Override
-    public Map<String, Object> call(
-            final String method, final Map<String, Object> parameters, final Duration limit) {
+    public <A extends WireRecord> A call(
+            final ContractOperation operation, final Duration limit, final Ask<A> ask) {
         try (CallPhases.Span under = CallPhases.begin(CallPhases.Part.PORELO);
-                VarlinkClient client = connected()) {
-            return client.call(named(method), parameters, limits.services(limit));
-        } catch (final VarlinkException ex) {
-            throw failed(method, ex);
+                HttpClient porelod = connected()) {
+            return ask.of(porelod, Limits.within(limits.services(limit)));
+        } catch (final ContractException refused) {
+            throw new Refusal(operation, refused);
         } catch (final IOException | RuntimeException ex) {
-            throw ex instanceof TaskRecords.Unanswered told ? told : unreachable(method, ex);
+            throw ex instanceof TaskRecords.Unanswered told ? told : unreachable(operation, ex);
         }
     }
 
     @Override
-    public void follow(
-            final String method,
-            final Map<String, Object> parameters,
-            final Predicate<Map<String, Object>> reply) {
-        try (VarlinkClient client = connected()) {
-            client.callMore(named(method), parameters, reply);
-        } catch (final VarlinkException ex) {
-            throw failed(method, ex);
+    public <A extends WireRecord> void follow(
+            final ContractOperation operation, final Follow<A> follow, final Predicate<A> reply) {
+        try (HttpClient porelod = connected()) {
+            final A last =
+                    follow.of(porelod, Limits.none(), answered -> reply.test(answered.value()));
+            if (last != null) {
+                reply.test(last);
+            }
+        } catch (final ContractException refused) {
+            throw new Refusal(operation, refused);
         } catch (final IOException | RuntimeException ex) {
-            throw ex instanceof TaskRecords.Unanswered told ? told : unreachable(method, ex);
+            throw ex instanceof TaskRecords.Unanswered told ? told : unreachable(operation, ex);
         }
     }
 
-    private VarlinkClient connected() throws IOException {
+    private HttpClient connected() throws IOException {
         // Never made here: a missing directory is a daemon that does not run.
         files.requireExistingDirectory(directory);
         final Path socket = directory.resolve(SOCKET);
         if (Files.isSymbolicLink(socket)) {
             throw new IllegalStateException("porelod's socket is a link");
         }
-        return new VarlinkClient(socket, this::ownPeer, limits);
+        return HttpClient.of(
+                new HttpClient.Settings(socket, limits.services(CONNECT), this::ownPeer));
     }
 
     /** Refuses a listener of another account, judged on the open connection. */
@@ -99,28 +106,15 @@ final class PoreloConnection implements PoreloCalls {
         }
     }
 
-    private static String named(final String method) {
-        return TasksContract.INTERFACE + "." + method;
-    }
-
-    private static RuntimeException failed(final String method, final VarlinkException ex) {
-        final String error = ex.getErrorName();
-        return error == null
-                ? unreachable(method, ex)
-                : new Refusal(
-                        method,
-                        shortName(error),
-                        Objects.requireNonNullElse(ex.getParameters(), Map.of()),
-                        ex);
-    }
-
-    /** An error's name without its interface where it is one of Porelo's; else its whole name. */
-    private static String shortName(final String error) {
-        final String prefix = TasksContract.INTERFACE + ".";
-        return error.startsWith(prefix) ? error.substring(prefix.length()) : error;
-    }
-
-    private static TaskRecords.Unanswered unreachable(final String method, final Exception ex) {
-        return new TaskRecords.Unanswered("porelod does not answer " + method, ex);
+    private static TaskRecords.Unanswered unreachable(
+            final ContractOperation operation, final Exception ex) {
+        if (ex instanceof CallFailedException failed
+                && failed.why() == CallFailedException.Why.UNREADABLE) {
+            // The library names the places at fault, never what stood there.
+            return new TaskRecords.Unanswered(
+                    "porelod's answer to " + operation.call() + " is not taken: " + ex.getMessage(),
+                    ex);
+        }
+        return new TaskRecords.Unanswered("porelod does not answer " + operation.call(), ex);
     }
 }

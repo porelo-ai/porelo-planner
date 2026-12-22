@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart' show BlockRefusal, BlockRelease, BlockUnanswered;
+import 'package:porelo_contracts_planner/planner.dart'
+    show PlanStock, PlanningStartTask, ProjectWorkReply, ProjectWorkRun, ReleaseRepository;
 
 import '../shared/client.dart';
 import '../shared/reading.dart';
 import '../board/planning_board.dart';
-import 'story_work_order.dart';
 import 'planner_source.dart';
 import 'project_work.dart';
 import 'plan_release.dart';
@@ -49,22 +50,8 @@ abstract interface class KeyCertifier {
   DateTime? latestReleaseEnd();
 }
 
-/// One repository a stock's release has to name, as the planner reads it: the tasks that wait there and the keys left
-/// that fit it, null where unread.
-@immutable
-class ReleaseRepositoryRead {
-  /// Takes the values read.
-  const ReleaseRepositoryRead({required this.repository, required this.wanted, this.left});
-
-  /// The repository's name.
-  final String repository;
-
-  /// The tasks that wait for a key there.
-  final int wanted;
-
-  /// The keys left that fit it, or null where Porelo did not say.
-  final int? left;
-
+/// What the screen asks of one repository a stock's release has to name.
+extension ReleaseRepositoryView on ReleaseRepository {
   /// Whether fewer keys fit it than its tasks want.
   bool get short => left != null && left! < wanted;
 }
@@ -85,6 +72,30 @@ class PlanRunKeys {
     this.needsYou = false,
   });
 
+  /// The keys of [work], a run of a project's running work.
+  PlanRunKeys.ofRun(ProjectWorkRun work)
+    : this(
+        run: work.run,
+        plan: work.plan,
+        keysWanted: _count(work.keysWanted),
+        keysLeft: _count(work.keysLeft),
+        releaseRepositories: work.releaseRepositories,
+        wholeProject: work.wholeProject,
+        issue: work.issue,
+        lastReleaseEnd: DateTime.tryParse(work.lastReleaseEnd ?? ''),
+      );
+
+  /// The keys of [stock], the one stock of a running plan.
+  PlanRunKeys.ofStock(PlanStock stock)
+    : this(
+        run: stock.plan,
+        keysWanted: _count(stock.keysWanted),
+        keysLeft: _count(stock.keysLeft),
+        releaseRepositories: stock.releaseRepositories,
+        wholeProject: stock.wholeProject,
+        needsYou: stock.needsYou,
+      );
+
   /// The id the stock is named by: the planner's id of the run, or the plan's for the one stock of a running plan.
   final String run;
 
@@ -99,7 +110,7 @@ class PlanRunKeys {
   final int? keysLeft;
 
   /// What the release of the stock has to name, by repository, or null where the planner does not know it yet.
-  final List<ReleaseRepositoryRead>? releaseRepositories;
+  final List<ReleaseRepository>? releaseRepositories;
 
   /// Whether a task that waits reads every repository of the project, or null where not known.
   final bool? wholeProject;
@@ -121,52 +132,11 @@ class PlanRunKeys {
       (releaseRepositories?.any((each) => each.short) ?? false);
 
   /// The repositories whose tasks find fewer keys that fit them than they want.
-  List<ReleaseRepositoryRead> get short => [...?releaseRepositories?.where((each) => each.short)];
+  List<ReleaseRepository> get short => [...?releaseRepositories?.where((each) => each.short)];
 }
 
-/// Reads the keys of the runs of a `getProjectWork` answer. A number that is absent, not a whole number or below
-/// zero is unreadable (null), never none; a run without an id is left out.
-List<PlanRunKeys> planRunKeysOf(Map<String, dynamic> answer) => _keysIn(answer['runs'], 'run');
-
-/// Reads the one stock of each running plan of a `getProjectWork` answer, as [planRunKeysOf] reads its runs.
-List<PlanRunKeys> planStocksOf(Map<String, dynamic> answer) => _keysIn(answer['planStocks'], 'plan');
-
-List<PlanRunKeys> _keysIn(Object? listed, String name) {
-  int? count(Object? value) => value is int && value >= 0 ? value : null;
-  List<ReleaseRepositoryRead>? repositories(Object? value) => value is List
-      ? [
-          for (final each in value.whereType<Map<String, dynamic>>())
-            if ((each['repository'], count(each['wanted'])) case (final String repository, final int wanted)
-                when repository.isNotEmpty)
-              ReleaseRepositoryRead(repository: repository, wanted: wanted, left: count(each['left'])),
-        ]
-      : null;
-  return [
-    if (listed case final List<dynamic> stocks)
-      for (final stock in stocks.whereType<Map<String, dynamic>>())
-        if (stock[name] case final String id when id.isNotEmpty)
-          PlanRunKeys(
-            run: id,
-            plan: switch (stock['plan']) {
-              final String plan when name == 'run' && plan.isNotEmpty => plan,
-              _ => null,
-            },
-            keysWanted: count(stock['keysWanted']),
-            keysLeft: count(stock['keysLeft']),
-            releaseRepositories: repositories(stock['releaseRepositories']),
-            wholeProject: stock['wholeProject'] is bool ? stock['wholeProject'] as bool : null,
-            issue: switch (stock['issue']) {
-              final String issue when issue.isNotEmpty => issue,
-              _ => null,
-            },
-            lastReleaseEnd: switch (stock['lastReleaseEnd']) {
-              final String end => DateTime.tryParse(end),
-              _ => null,
-            },
-            needsYou: name == 'plan' && stock['needsYou'] == true,
-          ),
-  ];
-}
+/// [value] as a number of keys: one below zero is unreadable, never none.
+int? _count(int? value) => value == null || value < 0 ? null : value;
 
 int _turns = 0;
 
@@ -310,15 +280,15 @@ class PlanKeys extends ChangeNotifier {
 
   /// Notes a read of the project's work that [begun] at that turn: the keys of its runs and the stock of each running
   /// plan. A read that began before one noted already changes nothing.
-  void workRead(PlannerSource source, String project, ProjectWorkRead read, {required int begun}) {
+  void workRead(PlannerSource source, String project, ProjectWorkReply read, {required int begun}) {
     if (_disposed || begun < (_readAt[(source, project)] ?? 0)) return;
     _readAt[(source, project)] = begun;
-    final stocks = {for (final stock in read.planStocks) stock.run};
+    final stocks = {for (final stock in read.stocks) stock.run};
     for (final gone in (_stocks[(source, project)] ?? const <String>{}).difference(stocks)) {
       _read.remove((source, project, gone));
     }
     _stocks[(source, project)] = stocks;
-    for (final stock in read.planStocks) {
+    for (final stock in read.stocks) {
       _read[(source, project, stock.run)] = stock;
       _settlePlan(source, project, stock.run);
     }
@@ -548,10 +518,10 @@ class PlanKeys extends ChangeNotifier {
   /// Certifies the key of each start a person pressed, once the planner's answer names its offer: a discussion, which
   /// belongs to no story, and a task worked With you. The tasks of a plan's order are not pressed one by one: their
   /// plan holds their keys.
-  PlanningPress pressing({required Duration Function(PlanningTaskOrder) runLength}) =>
+  PlanningPress pressing({required Duration Function(PlanningStartTask) runLength}) =>
       (source, project, story, order) async {
         final offer = order.offer;
-        if (offer != null && (story.isEmpty || order.mode == 'AGENT')) {
+        if (story.isEmpty || order.mode == 'AGENT') {
           await certifyPress(
             source: source,
             project: project,

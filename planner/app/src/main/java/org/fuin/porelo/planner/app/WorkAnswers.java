@@ -1,35 +1,33 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.Comparator;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
-import org.fuin.porelo.planner.app.answers.Finding;
-import org.fuin.porelo.planner.app.answers.GivenFile;
-import org.fuin.porelo.planner.app.answers.HeldGroup;
-import org.fuin.porelo.planner.app.answers.IssueReadingRounds;
-import org.fuin.porelo.planner.app.answers.Landing;
-import org.fuin.porelo.planner.app.answers.PlanAssignment;
-import org.fuin.porelo.planner.app.answers.PlanHeldReason;
-import org.fuin.porelo.planner.app.answers.PlanOffer;
-import org.fuin.porelo.planner.app.answers.PlanRepositoryWork;
-import org.fuin.porelo.planner.app.answers.PlanWork;
-import org.fuin.porelo.planner.app.answers.PlanWorkGroup;
-import org.fuin.porelo.planner.app.answers.PlanWorkIssue;
-import org.fuin.porelo.planner.app.answers.PlanWorkTask;
-import org.fuin.porelo.planner.app.answers.PlanWorker;
-import org.fuin.porelo.planner.app.answers.PlanningStartParameters;
-import org.fuin.porelo.planner.app.answers.PlanningStartTask;
-import org.fuin.porelo.planner.app.answers.StartedTask;
-import org.fuin.porelo.planner.app.answers.StartsHold;
-import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
-import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
-import org.fuin.porelo.planner.app.answers.TaskEnded;
-import org.fuin.porelo.planner.app.answers.TaskRole;
+import org.fuin.porelo.contracts.planner.Finding;
+import org.fuin.porelo.contracts.planner.GivenFile;
+import org.fuin.porelo.contracts.planner.HeldGroup;
+import org.fuin.porelo.contracts.planner.IssueReadingRounds;
+import org.fuin.porelo.contracts.planner.Landing;
+import org.fuin.porelo.contracts.planner.PlanAssignment;
+import org.fuin.porelo.contracts.planner.PlanHeldReason;
+import org.fuin.porelo.contracts.planner.PlanOffer;
+import org.fuin.porelo.contracts.planner.PlanRepositoryWork;
+import org.fuin.porelo.contracts.planner.PlanWork;
+import org.fuin.porelo.contracts.planner.PlanWorkGroup;
+import org.fuin.porelo.contracts.planner.PlanWorkIssue;
+import org.fuin.porelo.contracts.planner.PlanWorkTask;
+import org.fuin.porelo.contracts.planner.PlanWorker;
+import org.fuin.porelo.contracts.planner.PlanningStartParameters;
+import org.fuin.porelo.contracts.planner.PlanningStartTask;
+import org.fuin.porelo.contracts.planner.StartedTask;
+import org.fuin.porelo.contracts.planner.StartsHold;
+import org.fuin.porelo.contracts.planner.StoryWorkOrder;
+import org.fuin.porelo.contracts.planner.StoryWorkProposal;
+import org.fuin.porelo.contracts.planner.TaskEnded;
+import org.fuin.porelo.contracts.planner.TaskRole;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
@@ -56,8 +54,8 @@ import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Builds the work answers {@code openapi/planner.yaml} describes from the core's runs and
- * proposals; the answer records themselves are generated from the description.
+ * Builds the work answers the contract describes from the core's runs and proposals; the answer
+ * records themselves are generated from the description.
  */
 public final class WorkAnswers {
 
@@ -73,7 +71,7 @@ public final class WorkAnswers {
                 offer,
                 null,
                 List.of(),
-                PlanningStartTask.KindEnum.DISCUSSION,
+                PlanningStartTask.KindWords.DISCUSSION,
                 null,
                 null,
                 null,
@@ -90,7 +88,7 @@ public final class WorkAnswers {
                 true,
                 true,
                 null,
-                rights(List.of(Role.Right.REPORT)),
+                words(List.of(Role.Right.REPORT)),
                 List.of(),
                 true,
                 null,
@@ -107,19 +105,28 @@ public final class WorkAnswers {
     static TaskRole role(final Role role) {
         return new TaskRole(
                 role.name(),
-                TaskRole.EndKindEnum.fromValue(role.end().name()),
-                TaskRole.WorkspaceEnum.fromValue(role.workspace().word()),
+                java.util.Objects.requireNonNull(
+                        org.fuin.porelo.contracts.planner.TaskEndKind.of(role.end().name())),
+                java.util.Objects.requireNonNull(
+                        org.fuin.porelo.contracts.planner.TaskWorkspace.of(
+                                role.workspace().word())),
                 role.readLanded(),
                 role.projectServices(),
                 rights(role.rights()));
     }
 
-    /** Answers rights in Porelo's words, in the order given. */
-    private static Set<org.fuin.porelo.planner.app.answers.Right> rights(
+    /** Answers a start order's rights as Porelo's words, each once in the order given. */
+    private static List<String> words(final List<Role.Right> rights) {
+        return rights.stream().map(Role.Right::word).distinct().toList();
+    }
+
+    /** Answers a role's rights as the contract names them, each once in the order given. */
+    private static List<org.fuin.porelo.contracts.planner.Right> rights(
             final List<Role.Right> rights) {
         return rights.stream()
-                .map(right -> org.fuin.porelo.planner.app.answers.Right.fromValue(right.word()))
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+                .map(right -> org.fuin.porelo.contracts.planner.Right.of(right.word()))
+                .distinct()
+                .toList();
     }
 
     static StoryWorkProposal proposal(final WorkRun.Proposed proposed, final Set<String> noModel) {
@@ -127,7 +134,7 @@ public final class WorkAnswers {
         return new StoryWorkProposal(
                 proposal.modes(),
                 proposal.repositories().stream().map(WorkAnswers::repository).toList(),
-                StoryWorkProposal.CoordinatorEnum.fromValue(proposal.coordinator()),
+                proposal.coordinator(),
                 proposal.comment(),
                 proposal.readingRounds(),
                 proposal.issueReadingRounds().stream()
@@ -138,7 +145,7 @@ public final class WorkAnswers {
                 proposal.held().stream()
                         .map(
                                 held ->
-                                        new org.fuin.porelo.planner.app.answers.HeldIssue(
+                                        new org.fuin.porelo.contracts.planner.HeldIssue(
                                                 held.issue(), held.reason()))
                         .toList(),
                 noModel.stream().sorted().toList(),
@@ -244,7 +251,7 @@ public final class WorkAnswers {
                 .map(
                         reason ->
                                 new PlanHeldReason(
-                                        PlanHeldReason.CodeEnum.fromValue(reason.code().name()),
+                                        reason.code().name(),
                                         reason.text(),
                                         reason.holds().stream()
                                                 .map(
@@ -277,12 +284,12 @@ public final class WorkAnswers {
         return switch (result) {
             case StartResult.Starting starting ->
                     new StartedTask(
-                            offer, offer, StartedTask.StateEnum.STARTING, null, null, null, null);
+                            offer, offer, StartedTask.StateWords.STARTING, null, null, null, null);
             case StartResult.Started started ->
                     new StartedTask(
                             offer,
                             offer,
-                            StartedTask.StateEnum.STARTED,
+                            StartedTask.StateWords.STARTED,
                             started.container(),
                             started.machine(),
                             null,
@@ -291,27 +298,27 @@ public final class WorkAnswers {
                     new StartedTask(
                             offer,
                             offer,
-                            StartedTask.StateEnum.WAITING,
+                            StartedTask.StateWords.WAITING,
                             null,
                             null,
                             switch (waiting.on()) {
-                                case VAULT_LOCKED -> StartedTask.WaitsOnEnum.VAULT_LOCKED;
-                                case STARTS_HELD -> StartedTask.WaitsOnEnum.STARTS_HELD;
-                                case NO_CERTIFIED_KEY -> StartedTask.WaitsOnEnum.NO_CERTIFIED_KEY;
-                                case NOT_RELEASED -> StartedTask.WaitsOnEnum.NOT_RELEASED;
+                                case VAULT_LOCKED -> StartedTask.WaitsOnWords.VAULT_LOCKED;
+                                case STARTS_HELD -> StartedTask.WaitsOnWords.STARTS_HELD;
+                                case NO_CERTIFIED_KEY -> StartedTask.WaitsOnWords.NO_CERTIFIED_KEY;
+                                case NOT_RELEASED -> StartedTask.WaitsOnWords.NOT_RELEASED;
                                 case CONVERSATION_UNREACHABLE ->
-                                        StartedTask.WaitsOnEnum.CONVERSATION_UNREACHABLE;
+                                        StartedTask.WaitsOnWords.CONVERSATION_UNREACHABLE;
                             },
                             null);
             case StartResult.Refused refused ->
                     new StartedTask(
                             offer,
                             offer,
-                            StartedTask.StateEnum.REFUSED,
+                            StartedTask.StateWords.REFUSED,
                             null,
                             null,
                             null,
-                            new org.fuin.porelo.planner.app.answers.TaskRefusal(
+                            new org.fuin.porelo.contracts.planner.TaskRefusal(
                                     refused.refusal().name(),
                                     refused.refusal().parameters(),
                                     refused.refusal().detail()));
@@ -375,7 +382,7 @@ public final class WorkAnswers {
                 offer.offer(),
                 task.repository(),
                 task.issues(),
-                PlanningStartTask.KindEnum.WORK,
+                PlanningStartTask.KindWords.WORK,
                 role(role),
                 offer.rerun(places, builds),
                 ownTask(task),
@@ -399,16 +406,17 @@ public final class WorkAnswers {
                         : null,
                 workspace == Role.Workspace.ALL_REPOSITORIES ? true : null,
                 workspace == Role.Workspace.NONE ? true : null,
-                rights(role.rights()),
+                words(role.rights()),
                 task.readLanded(),
                 role.projectServices(),
                 parameters.isEmpty()
                         ? null
                         : new PlanningStartParameters(
                                 // In the task's order: the description holds each issue once.
-                                new java.util.LinkedHashSet<>(
-                                        Objects.requireNonNull(
-                                                parameters.get(StartParameters.ISSUE))),
+                                Objects.requireNonNull(parameters.get(StartParameters.ISSUE))
+                                        .stream()
+                                        .distinct()
+                                        .toList(),
                                 Objects.requireNonNull(parameters.get(StartParameters.PHASE))),
                 place == null ? null : place(place));
     }
@@ -423,12 +431,12 @@ public final class WorkAnswers {
     }
 
     /** Answers a run's place as Start is handed it, its one member present and no other. */
-    static org.fuin.porelo.planner.app.answers.RunPlace place(final RunPlace place) {
+    static org.fuin.porelo.contracts.planner.RunPlace place(final RunPlace place) {
         final RunPlace.GatePush gate = place.gatePush();
-        return new org.fuin.porelo.planner.app.answers.RunPlace(
+        return new org.fuin.porelo.contracts.planner.RunPlace(
                 gate == null
                         ? null
-                        : new org.fuin.porelo.planner.app.answers.GatePush(
+                        : new org.fuin.porelo.contracts.planner.GatePush(
                                 gate.repository(), gate.name()),
                 place.pullRequest(),
                 place.ownPullRequest());
@@ -567,7 +575,8 @@ public final class WorkAnswers {
                                                 o.arguments().place() == null
                                                         ? null
                                                         : place(o.arguments().place()),
-                                                held.of(String.valueOf(o.task()))))
+                                                AnswerValues.whole(
+                                                        held.of(String.valueOf(o.task())))))
                         .toList();
         return new PlanWork(
                 run.id(),
@@ -602,7 +611,7 @@ public final class WorkAnswers {
                                             person ? entry.getValue().manual() : entry.getValue();
                                     return new PlanWorkIssue(
                                             entry.getKey(),
-                                            PlanWorkIssue.ReasonEnum.fromValue(p.reason()),
+                                            p.reason(),
                                             p.rounds().rounds(),
                                             p.rounds().roundsMost(),
                                             atWork(board, run, entry.getKey()),
@@ -620,7 +629,7 @@ public final class WorkAnswers {
      * The refusal of a Start that stands on an issue's offer, served only while the issue asks the
      * person because of it; under any other reason, or once nothing is asked, none.
      */
-    private static org.fuin.porelo.planner.app.answers.@Nullable TaskRefusal startRefusal(
+    private static org.fuin.porelo.contracts.planner.@Nullable TaskRefusal startRefusal(
             final Run run, final String issue, final NextStep.Progress progress) {
         if (!progress.needsYou()
                 || !(progress.reason().equals(WorkRun.START_REFUSED)
@@ -647,7 +656,7 @@ public final class WorkAnswers {
      * Why the planner did not make the issue's last start, which no longer fitted; none where
      * another end of its last offer is why its next step is not available.
      */
-    private static org.fuin.porelo.planner.app.answers.@Nullable TaskRefusal notStarted(
+    private static org.fuin.porelo.contracts.planner.@Nullable TaskRefusal notStarted(
             final Run run, final String issue) {
         Offer last = null;
         for (final Offer offer : run.offers()) {
@@ -664,9 +673,9 @@ public final class WorkAnswers {
                 : null;
     }
 
-    private static org.fuin.porelo.planner.app.answers.TaskRefusal refusal(
+    private static org.fuin.porelo.contracts.planner.TaskRefusal refusal(
             final StartRefusal refusal) {
-        return new org.fuin.porelo.planner.app.answers.TaskRefusal(
+        return new org.fuin.porelo.contracts.planner.TaskRefusal(
                 refusal.name(), refusal.parameters(), refusal.detail());
     }
 
@@ -698,9 +707,9 @@ public final class WorkAnswers {
                         f ->
                                 new Finding(
                                         f.number(),
-                                        Finding.SeverityEnum.fromValue(f.severity().name()),
+                                        f.severity().name(),
                                         f.file(),
-                                        f.line(),
+                                        AnswerValues.whole(f.line()),
                                         f.text()))
                 .toList();
     }
@@ -743,7 +752,9 @@ public final class WorkAnswers {
                         : ended.landed().stream()
                                 .map(l -> new Landing(l.branch(), l.ref(), l.remote(), l.commit()))
                                 .toList(),
-                outcome == null ? null : TaskEnded.OutcomeEnum.fromValue(outcome.name()),
+                outcome == null
+                        ? null
+                        : org.fuin.porelo.contracts.planner.TaskOutcome.of(outcome.name()),
                 ended.neverLands());
     }
 
@@ -778,7 +789,10 @@ public final class WorkAnswers {
                                                 sub.model(),
                                                 sub.workingState(),
                                                 sub.brief(),
-                                                PlanAssignment.ChoiceEnum.fromValue(sub.choice()),
+                                                java.util.Objects.requireNonNull(
+                                                        org.fuin.porelo.contracts.planner
+                                                                .PlanAssignmentChoice.of(
+                                                                sub.choice())),
                                                 sub.effort(),
                                                 said(sub.basis())))
                         .toList());

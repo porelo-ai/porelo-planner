@@ -1,9 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
@@ -15,6 +11,21 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.daemon.common.AgentEnded;
+import org.fuin.porelo.contracts.daemon.common.Landed;
+import org.fuin.porelo.contracts.daemon.common.ParameterValue;
+import org.fuin.porelo.contracts.daemon.common.TaskEnded;
+import org.fuin.porelo.contracts.daemon.taskhistory.Operation;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordCallsAnswer;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordCallsRequest;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordsAnswer;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordsFrom;
+import org.fuin.porelo.contracts.daemon.taskhistory.RecordsRequest;
+import org.fuin.porelo.contracts.daemon.taskhistory.TaskHistoryClient;
+import org.fuin.porelo.contracts.daemon.taskhistory.ToolCall;
+import org.fuin.porelo.contracts.daemon.taskhistory.UsageCount;
+import org.fuin.porelo.contracts.daemon.taskhistory.UsageTotals;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
@@ -80,11 +91,6 @@ public final class PoreloTaskRecords implements TaskRecords {
     private static final Set<String> ASKED = Set.of("ASKED", "CANNOT_SAY", "DID_NOT_ASK");
 
     private static final Set<String> SOURCES = Set.of("stream", "duration", "arrival");
-
-    private static final List<String> TOKEN_KINDS =
-            List.of("input", "cacheRead", "cacheWrite", "output", "reasoning");
-
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final PoreloCalls calls;
 
@@ -152,79 +158,63 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         List<TaskRecord> records() {
             final List<TaskRecord> records = new ArrayList<>();
-            Object from = null;
+            RecordsFrom from = null;
             do {
-                final Map<String, Object> asked = new LinkedHashMap<>();
-                asked.put("project", project);
-                asked.put("since", since.toString());
-                if (from != null) {
-                    asked.put("from", from);
-                }
-                final Map<String, Object> page = page("Records", asked);
-                final JsonNode listed = array(page, "records");
-                final Object next = page.get("next");
-                if (next != null
-                        && (!(next instanceof Map<?, ?> cursor)
-                                || !(cursor.get("asOf") instanceof String)
-                                || !(cursor.get("startedAt") instanceof String)
-                                || !(cursor.get("task") instanceof String))) {
-                    throw new Unanswered("Porelo's field next is no RecordsFrom cursor");
-                }
-                if (next != null && (listed.isEmpty() || next.equals(from))) {
+                final RecordsRequest asked = new RecordsRequest(project, since.toString(), from);
+                final RecordsAnswer page =
+                        page(
+                                Operation.RECORDS,
+                                (porelod, limits) ->
+                                        new TaskHistoryClient(porelod).records(asked, limits));
+                final RecordsFrom next = page.next();
+                if (next != null && (page.records().isEmpty() || next.equals(from))) {
                     throw new Unanswered("Porelo's pages of task records do not go on");
                 }
-                for (final JsonNode record : listed) {
-                    whole(record, records.size());
+                for (final org.fuin.porelo.contracts.daemon.taskhistory.TaskRecord record :
+                        page.records()) {
+                    final List<ToolCall> calls = calls(record);
                     records.add(
-                            new Fields(records.size(), record, saidUnknown).record(project, since));
+                            new Fields(records.size(), record, calls, saidUnknown)
+                                    .record(project, since));
                 }
                 from = next;
             } while (from != null);
             return records;
         }
 
-        /** Adds the calls of later pages to a record's first ones. */
-        private void whole(final JsonNode record, final int index) {
-            JsonNode next = record.get("toolCallsNext");
-            if (!(record instanceof ObjectNode kept)
-                    || next == null
-                    || next.isNull()
-                    || !(record.get("toolCalls") instanceof ArrayNode first)) {
-                return;
+        /** A record's calls: its first ones and those of the later pages. */
+        private List<ToolCall> calls(
+                final org.fuin.porelo.contracts.daemon.taskhistory.TaskRecord record) {
+            if (record.toolCallsNext() == null) {
+                return record.toolCalls();
             }
-            while (next != null && !next.isNull()) {
-                if (!next.isIntegralNumber() || !next.canConvertToInt() || next.intValue() < 0) {
+            final List<ToolCall> calls = new ArrayList<>(record.toolCalls());
+            Long next = record.toolCallsNext();
+            while (next != null) {
+                final long at = next;
+                if (at < 0) {
                     throw new Unanswered("Porelo's field toolCallsNext is no position");
                 }
-                final int at = next.intValue();
-                final Map<String, Object> asked = new LinkedHashMap<>();
-                asked.put("project", project);
                 // As Records answered them, unchanged: a text written otherwise names no record.
-                for (final String name : List.of("task", "startedAt", "updatedAt")) {
-                    final JsonNode value = kept.get(name);
-                    if (name.equals("updatedAt") && (value == null || value.isNull())) {
-                        continue;
-                    }
-                    if (value == null || !value.isTextual()) {
-                        throw new Unanswered(
-                                "Porelo's record " + index + " field " + name + " is no string");
-                    }
-                    asked.put(name, value.textValue());
-                }
-                asked.put("from", at);
-                final Map<String, Object> page = page("RecordCalls", asked);
-                final JsonNode more = array(page, "toolCalls");
-                more.forEach(first::add);
-                next = page.get("next") == null ? null : JSON.valueToTree(page.get("next"));
-                if (next != null
-                        && !next.isNull()
-                        && (more.isEmpty() || !next.isIntegralNumber() || next.longValue() <= at)) {
+                final RecordCallsRequest asked =
+                        new RecordCallsRequest(
+                                project, record.task(), record.startedAt(), record.updatedAt(), at);
+                final RecordCallsAnswer page =
+                        page(
+                                Operation.RECORD_CALLS,
+                                (porelod, limits) ->
+                                        new TaskHistoryClient(porelod).recordCalls(asked, limits));
+                calls.addAll(page.toolCalls());
+                next = page.next();
+                if (next != null && (page.toolCalls().isEmpty() || next <= at)) {
                     throw new Unanswered("Porelo's pages of a record's calls do not go on");
                 }
             }
+            return calls;
         }
 
-        private Map<String, Object> page(final String method, final Map<String, Object> asked) {
+        private <A extends WireRecord> A page(
+                final Operation operation, final PoreloCalls.Ask<A> ask) {
             if (++pages > MOST_PAGES) {
                 throw new Unanswered(
                         "Porelo's task records take more than " + MOST_PAGES + " pages");
@@ -234,23 +224,17 @@ public final class PoreloTaskRecords implements TaskRecords {
                 throw new Unanswered(
                         "Porelo's task records were not whole within " + Seconds.of(whole) + " s");
             }
-            final Map<String, Object> page =
+            final A page =
                     calls.call(
-                            method, asked, left < LIMIT.toNanos() ? Duration.ofNanos(left) : LIMIT);
-            size += JSON.valueToTree(page).toString().length();
+                            operation,
+                            left < LIMIT.toNanos() ? Duration.ofNanos(left) : LIMIT,
+                            ask);
+            size += page.toJson().length();
             if (size > READING_LIMIT) {
                 throw new Unanswered(
                         "Porelo's task records are larger than " + READING_LIMIT + " characters");
             }
             return page;
-        }
-
-        private JsonNode array(final Map<String, Object> page, final String name) {
-            final JsonNode value = JSON.valueToTree(page.get(name));
-            if (value == null || !value.isArray()) {
-                throw new Unanswered("Porelo's answer has no list " + name);
-            }
-            return value;
         }
     }
 
@@ -273,7 +257,9 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         private final int index;
 
-        private final JsonNode record;
+        private final org.fuin.porelo.contracts.daemon.taskhistory.TaskRecord record;
+
+        private final List<ToolCall> toolCalls;
 
         private @Nullable String task;
 
@@ -282,50 +268,48 @@ public final class PoreloTaskRecords implements TaskRecords {
 
         private final Set<String> saidUnknown;
 
-        Fields(final int index, final JsonNode record, final Set<String> saidUnknown) {
+        Fields(
+                final int index,
+                final org.fuin.porelo.contracts.daemon.taskhistory.TaskRecord record,
+                final List<ToolCall> toolCalls,
+                final Set<String> saidUnknown) {
             this.index = index;
             this.record = record;
+            this.toolCalls = toolCalls;
             this.saidUnknown = saidUnknown;
         }
 
         TaskRecord record(final String project, final Instant since) {
-            if (!record.isObject()) {
-                throw refused("", "is no object");
-            }
-            task = text(record, "task", "task");
-            final String name = text(record, "name", "name");
+            task = record.task();
+            final String name = record.name();
             // Empty for a record written before Porelo kept the name.
             if (!name.isEmpty() && !Ids.isTask(name)) {
                 throw refused("name", "names no task");
             }
-            final String named = text(record, "project", "project");
+            final String named = record.project();
             if (!named.equals(project)) {
                 throw refused("project", "names another project than " + project);
             }
-            final String repository = textOrNull(record, "repository", "repository");
             final List<String> issues = issues();
-            textOrNull(record, "agent", "agent");
-            final @Nullable String model = textOrNull(record, "model", "model");
-            text(record, "modelFrom", "modelFrom");
-            textOrNull(record, "effort", "effort");
-            final Instant startedAt = instant(record, "startedAt", "startedAt");
-            final Instant endedAt = instantOrNull(record, "endedAt", "endedAt");
+            final Instant startedAt = utc(record.startedAt(), "startedAt");
+            final Instant endedAt = utcOrNull(record.endedAt(), "endedAt");
             if (endedAt != null && endedAt.isBefore(since)) {
                 throw refused("endedAt", "is before " + since + ", the time asked");
             }
-            final String end = oneOfOrNull(record, "end", "end", ENDS);
+            final String end = record.end() == null ? null : oneOf(record.end(), "end", ENDS);
             final @Nullable Long tokens = totals();
-            oneOf(record, "toolCallsAsked", "toolCallsAsked", ASKED);
+            oneOf(record.toolCallsAsked(), "toolCallsAsked", ASKED);
             final List<TaskRecord.Call> calls = calls();
             final Role.Workspace workspace =
-                    PoreloPlaces.workspace(record, "workspace", "workspace", this::refused);
+                    PoreloPlaces.workspace(record.workspace(), "workspace", this::refused);
             if (workspace == null) {
                 // Porelo writes the kind out for every task, so the planner never derives one.
                 throw refused("workspace", "is missing");
             }
             parts();
-            final RunPlace place = PoreloPlaces.place(record, "place", "place", this::refused);
-            final Integer held = heldOrNull();
+            final RunPlace place = PoreloPlaces.place(record.place(), "place", this::refused);
+            final Integer held =
+                    record.held() == null ? null : (Integer) small(record.held(), "held");
             final String callerKey = callerKey();
             final TaskRecord.Closing closing = closing();
             try {
@@ -334,7 +318,7 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 task,
                                 name,
                                 named,
-                                repository,
+                                record.repository(),
                                 issues,
                                 startedAt,
                                 endedAt,
@@ -346,13 +330,12 @@ public final class PoreloTaskRecords implements TaskRecords {
                                 place,
                                 held,
                                 callerKey);
-                final TaskRecord counted = read.withTokens(tokens).withModel(model);
+                final TaskRecord counted = read.withTokens(tokens).withModel(record.model());
                 final TaskRecord closed = closing == null ? counted : counted.withClosing(closing);
                 final TaskRecord.AfterRestart restart = afterRestart();
                 return restart == null
                         ? closed
-                        : closed.withRestart(
-                                restart, textOrNull(record, "afterRestartWhy", "afterRestartWhy"));
+                        : closed.withRestart(restart, record.afterRestartWhy());
             } catch (final IllegalArgumentException ex) {
                 throw new Unanswered(
                         where() + " cannot be a task's record: " + ex.getMessage(), ex);
@@ -362,50 +345,24 @@ public final class PoreloTaskRecords implements TaskRecords {
         /**
          * The issues of the task's start, the values of its parameter ISSUE, at most {@link
          * PoreloTaskRecords#MOST_ISSUES}, each once; a record with no parameters is read as a task
-         * for no issue; a value that names no issue id is left out. Every parameter is checked for
-         * its form, whatever its name.
+         * for no issue; a value that names no issue id is left out.
          */
         private List<String> issues() {
-            final JsonNode parameters = record.get("parameters");
-            if (parameters == null || parameters.isNull()) {
-                return List.of();
-            }
-            if (!parameters.isObject()) {
-                throw refused("parameters", "is neither a map of parameters nor null");
-            }
-            List<String> listed = List.of();
-            for (final var each : parameters.properties()) {
-                final String name = each.getKey();
-                final String path = "parameters." + name;
-                final JsonNode value = each.getValue();
-                if (!value.isObject()) {
-                    throw refused(path, "is no object");
-                }
-                text(value, "origin", path + ".origin");
-                final JsonNode values = present(value, "values", path + ".values");
-                if (!values.isArray()) {
-                    throw refused(path + ".values", "is no array");
-                }
-                for (int i = 0; i < values.size(); i++) {
-                    if (!values.get(i).isTextual()) {
-                        throw refused(path + ".values[" + i + "]", "is no string");
-                    }
-                }
-                if (name.equals(ISSUE_PARAMETER)) {
-                    listed = issues(values, path + ".values");
-                }
-            }
-            return listed;
+            final ParameterValue given =
+                    record.parameters() == null ? null : record.parameters().get(ISSUE_PARAMETER);
+            return given == null
+                    ? List.of()
+                    : issues(given.values(), "parameters." + ISSUE_PARAMETER + ".values");
         }
 
-        private List<String> issues(final JsonNode values, final String path) {
+        private List<String> issues(final List<String> values, final String path) {
             if (values.size() > MOST_ISSUES) {
                 throw refused(path, "holds more than " + MOST_ISSUES + " values");
             }
             final List<String> recorded = new ArrayList<>();
             final List<String> issues = new ArrayList<>();
             for (int i = 0; i < values.size(); i++) {
-                final String issue = named(values.get(i).textValue(), path + "[" + i + "]");
+                final String issue = named(values.get(i), path + "[" + i + "]");
                 if (issue == null) {
                     continue;
                 }
@@ -442,46 +399,28 @@ public final class PoreloTaskRecords implements TaskRecords {
          * from these, so they are checked and not kept.
          */
         private void parts() {
-            for (final JsonNode right : list("rights")) {
-                if (!right.isTextual() || Role.Right.of(right.textValue()).isEmpty()) {
+            for (final String right : most(record.rights(), "rights")) {
+                if (Role.Right.of(right).isEmpty()) {
                     throw refused("rights", "names a right that is none of Porelo's");
                 }
             }
-            for (final JsonNode read : list("readLanded")) {
-                if (!read.isTextual() || !Ids.isTask(read.textValue())) {
+            for (final String read : most(record.readLanded(), "readLanded")) {
+                if (!Ids.isTask(read)) {
                     throw refused("readLanded", "names no task");
                 }
             }
-            if (!present(record, "projectServices", "projectServices").isBoolean()) {
-                throw refused("projectServices", "is neither true nor false");
-            }
         }
 
-        private JsonNode list(final String name) {
-            final JsonNode value = present(record, name, name);
-            if (!value.isArray() || value.size() > MOST_PARTS) {
+        private <T> List<T> most(final List<T> listed, final String name) {
+            if (listed.size() > MOST_PARTS) {
                 throw refused(name, "is no list of at most " + MOST_PARTS + " entries");
             }
-            return value;
-        }
-
-        /**
-         * The count of held items, absent or null in a record Porelo kept before it counted them.
-         */
-        private @Nullable Integer heldOrNull() {
-            final JsonNode value = record.get("held");
-            if (value == null || value.isNull()) {
-                return null;
-            }
-            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
-                throw refused("held", "is no whole number of at least zero");
-            }
-            return value.intValue();
+            return listed;
         }
 
         /** What a restart of the host made of the task, absent when none took it. */
         private TaskRecord.@Nullable AfterRestart afterRestart() {
-            final String value = textOrNull(record, "afterRestart", "afterRestart");
+            final String value = record.afterRestart();
             if (value == null) {
                 return null;
             }
@@ -501,7 +440,7 @@ public final class PoreloTaskRecords implements TaskRecords {
          * it; any other caller's key is read too, and only the planner's own are used.
          */
         private @Nullable String callerKey() {
-            final String key = textOrNull(record, "callerKey", "callerKey");
+            final String key = record.callerKey();
             if (key != null
                     && (key.length() > TaskRecord.MOST_CALLER_KEY
                             || key.codePoints().anyMatch(Character::isISOControl))) {
@@ -520,43 +459,35 @@ public final class PoreloTaskRecords implements TaskRecords {
          * and no landing and the whole is null when neither is there.
          */
         private TaskRecord.@Nullable Closing closing() {
-            final JsonNode agent = record.get("agentEnded");
-            final JsonNode landed = record.get("landed");
-            final boolean agentKnown = agent != null && !agent.isNull();
-            final boolean landedKnown = landed != null && !landed.isNull();
-            if (!agentKnown && !landedKnown) {
-                return null;
-            }
-            return new TaskRecord.Closing(
-                    agentKnown ? detail(agent) : null, landedKnown ? landings(landed) : List.of());
+            final AgentEnded agent = record.agentEnded();
+            final List<Landed> landed = record.landed();
+            return agent == null && landed == null
+                    ? null
+                    : new TaskRecord.Closing(
+                            agent == null ? null : detail(agent),
+                            landed == null
+                                    ? List.of()
+                                    : most(landed, "landed").stream()
+                                            .map(
+                                                    one ->
+                                                            new NextStep.Landing(
+                                                                    one.branch(),
+                                                                    one.ref(),
+                                                                    one.remote(),
+                                                                    one.commit()))
+                                            .toList());
         }
 
-        private Ended detail(final JsonNode agent) {
-            if (!agent.isObject()) {
-                throw refused("agentEnded", "is no object");
-            }
-            final String at = text(agent, "at", "agentEnded.at");
-            final JsonNode finished = present(agent, "finished", "agentEnded.finished");
-            if (!finished.isBoolean()) {
-                throw refused("agentEnded.finished", "is neither true nor false");
-            }
-            count(agent, "unpushed", "agentEnded.unpushed");
-            if (!agent.get("unpushed").canConvertToInt()) {
-                throw refused("agentEnded.unpushed", "is no whole number of at least zero");
-            }
-            final String answer = text(agent, "answer", "agentEnded.answer");
-            String why = text(agent, "error", "agentEnded.error");
+        private Ended detail(final AgentEnded agent) {
+            final int unpushed = small(agent.unpushed(), "agentEnded.unpushed");
+            String why = agent.error();
             WorkEnds.Declared declared = null;
-            final JsonNode ended = record.get("ended");
-            if (ended != null && !ended.isNull()) {
-                if (!ended.isObject()) {
-                    throw refused("ended", "is no object");
-                }
-                why = text(ended, "why", "ended.why");
+            final TaskEnded ended = record.ended();
+            if (ended != null) {
+                why = ended.why();
                 declared =
                         switch (oneOf(
-                                ended,
-                                "outcome",
+                                ended.outcome(),
                                 "ended.outcome",
                                 Set.of("DONE", "BLOCKED", "FAILED"))) {
                             case "DONE" -> WorkEnds.Declared.DONE;
@@ -566,34 +497,13 @@ public final class PoreloTaskRecords implements TaskRecords {
                         };
             }
             return new Ended(
-                    at,
-                    finished.booleanValue(),
+                    agent.at(),
+                    agent.finished(),
                     why,
-                    answer,
-                    agent.get("unpushed").intValue(),
+                    agent.answer(),
+                    unpushed,
                     List.of(),
                     declared);
-        }
-
-        private List<NextStep.Landing> landings(final JsonNode landed) {
-            if (!landed.isArray() || landed.size() > MOST_PARTS) {
-                throw refused("landed", "is no list of at most " + MOST_PARTS + " entries");
-            }
-            final List<NextStep.Landing> landings = new ArrayList<>();
-            for (int i = 0; i < landed.size(); i++) {
-                final JsonNode one = landed.get(i);
-                final String path = "landed[" + i + "]";
-                if (!one.isObject()) {
-                    throw refused(path, "is no object");
-                }
-                landings.add(
-                        new NextStep.Landing(
-                                text(one, "branch", path + ".branch"),
-                                text(one, "ref", path + ".ref"),
-                                text(one, "remote", path + ".remote"),
-                                text(one, "commit", path + ".commit")));
-            }
-            return landings;
         }
 
         /**
@@ -603,73 +513,65 @@ public final class PoreloTaskRecords implements TaskRecords {
          * where a request went without a count its format reports, as the sum would then be short.
          */
         private @Nullable Long totals() {
-            final JsonNode totals = present(record, "totals", "totals");
-            if (!totals.isObject()) {
-                throw refused("totals", "is no object");
-            }
-            count(totals, "requests", "totals.requests");
+            final UsageTotals totals = record.totals();
+            count(totals.requests(), "totals.requests");
+            counted(totals.reasoning(), "reasoning");
+            final Map<String, UsageCount> summed = new LinkedHashMap<>();
+            summed.put("input", totals.input());
+            summed.put("cacheRead", totals.cacheRead());
+            summed.put("cacheWrite", totals.cacheWrite());
+            summed.put("output", totals.output());
             long sum = 0;
             boolean whole = true;
-            for (final String kind : TOKEN_KINDS) {
-                final String path = "totals." + kind;
-                final JsonNode tokens = present(totals, kind, path);
-                final boolean summed = !kind.equals("reasoning");
-                if (!tokens.isObject()) {
-                    throw refused(path, "is no object");
+            for (final Map.Entry<String, UsageCount> kind : summed.entrySet()) {
+                try {
+                    sum = Math.addExact(sum, counted(kind.getValue(), kind.getKey()));
+                } catch (final ArithmeticException tooMany) {
+                    throw refused(
+                            "totals." + kind.getKey() + ".tokens",
+                            "sums past a whole number's bound");
                 }
-                if (tokens.hasNonNull("tokens")) {
-                    count(tokens, "tokens", path + ".tokens");
-                    try {
-                        sum = Math.addExact(sum, summed ? tokens.get("tokens").longValue() : 0);
-                    } catch (final ArithmeticException tooMany) {
-                        throw refused(path + ".tokens", "sums past a whole number's bound");
-                    }
-                }
-                count(tokens, "missing", path + ".missing");
-                whole &= !summed || tokens.get("missing").longValue() == 0;
+                whole &= kind.getValue().missing() == 0;
             }
             return whole ? sum : null;
         }
 
+        /** A kind's tokens, 0 where it has no count. */
+        private long counted(final UsageCount kind, final String name) {
+            count(kind.missing(), "totals." + name + ".missing");
+            return kind.tokens() == null ? 0 : count(kind.tokens(), "totals." + name + ".tokens");
+        }
+
         private List<TaskRecord.Call> calls() {
-            final JsonNode calls = present(record, "toolCalls", "toolCalls");
-            if (!calls.isArray()) {
-                throw refused("toolCalls", "is no array");
-            }
-            final List<TaskRecord.Call> result = new ArrayList<>(calls.size());
-            for (int i = 0; i < calls.size(); i++) {
-                result.add(call(calls.get(i), "toolCalls[" + i + "]"));
+            final List<TaskRecord.Call> result = new ArrayList<>(toolCalls.size());
+            for (int i = 0; i < toolCalls.size(); i++) {
+                result.add(call(toolCalls.get(i), "toolCalls[" + i + "]"));
             }
             return result;
         }
 
-        private TaskRecord.Call call(final JsonNode call, final String path) {
-            if (!call.isObject()) {
-                throw refused(path, "is no object");
+        private TaskRecord.Call call(final ToolCall call, final String path) {
+            final Instant start = utc(call.start(), path + ".start");
+            oneOf(call.startFrom(), path + ".startFrom", SOURCES);
+            final Instant end = utcOrNull(call.end(), path + ".end");
+            if (call.endFrom() != null) {
+                oneOf(call.endFrom(), path + ".endFrom", SOURCES);
             }
-            text(call, "task", path + ".task");
-            text(call, "tool", path + ".tool");
-            // A later Porelo may add a kind; one not known is a call like any other.
-            final String kind = text(call, "kind", path + ".kind");
-            final Instant start = instant(call, "start", path + ".start");
-            oneOf(call, "startFrom", path + ".startFrom", SOURCES);
-            final Instant end = instantOrNull(call, "end", path + ".end");
-            final String endFrom = oneOfOrNull(call, "endFrom", path + ".endFrom", SOURCES);
-            if ((end == null) != (endFrom == null)) {
+            if ((end == null) != (call.endFrom() == null)) {
                 throw refused(
                         path + ".endFrom", "is null where end is not, or the other way round");
             }
-            if ("shell".equals(kind)) {
-                text(call, "command", path + ".command");
-            } else if (call.has("command") && !call.get("command").isNull()) {
-                throw refused(path + ".command", "is given for a call that is no shell call");
-            }
-            if (!present(call, "background", path + ".background").isBoolean()) {
-                throw refused(path + ".background", "is no boolean");
+            // A later Porelo may add a kind; one not known is a call like any other.
+            if ("shell".equals(call.kind()) != (call.command() != null)) {
+                throw refused(
+                        path + ".command",
+                        call.command() == null
+                                ? "is missing"
+                                : "is given for a call that is no shell call");
             }
             // A sub-agent is named by its agent; one named as the task's parameter names an issue
             // is that issue's, any other name belongs to no issue.
-            final String subAgent = textOrNull(call, "subAgent", path + ".subAgent");
+            final String subAgent = call.subAgent();
             try {
                 return new TaskRecord.Call(
                         subAgent != null && named.contains(subAgent)
@@ -682,65 +584,14 @@ public final class PoreloTaskRecords implements TaskRecords {
             }
         }
 
-        private JsonNode present(final JsonNode object, final String name, final String path) {
-            final JsonNode value = object.get(name);
-            if (value == null) {
-                throw refused(path, "is missing");
-            }
-            return value;
-        }
-
-        private String text(final JsonNode object, final String name, final String path) {
-            final JsonNode value = present(object, name, path);
-            if (!value.isTextual()) {
-                throw refused(path, "is no string");
-            }
-            return value.textValue();
-        }
-
-        private @Nullable String textOrNull(
-                final JsonNode object, final String name, final String path) {
-            final JsonNode value = object.get(name);
-            if (value == null || value.isNull()) {
-                return null;
-            }
-            if (!value.isTextual()) {
-                throw refused(path, "is neither absent, null nor a string");
-            }
-            return value.textValue();
-        }
-
-        private String oneOf(
-                final JsonNode object,
-                final String name,
-                final String path,
-                final Set<String> allowed) {
-            final String value = text(object, name, path);
+        private String oneOf(final String value, final String path, final Set<String> allowed) {
             if (!allowed.contains(value)) {
                 throw refused(path, "is none of " + allowed);
             }
             return value;
         }
 
-        private @Nullable String oneOfOrNull(
-                final JsonNode object,
-                final String name,
-                final String path,
-                final Set<String> allowed) {
-            final String value = textOrNull(object, name, path);
-            if (value != null && !allowed.contains(value)) {
-                throw refused(path, "is neither null nor one of " + allowed);
-            }
-            return value;
-        }
-
-        private Instant instant(final JsonNode object, final String name, final String path) {
-            return utc(text(object, name, path), path);
-        }
-
-        private @Nullable Instant instantOrNull(
-                final JsonNode object, final String name, final String path) {
-            final String value = textOrNull(object, name, path);
+        private @Nullable Instant utcOrNull(final @Nullable String value, final String path) {
             return value == null ? null : utc(value, path);
         }
 
@@ -756,11 +607,18 @@ public final class PoreloTaskRecords implements TaskRecords {
             }
         }
 
-        private void count(final JsonNode object, final String name, final String path) {
-            final JsonNode value = present(object, name, path);
-            if (!value.isIntegralNumber() || !value.canConvertToLong() || value.longValue() < 0) {
+        private long count(final long value, final String path) {
+            if (value < 0) {
                 throw refused(path, "is no whole number of at least zero");
             }
+            return value;
+        }
+
+        private int small(final long value, final String path) {
+            if (value > Integer.MAX_VALUE) {
+                throw refused(path, "is no whole number of at least zero");
+            }
+            return (int) count(value, path);
         }
 
         private Unanswered refused(final String path, final String what) {

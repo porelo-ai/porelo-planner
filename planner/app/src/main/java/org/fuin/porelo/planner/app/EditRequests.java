@@ -1,14 +1,27 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Function;
+import org.fuin.porelo.contracts.base.DraftReading;
+import org.fuin.porelo.contracts.base.Given;
+import org.fuin.porelo.contracts.planner.Idea;
+import org.fuin.porelo.contracts.planner.IdeaIssue;
+import org.fuin.porelo.contracts.planner.IssueFieldsRequest;
+import org.fuin.porelo.contracts.planner.IssueTextRequest;
+import org.fuin.porelo.contracts.planner.ListIssueRequest;
+import org.fuin.porelo.contracts.planner.OwnSectionEdit;
+import org.fuin.porelo.contracts.planner.ParagraphEdit;
+import org.fuin.porelo.contracts.planner.Priority;
+import org.fuin.porelo.contracts.planner.StateMove;
+import org.fuin.porelo.contracts.planner.StateMoves;
+import org.fuin.porelo.contracts.planner.StoryTextRequest;
+import org.fuin.porelo.contracts.planner.TopicLabel;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.NewIdeas;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -18,7 +31,6 @@ import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.JsonNode;
 
 /**
  * Reads the bodies of the edits a person keeps the board with strictly, each into its record; a
@@ -36,10 +48,7 @@ final class EditRequests {
      * @param confirm true when the caller confirmed the lines that name who asked for them, null
      *     when it did not
      */
-    record StoryRequest(
-            NewIdeas.Idea idea,
-            Basis seen,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
+    record StoryRequest(NewIdeas.Idea idea, Basis seen, @Nullable Boolean confirm) {}
 
     /** A body of the call that makes a story, one of the two the description names. */
     sealed interface StoryBody permits NewStory, FromIssues {}
@@ -66,7 +75,7 @@ final class EditRequests {
             NewIdeas.@Nullable Story story,
             List<String> existing,
             Basis seen,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
+            @Nullable Boolean confirm) {}
 
     /**
      * A new story over issues that stand, as read: the request and the faults of the story's shape.
@@ -109,10 +118,7 @@ final class EditRequests {
      * @param through the states the issue passes before {@code to}, in order, or null for one step
      */
     record StateMoveRequest(
-            String issue,
-            String to,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String reason,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> through) {}
+            String issue, String to, @Nullable String reason, @Nullable List<String> through) {}
 
     /** The most states a move passes on its way to its target. */
     static final int MOST_THROUGH = 20;
@@ -121,21 +127,21 @@ final class EditRequests {
      * Reads the states a move passes before its target: a list of at most {@link #MOST_THROUGH}
      * states' names.
      *
-     * @param value the member's value
-     * @return the states in order, or null when the value is no such list
+     * @param states the member as read
+     * @return the states in order, or null when the member is no such list
      */
-    static @Nullable List<String> through(final JsonNode value) {
-        if (!value.isArray() || value.size() > MOST_THROUGH) {
+    static @Nullable List<String> through(final @Nullable List<@Nullable String> states) {
+        if (states == null || states.size() > MOST_THROUGH) {
             return null;
         }
-        final List<String> states = new ArrayList<>();
-        for (final JsonNode state : value) {
-            if (!state.isString() || !BoardController.STATE.matcher(state.asString()).matches()) {
+        final List<String> through = new ArrayList<>();
+        for (final @Nullable String state : states) {
+            if (state == null || !BoardController.STATE.matcher(state).matches()) {
                 return null;
             }
-            states.add(state.asString());
+            through.add(state);
         }
-        return List.copyOf(states);
+        return List.copyOf(through);
     }
 
     /**
@@ -186,9 +192,6 @@ final class EditRequests {
     private static final String SEEN =
             "seen: The versions seen must be an object of at most 2000 versions by item id.";
 
-    /** The members of a new story over issues that stand. */
-    private static final Set<String> FROM_ISSUES = Set.of("story", "existing", "seen");
-
     /**
      * Reads a new story: at most 1048576 bytes with exactly an idea object and the versions seen,
      * or at most 65536 bytes with exactly a story, a list of existing issues' ids and the versions
@@ -201,81 +204,100 @@ final class EditRequests {
      * @throws WorkRefusal {@code IdeaRefused} for a body that is no new story
      */
     static StoryBody story(final HttpServletRequest request, final Runnable fromIssuesOffered) {
-        final JsonNode body;
+        final SentBody body;
         try {
-            final byte[] bytes = RequestBodies.readBytes(request, AccessFilter.MOST_LARGE_BODY);
-            body = RequestBodies.object(bytes);
-            if (body.has("existing") && bytes.length > 65536) {
+            body = SentBody.of(request, AccessFilter.MOST_LARGE_BODY);
+            if (body.names("existing") && body.size() > SentBody.MOST) {
                 throw WorkRefusal.invalidSettings();
             }
         } catch (final WorkRefusal invalid) {
             throw noStory("body: " + NO_STORY);
         }
-        if (body.has("existing")) {
+        if (body.names("existing")) {
             // A store that makes no story from issues refuses the call before its body is judged.
             fromIssuesOffered.run();
+            return fromIssues(
+                    body.as(org.fuin.porelo.contracts.planner.StoryFromIssuesRequest::readDraft));
         }
-        final Set<String> members = new java.util.HashSet<>(body.propertyNames());
-        // Either body may confirm the lines that name who asked for them.
-        members.remove("confirm");
-        final JsonNode confirmed = body.get("confirm");
-        if (confirmed != null && !confirmed.isBoolean()) {
+        return newStory(body.as(org.fuin.porelo.contracts.planner.StoryRequest::readDraft));
+    }
+
+    private static NewStory newStory(
+            final SentBody.Draft<org.fuin.porelo.contracts.planner.StoryRequest.Draft> body) {
+        final boolean confirm = storyConfirmed(body, body.read().confirm());
+        exactlyOneForm(body, "idea");
+        final Basis seen = TrackerRequests.seen(body.read().seen());
+        if (seen == null) {
+            throw noStory(SEEN);
+        }
+        final Idea.Draft idea = body.read().idea();
+        if (idea == null) {
+            throw noStory("idea: The idea must be an object with a story and issues.");
+        }
+        final Map<String, String> places = new java.util.LinkedHashMap<>();
+        places.put("idea", "idea");
+        places.put("idea.story", "story");
+        final List<IdeaIssue.@Nullable Draft> issues = idea.issues();
+        for (int index = 0; issues != null && index < issues.size(); index++) {
+            places.put("idea.issues[" + index + "]", "issues[" + index + "]");
+        }
+        return new NewStory(
+                new StoryRequest(
+                        TrackerRequests.idea(body, idea), seen, confirm ? Boolean.TRUE : null),
+                TrackerRequests.shape(body.unknown(), places));
+    }
+
+    /** Whether a new story's body confirms the lines that name who asked for them. */
+    private static boolean storyConfirmed(
+            final SentBody.Draft<?> body, final @Nullable Boolean confirm) {
+        if (body.holds("confirm") && confirm == null) {
             throw noStory("confirm: The member confirm must be a boolean.");
         }
-        final boolean confirm = confirmed != null && confirmed.asBoolean();
-        if (FROM_ISSUES.equals(members)) {
-            return fromIssues(body, confirm);
-        }
-        if (!Set.of("idea", "seen").equals(members)) {
+        return Boolean.TRUE.equals(confirm);
+    }
+
+    /** Refuses a new story's body that holds other members than one of its two forms. */
+    private static void exactlyOneForm(final SentBody.Draft<?> body, final String member) {
+        if (body.missing(member) || body.missing("seen") || body.unknown("")) {
             throw noStory(
                     "body: The body must hold exactly an idea and seen, or exactly a story,"
                             + " the existing issues and seen.");
         }
-        final Basis seen = TrackerRequests.seen(body.get("seen"));
-        if (seen == null) {
-            throw noStory(SEEN);
-        }
-        final JsonNode idea = body.get("idea");
-        if (!idea.isObject()) {
-            throw noStory("idea: The idea must be an object with a story and issues.");
-        }
-        final List<String> shape = new ArrayList<>();
-        return new NewStory(
-                new StoryRequest(
-                        TrackerRequests.idea(idea, shape), seen, confirm ? Boolean.TRUE : null),
-                shape);
     }
 
-    /** Reads a new story over issues that stand, its members known to be exactly those named. */
-    private static FromIssues fromIssues(final JsonNode body, final boolean confirm) {
-        final Basis seen = TrackerRequests.seen(body.get("seen"));
+    /** Reads a new story over issues that stand. */
+    private static FromIssues fromIssues(
+            final SentBody.Draft<org.fuin.porelo.contracts.planner.StoryFromIssuesRequest.Draft>
+                    body) {
+        final boolean confirm = storyConfirmed(body, body.read().confirm());
+        exactlyOneForm(body, "story");
+        final Basis seen = TrackerRequests.seen(body.read().seen());
         if (seen == null) {
             throw noStory(SEEN);
         }
-        final JsonNode list = body.get("existing");
-        if (!list.isArray() || list.isEmpty() || list.size() > Edits.MOST_ISSUES) {
+        final List<@Nullable String> list = body.read().existing();
+        if (list == null || list.isEmpty() || list.size() > Edits.MOST_ISSUES) {
             throw noStory(
                     "existing: The existing issues must be a list of 1 to "
                             + Edits.MOST_ISSUES
                             + " issues' ids.");
         }
         final List<String> existing = new ArrayList<>();
-        for (final JsonNode id : list) {
+        for (final @Nullable String id : list) {
             try {
-                existing.add(Ids.issue(id.isString() ? id.asString() : ""));
+                existing.add(Ids.issue(id == null ? "" : id));
             } catch (final IllegalArgumentException invalid) {
                 // What was sent is repeated only once it is known to be an issue's id.
                 throw noStory("existing[" + existing.size() + "]: The id must be an issue's id.");
             }
         }
-        final List<String> shape = new ArrayList<>();
         return new FromIssues(
                 new StoryFromIssuesRequest(
-                        TrackerRequests.story(body.get("story"), shape),
+                        TrackerRequests.story(body.read().story()),
                         existing,
                         seen,
                         confirm ? Boolean.TRUE : null),
-                shape);
+                TrackerRequests.shape(body.unknown(), Map.of("story", "story")));
     }
 
     /**
@@ -289,15 +311,32 @@ final class EditRequests {
      *     no change of fields
      */
     static FieldsEdit fields(final HttpServletRequest request, final String issue) {
-        final JsonNode body = object(request, issue, RequestBodies::read);
-        members(body, issue, Set.of("size", "estimateMinutes", "priority", "rank", "seen"));
-        final Basis seen = seen(body, issue);
+        final SentBody.Draft<IssueFieldsRequest.Draft> body =
+                body(request, SentBody.MOST, issue, IssueFieldsRequest::readDraft);
+        known(body, issue);
+        final IssueFieldsRequest.Draft read = body.read();
+        final Basis seen = seen(read.seen(), issue);
         final Set<Fields.Field> named = EnumSet.noneOf(Fields.Field.class);
-        final String size = text(body, "size", issue, named, Fields.Field.SIZE);
+        final Priority asked = read.priority();
+        final String size = text(body, "size", value(read.size()), issue, named, Fields.Field.SIZE);
         final Integer estimate =
-                number(body, "estimateMinutes", issue, named, Fields.Field.ESTIMATE);
-        final String priority = text(body, "priority", issue, named, Fields.Field.PRIORITY);
-        final Integer rank = number(body, "rank", issue, named, Fields.Field.RANK);
+                number(
+                        body,
+                        "estimateMinutes",
+                        value(read.estimateMinutes()),
+                        issue,
+                        named,
+                        Fields.Field.ESTIMATE);
+        final String priority =
+                text(
+                        body,
+                        "priority",
+                        asked == null ? null : asked.text(),
+                        issue,
+                        named,
+                        Fields.Field.PRIORITY);
+        final Integer rank =
+                number(body, "rank", value(read.rank()), issue, named, Fields.Field.RANK);
         try {
             return new FieldsEdit(new Fields(named, size, estimate, priority, rank), seen);
         } catch (final IllegalArgumentException outOfBounds) {
@@ -317,11 +356,17 @@ final class EditRequests {
      *     no issue list
      */
     static StoryIssuesRequest storyIssues(final HttpServletRequest request, final String story) {
-        final JsonNode body = object(request, story, RequestBodies::read);
-        members(body, story, Set.of("issues", "seen"));
-        exactly(body, story, Set.of("issues", "seen"));
+        final SentBody.Draft<org.fuin.porelo.contracts.planner.StoryIssuesRequest.Draft> body =
+                body(
+                        request,
+                        SentBody.MOST,
+                        story,
+                        org.fuin.porelo.contracts.planner.StoryIssuesRequest::readDraft);
+        known(body, story);
+        exactly(body, story, "issues", "seen");
         return new StoryIssuesRequest(
-                ids(body, "issues", story, Edits.MOST_ISSUES), seen(body, story));
+                ids(body.read().issues(), "issues", story, Edits.MOST_ISSUES),
+                seen(body.read().seen(), story));
     }
 
     /**
@@ -335,13 +380,14 @@ final class EditRequests {
      *     no such add
      */
     static ListRequest listed(final HttpServletRequest request) {
-        final JsonNode body = object(request, "", RequestBodies::read);
-        exactly(body, "", Set.of("issue", "seen"));
-        final JsonNode issue = body.get("issue");
-        if (!issue.isString() || !Ids.isReference(issue.asString())) {
+        final SentBody.Draft<ListIssueRequest.Draft> body =
+                body(request, SentBody.MOST, "", ListIssueRequest::readDraft);
+        exactly(body, "", "issue", "seen");
+        final String issue = body.read().issue();
+        if (issue == null || !Ids.isReference(issue)) {
             throw Edits.refused("", "issue", "The issue must be a tracker reference.");
         }
-        return new ListRequest(issue.asString(), seen(body, ""));
+        return new ListRequest(issue, seen(body.read().seen(), ""));
     }
 
     /**
@@ -355,11 +401,17 @@ final class EditRequests {
      *     no list of blockers
      */
     static BlockedByRequest blockedBy(final HttpServletRequest request, final String issue) {
-        final JsonNode body = object(request, issue, RequestBodies::read);
-        members(body, issue, Set.of("blockedBy", "seen"));
-        exactly(body, issue, Set.of("blockedBy", "seen"));
+        final SentBody.Draft<org.fuin.porelo.contracts.planner.BlockedByRequest.Draft> body =
+                body(
+                        request,
+                        SentBody.MOST,
+                        issue,
+                        org.fuin.porelo.contracts.planner.BlockedByRequest::readDraft);
+        known(body, issue);
+        exactly(body, issue, "blockedBy", "seen");
         return new BlockedByRequest(
-                ids(body, "blockedBy", issue, Edits.MOST_BLOCKERS), seen(body, issue));
+                ids(body.read().blockedBy(), "blockedBy", issue, Edits.MOST_BLOCKERS),
+                seen(body.read().seen(), issue));
     }
 
     /**
@@ -374,64 +426,60 @@ final class EditRequests {
      *     for an issue id that is none
      */
     static StateMovesRequest stateMoves(final HttpServletRequest request, final String project) {
-        final JsonNode body;
+        final SentBody.Draft<StateMoves.Draft> body;
         try {
-            body = RequestBodies.read(request);
+            body = SentBody.of(request, SentBody.MOST).as(StateMoves::readDraft);
         } catch (final WorkRefusal invalid) {
             throw BoardController.notAllowed(
                     "", "", "The body is not one JSON object of its size.");
         }
-        final JsonNode list = body.get("moves");
-        if (body.size() != 1
-                || list == null
-                || !list.isArray()
-                || list.isEmpty()
-                || list.size() > MOST_STATE_MOVES) {
+        final List<StateMove.@Nullable Draft> list = body.read().moves();
+        if (body.unknown("") || list == null || list.isEmpty() || list.size() > MOST_STATE_MOVES) {
             throw BoardController.notAllowed(
                     "", "", "The body must hold only moves, a list of 1 to 200.");
         }
         final List<StateMoveRequest> moves = new ArrayList<>();
-        for (final JsonNode move : list) {
-            moves.add(stateMove(move, project));
+        for (final StateMove.@Nullable Draft move : list) {
+            moves.add(stateMove(body, "moves[" + moves.size() + "]", move, project));
         }
         return new StateMovesRequest(moves);
     }
 
-    private static StateMoveRequest stateMove(final JsonNode move, final String project) {
-        if (!move.isObject()
-                || !move.has("issue")
-                || !move.has("to")
-                || !Set.of("issue", "to", "reason", "through").containsAll(move.propertyNames())) {
+    private static StateMoveRequest stateMove(
+            final SentBody.Draft<StateMoves.Draft> body,
+            final String at,
+            final StateMove.@Nullable Draft move,
+            final String project) {
+        if (move == null
+                || body.missing(at + ".issue")
+                || body.missing(at + ".to")
+                || body.unknown(at)) {
             throw BoardController.notAllowed(
                     "",
                     "",
                     "Each move must hold an issue and a state, and at most a reason and the states"
                             + " it passes.");
         }
-        final JsonNode issue = move.get("issue");
+        final String issue = move.issue();
         final String id;
         try {
-            id = Ids.issue(issue.isString() ? issue.asString() : "");
+            id = Ids.issue(issue == null ? "" : issue);
         } catch (final IllegalArgumentException invalid) {
             throw Refusal.invalidName("The issue id is invalid.", Map.of("project", project));
         }
-        final JsonNode to = move.get("to");
-        if (!to.isString() || !BoardController.STATE.matcher(to.asString()).matches()) {
+        final String to = move.to();
+        if (to == null || !BoardController.STATE.matcher(to).matches()) {
             throw BoardController.notAllowed(id, "", "The destination must be a state's name.");
         }
-        @Nullable String reason = null;
-        if (move.has("reason")) {
-            final JsonNode given = move.get("reason");
-            if (!given.isString() || given.asString().length() > MOST_STATE_REASON) {
-                throw BoardController.notAllowed(
-                        id, "", "The reason must be a text of at most 2000 characters.");
-            }
-            reason = given.asString();
+        final String reason = move.reason();
+        if (body.holds(at + ".reason") && (reason == null || reason.length() > MOST_STATE_REASON)) {
+            throw BoardController.notAllowed(
+                    id, "", "The reason must be a text of at most 2000 characters.");
         }
         @Nullable List<String> through = null;
-        if (move.has("through")) {
-            final @Nullable List<String> passed = through(move.get("through"));
-            if (passed == null) {
+        if (body.holds(at + ".through")) {
+            through = through(move.through());
+            if (through == null) {
                 throw BoardController.notAllowed(
                         id,
                         "",
@@ -439,9 +487,8 @@ final class EditRequests {
                                 + MOST_THROUGH
                                 + " states' names.");
             }
-            through = passed;
         }
-        return new StateMoveRequest(id, to.asString(), reason, through);
+        return new StateMoveRequest(id, to, reason, through);
     }
 
     /**
@@ -455,17 +502,18 @@ final class EditRequests {
      *     no comment
      */
     static CommentRequest comment(final HttpServletRequest request, final String issue) {
-        final JsonNode body =
-                object(
+        final SentBody.Draft<org.fuin.porelo.contracts.planner.CommentRequest.Draft> body =
+                body(
                         request,
+                        AccessFilter.MOST_TEXT_BODY,
                         issue,
-                        read -> RequestBodies.read(read, AccessFilter.MOST_TEXT_BODY));
-        exactly(body, issue, Set.of("text"));
-        final JsonNode text = body.get("text");
-        if (!text.isString()) {
+                        org.fuin.porelo.contracts.planner.CommentRequest::readDraft);
+        exactly(body, issue, "text");
+        final String text = body.read().text();
+        if (text == null) {
             throw Edits.refused(issue, "text", "The text must be a text.");
         }
-        return new CommentRequest(text.asString());
+        return new CommentRequest(text);
     }
 
     /**
@@ -483,68 +531,131 @@ final class EditRequests {
      */
     static TextRequest text(
             final HttpServletRequest request, final String id, final TextEdit.Kind kind) {
-        final JsonNode body =
-                object(request, id, read -> RequestBodies.read(read, AccessFilter.MOST_TEXT_BODY));
-        final Map<String, TextEdit.Part> parts =
-                kind == TextEdit.Kind.STORY ? STORY_PARTS : ISSUE_PARTS;
-        final Set<String> known = new java.util.HashSet<>(parts.keySet());
-        known.add("title");
-        known.add("seen");
-        known.add("labels");
-        known.add("sections");
-        known.add("confirm");
-        if (kind == TextEdit.Kind.ISSUE) {
-            known.add("paragraphs");
-        }
-        members(body, id, known);
-        final Basis seen = seen(body, id);
-        final JsonNode confirm = body.get("confirm");
-        if (confirm != null && !confirm.isBoolean()) {
-            throw Edits.refused(id, "confirm", "The member confirm must be a boolean.");
-        }
-        @Nullable String title = null;
-        if (body.has("title")) {
-            final JsonNode value = body.get("title");
-            if (!value.isString()) {
-                throw Edits.refused(id, "title", "The title must be a text; it is never removed.");
-            }
-            title = value.asString();
-        }
+        return kind == TextEdit.Kind.STORY ? storyText(request, id) : issueText(request, id);
+    }
+
+    private static TextRequest storyText(final HttpServletRequest request, final String id) {
+        final SentBody.Draft<StoryTextRequest.Draft> body =
+                body(request, AccessFilter.MOST_TEXT_BODY, id, StoryTextRequest::readDraft);
+        final StoryTextRequest.Draft read = body.read();
+        known(body, id);
+        final Basis seen = seen(read.seen(), id);
+        final boolean confirm = confirmed(body, read.confirm(), id);
+        final String title = title(body, read.title(), id);
         final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
         final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
-        for (final Map.Entry<String, TextEdit.Part> part : parts.entrySet()) {
-            final String name = part.getKey();
-            if (!body.has(name)) {
-                continue;
-            }
-            final JsonNode value = body.get(name);
-            if (value.isNull()) {
-                if (!part.getValue().removable()) {
-                    throw Edits.refused(id, name, "The member " + name + " is never removed.");
-                }
-                removed.add(part.getValue());
-            } else if (value.isString()) {
-                written.put(part.getValue(), value.asString());
-            } else {
-                throw Edits.refused(
-                        id,
-                        name,
-                        part.getValue().removable()
-                                ? "The member " + name + " must be a text or null."
-                                : "The member " + name + " must be a text; it is never removed.");
-            }
-        }
+        STORY_PARTS.forEach(
+                (name, part) ->
+                        part(body, id, name, part, storyPart(read, part), written, removed));
         return new TextRequest(
                 new TextEdit(
-                        kind,
+                        TextEdit.Kind.STORY,
                         title,
                         written,
                         removed,
-                        labels(body, id),
-                        sections(body, id),
-                        paragraphs(body, id)),
+                        labels(body, read.labels(), id),
+                        sections(body, read.sections(), id),
+                        List.of()),
                 seen,
-                confirm != null && confirm.asBoolean());
+                confirm);
+    }
+
+    private static TextRequest issueText(final HttpServletRequest request, final String id) {
+        final SentBody.Draft<IssueTextRequest.Draft> body =
+                body(request, AccessFilter.MOST_TEXT_BODY, id, IssueTextRequest::readDraft);
+        final IssueTextRequest.Draft read = body.read();
+        known(body, id);
+        final Basis seen = seen(read.seen(), id);
+        final boolean confirm = confirmed(body, read.confirm(), id);
+        final String title = title(body, read.title(), id);
+        final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
+        final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
+        ISSUE_PARTS.forEach(
+                (name, part) ->
+                        part(body, id, name, part, issuePart(read, part), written, removed));
+        return new TextRequest(
+                new TextEdit(
+                        TextEdit.Kind.ISSUE,
+                        title,
+                        written,
+                        removed,
+                        labels(body, read.labels(), id),
+                        sections(body, read.sections(), id),
+                        paragraphs(body, read.paragraphs(), id)),
+                seen,
+                confirm);
+    }
+
+    private static @Nullable String storyPart(
+            final StoryTextRequest.Draft read, final TextEdit.Part part) {
+        return switch (part) {
+            case COVERS -> read.covers();
+            case WHAT_MUST_BE_TRUE -> read.whatMustBeTrue();
+            case PLAN -> value(read.plan());
+            case ACCEPTANCE -> value(read.acceptance());
+            case OPEN_QUESTIONS -> value(read.openQuestions());
+            case TO_BE_CHECKED -> value(read.toBeChecked());
+            case GAIN -> value(read.gain());
+            case TEST -> value(read.test());
+            case WHY_THIS_SIZE, FINDINGS -> null;
+        };
+    }
+
+    private static @Nullable String issuePart(
+            final IssueTextRequest.Draft read, final TextEdit.Part part) {
+        return switch (part) {
+            case COVERS -> read.covers();
+            case WHY_THIS_SIZE -> value(read.whyThisSize());
+            case WHAT_MUST_BE_TRUE -> read.whatMustBeTrue();
+            case PLAN -> value(read.plan());
+            case ACCEPTANCE -> value(read.acceptance());
+            case OPEN_QUESTIONS -> value(read.openQuestions());
+            case TO_BE_CHECKED -> value(read.toBeChecked());
+            case FINDINGS -> value(read.findings());
+            case GAIN, TEST -> null;
+        };
+    }
+
+    /** Takes one part of a text edit: left out it stays, null removes it where it may go. */
+    private static void part(
+            final SentBody.Draft<?> body,
+            final String id,
+            final String name,
+            final TextEdit.Part part,
+            final @Nullable String text,
+            final Map<TextEdit.Part, String> written,
+            final Set<TextEdit.Part> removed) {
+        if (text != null) {
+            written.put(part, text);
+        } else if (body.isNull(name)) {
+            if (!part.removable()) {
+                throw Edits.refused(id, name, "The member " + name + " is never removed.");
+            }
+            removed.add(part);
+        } else if (body.wrong(name)) {
+            throw Edits.refused(
+                    id,
+                    name,
+                    part.removable()
+                            ? "The member " + name + " must be a text or null."
+                            : "The member " + name + " must be a text; it is never removed.");
+        }
+    }
+
+    private static boolean confirmed(
+            final SentBody.Draft<?> body, final @Nullable Boolean confirm, final String id) {
+        if (body.holds("confirm") && confirm == null) {
+            throw Edits.refused(id, "confirm", "The member confirm must be a boolean.");
+        }
+        return Boolean.TRUE.equals(confirm);
+    }
+
+    private static @Nullable String title(
+            final SentBody.Draft<?> body, final @Nullable String title, final String id) {
+        if (body.holds("title") && title == null) {
+            throw Edits.refused(id, "title", "The title must be a text; it is never removed.");
+        }
+        return title;
     }
 
     /** The most sections of the person's own headings one text edit names. */
@@ -555,12 +666,14 @@ final class EditRequests {
      * at most {@link #MOST_SECTIONS} objects with a heading, a text or null and an optional rename,
      * each heading named once. A refusal never repeats what was sent.
      */
-    private static List<TextEdit.Section> sections(final JsonNode body, final String id) {
-        if (!body.has("sections")) {
+    private static List<TextEdit.Section> sections(
+            final SentBody.Draft<?> body,
+            final @Nullable List<OwnSectionEdit.@Nullable Draft> sent,
+            final String id) {
+        if (!body.holds("sections")) {
             return List.of();
         }
-        final JsonNode value = body.get("sections");
-        if (!value.isArray() || value.size() > MOST_SECTIONS) {
+        if (sent == null || sent.size() > MOST_SECTIONS) {
             throw Edits.refused(
                     id,
                     "sections",
@@ -568,18 +681,19 @@ final class EditRequests {
         }
         final List<TextEdit.Section> sections = new ArrayList<>();
         final Set<String> named = new java.util.HashSet<>();
-        for (final JsonNode each : value) {
-            if (!each.isObject()
-                    || !each.has("heading")
-                    || !each.has("text")
-                    || !Set.of("heading", "text", "as").containsAll(each.propertyNames())) {
+        for (final OwnSectionEdit.@Nullable Draft each : sent) {
+            final String at = "sections[" + sections.size() + "]";
+            if (each == null
+                    || body.missing(at + ".heading")
+                    || body.missing(at + ".text")
+                    || body.unknown(at)) {
                 throw Edits.refused(
                         id,
                         "sections",
                         "Each section must hold a heading and a text, and at most as.");
             }
-            final JsonNode heading = each.get("heading");
-            if (!heading.isString() || !TextEdit.Section.heading(heading.asString())) {
+            final String heading = each.heading();
+            if (heading == null || !TextEdit.Section.heading(heading)) {
                 throw Edits.refused(
                         id,
                         "sections",
@@ -587,64 +701,62 @@ final class EditRequests {
                                 + TextEdit.MOST_HEADING
                                 + " characters without control characters or #.");
             }
-            final JsonNode text = each.get("text");
-            if (!text.isNull() && !text.isString()) {
+            final String text = each.text();
+            if (body.wrong(at + ".text")) {
                 throw Edits.refused(id, "sections", "A section's text must be a text or null.");
             }
-            if (!named.add(heading.asString())) {
+            if (!named.add(heading)) {
                 throw Edits.refused(id, "sections", "A section is named twice.");
             }
-            @Nullable String as = null;
-            if (each.has("as")) {
-                final JsonNode given = each.get("as");
-                if (!given.isString()
-                        || !TextEdit.Section.heading(given.asString())
-                        || text.isNull()) {
+            final String as = each.as();
+            if (body.holds(at + ".as")) {
+                if (as == null || !TextEdit.Section.heading(as) || text == null) {
                     throw Edits.refused(
                             id, "sections", "A rename needs a new heading and a non-null text.");
                 }
-                as = given.asString();
                 if (!named.add(as)) {
                     throw Edits.refused(
                             id, "sections", "A section's rename conflicts with another heading.");
                 }
             }
-            sections.add(
-                    new TextEdit.Section(
-                            heading.asString(), text.isNull() ? null : text.asString(), as));
+            sections.add(new TextEdit.Section(heading, text, as));
         }
         return List.copyOf(sections);
     }
 
     /** Reads exact loose paragraph targets and their replacements without repeating sent text. */
-    private static List<TextEdit.Paragraph> paragraphs(final JsonNode body, final String id) {
-        if (!body.has("paragraphs")) {
+    private static List<TextEdit.Paragraph> paragraphs(
+            final SentBody.Draft<?> body,
+            final @Nullable List<ParagraphEdit.@Nullable Draft> sent,
+            final String id) {
+        if (!body.holds("paragraphs")) {
             return List.of();
         }
-        final JsonNode value = body.get("paragraphs");
-        if (!value.isArray()) {
+        if (sent == null) {
             throw Edits.refused(id, "paragraphs", "The paragraphs must be a list.");
         }
         final List<TextEdit.Paragraph> paragraphs = new ArrayList<>();
         final Set<String> named = new java.util.HashSet<>();
-        for (final JsonNode each : value) {
-            if (!each.isObject() || each.size() != 2 || !each.has("text") || !each.has("now")) {
+        for (final ParagraphEdit.@Nullable Draft each : sent) {
+            final String at = "paragraphs[" + paragraphs.size() + "]";
+            if (each == null
+                    || body.missing(at + ".text")
+                    || body.missing(at + ".now")
+                    || body.unknown(at)) {
                 throw Edits.refused(
                         id, "paragraphs", "Each paragraph must hold exactly text and now.");
             }
-            final JsonNode text = each.get("text");
-            final JsonNode now = each.get("now");
-            if (!text.isString() || !now.isString() && !now.isNull()) {
+            final String text = each.text();
+            if (text == null || body.wrong(at + ".now")) {
                 throw Edits.refused(
                         id,
                         "paragraphs",
                         "A paragraph needs its original text and a new text or null.");
             }
-            if (!named.add(text.asString())) {
+            if (!named.add(text)) {
                 throw Edits.refused(id, "paragraphs", "A loose paragraph is named twice.");
             }
-            paragraphs.add(
-                    new TextEdit.Paragraph(text.asString(), now.isNull() ? null : now.asString()));
+            paragraphs.add(new TextEdit.Paragraph(text, each.now()));
         }
         return List.copyOf(paragraphs);
     }
@@ -654,21 +766,22 @@ final class EditRequests {
      * topic label named once. A name outside them is refused as {@code LabelNotAllowed}, naming it
      * only when it is a well-formed label name.
      */
-    private static @Nullable List<String> labels(final JsonNode body, final String id) {
-        if (!body.has("labels")) {
+    private static @Nullable List<String> labels(
+            final SentBody.Draft<?> body,
+            final @Nullable List<@Nullable TopicLabel> sent,
+            final String id) {
+        if (!body.holds("labels")) {
             return null;
         }
-        final JsonNode value = body.get("labels");
-        if (!value.isArray()) {
+        if (sent == null) {
             throw Edits.refused(id, "labels", "The labels must be a list of topic labels.");
         }
         final List<String> labels = new ArrayList<>();
-        for (final JsonNode label : value) {
-            if (!label.isString()) {
-                throw Edits.refused(id, "labels", "Each label must be a text.");
-            }
-            final String name = label.asString();
-            if (!TopicLabels.NAMES.contains(name)) {
+        for (final @Nullable TopicLabel label : sent) {
+            if (label == null) {
+                if (!(body.sent("labels[" + labels.size() + "]") instanceof final String name)) {
+                    throw Edits.refused(id, "labels", "Each label must be a text.");
+                }
                 final Map<String, String> parameters = new java.util.LinkedHashMap<>();
                 parameters.put("item", id);
                 // The name is repeated only when it is one a tracker could hold.
@@ -678,10 +791,10 @@ final class EditRequests {
                         "The planner sets only its topic and platform labels.",
                         parameters);
             }
-            if (labels.contains(name)) {
+            if (labels.contains(label.text())) {
                 throw Edits.refused(id, "labels", "A label is named twice.");
             }
-            labels.add(name);
+            labels.add(label.text());
         }
         return TopicLabels.topic(labels);
     }
@@ -696,37 +809,38 @@ final class EditRequests {
         return java.util.Collections.unmodifiableMap(parts);
     }
 
-    private static JsonNode object(
+    private static <D> SentBody.Draft<D> body(
             final HttpServletRequest request,
+            final int most,
             final String item,
-            final java.util.function.Function<HttpServletRequest, JsonNode> reader) {
+            final Function<@Nullable Object, DraftReading<D>> reading) {
         try {
-            return reader.apply(request);
+            return SentBody.of(request, most).as(reading);
         } catch (final WorkRefusal invalid) {
             throw Edits.refused(item, "", "The body is not one JSON object of its size.");
         }
     }
 
-    private static void members(final JsonNode body, final String item, final Set<String> known) {
-        for (final String name : body.propertyNames()) {
-            if (!known.contains(name)) {
-                // The unknown member's name is the caller's, so it is not repeated.
-                throw Edits.refused(item, "", "The body holds a member it does not take.");
-            }
+    private static void known(final SentBody.Draft<?> body, final String item) {
+        if (body.unknown("")) {
+            // The unknown member's name is the caller's, so it is not repeated.
+            throw Edits.refused(item, "", "The body holds a member it does not take.");
         }
     }
 
-    private static void exactly(final JsonNode body, final String item, final Set<String> all) {
+    private static void exactly(
+            final SentBody.Draft<?> body, final String item, final String... all) {
         for (final String name : all) {
-            if (!body.has(name)) {
+            if (body.missing(name)) {
                 throw Edits.refused(item, name, "The body names no " + name + ".");
             }
         }
-        members(body, item, all);
+        known(body, item);
     }
 
-    private static Basis seen(final JsonNode body, final String item) {
-        final Basis seen = TrackerRequests.seen(body.get("seen"));
+    private static Basis seen(
+            final @Nullable Map<String, @Nullable String> sent, final String item) {
+        final Basis seen = TrackerRequests.seen(sent);
         if (seen == null) {
             throw Edits.refused(
                     item, "seen", "The body names no versions seen by item id, or more than 2000.");
@@ -734,61 +848,65 @@ final class EditRequests {
         return seen;
     }
 
+    /** What a member that null clears was given, or null when it was left out or cleared. */
+    static <T> @Nullable T value(final @Nullable Given<T> given) {
+        return given == null ? null : given.value();
+    }
+
     private static @Nullable String text(
-            final JsonNode body,
+            final SentBody.Draft<?> body,
             final String name,
+            final @Nullable String read,
             final String item,
             final Set<Fields.Field> named,
             final Fields.Field field) {
-        if (!body.has(name)) {
+        if (!body.holds(name)) {
             return null;
         }
         named.add(field);
-        final JsonNode value = body.get(name);
-        if (value.isNull()) {
-            return null;
+        if (body.noSuchWord(name)) {
+            // No field takes an empty text, so its own words refuse it.
+            return "";
         }
-        if (!value.isString()) {
+        if (body.wrong(name)) {
             throw Edits.refused(item, name, "The member " + name + " must be a text or null.");
         }
-        return value.asString();
+        return read;
     }
 
     private static @Nullable Integer number(
-            final JsonNode body,
+            final SentBody.Draft<?> body,
             final String name,
+            final @Nullable Long read,
             final String item,
             final Set<Fields.Field> named,
             final Fields.Field field) {
-        if (!body.has(name)) {
+        if (!body.holds(name)) {
             return null;
         }
         named.add(field);
-        final JsonNode value = body.get(name);
-        if (value.isNull()) {
-            return null;
-        }
-        final OptionalInt number = WholeNumbers.intValue(value);
-        if (number.isEmpty()) {
+        if (body.wrong(name) || read != null && read.intValue() != read) {
             throw Edits.refused(
                     item, name, "The member " + name + " must be a whole number or null.");
         }
-        return number.getAsInt();
+        return read == null ? null : read.intValue();
     }
 
     private static List<String> ids(
-            final JsonNode body, final String name, final String item, final int most) {
-        final JsonNode list = body.get(name);
-        if (!list.isArray() || list.size() > most) {
+            final @Nullable List<@Nullable String> list,
+            final String name,
+            final String item,
+            final int most) {
+        if (list == null || list.size() > most) {
             throw Edits.refused(
                     item,
                     name,
                     "The member " + name + " must be a list of at most " + most + " ids.");
         }
         final List<String> ids = new ArrayList<>();
-        for (final JsonNode id : list) {
+        for (final @Nullable String id : list) {
             try {
-                ids.add(Ids.issue(id.isString() ? id.asString() : ""));
+                ids.add(Ids.issue(id == null ? "" : id));
             } catch (final IllegalArgumentException invalid) {
                 throw Edits.refused(item, name, "Each of " + name + " must be an issue's id.");
             }

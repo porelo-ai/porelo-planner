@@ -5,14 +5,15 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState, ProjectWorkReply;
 import 'package:porelo_planning/src/block/needs_you_runs.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/fake_planning.dart';
 import 'support/own_planner.dart';
 import 'support/both_blocks.dart';
+import 'support/whole_work.dart';
 
 class _HttpSource extends HttpTrackerSource {
   _HttpSource(super.connection);
@@ -82,9 +83,9 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<ProjectWorkRead> readProjectWork(String project) async {
+  Future<ProjectWorkReply> readProjectWork(String project) async {
     workReads.add(project);
-    return ProjectWorkRead.from({'runs': <Object>[], 'needsYou': needs[project] ?? <Object>[]});
+    return ProjectWorkReply.fromJson(wholeProjectWork({'runs': <Object>[], 'needsYou': needs[project] ?? <Object>[]}));
   }
 }
 
@@ -95,8 +96,8 @@ PlanningProvider _listed(_Source source, {int? first = 0, int? second = 2, int? 
   tracker: source,
   planner: source,
   projectEntries: [
-    PlanningProjectEntry(name: 'first', state: PlanningProjectState.open, needsYou: first, atWork: 0),
-    PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: second, atWork: atWork),
+    ProjectRow(name: 'first', state: ProjectRowState.open, needsYou: first, atWork: 0),
+    ProjectRow(name: 'second', state: ProjectRowState.open, needsYou: second, atWork: atWork),
   ],
 );
 

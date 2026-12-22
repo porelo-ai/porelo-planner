@@ -191,6 +191,7 @@ class AnalysisHttpTest {
                                 new AnalysisController(service),
                                 events,
                                 RunOperations.over(projects, changes))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();

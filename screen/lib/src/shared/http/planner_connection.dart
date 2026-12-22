@@ -1,12 +1,15 @@
 import 'dart:async';
 
+import 'package:porelo_contracts_planner/planner.dart' show PlannerClient, ProjectRow;
+
 import '../client.dart';
 import '../planning_limits.dart';
 import '../planning_machines.dart';
 import 'planner_events.dart';
 import 'planner_http.dart';
 import 'planner_link.dart';
-import 'project_calls.dart';
+import 'planner_wire.dart';
+import 'planning_json.dart';
 
 export 'planner_link.dart'
     show PlannerLink, PlannerOpen, plannerRefusalOf, plannerRefusalOfBlock, plannerService, plannerSocket;
@@ -46,7 +49,6 @@ class PlannerConnection {
       timeout: this.timeout,
       maxBody: maxBody,
     );
-    calls = ProjectCalls(http: http, writeTimeout: this.writeTimeout, base: () => base);
   }
 
   /// The machine the planner runs on, as a refusal names it.
@@ -86,29 +88,34 @@ class PlannerConnection {
   final Duration backoffMost;
 
   /// The projects the planner lists, in its order.
-  Future<List<PlanningProjectEntry>> listProjects() async {
-    final rows = await http.array(base.replace(pathSegments: ['projects']));
+  Future<List<ProjectRow>> listProjects() async {
+    final listed = await wire.call((transport) => PlannerClient(transport).getProjects(), array: true);
+    final rows = listed.value ?? const <ProjectRow>[];
     try {
-      return [
-        for (final row in rows)
-          if (row is Map<String, dynamic>)
-            PlanningProjectEntry.fromJson(row)
-          else
-            throw const FormatException('The planner listed a project that is no object'),
-      ];
+      for (final row in rows) {
+        row.check();
+      }
     } on FormatException catch (error) {
-      throw _unreadableProjects(error.message);
-    } on ArgumentError catch (error) {
-      throw _unreadableProjects('${error.message}');
+      throw PlanningRefusal(
+        'BadAnswer',
+        const {},
+        'the planner answered projects that cannot be read: ${error.message}',
+      );
     }
+    return rows;
   }
 
-  PlanningRefusal _unreadableProjects(String why) =>
-      PlanningRefusal('BadAnswer', const {}, 'the planner answered projects that cannot be read: $why');
-
-  /// The calls over the window's way to the planner, and those of one project.
+  /// What the event streams are read with.
   late final PlannerHttp http;
-  late final ProjectCalls calls;
+
+  /// The address of the event stream of [project]; a name no project can have is refused as `InvalidName`.
+  Uri eventsOf(String project) {
+    PlanningJson.checked('project', project, PlanningJson.projectName);
+    return base.replace(pathSegments: ['projects', project, 'events']);
+  }
+
+  /// The way of the generated client.
+  late final PlannerWire wire = PlannerWire(this);
 
   /// The events of the projects' streams, passed on to whoever takes them.
   final events = PlannerEvents();

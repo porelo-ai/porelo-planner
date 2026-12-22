@@ -5,6 +5,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 Map<String, dynamic> _issue(String id, String state) => {
   'id': id,
@@ -179,12 +180,11 @@ void main() {
 
   // Harm: a new screen against an older planner showing marks from nothing, or failing on a missing list.
   test('a board that names no breaches, or malformed ones, shows none', () {
-    expect(BoardSnapshot.from(_board(rules: false)).rules, isEmpty, reason: 'an older planner names none');
+    expect(boardRead(_board(rules: false)).rules, isEmpty, reason: 'an older planner names none');
     expect(
-      BoardSnapshot.from({
+      boardRead({
         ..._board(rules: false),
         'rules': [
-          'ST1',
           {'item': 'ST1'},
           {
             'item': 'ST2',

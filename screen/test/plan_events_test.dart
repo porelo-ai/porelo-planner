@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent, PlanEvents;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/plans/plan_events.dart';
@@ -26,14 +27,14 @@ void main() {
 
     test('is the story its change names before what its subject names, and none for a thing of no story', () {
       // Harm: a task's start, whose subject is its offer, is taken for a story of that name or for the whole plan.
-      final started = PlanEventRead.from({
+      final started = PlanEvent.fromJson({
         ..._event(4, 'offer-1', kind: 'TASK_STARTED'),
         'change': {'story': 'ST2'},
       });
       expect(started.storyIn(const {'ST1', 'ST2'}), 'ST2');
-      final joined = PlanEventRead.from(_event(5, 'ST1', kind: 'SCOPE_CHANGED'));
+      final joined = PlanEvent.fromJson(_event(5, 'ST1', kind: 'SCOPE_CHANGED'));
       expect(joined.storyIn(const {'ST1'}), 'ST1');
-      final unknown = PlanEventRead.from(_event(6, 'save-9', kind: 'ISSUE_MOVED'));
+      final unknown = PlanEvent.fromJson(_event(6, 'save-9', kind: 'ISSUE_MOVED'));
       expect(unknown.storyIn(const {'ST1'}), isNull);
     });
   });
@@ -45,11 +46,11 @@ void main() {
       final read = await planEventsAll((since) async {
         asked.add(since);
         return switch (since) {
-          1 => PlanEventsPage.from({
+          1 => PlanEvents.fromJson({
             'events': [_event(1, 'ST1:B1'), _event(2, 'ST1:B2')],
             'next': 3,
           }),
-          3 => PlanEventsPage.from({
+          3 => PlanEvents.fromJson({
             'events': [_event(3, 'ST2:B3')],
           }),
           _ => throw StateError('asked $since'),
@@ -59,14 +60,14 @@ void main() {
       expect(read.events.map((e) => e.revision), [1, 2, 3]);
       expect(read.startsAt, isNull, reason: 'nothing was given up');
       expect(read.events.last.storyIn(const {'ST1', 'ST2'}), 'ST2');
-      expect(read.events.first.at, DateTime.utc(2026, 1, 1, 14, 1));
+      expect(read.events.first.time, DateTime.utc(2026, 1, 1, 14, 1));
     });
 
     test('start at the oldest kept revision when the planner keeps the first ones no longer, and say so', () async {
       // Harm: a list that starts late looks whole, or an answer RevisionGone shows no events at all.
       final read = await planEventsAll((since) async {
         if (since < 7) throw const PlanningRefusal('RevisionGone', {'oldest': 7});
-        return PlanEventsPage.from({
+        return PlanEvents.fromJson({
           'events': [_event(7, 'ST1:B1'), _event(8, 'ST1:B2')],
         });
       });
@@ -78,7 +79,7 @@ void main() {
       // Harm: a planner answering the same page again holds the screen in a loop for ever.
       expect(
         () => planEventsAll(
-          (since) async => PlanEventsPage.from({
+          (since) async => PlanEvents.fromJson({
             'events': [_event(1, 'ST1:B1')],
             'next': 1,
           }),
@@ -98,16 +99,14 @@ void main() {
       expect(late.startsAt, 3);
     });
 
-    test('refuse an event without a member the screen needs', () {
-      // Harm: an event without its revision or time is drawn at a wrong place.
-      expect(
-        () => PlanEventsPage.from({
-          'events': [
-            <String, dynamic>{'kind': 'PLACED'},
-          ],
-        }),
-        throwsFormatException,
-      );
+    test('refuse an event with a time no one can read', () {
+      // Harm: an event without its time is drawn at a wrong place, or breaks the page while it is drawn.
+      final page = PlanEvents.fromJson({
+        'events': [
+          {..._event(1, 'ST1:B1'), 'at': 'soon'},
+        ],
+      });
+      expect(page.check, throwsFormatException);
     });
   });
 }

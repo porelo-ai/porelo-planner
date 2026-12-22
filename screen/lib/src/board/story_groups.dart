@@ -1,4 +1,5 @@
-import 'board_models.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, State;
+
 import 'story_issue_counts.dart';
 
 /// What a group of a story's issues holds, in the order the page shows the groups.
@@ -28,10 +29,10 @@ class StoryIssueRow {
   const StoryIssueRow(this.issue, {this.blockers = const [], this.worker});
 
   /// The issue as the page lists it.
-  final BoardIssue issue;
+  final Issue issue;
 
   /// The open issues on the board it waits on; empty unless it is blocked.
-  final List<BoardIssue> blockers;
+  final List<Issue> blockers;
 
   /// Who works it now, or null when nobody does.
   final String? worker;
@@ -73,22 +74,22 @@ const _groupKinds = {
 /// every issue the board knows, other stories' and those in no story too, and a blocker it lacks blocks nothing.
 /// [workerOf] names who works an issue now.
 List<StoryIssueGroup> groupStoryIssues({
-  required List<BoardIssue> issues,
-  required List<BoardIssue> board,
-  required List<BoardState> states,
-  String? Function(BoardIssue issue)? workerOf,
+  required List<Issue> issues,
+  required List<Issue> board,
+  required List<State> states,
+  String? Function(Issue issue)? workerOf,
 }) {
   final kinds = {for (final state in states) state.name: state.kind};
   final known = {for (final issue in issues) issue.id: issue, for (final issue in board) issue.id: issue};
   // A state the workflow lacks is no closed state, so its issue still blocks, as the planner counts it.
-  bool open(BoardIssue issue) => kinds[issue.state] != 'CLOSED';
+  bool open(Issue issue) => kinds[issue.state] != 'CLOSED';
   final blockedRows = <StoryIssueRow>[];
   final otherRows = <StoryIssueRow>[];
   final byState = <String, List<StoryIssueRow>>{};
   for (final issue in issues) {
     final building = open(issue) && kinds[issue.state] != 'REVIEW';
     final blockers = [
-      if (building && issue.blockedByReported)
+      if (building)
         for (final id in issue.blockedBy)
           // As the planner counts it: an issue that names itself and is open blocks itself.
           if (known[id] case final blocker? when open(blocker)) blocker,
@@ -115,7 +116,7 @@ List<StoryIssueGroup> groupStoryIssues({
 /// The figures of a story's head, all from the count of its issues, each null when it is not known.
 class StoryHeadFigures {
   /// Reads [counts], which is null when the story's issues are not all known or the board is not live.
-  StoryHeadFigures(StoryIssueCounts? counts, List<BoardState> states)
+  StoryHeadFigures(StoryIssueCounts? counts, List<State> states)
     : left = counts?.left,
       total = counts?.states.values.fold<int>(counts.blocked, (sum, count) => sum + count),
       minutes = counts?.minutes,
@@ -146,7 +147,7 @@ class StoryHeadFigures {
   /// The story's issues by kind of group, in group order, only kinds that occur.
   final Map<StoryGroupKind, int>? bar;
 
-  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<BoardState> states) {
+  static Map<StoryGroupKind, int> _bar(StoryIssueCounts issues, List<State> states) {
     final kinds = {for (final state in states) state.name: state.kind};
     final counts = <StoryGroupKind, int>{};
     void add(StoryGroupKind kind, int count) {

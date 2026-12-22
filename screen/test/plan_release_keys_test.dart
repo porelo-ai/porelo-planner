@@ -2,17 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraft, PlanDraftIssue, PlanReleased, ProjectWorkReply;
 import 'package:porelo_block/porelo_block.dart' show BlockRelease;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
 import 'package:porelo_planning/src/plans/plans_page.dart';
 import 'package:porelo_planning/src/plans/plans_read.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 final _now = DateTime(2030, 1, 15, 9, 7);
 final _end = DateTime(2030, 1, 16, 18, 30);
@@ -31,14 +32,14 @@ List<Map<String, dynamic>> _runs(String plan, {int count = 4}) => [
 ];
 
 /// A project's work whose plans want and hold the keys [stocks] names, wanted before left.
-Map<String, dynamic> _work(Map<String, (int, int)> stocks, {List<Map<String, dynamic>>? runs}) => {
+Map<String, dynamic> _work(Map<String, (int, int)> stocks, {List<Map<String, dynamic>>? runs}) => wholeProjectWork({
   'runs': runs ?? [for (final plan in stocks.keys) ..._runs(plan)],
   'needsYou': <Object>[],
   'planStocks': [
     for (final MapEntry(key: plan, value: (wanted, left)) in stocks.entries)
       {'plan': plan, 'keysWanted': wanted, 'keysLeft': left},
   ],
-};
+});
 
 /// A source whose releases and reads of the work can be held until the test answers them.
 class _Source extends MockPlanningSource {
@@ -70,12 +71,12 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<ProjectWorkRead> readProjectWork(String project) async {
+  Future<ProjectWorkReply> readProjectWork(String project) async {
     worksRead++;
     if (!readsHeld) return super.readProjectWork(project);
     final held = Completer<Map<String, dynamic>>();
     reads.add(held);
-    return ProjectWorkRead.from(await held.future);
+    return ProjectWorkReply.fromJson(await held.future);
   }
 }
 
@@ -444,7 +445,7 @@ void main() {
       final certifier = FakeKeyCertifier();
       final keys = _keys(certifier);
       await _page(tester, source, keys);
-      keys.workRead(source, 'demo', ProjectWorkRead.from(source.projectWork['demo']!), begun: nextWorkTurn());
+      keys.workRead(source, 'demo', ProjectWorkReply.fromJson(source.projectWork['demo']!), begun: nextWorkTurn());
       await settle(tester);
       expect(find.byKey(const Key('plan-keys-waiting')), findsOneWidget, reason: 'the plan that waits, and it alone');
       expect(find.text('this plan has started all the tasks you released'), findsOneWidget);
@@ -491,7 +492,7 @@ void main() {
       final certifier = FakeKeyCertifier();
       final keys = _keys(certifier);
       await _page(tester, source, keys);
-      keys.workRead(source, 'demo', ProjectWorkRead.from(source.projectWork['demo']!), begun: nextWorkTurn());
+      keys.workRead(source, 'demo', ProjectWorkReply.fromJson(source.projectWork['demo']!), begun: nextWorkTurn());
       await settle(tester);
       // The name is drawn so that it never breaks at its hyphen; the window gets it as it is.
       expect(find.text('porelo\u2011frontend is not released for this plan'), findsOneWidget);
@@ -598,7 +599,7 @@ void main() {
       unawaited(_released(keys, source, 'p1', tasks: 9));
       await _turn();
       expect(source.reads, hasLength(1), reason: 'a read is asked for');
-      keys.workRead(source, 'demo', ProjectWorkRead.from(_work({'p1': (2, 0)})), begun: early);
+      keys.workRead(source, 'demo', ProjectWorkReply.fromJson(_work({'p1': (2, 0)})), begun: early);
       await _turn();
       expect(certifier.calls, isEmpty, reason: 'the early read is from before the plan ran');
       source.readsHeld = false;
@@ -618,7 +619,7 @@ void main() {
       expect(certifier.calls, isEmpty);
       source.readsHeld = false;
       for (final wanted in [8, 12]) {
-        keys.workRead(source, 'demo', ProjectWorkRead.from(_work({'p1': (wanted, 0)})), begun: nextWorkTurn());
+        keys.workRead(source, 'demo', ProjectWorkReply.fromJson(_work({'p1': (wanted, 0)})), begun: nextWorkTurn());
         await _turn();
       }
       expect(certifier.calls.map((call) => call.count), [7], reason: 'a raised number signs nothing');
@@ -660,7 +661,7 @@ void main() {
       source
         ..readsHeld = false
         ..projectWork['demo'] = _work({'p1': (2, 0)});
-      keys.workRead(source, 'demo', ProjectWorkRead.from(_work({'p1': (2, 0)})), begun: nextWorkTurn());
+      keys.workRead(source, 'demo', ProjectWorkReply.fromJson(_work({'p1': (2, 0)})), begun: nextWorkTurn());
       unawaited(keys.certifyMore(source: source, project: 'demo', run: 'p1', release: _release(2)));
       source.projectWork['demo'] = _work({'p1': (8, 0)});
       unawaited(_released(keys, source, 'p1'));
@@ -692,7 +693,7 @@ void main() {
     keys.workRead(
       source,
       'demo',
-      ProjectWorkRead.from(
+      ProjectWorkReply.fromJson(
         _work(
           {'p1': (8, 0)},
           runs: [
@@ -736,7 +737,7 @@ void main() {
         ],
       ),
     };
-    keys.workRead(source, 'demo', ProjectWorkRead.from(source.projectWork['demo']!), begun: nextWorkTurn());
+    keys.workRead(source, 'demo', ProjectWorkReply.fromJson(source.projectWork['demo']!), begun: nextWorkTurn());
     final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
     await tester.pumpWidget(
       MaterialApp(

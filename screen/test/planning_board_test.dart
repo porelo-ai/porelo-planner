@@ -8,13 +8,14 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 class _Backend extends Fake implements TrackerSource, PlannerSource {
   @override
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   int workflowReads = 0;
   @override
@@ -45,7 +46,7 @@ class _RefusedOnce extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   int watches = 0;
   @override
@@ -62,11 +63,11 @@ class _Faulty extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   int watches = 0;
   @override
-  Future<BoardSnapshot> planningWorkflow(String project) async => BoardSnapshot.from({
+  Future<BoardSnapshot> planningWorkflow(String project) async => boardRead({
     'states': [
       {'name': 'Building', 'kind': 'WORKING'},
     ],
@@ -84,7 +85,7 @@ class _Faulty extends Fake implements TrackerSource, PlannerSource {
     final replies = StreamController<BoardSnapshot>();
     // A whole board brings its own workflow, and with it its faults.
     replies.add(
-      BoardSnapshot.from({
+      boardRead({
         'revision': 'r1',
         'states': [
           {'name': 'Building', 'kind': 'WORKING'},
@@ -106,7 +107,7 @@ class _Faulty extends Fake implements TrackerSource, PlannerSource {
 }
 
 /// A whole board as the planner streams it: its revision, one state in one phase, and one story in that state.
-BoardSnapshot _complete(String revision, String state, {String phase = 'Build'}) => BoardSnapshot.from({
+BoardSnapshot _complete(String revision, String state, {String phase = 'Build'}) => boardRead({
   'revision': revision,
   'states': [
     {'name': state, 'kind': 'WORKING'},
@@ -140,7 +141,7 @@ class _Reread extends _Backend {
     if (!controllers.containsKey(project)) return super.watchStories(project);
     final stream = StreamController<BoardSnapshot>()
       ..add(
-        BoardSnapshot.from({
+        boardRead({
           'revision': 'r${reopened.length + 2}',
           'states': [
             {'name': 'Building', 'kind': 'WORKING'},
@@ -161,7 +162,7 @@ class _Reread extends _Backend {
   }
 }
 
-BoardSnapshot _snapshot(String id) => BoardSnapshot.from({
+BoardSnapshot _snapshot(String id) => boardRead({
   'states': [
     {'name': 'Building', 'kind': 'WORKING'},
   ],
@@ -183,7 +184,7 @@ Future<ProjectBoard> _boardWithIssues() async {
   final board = ProjectBoard(backend, 'project')..runs.planner = backend;
   addTearDown(board.dispose);
   backend.controllers['project']!.add(
-    BoardSnapshot.from({
+    boardRead({
       'states': [
         {'name': 'Building', 'kind': 'WORKING'},
       ],
@@ -341,7 +342,7 @@ void main() {
     final board = ProjectBoard(backend, 'project')..runs.planner = backend;
     addTearDown(board.dispose);
     backend.controllers['project']!.add(
-      BoardSnapshot.from({
+      boardRead({
         'revision': 'r1',
         'states': [
           {'name': 'Building', 'kind': 'WORKING'},
@@ -385,7 +386,7 @@ void main() {
     await pumpEventQueue();
     final reads = backend.workflowReads;
     backend.controllers['project']!.add(
-      BoardSnapshot.from({
+      boardRead({
         'revision': 'r2',
         'states': <Object>[],
         'phases': <Object>[],
@@ -446,7 +447,7 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(board.runs.workingCount, isNull);
     backend.controllers['project']!.add(
-      BoardSnapshot.from({
+      boardRead({
         'states': <Map<String, dynamic>>[],
         'phases': <Map<String, dynamic>>[],
         'stories': <Map<String, dynamic>>[],
@@ -517,11 +518,11 @@ void main() {
     final backend = _Backend();
     final board = ProjectBoard(backend, 'project')..runs.planner = backend;
     addTearDown(board.dispose);
-    backend.controllers['project']!.add(BoardSnapshot.from({}));
+    backend.controllers['project']!.add(boardRead({}));
     await Future<void>.delayed(Duration.zero);
     expect(board.runs.workingCount, isNull);
     backend.controllers['project']!.add(
-      BoardSnapshot.from({
+      boardRead({
         'states': <Map<String, dynamic>>[],
         'phases': <Map<String, dynamic>>[],
         'stories': [
@@ -626,7 +627,7 @@ class _SlowCancellation extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   _SlowCancellation(this.source);
   final StreamController<BoardSnapshot> source;
@@ -639,7 +640,7 @@ class _SynchronousFailure extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   _SynchronousFailure(this.failure);
   final Object failure;

@@ -83,7 +83,7 @@ class StageResultHttpTest {
         service = new WorkService(projects, changes);
         taking =
                 new org.fuin.porelo.planner.core.ResultTaking(
-                        porelo, PlanRequests::resultFromBytes, service::takeStageResult);
+                        porelo, AgentTexts::resultFromBytes, service::takeStageResult);
         mvc =
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
@@ -96,6 +96,7 @@ class StageResultHttpTest {
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)),
                                 new FieldsOfManyController(projects.tracker(), changes))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
@@ -573,7 +574,7 @@ class StageResultHttpTest {
         final var taking =
                 new org.fuin.porelo.planner.core.ResultTaking(
                         porelo,
-                        PlanRequests::resultFromBytes,
+                        AgentTexts::resultFromBytes,
                         (project, task, key, handIn) -> {
                             statusAtHandIn.add(status(key));
                             if (settling.getAndUpdate(left -> Math.max(0, left - 1)) > 0) {

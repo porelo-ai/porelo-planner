@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Pattern;
-import org.fuin.porelo.planner.client.PlannerClient;
 import org.fuin.porelo.planner.client.PlannerSignature;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -200,7 +199,7 @@ public final class AccessFilter implements Filter {
         // the run's path is let through unsigned.
         final List<String> hosts = all(request, "Host");
         if (hosts.size() != 1
-                || !PlannerClient.HOST.equals(hosts.getFirst())
+                || !PlannerSignature.HOST.equals(hosts.getFirst())
                 || socket == PlannerSocket.TASKS && request.getHeader("Authorization") != null) {
             refuse(response);
             return;

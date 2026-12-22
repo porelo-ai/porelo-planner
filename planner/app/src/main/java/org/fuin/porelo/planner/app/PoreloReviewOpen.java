@@ -1,15 +1,19 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.contracts.daemon.common.PlaceUnreadable;
+import org.fuin.porelo.contracts.daemon.gate.GateClient;
+import org.fuin.porelo.contracts.daemon.gate.OpenPoint;
+import org.fuin.porelo.contracts.daemon.gate.Operation;
+import org.fuin.porelo.contracts.daemon.gate.ReviewOpenAnswer;
+import org.fuin.porelo.contracts.daemon.gate.ReviewOpenRequest;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.planner.app.porelo.DaemonWords;
 import org.fuin.porelo.planner.core.PlaceReviews;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.RunPlace;
@@ -18,22 +22,23 @@ import org.fuin.porelo.planner.store.Ids;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What is open at a run's place, read by running Porelo's executable's {@code review open} command
- * and checking every member of its answer before any of it is used.
+ * What is open at a run's place, asked of porelod and each value checked before any of it is used.
  */
 public final class PoreloReviewOpen implements PlaceReviews {
 
-    /** How long one run of Porelo may take, before the factor {@code services}. */
+    /** How long one answer of porelod may take, before the factor {@code services}. */
     private static final Duration LIMIT = Duration.ofSeconds(60);
 
-    /** Refusals that say nothing of the place. */
-    private static final Set<String> OTHER = Set.of("Failed", "NotAllowed", "NoSuchProject");
+    /**
+     * The errors that say nothing of the place, by name: an error comes without its type where a
+     * parameter is missing, and the call's own two always do.
+     */
+    private static final Set<String> OF_NO_PLACE =
+            Set.of("Failed", "NotAllowed", "InvalidParameter", "MethodNotFound", "NoSuchProject");
 
     /** A name as Porelo's contract gives one, such as why an answer is incomplete. */
     private static final java.util.regex.Pattern NAME =
             java.util.regex.Pattern.compile("[A-Z][A-Za-z]{0,63}");
-
-    private static final ObjectMapper JSON = new ObjectMapper();
 
     private final PoreloCalls calls;
 
@@ -60,160 +65,92 @@ public final class PoreloReviewOpen implements PlaceReviews {
             throw new IllegalArgumentException("A pull request is read with its task");
         }
         try {
-            return parse(calls.call("ReviewOpen", asked(project, place, task), LIMIT));
+            final ReviewOpenRequest request =
+                    new ReviewOpenRequest(project, DaemonWords.place(place), task);
+            return parse(
+                    calls.call(
+                            Operation.REVIEW_OPEN,
+                            LIMIT,
+                            (porelod, limits) ->
+                                    new GateClient(porelod).reviewOpen(request, limits)));
         } catch (final PoreloCalls.Refusal refused) {
             throw refusal(refused);
         }
     }
 
-    /** The call's parameters; the one place they are named. */
-    static Map<String, Object> asked(
-            final String project, final RunPlace place, final @Nullable String task) {
-        final Map<String, Object> asked = new LinkedHashMap<>();
-        asked.put("project", project);
-        final Map<String, Object> at = new LinkedHashMap<>();
-        final RunPlace.GatePush gate = place.gatePush();
-        if (gate != null) {
-            final Map<String, Object> push = new LinkedHashMap<>();
-            if (gate.repository() != null) {
-                push.put("repository", gate.repository());
-            }
-            push.put("name", gate.name());
-            at.put("gatePush", push);
-        } else if (place.pullRequest() != null) {
-            at.put("pullRequest", place.pullRequest());
-        } else {
-            at.put("ownPullRequest", true);
-        }
-        asked.put("place", at);
-        if (task != null) {
-            asked.put("task", task);
-        }
-        return asked;
-    }
-
     /** A refusal of Porelo's own by its name, its reason a name too; any other is no answer. */
     private static Unanswered refusal(final PoreloCalls.Refusal refused) {
-        if (!NAME.matcher(refused.error()).matches() || OTHER.contains(refused.error())) {
+        final ContractException answer = refused.answer();
+        if (!NAME.matcher(refused.error()).matches() || OF_NO_PLACE.contains(refused.error())) {
             return refused;
         }
-        final Object reason =
-                "PlaceUnreadable".equals(refused.error())
-                        ? refused.parameters().get("reason")
-                        : null;
-        if (reason != null && !(reason instanceof String said && NAME.matcher(said).matches())) {
+        final String reason =
+                answer instanceof PlaceUnreadable unreadable ? unreadable.reason() : null;
+        if (reason != null && !NAME.matcher(reason).matches()) {
             return refused("reason", "is no name");
         }
-        return new PlaceReviews.Refused(refused.error(), (String) reason);
+        return new PlaceReviews.Refused(refused.error(), reason);
     }
 
-    static ReviewOpen parse(final Map<String, Object> answer) {
-        final JsonNode root = JSON.valueToTree(answer);
+    static ReviewOpen parse(final ReviewOpenAnswer answer) {
         final List<ReviewOpen.Point> points = new ArrayList<>();
-        final JsonNode listed = present(root, "points", "points");
-        if (!listed.isArray()) {
-            throw refused("points", "is no array");
+        for (int i = 0; i < answer.points().size(); i++) {
+            points.add(point(answer.points().get(i), "points[" + i + "]"));
         }
-        for (int i = 0; i < listed.size(); i++) {
-            points.add(point(listed.get(i), "points[" + i + "]"));
-        }
-        final String decision = text(root, "decision", "decision");
         final ReviewOpen.Decision named;
         try {
-            named = ReviewOpen.Decision.valueOf(decision);
+            named = ReviewOpen.Decision.valueOf(answer.decision());
         } catch (final IllegalArgumentException ex) {
             throw refused("decision", "is none of " + List.of(ReviewOpen.Decision.values()));
         }
-        final JsonNode complete = present(root, "complete", "complete");
-        if (!complete.isBoolean()) {
-            throw refused("complete", "is no boolean");
-        }
-        // Who rejected a push decides nothing here: the decision does; it is only held to be text.
-        textOrNull(root, "rejectedBy", "rejectedBy");
-        final String since = textOrNull(root, "decisionSince", "decisionSince");
-        final String reason = textOrNull(root, "reason", "reason");
+        final String since = answer.decisionSince();
+        final String reason = answer.reason();
         if (reason != null && !NAME.matcher(reason).matches()) {
             // Only Porelo's name for why an answer is incomplete is taken, never free text.
             throw refused("reason", "is no name of Porelo's");
         }
         try {
             return new ReviewOpen(
-                    textOrNull(root, "head", "head"),
+                    answer.head(),
                     named,
-                    textOrNull(root, "mergedCommit", "mergedCommit"),
-                    textOrNull(root, "mergedHead", "mergedHead"),
+                    answer.mergedCommit(),
+                    answer.mergedHead(),
                     since == null ? null : utc(since, "decisionSince"),
                     points,
-                    count(root, "findings", "findings"),
-                    count(root, "held", "held"),
-                    complete.booleanValue(),
+                    count(answer.findings(), "findings"),
+                    count(answer.held(), "held"),
+                    answer.complete(),
                     reason,
-                    text(root, "version", "version"),
-                    textOrNull(root, "pullRequest", "pullRequest"));
+                    answer.version(),
+                    answer.pullRequest());
         } catch (final IllegalArgumentException ex) {
             throw new Unanswered(
                     "Porelo's answer of what is open cannot be one: " + ex.getMessage(), ex);
         }
     }
 
-    private static ReviewOpen.Point point(final JsonNode point, final String path) {
-        if (!point.isObject()) {
-            throw refused(path, "is no object");
-        }
-        final JsonNode line = point.get("line");
-        Integer at = null;
-        if (line != null && !line.isNull()) {
-            if (!line.isIntegralNumber() || !line.canConvertToInt() || line.intValue() < 1) {
-                throw refused(path + ".line", "is no line number");
-            }
-            at = line.intValue();
+    private static ReviewOpen.Point point(final OpenPoint point, final String path) {
+        final Long line = point.line();
+        if (line != null && (line < 1 || line > Integer.MAX_VALUE)) {
+            throw refused(path + ".line", "is no line number");
         }
         try {
             return new ReviewOpen.Point(
-                    text(point, "thread", path + ".thread"),
-                    textOrNull(point, "path", path + ".path"),
-                    at,
-                    text(point, "lastBy", path + ".lastBy"),
-                    utc(text(point, "lastAt", path + ".lastAt"), path + ".lastAt"));
+                    point.thread(),
+                    point.path(),
+                    line == null ? null : line.intValue(),
+                    point.lastBy(),
+                    utc(point.lastAt(), path + ".lastAt"));
         } catch (final IllegalArgumentException ex) {
             throw refused(path, "cannot be an open point: " + ex.getMessage());
         }
     }
 
-    private static JsonNode present(final JsonNode object, final String name, final String path) {
-        final JsonNode value = object.get(name);
-        if (value == null) {
-            throw refused(path, "is missing");
-        }
-        return value;
-    }
-
-    private static String text(final JsonNode object, final String name, final String path) {
-        final JsonNode value = present(object, name, path);
-        if (!value.isTextual()) {
-            throw refused(path, "is no string");
-        }
-        return value.textValue();
-    }
-
-    private static @Nullable String textOrNull(
-            final JsonNode object, final String name, final String path) {
-        final JsonNode value = object.get(name);
-        if (value == null || value.isNull()) {
-            return null;
-        }
-        if (!value.isTextual()) {
-            throw refused(path, "is neither absent nor a string");
-        }
-        return value.textValue();
-    }
-
-    private static int count(final JsonNode object, final String name, final String path) {
-        final JsonNode value = present(object, name, path);
-        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() < 0) {
+    private static int count(final long value, final String path) {
+        if (value < 0 || value > Integer.MAX_VALUE) {
             throw refused(path, "is no whole number of at least zero");
         }
-        return value.intValue();
+        return (int) value;
     }
 
     private static Instant utc(final String value, final String path) {

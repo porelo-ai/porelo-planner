@@ -1,12 +1,17 @@
 package org.fuin.porelo.planner.app;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -18,6 +23,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.fuin.porelo.build.api.BuildReaderException;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.base.Reading;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.planner.Plan;
+import org.fuin.porelo.contracts.planner.PlansList;
+import org.fuin.porelo.contracts.planner.TrackerProblemParameters;
+import org.fuin.porelo.issues.api.InstalledIssueTrackers;
+import org.fuin.porelo.planner.app.mock.MockPlans;
 import org.fuin.porelo.planner.core.IssuePlace;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReviewOpen;
@@ -28,15 +44,17 @@ import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.wire.LimitFactors;
+import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The executable's check of its own image: every bound type is filled, written and read back, so a
  * type the image cannot bind is found by running the executable, not on a person's computer.
  *
  * <p>Each line names a type and how many values its written form holds, so the executable's answer
- * can be held to the JVM's: a value the image drops shows as a smaller count.
+ * can be held to the JVM's: a value the image drops shows as a smaller count. The last line says
+ * that the client of an adapter's issues loads, whose contract no class of the planner names.
  */
 final class SerializationCheck {
 
@@ -58,17 +76,15 @@ final class SerializationCheck {
 
     private static final Instant WHEN = Instant.parse("2026-01-02T03:04:05Z");
 
-    /** Answers may omit optional fields, unlike the strict work record on disk. */
-    private static final JsonMapper ANSWERS = JsonMapper.builder().build();
-
     private SerializationCheck() {}
 
     /**
-     * Writes and reads back every bound type, one line each.
+     * Writes and reads back every bound type, one line each, and loads the adapters' client.
      *
      * @param out where each type's line goes
      * @param err where each failure goes
-     * @return 0 when every type came back as it was written, {@value #FAILED} otherwise
+     * @return 0 when every type came back as it was written and the client loads, {@value #FAILED}
+     *     otherwise
      */
     static int run(final PrintStream out, final PrintStream err) {
         boolean failed = false;
@@ -80,142 +96,104 @@ final class SerializationCheck {
                 failed = true;
             }
         }
+        final Map<String, Supplier<Integer>> answers = new LinkedHashMap<>();
+        answers.put("Plan", () -> answer(resource(MockPlans.PLAN), Plan::read));
+        answers.put("PlansList", () -> answer(resource(MockPlans.PLANS), PlansList::read));
+        answers.put(
+                "TrackerProblemParameters",
+                () -> answer("{\"item\":\"AB1\"}", TrackerProblemParameters::read));
+        for (final Map.Entry<String, Supplier<Integer>> each : answers.entrySet()) {
+            try {
+                out.println(each.getKey() + " " + each.getValue().get() + " values");
+            } catch (final RuntimeException | LinkageError e) {
+                err.println(each.getKey() + " is not read back: " + e);
+                failed = true;
+            }
+        }
+        try {
+            loadAdapterClient();
+            out.println("InstalledIssueTrackers loads");
+        } catch (final RuntimeException | LinkageError e) {
+            err.println("InstalledIssueTrackers does not load: " + e);
+            failed = true;
+        }
         return failed ? FAILED : 0;
     }
 
-    /** Writes a filled record or answer with the planner's JSON, and reads it back. */
-    private static int own(final Class<?> type) {
-        if (type == org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class) {
-            sparseParameters();
+    /**
+     * Loads the client of an adapter's issues with the contract it calls by. It is asked for an
+     * adapter nobody installed, so it refuses once it is loaded, and starts nothing.
+     */
+    private static void loadAdapterClient() {
+        try {
+            new InstalledIssueTrackers(
+                            "none",
+                            AdapterDirectory.standard(Path.of("none")),
+                            Path.of("none.sock"),
+                            LimitFactors.DEFAULT)
+                    .close();
+        } catch (final BuildReaderException e) {
+            // The refusal of an adapter that is not installed: the client itself is there.
         }
+    }
+
+    /** Writes a filled record with the planner's JSON, and reads it back. */
+    private static int own(final Class<?> type) {
         final Object sample = sample(type);
-        final JsonMapper mapper =
-                type.getPackageName().equals("org.fuin.porelo.planner.app.answers")
-                        ? ANSWERS
-                        : WorkRecord.JSON;
-        final String written = mapper.writerFor(type).writeValueAsString(sample);
-        final Object read = mapper.readerFor(type).readValue(written);
+        final String written = WorkRecord.JSON.writerFor(type).writeValueAsString(sample);
+        final Object read = WorkRecord.JSON.readerFor(type).readValue(written);
         if (!sample.equals(read)) {
             throw new IllegalStateException("written " + written + ", read back differently");
         }
-        return mapper.readTree(written).size();
+        return WorkRecord.JSON.readTree(written).size();
     }
 
     /**
-     * Reads a sparse refusal's parameters back with the answer mapper, checking omitted members.
+     * Reads an answer by the contract's own reading, writes it and reads it back: the contract's
+     * records need no hint in the image, which this shows on answers that nest most of theirs.
      *
-     * @return the sparse parameters after the round trip
+     * @param document the answer as JSON
+     * @param reading the record's own reading
+     * @return how many members it was written with
      */
-    static tools.jackson.databind.JsonNode sparseParameters() {
-        final Class<org.fuin.porelo.planner.app.answers.TrackerProblemParameters> type =
-                org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class;
-        final Object sample = ANSWERS.readValue("{\"item\":\"AB1\"}", type);
-        final String written = ANSWERS.writerFor(type).writeValueAsString(sample);
-        final Object read = ANSWERS.readerFor(type).readValue(written);
-        final tools.jackson.databind.JsonNode tree = ANSWERS.valueToTree(read);
-        if (!sample.equals(read) || tree.size() != 1 || !"AB1".equals(tree.path("item").asText())) {
-            throw new IllegalStateException(
-                    "Sparse problem parameters did not retain only their named item.");
+    static int answer(
+            final String document,
+            final Function<@Nullable Object, ? extends Reading<? extends WireRecord>> reading) {
+        final WireRecord sample = reading.apply(Json.parse(document)).orThrow();
+        final String written = sample.toJson();
+        final WireRecord read = reading.apply(Json.parse(written)).orThrow();
+        if (!sample.equals(read)) {
+            throw new IllegalStateException("written " + written + ", read back differently");
         }
-        return tree;
+        return sample.toDocument().size();
+    }
+
+    /** A resource of the executable's own as text. */
+    private static String resource(final String name) {
+        try (InputStream in = SerializationCheck.class.getClassLoader().getResourceAsStream(name)) {
+            if (in == null) {
+                throw new IllegalStateException("The build left no " + name);
+            }
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (final IOException e) {
+            throw new UncheckedIOException("Cannot read " + name, e);
+        }
     }
 
     /**
      * The instance of the planner's own type the check writes and reads back: the outbox and the
-     * work record as the planner writes them, every field of an answer filled, including optional
-     * and nullable fields whose loss must change the count.
+     * work record as the planner writes them, every other record with each field filled, including
+     * optional and nullable fields whose loss must change the count.
      *
      * @param type the type
      * @return its sample
      */
     static Object sample(final Class<?> type) {
-        if (type == org.fuin.porelo.planner.app.answers.BoardDelta.class) {
-            return boardDelta();
-        }
-        if (type == org.fuin.porelo.planner.app.answers.QueryAnswer.class) {
-            return queryAnswer();
-        }
-        if (type == org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class) {
-            return planQueryAnswer();
-        }
         return type == CommandOutbox.Document.class
                 ? outbox()
                 : type == WorkRecord.Document.class
                         ? workRecord()
                         : Objects.requireNonNull(fill(type, 0), type.getName());
-    }
-
-    /** One row with every kind of cell. */
-    private static final List<List<@Nullable Object>> CELLS =
-            List.of(
-                    java.util.Arrays.asList(
-                            "sample", 9_000_000_000L, 1.5, true, null, List.of("a", "b")));
-
-    /**
-     * A query answer whose row holds every kind of cell: a string, a long beyond an int, a double,
-     * a boolean, null and a list of strings, which the native image must bind and read back as the
-     * kind they were written as.
-     */
-    private static org.fuin.porelo.planner.app.answers.QueryAnswer queryAnswer() {
-        final org.fuin.porelo.planner.app.answers.QueryAnswer filled =
-                (org.fuin.porelo.planner.app.answers.QueryAnswer)
-                        Objects.requireNonNull(
-                                fill(org.fuin.porelo.planner.app.answers.QueryAnswer.class, 0));
-        return new org.fuin.porelo.planner.app.answers.QueryAnswer(
-                filled.revision(),
-                filled.view(),
-                filled.columns(),
-                CELLS,
-                filled.total(),
-                filled.next());
-    }
-
-    /** The plans' query answer, whose row holds every kind of cell as {@link #queryAnswer()}'s. */
-    private static org.fuin.porelo.planner.app.answers.PlanQueryAnswer planQueryAnswer() {
-        final org.fuin.porelo.planner.app.answers.PlanQueryAnswer filled =
-                (org.fuin.porelo.planner.app.answers.PlanQueryAnswer)
-                        Objects.requireNonNull(
-                                fill(org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class, 0));
-        return new org.fuin.porelo.planner.app.answers.PlanQueryAnswer(
-                filled.revision(),
-                filled.view(),
-                filled.columns(),
-                CELLS,
-                filled.total(),
-                filled.next(),
-                filled.generation());
-    }
-
-    /** A stream delta with every replacement filled and consecutive connection frames. */
-    private static org.fuin.porelo.planner.app.answers.BoardDelta boardDelta() {
-        final org.fuin.porelo.planner.app.answers.BoardDelta filled =
-                (org.fuin.porelo.planner.app.answers.BoardDelta)
-                        Objects.requireNonNull(
-                                fill(org.fuin.porelo.planner.app.answers.BoardDelta.class, 0));
-        return new org.fuin.porelo.planner.app.answers.BoardDelta(
-                1L,
-                0L,
-                "before",
-                "after",
-                filled.stories(),
-                filled.removedStories(),
-                Boolean.TRUE,
-                filled.noStory(),
-                filled.removedIssues(),
-                filled.storyOrder(),
-                filled.noStoryOrder(),
-                filled.states(),
-                filled.phases(),
-                filled.faults(),
-                filled.reasons(),
-                filled.repositories(),
-                filled.repositoryWarnings(),
-                filled.unlisted(),
-                filled.rules(),
-                filled.pendingSaves(),
-                filled.tracker(),
-                filled.confirmedAt(),
-                filled.lookFailure());
     }
 
     /**

@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.planner.app.answers.MovesQueued;
+import org.fuin.porelo.contracts.planner.MovesQueued;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.Installation;

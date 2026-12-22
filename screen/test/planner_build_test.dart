@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Health;
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_build.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
@@ -10,6 +11,13 @@ import 'package:porelo_planning/src/block/planner_service.dart';
 import 'support/own_planner.dart';
 
 const _commit = '0123456789abcdef0123456789abcdef01234567';
+
+/// What every health names beside its build.
+const _up = {'status': 'UP', 'poreloAnswers': true};
+
+/// What the window may show of [build].
+({String? version, String? commit, String? log})? _said(PlannerBuild? build) =>
+    build == null ? null : (version: build.version, commit: build.commit, log: build.log);
 
 void main() {
   late OwnPlanner planner;
@@ -33,31 +41,31 @@ void main() {
     test('its version, commit and log, asked as GET /health', () async {
       answer = (
         200,
-        jsonEncode({'status': 'UP', 'version': '0.2.0~snapshot.41', 'commit': _commit, 'log': '/run/p/planner.log'}),
+        jsonEncode({..._up, 'version': '0.2.0~snapshot.41', 'commit': _commit, 'log': '/run/p/planner.log'}),
       );
 
-      expect(await ask(), const PlannerBuild(version: '0.2.0~snapshot.41', commit: _commit, log: '/run/p/planner.log'));
+      expect(_said(await ask()), (version: '0.2.0~snapshot.41', commit: _commit, log: '/run/p/planner.log'));
       expect(planner.calls.single, ('GET', '/health', ''));
     });
 
     test('no log where it names none, or one that is no absolute path or holds a control character', () async {
       for (final log in [null, 'planner.log', '/run/p/\u001b[2J.log']) {
-        answer = (200, jsonEncode({'status': 'UP', 'version': '0.2.0', 'commit': null, 'log': ?log}));
+        answer = (200, jsonEncode({..._up, 'version': '0.2.0', 'commit': null, 'log': ?log}));
 
         expect((await ask())?.log, isNull, reason: '$log');
       }
     });
 
     test('its version alone where its commit is no full commit', () async {
-      answer = (200, jsonEncode({'status': 'UP', 'version': '0.2.0', 'commit': 'abc'}));
+      answer = (200, jsonEncode({..._up, 'version': '0.2.0', 'commit': 'abc'}));
 
-      expect(await ask(), const PlannerBuild(version: '0.2.0'));
+      expect(_said(await ask()), (version: '0.2.0', commit: null, log: null));
     });
 
     test('its version alone where its build had no checkout', () async {
-      answer = (200, jsonEncode({'status': 'UP', 'version': '0.2.0', 'commit': null}));
+      answer = (200, jsonEncode({..._up, 'version': '0.2.0', 'commit': null}));
 
-      expect(await ask(), const PlannerBuild(version: '0.2.0'));
+      expect(_said(await ask()), (version: '0.2.0', commit: null, log: null));
     });
   });
 
@@ -65,31 +73,31 @@ void main() {
   group('a planner reached that names no build reads as one naming no version', () {
     for (final (what, body) in [
       ('an older answer, status alone', jsonEncode({'status': 'UP'})),
-      ('a version of the wrong type', jsonEncode({'status': 'UP', 'version': 2, 'commit': _commit})),
-      ('a version that is no version', jsonEncode({'status': 'UP', 'version': '0.2.0\n\u001b[2J', 'commit': null})),
-      ('a version ending in a line break', jsonEncode({'status': 'UP', 'version': '0.2.0\n', 'commit': null})),
-      ('a version of endless digits', jsonEncode({'status': 'UP', 'version': '0.2.${'9' * 40}', 'commit': null})),
+      ('a version of the wrong type', jsonEncode({..._up, 'version': 2, 'commit': _commit})),
+      ('a version that is no version', jsonEncode({..._up, 'version': '0.2.0\n\u001b[2J', 'commit': null})),
+      ('a version ending in a line break', jsonEncode({..._up, 'version': '0.2.0\n', 'commit': null})),
+      ('a version of endless digits', jsonEncode({..._up, 'version': '0.2.${'9' * 40}', 'commit': null})),
       ('no JSON', 'UP'),
     ]) {
       test(what, () async {
         answer = (200, body);
 
-        expect(await ask(), const PlannerBuild());
+        expect(_said(await ask()), (version: null, commit: null, log: null));
       });
     }
 
     test('an answer other than 200', () async {
       answer = (503, jsonEncode({'title': 'Service Unavailable'}));
 
-      expect(await ask(), const PlannerBuild());
+      expect(_said(await ask()), (version: null, commit: null, log: null));
     });
   });
 
   // Harm: an answer without end is read whole into the window.
   test('an answer past 64 KiB names no version', () async {
-    answer = (200, jsonEncode({'status': 'UP', 'version': '0.2.0', 'padding': 'x' * (64 * 1024)}));
+    answer = (200, jsonEncode({..._up, 'version': '0.2.0', 'commit': null, 'padding': 'x' * (64 * 1024)}));
 
-    expect(await ask(), const PlannerBuild());
+    expect(_said(await ask()), (version: null, commit: null, log: null));
   });
 
   // Harm: a window that cannot connect reads as one whose planner names no version.
@@ -145,12 +153,12 @@ void main() {
       final planner = local(
         askBuild: () async {
           asked++;
-          return const PlannerBuild(version: '0.2.0');
+          return PlannerBuild(Health.fromJson({..._up, 'version': '0.2.0', 'commit': null}));
         },
       );
       await planner.reach();
 
-      expect(await planner.build(), const PlannerBuild(version: '0.2.0'));
+      expect(_said(await planner.build()), (version: '0.2.0', commit: null, log: null));
       // The window asks once more by itself, at the find, to compare the running build with the package installed.
       expect(asked, greaterThan(0));
     });

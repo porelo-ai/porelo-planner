@@ -98,7 +98,22 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
+            <artifactId>porelo-contracts-adapter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-planner</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http-stand-in</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -19,28 +18,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.fuin.porelo.contracts.planner.BoardDelta;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
-import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Every answer record generated from {@code openapi/planner.yaml}, written by the mapper the app's
- * Spring Boot sets up, against what its schema says of each field.
+ * Every answer record generated from the contract, as the app writes it, against what its schema
+ * says of each field.
  */
 class AnswerRecordsTest {
 
-    private static final String GENERATED = "org.fuin.porelo.planner.app.answers";
+    private static final String GENERATED = "org.fuin.porelo.contracts.planner";
 
     private static com.fasterxml.jackson.databind.JsonNode schemas;
 
     private static Map<String, Class<?>> answers;
-
-    private static JsonMapper mapper;
 
     /**
      * The optional lists this planner always sends, empty when there is nothing: optional, so the
@@ -53,9 +48,9 @@ class AnswerRecordsTest {
     static void read() throws Exception {
         final com.fasterxml.jackson.databind.JsonNode description;
         try (InputStream in =
-                AnswerRecordsTest.class.getResourceAsStream("/openapi/planner.yaml")) {
-            assertThat(in).as("openapi/planner.yaml on the class path").isNotNull();
-            description = new ObjectMapper(new YAMLFactory()).readTree(in);
+                AnswerRecordsTest.class.getResourceAsStream("/" + DescriptionController.RESOURCE)) {
+            assertThat(in).as("the description on the class path").isNotNull();
+            description = new ObjectMapper().readTree(in);
         }
         schemas = description.get("components").get("schemas");
         answers = new LinkedHashMap<>();
@@ -64,21 +59,16 @@ class AnswerRecordsTest {
                 answers.put(name, Class.forName(GENERATED + "." + name));
             }
         }
-        final JsonMapper[] found = new JsonMapper[1];
-        new ApplicationContextRunner()
-                .withConfiguration(AutoConfigurations.of(JacksonAutoConfiguration.class))
-                .run(context -> found[0] = context.getBean(JsonMapper.class));
-        mapper = found[0];
     }
 
     @Test
-    void sparseProblemParametersOmitEveryUnnamedMemberThroughTheAppsMapper() {
+    void sparseProblemParametersOmitEveryUnnamedMember() {
         // Harm: clients reject a useful refusal because an unnamed parameter is serialized as null.
         final var parameters =
-                mapper.readValue(
-                        "{\"item\":\"AB1\"}",
-                        org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class);
-        final JsonNode written = mapper.valueToTree(parameters);
+                org.fuin.porelo.contracts.planner.TrackerProblemParameters.read(
+                                Map.of("item", "AB1"))
+                        .orThrow();
+        final JsonNode written = tree(parameters);
         assertThat(names(written))
                 .as("only the named parameter reaches the client")
                 .containsExactly("item");
@@ -88,8 +78,7 @@ class AnswerRecordsTest {
     }
 
     @Test
-    void anAnswerBuiltWithNullInARequiredFieldThatIsNotNullableIsRefusedNamingTheField()
-            throws Exception {
+    void anAnswerBuiltWithNullInARequiredFieldThatIsNotNullableIsRefused() throws Exception {
         // A null the window does not expect reaching it, where the description promises a value.
         final List<String> checked = new ArrayList<>();
         for (final Map.Entry<String, Class<?>> answer : answers.entrySet()) {
@@ -98,15 +87,16 @@ class AnswerRecordsTest {
                 final String field = wireName(components[i]);
                 final com.fasterxml.jackson.databind.JsonNode property =
                         property(answer.getKey(), field);
-                if (!required(answer.getKey()).contains(field) || nullable(property)) {
+                if (!required(answer.getKey()).contains(field)
+                        || nullable(property)
+                        || components[i].getType().isPrimitive()) {
                     continue;
                 }
                 final Object[] values = values(answer.getValue());
                 values[i] = null;
                 assertThat(catchThrowable(() -> construct(answer.getValue(), values)))
                         .as("what refuses %s built with null in %s", answer.getKey(), field)
-                        .isInstanceOf(NullPointerException.class)
-                        .hasMessageContaining(field);
+                        .isInstanceOf(NullPointerException.class);
                 checked.add(answer.getKey() + "." + field);
             }
         }
@@ -117,8 +107,14 @@ class AnswerRecordsTest {
                         "IssueWork.attention",
                         "PlanWork.run",
                         "Landing.commit",
-                        "BoardDelta.frame",
-                        "BoardDelta.after");
+                        "BoardDelta.revision",
+                        "BoardDelta.stories");
+        // A whole number the description promises is a primitive, which no null can stand in.
+        assertThat(BoardDelta.class.getRecordComponents())
+                .as("the numbers of a change that cannot be null")
+                .filteredOn(component -> component.getType() == long.class)
+                .extracting(RecordComponent::getName)
+                .containsExactly("frame", "after");
     }
 
     @Test
@@ -131,7 +127,7 @@ class AnswerRecordsTest {
             final String schema = answer.getKey();
             final Class<?> type = answer.getValue();
             final RecordComponent[] components = type.getRecordComponents();
-            final JsonNode full = mapper.valueToTree(construct(type, values(type)));
+            final JsonNode full = tree(construct(type, values(type)));
             assertThat(names(full))
                     .as("the fields %s writes with every field set", schema)
                     .isEqualTo(names(components));
@@ -142,7 +138,7 @@ class AnswerRecordsTest {
                         && !SENT_THOUGH_OPTIONAL.contains(schema + "." + field)) {
                     final Object[] values = values(type);
                     values[i] = null;
-                    final JsonNode written = mapper.valueToTree(construct(type, values));
+                    final JsonNode written = tree(construct(type, values));
                     if (required) {
                         assertThat(written.path(field).toString())
                                 .as("%s.%s, required and null, is written as null", schema, field)
@@ -158,7 +154,7 @@ class AnswerRecordsTest {
                 if (List.class.isAssignableFrom(components[i].getType())) {
                     final Object[] values = values(type);
                     values[i] = List.of();
-                    final JsonNode written = mapper.valueToTree(construct(type, values));
+                    final JsonNode written = tree(construct(type, values));
                     assertThat(written.path(field).toString())
                             .as("%s.%s, an empty list, is written as []", schema, field)
                             .isEqualTo("[]");
@@ -204,7 +200,7 @@ class AnswerRecordsTest {
                 for (final Object constant : raw.getEnumConstants()) {
                     final Object[] values = values(type);
                     values[i] = constant;
-                    written.add(mapper.valueToTree(construct(type, values)).get(field).asString());
+                    written.add(tree(construct(type, values)).get(field).asString());
                 }
                 assertThat(written)
                         .as("the values %s.%s is written as", answer.getKey(), field)
@@ -214,17 +210,12 @@ class AnswerRecordsTest {
         }
         assertThat(checked)
                 .as("the enums tried")
-                .contains(
-                        "Health.status",
-                        "State.kind",
-                        "WorkRule.per",
-                        "Issue.worker",
-                        "IssueWork.attention",
-                        "PlanningStartTask.kind",
-                        "Finding.severity",
-                        "TaskEnded.outcome",
-                        "MoveWarning.kind",
-                        "StoryWorkProposal.coordinator");
+                .contains("TaskEnded.outcome", "TaskRole.endKind", "Level.level");
+    }
+
+    /** An answer as the app writes it. */
+    private static JsonNode tree(final Object answer) {
+        return JsonMapper.builder().build().readTree(AnswerJson.write(answer));
     }
 
     /** The values the schema names for a property, by its enum or its constant. */
@@ -269,16 +260,16 @@ class AnswerRecordsTest {
         if (raw == java.math.BigDecimal.class) {
             return java.math.BigDecimal.ONE;
         }
-        if (raw == Integer.class) {
+        if (raw == Integer.class || raw == int.class) {
             return 1;
         }
-        if (raw == Long.class) {
+        if (raw == Long.class || raw == long.class) {
             return 1L;
         }
-        if (raw == Double.class) {
+        if (raw == Double.class || raw == double.class) {
             return 1.5;
         }
-        if (raw == Boolean.class) {
+        if (raw == Boolean.class || raw == boolean.class) {
             return Boolean.TRUE;
         }
         if (raw == URI.class) {
@@ -357,7 +348,7 @@ class AnswerRecordsTest {
                 return true;
             }
         }
-        for (final com.fasterxml.jackson.databind.JsonNode choice : property.path("oneOf")) {
+        for (final com.fasterxml.jackson.databind.JsonNode choice : property.path("anyOf")) {
             if (choice.path("type").asText().equals("null")) {
                 return true;
             }
@@ -395,12 +386,8 @@ class AnswerRecordsTest {
      * field's own where that is a Java keyword such as {@code default}.
      */
     static String wireName(final RecordComponent component) {
-        final com.fasterxml.jackson.annotation.JsonProperty property =
-                component
-                        .getAccessor()
-                        .getAnnotation(com.fasterxml.jackson.annotation.JsonProperty.class);
-        return property == null || property.value().isEmpty()
-                ? component.getName()
-                : property.value();
+        // A member whose name is a word of Java's carries an underscore in the record.
+        final String name = component.getName();
+        return name.endsWith("_") ? name.substring(0, name.length() - 1) : name;
     }
 }

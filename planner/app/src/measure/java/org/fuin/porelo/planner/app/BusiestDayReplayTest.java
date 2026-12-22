@@ -22,8 +22,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.fuin.porelo.contracts.planner.SaveState;
 import org.fuin.porelo.issues.api.IssueTracker;
-import org.fuin.porelo.planner.app.answers.SaveState;
 import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
@@ -557,10 +557,10 @@ class BusiestDayReplayTest {
                                     .map(CommandOutbox.Group::id)
                                     .filter(
                                             id ->
-                                                    rig.saves
+                                                    SaveState.StateWords.HELD.equals(
+                                                            rig.saves
                                                                     .state(StandInBoard.PROJECT, id)
-                                                                    .state()
-                                                            == SaveState.StateEnum.HELD)
+                                                                    .state()))
                                     .findFirst()
                                     .orElse("");
                     if (save.isEmpty()) {
@@ -664,10 +664,10 @@ class BusiestDayReplayTest {
             while (true) {
                 if (rig.projects.held(StandInBoard.PROJECT).working(save).isEmpty()) {
                     final SaveState now = rig.saves.state(StandInBoard.PROJECT, save);
-                    if (now.state() == SaveState.StateEnum.SAVED) {
+                    if (SaveState.StateWords.SAVED.equals(now.state())) {
                         return;
                     }
-                    if (now.state() == SaveState.StateEnum.HELD) {
+                    if (SaveState.StateWords.HELD.equals(now.state())) {
                         final String reason = String.valueOf(now.reason());
                         outcome.changed =
                                 ITEM.matcher(reason)

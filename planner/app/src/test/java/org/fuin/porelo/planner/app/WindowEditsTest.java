@@ -230,6 +230,7 @@ class WindowEditsTest {
                         projects.tracker(), changes, queues, Problems.ITEMS, CallBudget.DEFAULT);
         mvc =
                 MockMvcBuilders.standaloneSetup(new EditsController(edits))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }

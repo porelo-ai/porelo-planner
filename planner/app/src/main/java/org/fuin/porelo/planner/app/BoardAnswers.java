@@ -2,10 +2,10 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.Phase;
-import org.fuin.porelo.planner.app.answers.RuleBreach;
-import org.fuin.porelo.planner.app.answers.State;
-import org.fuin.porelo.planner.app.answers.Tracker;
+import org.fuin.porelo.contracts.planner.Phase;
+import org.fuin.porelo.contracts.planner.RuleBreach;
+import org.fuin.porelo.contracts.planner.State;
+import org.fuin.porelo.contracts.planner.Tracker;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.RepositoryWarning;
@@ -24,8 +24,8 @@ final class BoardAnswers {
     static Tracker tracker(final org.fuin.porelo.planner.store.Tracker tracker) {
         return new Tracker(
                 switch (tracker.kind()) {
-                    case GITHUB -> Tracker.KindEnum.GITHUB;
-                    case LOCAL -> Tracker.KindEnum.LOCAL;
+                    case GITHUB -> Tracker.KindWords.GITHUB;
+                    case LOCAL -> Tracker.KindWords.LOCAL;
                 },
                 tracker.items(),
                 tracker.defaultItems());
@@ -41,7 +41,7 @@ final class BoardAnswers {
      */
     record Freshness(
             java.time.@org.jspecify.annotations.Nullable Instant confirmedAt,
-            org.fuin.porelo.planner.app.answers.@org.jspecify.annotations.Nullable LookFailure
+            org.fuin.porelo.contracts.planner.@org.jspecify.annotations.Nullable LookFailure
                     lookFailure) {
 
         /**
@@ -58,18 +58,17 @@ final class BoardAnswers {
                     store.lookFailure().map(Freshness::answer).orElse(null));
         }
 
-        private static org.fuin.porelo.planner.app.answers.LookFailure answer(
+        private static org.fuin.porelo.contracts.planner.LookFailure answer(
                 final org.fuin.porelo.planner.store.LookFailure failure) {
-            return new org.fuin.porelo.planner.app.answers.LookFailure(
+            return new org.fuin.porelo.contracts.planner.LookFailure(
                     switch (failure.kind()) {
                         case RATE_LIMITED ->
-                                org.fuin.porelo.planner.app.answers.LookFailure.KindEnum
+                                org.fuin.porelo.contracts.planner.LookFailure.KindWords
                                         .RATE_LIMITED;
                         case UNREACHABLE ->
-                                org.fuin.porelo.planner.app.answers.LookFailure.KindEnum
-                                        .UNREACHABLE;
+                                org.fuin.porelo.contracts.planner.LookFailure.KindWords.UNREACHABLE;
                         case REFUSED ->
-                                org.fuin.porelo.planner.app.answers.LookFailure.KindEnum.REFUSED;
+                                org.fuin.porelo.contracts.planner.LookFailure.KindWords.REFUSED;
                     },
                     failure.message().length() > MESSAGE
                             ? failure.message().substring(0, MESSAGE)
@@ -79,13 +78,13 @@ final class BoardAnswers {
     }
 
     /** Maps the project's workflow, which knows nothing of its work rules. */
-    static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
+    static org.fuin.porelo.contracts.planner.Workflow workflowOf(
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness) {
         final Workflow workflow = board.workflow();
-        return new org.fuin.porelo.planner.app.answers.Workflow(
+        return new org.fuin.porelo.contracts.planner.Workflow(
                 board.revision().value(),
                 freshness.confirmedAt() == null ? null : freshness.confirmedAt().toString(),
                 freshness.lookFailure(),
@@ -95,7 +94,7 @@ final class BoardAnswers {
                                 state ->
                                         new State(
                                                 state,
-                                                State.KindEnum.fromValue(kind(workflow, state)),
+                                                kind(workflow, state),
                                                 workflow.measured().contains(state),
                                                 workflow.boxes().get(state)))
                         .toList(),
@@ -111,12 +110,12 @@ final class BoardAnswers {
      *
      * @param minutes the minutes left of the board's issues, by id
      */
-    static org.fuin.porelo.planner.app.answers.Board boardOf(
+    static org.fuin.porelo.contracts.planner.Board boardOf(
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final Freshness freshness,
-            final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
+            final List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves,
             final Map<String, Double> minutes) {
         final Map<String, String> least = StoryRules.leastPriorities(board);
         return board(
@@ -139,16 +138,16 @@ final class BoardAnswers {
      * The board answer of a board's parts mapped: what the board itself carries beside its rows is
      * mapped here, the rows are given.
      */
-    static org.fuin.porelo.planner.app.answers.Board board(
-            final org.fuin.porelo.planner.app.answers.Workflow workflow,
+    static org.fuin.porelo.contracts.planner.Board board(
+            final org.fuin.porelo.contracts.planner.Workflow workflow,
             final Board board,
             final boolean reasons,
-            final List<org.fuin.porelo.planner.app.answers.Story> stories,
-            final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted,
+            final List<org.fuin.porelo.contracts.planner.Story> stories,
+            final List<org.fuin.porelo.contracts.planner.UnlistedIssue> unlisted,
             final List<RuleBreach> rules,
-            final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves,
-            final List<org.fuin.porelo.planner.app.answers.Issue> noStory) {
-        return new org.fuin.porelo.planner.app.answers.Board(
+            final List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves,
+            final List<org.fuin.porelo.contracts.planner.Issue> noStory) {
+        return new org.fuin.porelo.contracts.planner.Board(
                 workflow.revision(),
                 workflow.confirmedAt(),
                 workflow.lookFailure(),
@@ -169,10 +168,7 @@ final class BoardAnswers {
 
     /** A breach of the stories' rules as the board answer carries it. */
     static RuleBreach ruleBreach(final StoryRules.Breach breach) {
-        return new RuleBreach(
-                breach.item(),
-                RuleBreach.RuleEnum.fromValue(breach.rule().spelled()),
-                breach.words());
+        return new RuleBreach(breach.item(), breach.rule().spelled(), breach.words());
     }
 
     static String kind(final Workflow workflow, final String state) {
@@ -185,10 +181,10 @@ final class BoardAnswers {
         return state.equals(workflow.review()) ? "REVIEW" : "WAITING";
     }
 
-    static org.fuin.porelo.planner.app.answers.RepositoryWarning repositoryWarning(
+    static org.fuin.porelo.contracts.planner.RepositoryWarning repositoryWarning(
             final RepositoryWarning warning) {
         final org.fuin.porelo.planner.store.@Nullable Correction correction = warning.correction();
-        return new org.fuin.porelo.planner.app.answers.RepositoryWarning(
+        return new org.fuin.porelo.contracts.planner.RepositoryWarning(
                 warning.repository(),
                 warning.kind(),
                 warning.missing(),
@@ -196,7 +192,7 @@ final class BoardAnswers {
                 warning.differing(),
                 correction == null
                         ? null
-                        : new org.fuin.porelo.planner.app.answers.Correction(
+                        : new org.fuin.porelo.contracts.planner.Correction(
                                 correction.kind(), correction.choices()));
     }
 }

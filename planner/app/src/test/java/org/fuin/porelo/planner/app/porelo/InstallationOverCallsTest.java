@@ -9,7 +9,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.contracts.daemon.machine.InstallationAnswer;
+import org.fuin.porelo.contracts.daemon.machine.Operation;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.junit.jupiter.api.Test;
 
@@ -27,19 +29,24 @@ class InstallationOverCallsTest {
         return Map.of("kind", kind, "features", List.of(features));
     }
 
+    private static Installation.Fact fact(final Map<String, Object> answer) {
+        return InstallationOverCalls.fact(
+                InstallationAnswer.read(ScriptedPorelo.whole(Operation.INSTALLATION, answer))
+                        .orThrow());
+    }
+
     @Test
     void anInstallationWithEveryFeatureButTheHomeserverAllowsNoPlans() {
         // Harm: a plan runs on a computer whose agents cannot write to each other.
         for (final String kind : new String[] {"local", "host"}) {
             assertThat(
-                            InstallationOverCalls.fact(
-                                            answer(
-                                                    kind,
-                                                    feature("matrix", "absent"),
-                                                    feature("forge", "installed"),
-                                                    feature("kvm", "installed"),
-                                                    feature("vm-pool", "installed"),
-                                                    feature("filter", "installed")))
+                            fact(answer(
+                                            kind,
+                                            feature("matrix", "absent"),
+                                            feature("forge", "installed"),
+                                            feature("kvm", "installed"),
+                                            feature("vm-pool", "installed"),
+                                            feature("filter", "installed")))
                                     .kind())
                     .as(kind)
                     .isEqualTo(Installation.Kind.HOMESERVER_MISSING);
@@ -50,15 +57,13 @@ class InstallationOverCallsTest {
     void theInstalledHomeserverAllowsPlansWhateverElseTheAnswerSays() {
         // Harm: a person with the homeserver, also one there before Porelo, gets no plans.
         for (final String kind : new String[] {"local", "host"}) {
-            assertThat(
-                            InstallationOverCalls.fact(answer(kind, feature("matrix", "installed")))
-                                    .kind())
+            assertThat(fact(answer(kind, feature("matrix", "installed"))).kind())
                     .as(kind)
                     .isEqualTo(Installation.Kind.READY);
         }
         final Map<String, Object> before = new HashMap<>(feature("matrix", "installed"));
         before.put("before", true);
-        assertThat(InstallationOverCalls.fact(answer("local", before)).kind())
+        assertThat(fact(answer("local", before)).kind())
                 .as("a homeserver there before Porelo")
                 .isEqualTo(Installation.Kind.READY);
     }
@@ -67,7 +72,7 @@ class InstallationOverCallsTest {
     void aHomeserverNotCompletelyInstalledCountsAsMissing() {
         // Harm: a plan starts on a homeserver that takes no message yet.
         for (final String state : new String[] {"absent", "installing", "partial"}) {
-            assertThat(InstallationOverCalls.fact(answer("local", feature("matrix", state))).kind())
+            assertThat(fact(answer("local", feature("matrix", state))).kind())
                     .as(state)
                     .isEqualTo(Installation.Kind.HOMESERVER_MISSING);
         }
@@ -79,19 +84,15 @@ class InstallationOverCallsTest {
         // sent to install what is there.
         final Map<String, Object> unread = new HashMap<>(feature("matrix", "unread"));
         unread.put("reason", "the entry did not answer");
-        final Installation.Fact fact = InstallationOverCalls.fact(answer("local", unread));
+        final Installation.Fact fact = fact(answer("local", unread));
         assertThat(fact.kind()).as("unread").isEqualTo(Installation.Kind.UNREADABLE);
         assertThat(fact.reason()).as("Porelo's reason").contains("the entry did not answer");
         for (final Map<String, Object> each :
                 List.of(
-                        Map.<String, Object>of(),
                         answer("local"),
                         answer("local", feature("forge", "installed")),
-                        answer("local", feature("matrix", "other")),
-                        Map.<String, Object>of("kind", "local", "features", "none"))) {
-            assertThat(InstallationOverCalls.fact(each).kind())
-                    .as("%s", each)
-                    .isEqualTo(Installation.Kind.UNREADABLE);
+                        answer("local", feature("matrix", "other")))) {
+            assertThat(fact(each).kind()).as("%s", each).isEqualTo(Installation.Kind.UNREADABLE);
         }
     }
 
@@ -120,9 +121,7 @@ class InstallationOverCallsTest {
     void aHomeserverBeingTakenOutIsNeitherThereNorMissing() {
         // Harm: a plan is released on a homeserver that is going, or the plans that run vanish
         // while it still stands.
-        assertThat(
-                        InstallationOverCalls.fact(answer("local", feature("matrix", "removing")))
-                                .kind())
+        assertThat(fact(answer("local", feature("matrix", "removing"))).kind())
                 .as("a homeserver being taken out")
                 .isEqualTo(Installation.Kind.HOMESERVER_REMOVING);
     }
@@ -220,11 +219,10 @@ class InstallationOverCallsTest {
         final FakeCalls refusing =
                 new FakeCalls(
                         method -> {
-                            throw new PoreloCalls.Refusal(
+                            throw ScriptedPorelo.refusal(
                                     method,
                                     "InstallationUnread",
-                                    Map.of("reason", "host.yml is not root's alone"),
-                                    new IllegalStateException("refused"));
+                                    Map.of("reason", "host.yml is not root's alone"));
                         });
         final Installation.Fact refused = new InstallationOverCalls(refusing, () -> false).read();
         assertThat(refused.kind()).isEqualTo(Installation.Kind.UNREADABLE);

@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkReply, StoryWorkReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -21,6 +22,8 @@ import 'support/planned_orders.dart';
 import 'support/planned_window.dart';
 import 'support/own_planner.dart';
 import 'support/both_blocks.dart';
+import 'support/whole_answers.dart';
+import 'support/read_work.dart';
 
 Map<String, dynamic> _snapshot(
   String revision, {
@@ -88,14 +91,14 @@ class _Planning extends MockPlanningSource {
   _Planning(Map<String, dynamic> snapshot) {
     boards['demo'] = snapshot;
   }
-  StoryWorkStatus status = StoryWorkStatus.from({});
+  StoryWorkReply status = readRunReply({});
   Object? workError;
 
   /// How many reads of the running work were made.
   int reads = 0;
 
   @override
-  Future<ProjectWorkRead> readProjectWork(String project) {
+  Future<ProjectWorkReply> readProjectWork(String project) {
     reads++;
     return super.readProjectWork(project);
   }
@@ -126,7 +129,7 @@ class _TwoStories extends _Planning {
           for (final id in ['story', 'other']) {'id': id, 'state': 'Building', 'issues': <Object>[]},
         ],
       }) {
-    status = StoryWorkStatus.from({
+    status = readRunReply({
       'work': {
         'atWork': false,
         'tasks': [
@@ -157,7 +160,7 @@ class _HeldWatch extends _Planning {
   /// Sends [snapshot] as the board the planner now holds, so its other reads answer the same revision.
   void send(Map<String, dynamic> snapshot) {
     boards['demo'] = snapshot;
-    waiting.add(_sent = BoardSnapshot.from(snapshot));
+    waiting.add(_sent = boardRead(snapshot));
     pushWork('demo', {'frame': 0, 'revision': snapshot['revision'], 'issues': _issueWork(snapshot)});
   }
 }
@@ -168,7 +171,7 @@ List<Map<String, dynamic>> _issueWork(Map<String, dynamic> board) => [
     for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) ?mockIssueWork(issue),
 ];
 
-StoryWorkStatus _endedAt(String at, {String outcome = 'BLOCKED'}) => StoryWorkStatus.from({
+StoryWorkReply _endedAt(String at, {String outcome = 'BLOCKED'}) => readRunReply({
   'work': {
     'atWork': false,
     'tasks': [
@@ -289,14 +292,14 @@ void main() {
           return (
             200,
             ': ${'x' * 20000}\n'
-                'event: board\ndata: ${jsonEncode({
+                'event: board\ndata: ${jsonEncode(wholeBoard({
                   ..._snapshot('first'),
                   'tracker': {'kind': 'github'},
                   // A whole board names its repositories; the stream refuses one without them.
                   'repositories': ['repo'],
                   'pendingSaves': <Object>[],
                   'noStory': <Object>[],
-                })}\n\n'
+                }))}\n\n'
                 'event: saves\ndata: {"count":1}\n\n',
           );
         }

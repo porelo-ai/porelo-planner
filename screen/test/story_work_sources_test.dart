@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show StoryWorkOrder, StoryWorkProposal, StoryWorkReply, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
 Map<String, dynamic> _board(
@@ -27,7 +30,7 @@ Map<String, dynamic> _board(
         'id': 'story',
         'state': completeWork ? 'Backlog' : workingState,
         'issues': <Map<String, dynamic>>[],
-        if (completeWork) 'work': {'atWork': false},
+        if (completeWork) 'work': wholeRun({'atWork': false}),
         if (completeWork) 'ended': null,
       },
   ],
@@ -59,7 +62,7 @@ class _Source extends MockPlanningSource {
 
   int workReads = 0;
   Object? workError;
-  Completer<StoryWorkStatus>? heldWork;
+  Completer<StoryWorkReply>? heldWork;
   Completer<void>? heldOrder;
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
@@ -68,7 +71,7 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<StoryWorkStatus> getStoryWork(String project, String story) async {
+  Future<StoryWorkReply> getStoryWork(String project, String story) async {
     workReads++;
     if (heldWork case final held?) return held.future;
     if (workError case final error?) throw error;
@@ -175,7 +178,7 @@ void main() {
     work.chooseMain('repo', agent: 'changed-agent', model: 'chosen-model');
     expect(work.needsComment, isFalse);
     expect(work.canStart, isTrue);
-    expect(await work.start(), isTrue);
+    expect(await work.start(), isTrue, reason: '${work.problem}');
     expect(first.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
     final sent = second.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2;
     expect(sent['seen'], allOf(isNotEmpty, b.seenOfStory(b.stories.single.id)));
@@ -217,7 +220,7 @@ void main() {
     work.changeMachine(b);
     expect(identical(work.board, a), isTrue);
     first.heldOrder!.complete();
-    expect(await pending, isTrue);
+    expect(await pending, isTrue, reason: '${work.problem}');
     expect(work.starting, isFalse);
     expect(work.startedTasks.single.$2.container, startsWith('mock-'), reason: 'the first machine started it');
     expect(second.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
@@ -257,7 +260,11 @@ void main() {
     final story = board.stories.single;
     board.dispose();
     final reading = ReadingDecision(
-      PlanningAttention(board, story, issue: AttentionIssue('item', work: const IssueWork('item', rounds: 3))),
+      PlanningAttention(
+        board,
+        story,
+        issue: AttentionIssue('item', work: readIssueWork({'issue': 'item', 'rounds': 3})),
+      ),
     );
     expect(reading.current, isFalse);
     reading.dispose();
@@ -402,7 +409,7 @@ void main() {
     expect(backend.work.calls.where((call) => call.$1 == 'StartStoryWork'), isEmpty);
     work.choose('repo', work.proposal!.repositories.single.subAgents.single, 'DROP');
     work.setComment('The main agent handles the reading.');
-    expect(await work.start(), isTrue);
+    expect(await work.start(), isTrue, reason: '${work.problem}');
     expect(
       (((backend.work.calls.where((call) => call.$1 == 'StartStoryWork').single.$2['repositories'] as List).single
                   as Map)['subAgents']

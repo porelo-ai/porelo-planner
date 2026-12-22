@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.fuin.porelo.planner.app.answers.HeldChange;
+import org.fuin.porelo.contracts.planner.HeldChange;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -513,7 +513,7 @@ class HeldChangesTest {
 
     private static final String SAVE = "5a0c2d1e-3b4f-4a6e-8c7d-9e0f1a2b3c4d";
 
-    private static List<org.fuin.porelo.planner.app.answers.HeldSave> answers(
+    private static List<org.fuin.porelo.contracts.planner.HeldSave> answers(
             final CommandOutbox.Group group) {
         return HeldSaveLines.answers("alpha", saves(group), BOARD, AT);
     }
@@ -695,7 +695,7 @@ class HeldChangesTest {
         // Harm: a reason within 512 characters as code points but past 512 as UTF-16 units, which
         // a reader counting those refuses, and with it the whole board.
         final String wide = "\uD835\uDC00".repeat(256);
-        final org.fuin.porelo.planner.app.answers.HeldSave save =
+        final org.fuin.porelo.contracts.planner.HeldSave save =
                 answers(
                                 new CommandOutbox.Group(
                                         new CommandOutbox.Source("porelo-lib", ""),

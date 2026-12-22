@@ -4,6 +4,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
 void main() {
@@ -39,7 +40,7 @@ void main() {
       final board = plans.boards.sources.single;
 
       board.runs.noteStartWaits('ST1', [
-        PlanningStartedTask.from({
+        readStart({
           'offer': '00000000-0000-4000-8000-000000000001',
           'key': '00000000-0000-4000-8000-000000000001',
           'state': 'waiting',

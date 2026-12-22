@@ -159,36 +159,17 @@ List<String> _copies(WidgetTester tester) {
 void main() {
   // Harm: the person takes an issue for read clean whose findings the screen only could not read.
   testWidgets('a findings list the screen cannot read is never shown as no findings', (tester) async {
-    Future<void> shows(Object? findings, {required bool complete}) async {
-      await _page(
-        tester,
-        _board(
-          first: [
-            _issue('PL1', more: {'atWork': true, 'findings': findings}),
-          ],
-        ),
-      );
-      expect(
-        find.text('No findings in the last reading.'),
-        complete ? findsOneWidget : findsNothing,
-        reason: 'no findings, for $findings',
-      );
-      expect(
-        find.text('Findings not reported completely'),
-        complete ? findsNothing : findsOneWidget,
-        reason: 'not reported completely, for $findings',
-      );
-    }
+    final first = [
+      _issue('PL1', more: {'atWork': true, 'findings': <Object>[]}),
+    ];
+    await _page(tester, _board(first: first));
+    expect(find.text('No findings in the last reading.'), findsOneWidget, reason: 'the reading reported none');
+    expect(find.text('Findings not reported'), findsNothing);
 
-    await shows(<Object>[], complete: true);
-    await shows([false], complete: false);
-    await shows('none', complete: false);
-    // What could be read still stands beside the words that it is not all.
-    await shows([
-      false,
-      {'number': 7, 'severity': 'BLOCKING', 'text': 'The key leaks.'},
-    ], complete: false);
-    expect(find.byKey(const Key('planning-finding 7')), findsOneWidget, reason: 'the finding that could be read');
+    // One finding outside the contract makes all the runs told unreadable, which their source says as here.
+    await _page(tester, _board(first: first)..['workUnavailable'] = 'The runs cannot be read.');
+    expect(find.text('No findings in the last reading.'), findsNothing, reason: 'none could be read');
+    expect(find.text('Findings not reported'), findsOneWidget);
   });
 
   // Harm: the person copies a shortened revision, which can name another commit, and checks out the wrong work.

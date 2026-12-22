@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.NextStep;
@@ -102,8 +103,8 @@ class WorkServiceTest {
         return () ->
                 new WorkService.StartBody(
                         new PlanRequests.Request(
-                                "project", "ST1", to, "AGENT", seen, null, null, 1, null, null,
-                                null, null, null),
+                                "project", "ST1", to, "AGENT", seen, null, 1, null, null, null,
+                                null, null),
                         repositories);
     }
 
@@ -199,7 +200,6 @@ class WorkServiceTest {
                         "Review",
                         "AGENT",
                         Basis.of(store.board()),
-                        null,
                         null,
                         null,
                         null,
@@ -536,7 +536,7 @@ class WorkServiceTest {
                                 (project, since) -> records.get()),
                         new org.fuin.porelo.planner.core.ResultTaking(
                                 new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
-                                PlanRequests::resultFromBytes,
+                                AgentTexts::resultFromBytes,
                                 service::takeStageResult));
         records.set(
                 List.of(
@@ -610,7 +610,7 @@ class WorkServiceTest {
                 new org.fuin.porelo.planner.app.porelo.PoreloTaskLook(reading),
                 new org.fuin.porelo.planner.core.ResultTaking(
                         new org.fuin.porelo.planner.core.porelo.FakeTaskResults(),
-                        PlanRequests::resultFromBytes,
+                        AgentTexts::resultFromBytes,
                         through::takeStageResult),
                 pause);
     }
@@ -1269,7 +1269,7 @@ class WorkServiceTest {
         // Harm: merely inspecting work must never cause tasks to be offered.
         assertThat(
                         service.proposeStoryWork(
-                                "project", "ST1", new PlanRequests.Proposal("Building", null)))
+                                "project", "ST1", new StoryWorkProposalRequest("Building", null)))
                 .as("a valid proposal")
                 .isNotNull();
         assertThat(
@@ -1278,7 +1278,7 @@ class WorkServiceTest {
                                         service.proposeStoryWork(
                                                 "project",
                                                 "ST1",
-                                                new PlanRequests.Proposal("Review", null))))
+                                                new StoryWorkProposalRequest("Review", null))))
                 .as("the core rejects unavailable work")
                 .isInstanceOf(WorkRefusal.class);
         assertThat(projects.work("project").snapshot().runs())
@@ -1483,7 +1483,6 @@ class WorkServiceTest {
                         "In analysis",
                         "AGENT",
                         Basis.of(stages.board()),
-                        null,
                         null,
                         1,
                         null,

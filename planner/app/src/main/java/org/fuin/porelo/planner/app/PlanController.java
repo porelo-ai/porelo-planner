@@ -1,14 +1,34 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.Plan;
-import org.fuin.porelo.planner.app.answers.PlanDraft;
-import org.fuin.porelo.planner.app.answers.PlanEvents;
-import org.fuin.porelo.planner.app.answers.PlanList;
-import org.fuin.porelo.planner.app.answers.PlanPlacements;
-import org.fuin.porelo.planner.app.answers.PlanPreview;
-import org.fuin.porelo.planner.app.answers.PlanReleased;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import org.fuin.porelo.contracts.planner.Plan;
+import org.fuin.porelo.contracts.planner.PlanDraft;
+import org.fuin.porelo.contracts.planner.PlanDraftCreateRequest;
+import org.fuin.porelo.contracts.planner.PlanDraftIssue;
+import org.fuin.porelo.contracts.planner.PlanDraftModeChoice;
+import org.fuin.porelo.contracts.planner.PlanDraftRequest;
+import org.fuin.porelo.contracts.planner.PlanEndRequest;
+import org.fuin.porelo.contracts.planner.PlanEvents;
+import org.fuin.porelo.contracts.planner.PlanInputs;
+import org.fuin.porelo.contracts.planner.PlanInputsRequest;
+import org.fuin.porelo.contracts.planner.PlanList;
+import org.fuin.porelo.contracts.planner.PlanPlacements;
+import org.fuin.porelo.contracts.planner.PlanPreview;
+import org.fuin.porelo.contracts.planner.PlanPreviewRequest;
+import org.fuin.porelo.contracts.planner.PlanReleaseRequest;
+import org.fuin.porelo.contracts.planner.PlanReleased;
+import org.fuin.porelo.contracts.planner.PlanRenameRequest;
+import org.fuin.porelo.contracts.planner.PlanSeen;
+import org.fuin.porelo.contracts.planner.PlanStoryBound;
+import org.fuin.porelo.contracts.planner.PlanTokens;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.InputsChange;
@@ -25,7 +45,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Serves a project's plans, each under its id, as {@code openapi/planner.yaml} describes them. */
+/** Serves a project's plans, each under its id, as the contract describes them. */
 @RestController
 public class PlanController {
 
@@ -65,11 +85,12 @@ public class PlanController {
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
-        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        if (!body.isObject() || body.size() != 1 || body.get("issues") == null) {
+        final SentBody.Draft<PlanDraftCreateRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanDraftCreateRequest::readDraft);
+        if (!body.whole()) {
             throw draftRefused();
         }
-        return plans.createDraft(name, scope(body.get("issues")));
+        return plans.createDraft(name, scope(body, body.read().issues()));
     }
 
     /**
@@ -108,20 +129,18 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        final tools.jackson.databind.@Nullable JsonNode modes = body.get("modes");
-        if (!body.isObject()
-                || body.size() != (modes == null ? 2 : 3)
-                || body.get("issues") == null
-                || body.get("seen") == null) {
+        final SentBody.Draft<PlanDraftRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanDraftRequest::readDraft);
+        if (body.missing("issues") || body.missing("seen") || body.unknown("")) {
             throw draftRefused();
         }
+        final PlanDraftRequest.Draft read = body.read();
         return plans.setDraft(
                 name,
                 id,
-                revision(body.get("seen")),
-                scope(body.get("issues")),
-                modes == null ? Map.of() : modes(modes));
+                revision(body, read.seen()),
+                scope(body, read.issues()),
+                body.holds("modes") ? modes(body, read.modes()) : Map.of());
     }
 
     /**
@@ -170,27 +189,22 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        if (!body.isObject()
-                || body.size() != 3
-                || body.get("seen") == null
-                || !body.path("end").isString()
-                || !body.path("tokens").isIntegralNumber()
-                || !body.path("tokens").canConvertToLong()) {
+        final SentBody.Draft<PlanReleaseRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanReleaseRequest::readDraft);
+        final String asked = body.read().end();
+        final Long tokens = body.read().tokens();
+        if (body.missing("seen") || body.unknown("") || asked == null || tokens == null) {
             throw WorkRefusal.invalidSettings(
                     "A release names the revision seen, the plan's end and its tokens.");
         }
         final java.time.Instant end;
         try {
-            end = java.time.OffsetDateTime.parse(body.path("end").stringValue()).toInstant();
+            end = java.time.OffsetDateTime.parse(asked).toInstant();
         } catch (final java.time.format.DateTimeParseException notATime) {
             throw WorkRefusal.invalidSettings("A plan's end is a date and time.");
         }
         return plans.release(
-                name,
-                id,
-                revision(body.get("seen")),
-                new PlanDrafts.Given(end, body.path("tokens").asLong()));
+                name, id, revision(body, body.read().seen()), new PlanDrafts.Given(end, tokens));
     }
 
     /** The most issues a draft holds. */
@@ -200,24 +214,27 @@ public class PlanController {
      * The issues a draft's body names, each once, with its story or none; any other shape is
      * refused.
      */
-    static Scope scope(final tools.jackson.databind.JsonNode issues) {
-        if (!issues.isArray() || issues.size() > MOST_DRAFT) {
+    private static Scope scope(
+            final SentBody.Draft<?> body,
+            final @Nullable List<PlanDraftIssue.@Nullable Draft> issues) {
+        if (issues == null || issues.size() > MOST_DRAFT) {
             throw draftRefused();
         }
-        final java.util.List<Scope.Entry> entries = new java.util.ArrayList<>();
-        final java.util.Set<String> named = new java.util.HashSet<>();
-        for (final tools.jackson.databind.JsonNode each : issues) {
-            if (!each.isObject() || each.propertyNames().stream().anyMatch(m -> !drafted(m))) {
+        final List<Scope.Entry> entries = new ArrayList<>();
+        final Set<String> named = new HashSet<>();
+        for (final PlanDraftIssue.@Nullable Draft each : issues) {
+            final String at = "issues[" + entries.size() + "]";
+            if (each == null || body.unknown(at)) {
                 throw draftRefused();
             }
-            final tools.jackson.databind.@Nullable JsonNode issue = each.get("issue");
-            final tools.jackson.databind.@Nullable JsonNode story = each.get("story");
-            if (issue == null || !issue.isString() || !(story == null || story.isString())) {
+            final String issue = each.issue();
+            final String story = each.story();
+            if (issue == null || story == null && body.holds(at + ".story")) {
                 throw draftRefused();
             }
             try {
-                final String id = Ids.issue(issue.stringValue());
-                final @Nullable String of = story == null ? null : Ids.story(story.stringValue());
+                final String id = Ids.issue(issue);
+                final @Nullable String of = story == null ? null : Ids.story(story);
                 if (!named.add(id)) {
                     throw draftRefused();
                 }
@@ -233,32 +250,32 @@ public class PlanController {
      * The work modes a draft's request names, by the story's or the issue's id, in its order; their
      * fit to the work rules is judged where those are read.
      *
-     * @param modes the request's member
+     * @param body the request's body
+     * @param modes the member as read
      * @return the modes chosen
      * @throws WorkRefusal {@code InvalidSettings} for a member of any other shape, more than
      *     {@value #MOST_DRAFT} of them, or a run named twice
      */
-    static Map<String, String> modes(final tools.jackson.databind.JsonNode modes) {
-        if (!modes.isArray() || modes.size() > MOST_DRAFT) {
+    private static Map<String, String> modes(
+            final SentBody.Draft<?> body,
+            final @Nullable List<PlanDraftModeChoice.@Nullable Draft> modes) {
+        if (modes == null || modes.size() > MOST_DRAFT) {
             throw modesRefused();
         }
-        final Map<String, String> chosen = new java.util.LinkedHashMap<>();
-        for (final tools.jackson.databind.JsonNode each : modes) {
-            if (!each.isObject()
-                    || each.size() != 2
-                    || !(each.get("run") instanceof final tools.jackson.databind.JsonNode run)
-                    || !(each.get("mode") instanceof final tools.jackson.databind.JsonNode mode)
-                    || !run.isString()
-                    || !mode.isString()) {
+        final Map<String, String> chosen = new LinkedHashMap<>();
+        for (final PlanDraftModeChoice.@Nullable Draft each : modes) {
+            if (each == null || body.unknown("modes[" + chosen.size() + "]")) {
                 throw modesRefused();
             }
-            final String runId = run.stringValue();
-            final String modeName = mode.stringValue();
-            if (runId.isEmpty()
-                    || runId.length() > 256
-                    || modeName.isEmpty()
-                    || modeName.length() > 128
-                    || chosen.put(runId, modeName) != null) {
+            final String run = each.run();
+            final String mode = each.mode();
+            if (run == null
+                    || run.isEmpty()
+                    || run.length() > 256
+                    || mode == null
+                    || mode.isEmpty()
+                    || mode.length() > 128
+                    || chosen.put(run, mode) != null) {
                 throw modesRefused();
             }
         }
@@ -270,11 +287,6 @@ public class PlanController {
                 "A draft's modes name at most "
                         + MOST_DRAFT
                         + " stories and issues of no story, each once, each with one mode.");
-    }
-
-    /** Whether a member is one a draft's issue names. */
-    private static boolean drafted(final String member) {
-        return "issue".equals(member) || "story".equals(member);
     }
 
     private static WorkRefusal draftRefused() {
@@ -319,7 +331,12 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        return plans.end(name, id, seen(RequestBodies.read(request)));
+        final SentBody.Draft<PlanEndRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanEndRequest::readDraft);
+        if (body.missing("seen") || body.unknown("")) {
+            throw WorkRefusal.invalidSettings("The plan's end names the revision seen alone.");
+        }
+        return plans.end(name, id, revision(body, body.read().seen()));
     }
 
     /**
@@ -357,8 +374,22 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        return plans.setInputs(name, id, revision(body.get("seen")), inputs(body));
+        final SentBody.Draft<PlanInputsRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanInputsRequest::readDraft);
+        final PlanInputsRequest.Draft read = body.read();
+        return plans.setInputs(
+                name,
+                id,
+                revision(body, read.seen()),
+                inputs(
+                        body,
+                        new PlanInputs.Draft(
+                                read.issueOrder(),
+                                read.subAgents(),
+                                read.wip(),
+                                read.end(),
+                                read.usage(),
+                                read.storyBounds())));
     }
 
     /**
@@ -379,34 +410,30 @@ public class PlanController {
         plans.requireInstallation(name);
         final String id = id(plan, name);
         final boolean placements = placements(request.getParameterValues("placements"), name);
-        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        if (!body.isObject()
-                || body.propertyNames().stream().anyMatch(m -> !PREVIEW_MEMBERS.contains(m))) {
+        final SentBody.Draft<PlanPreviewRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanPreviewRequest::readDraft);
+        final PlanInputs.Draft inputs = body.read().inputs();
+        if (body.unknown("") || inputs == null || body.holds("inputs.seen")) {
             throw previewRefused();
         }
-        final tools.jackson.databind.@Nullable JsonNode inputs = body.get("inputs");
-        if (inputs == null || !inputs.isObject() || inputs.has("seen")) {
+        final String story = body.read().story();
+        if (story == null && body.holds("story")) {
             throw previewRefused();
         }
-        final tools.jackson.databind.@Nullable JsonNode story = body.get("story");
         final @Nullable String further;
-        if (story == null) {
-            further = null;
-        } else if (story.isString()) {
-            try {
-                further = org.fuin.porelo.planner.store.Ids.story(story.stringValue());
-            } catch (final IllegalArgumentException invalid) {
-                throw Refusal.invalidName("The story id is invalid.", Map.of("project", name));
-            }
-        } else {
-            throw previewRefused();
+        try {
+            further = story == null ? null : Ids.story(story);
+        } catch (final IllegalArgumentException invalid) {
+            throw Refusal.invalidName("The story id is invalid.", Map.of("project", name));
         }
         return plans.preview(
-                name, id, revision(body.get("seen")), inputs(inputs), further, placements);
+                name,
+                id,
+                revision(body, body.read().seen()),
+                inputs(body, inputs),
+                further,
+                placements);
     }
-
-    private static final java.util.Set<String> PREVIEW_MEMBERS =
-            java.util.Set.of("inputs", "story", "seen");
 
     private static WorkRefusal previewRefused() {
         return WorkRefusal.invalidSettings(
@@ -430,15 +457,13 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         final String id = id(plan, name);
-        final tools.jackson.databind.JsonNode body = RequestBodies.read(request);
-        if (!body.isObject()
-                || body.propertyNames().stream()
-                        .anyMatch(m -> !"name".equals(m) && !"seen".equals(m))
-                || body.get("name") == null
-                || !body.get("name").isString()) {
+        final SentBody.Draft<PlanRenameRequest.Draft> body =
+                SentBody.of(request, SentBody.MOST).as(PlanRenameRequest::readDraft);
+        final String renamed = body.read().name();
+        if (body.unknown("") || renamed == null) {
             throw WorkRefusal.invalidSettings("A plan's rename names name and seen alone.");
         }
-        return plans.rename(name, id, revision(body.get("seen")), body.get("name").asString());
+        return plans.rename(name, id, revision(body, body.read().seen()), renamed);
     }
 
     /** A plan's id as the path names it; one of no form is refused. */
@@ -449,33 +474,26 @@ public class PlanController {
         return plan;
     }
 
-    /** The inputs a body names; a member it does not know or of the wrong shape is refused. */
-    static InputsChange inputs(final tools.jackson.databind.JsonNode body) {
-        if (!body.isObject()) {
+    /**
+     * The inputs a body names; a member it does not know or of the wrong shape is refused, once the
+     * body's other members are known to be sound.
+     */
+    private static InputsChange inputs(
+            final SentBody.Draft<?> body, final PlanInputs.Draft inputs) {
+        if (!body.whole()) {
             throw inputsRefused();
         }
-        for (final String member : body.propertyNames()) {
-            if (!INPUT_MEMBERS.contains(member)) {
-                throw inputsRefused();
-            }
-        }
-        final tools.jackson.databind.JsonNode usage = body.get("usage");
-        if (usage != null
-                && (!usage.isObject()
-                        || !usage.has("tokens")
-                        || usage.propertyNames().stream()
-                                .anyMatch(m -> !"tokens".equals(m) && !"perModel".equals(m)))) {
-            throw inputsRefused();
-        }
+        final PlanTokens.Draft usage = inputs.usage();
+        final String end = inputs.end();
         try {
             return new InputsChange(
-                    issues(body.get("issueOrder")),
-                    counts(body.get("subAgents"), n -> count(n, 0)),
-                    count(body.get("wip"), 1),
-                    instant(body.get("end")),
-                    usage == null ? null : number(usage.get("tokens"), 1),
-                    usage == null ? null : counts(usage.get("perModel"), n -> number(n, 1)),
-                    bounds(body.get("storyBounds")));
+                    issues(inputs.issueOrder()),
+                    counts(inputs.subAgents(), count -> count(count, 0)),
+                    count(inputs.wip(), 1),
+                    end == null ? null : java.time.OffsetDateTime.parse(end).toInstant(),
+                    usage == null ? null : number(usage.tokens(), 1),
+                    usage == null ? null : counts(usage.perModel(), count -> number(count, 1)),
+                    bounds(inputs.storyBounds()));
         } catch (final IllegalArgumentException
                 | ArithmeticException
                 | java.time.DateTimeException refused) {
@@ -483,107 +501,56 @@ public class PlanController {
         }
     }
 
-    private static final java.util.Set<String> INPUT_MEMBERS =
-            java.util.Set.of(
-                    "issueOrder", "subAgents", "wip", "end", "usage", "storyBounds", "seen");
-
     private static WorkRefusal inputsRefused() {
         return WorkRefusal.invalidSettings(
                 "The plan's inputs name issueOrder, subAgents, wip, end, usage, storyBounds and"
                         + " the revision seen, each in its shape.");
     }
 
-    private static java.util.@Nullable List<String> issues(
-            final tools.jackson.databind.@Nullable JsonNode node) {
-        if (node == null) {
-            return null;
-        }
-        if (!node.isArray()) {
-            throw new IllegalArgumentException("not a list");
-        }
-        final java.util.List<String> issues = new java.util.ArrayList<>();
-        for (final tools.jackson.databind.JsonNode issue : node) {
-            if (!issue.isString()) {
-                throw new IllegalArgumentException("not an issue");
-            }
-            issues.add(issue.stringValue());
-        }
-        return issues;
+    private static @Nullable List<String> issues(final @Nullable List<@Nullable String> sent) {
+        return sent == null ? null : sent.stream().map(Objects::requireNonNull).toList();
     }
 
     /** A whole number of at least {@code least}, as a long. */
-    private static @Nullable Long number(
-            final tools.jackson.databind.@Nullable JsonNode node, final long least) {
-        if (node == null) {
-            return null;
-        }
-        if (!node.isIntegralNumber() || !node.canConvertToLong() || node.asLong() < least) {
+    private static @Nullable Long number(final @Nullable Long number, final long least) {
+        if (number != null && number < least) {
             throw new IllegalArgumentException("not a count");
         }
-        return node.asLong();
+        return number;
     }
 
     /** A whole number of at least {@code least} that fits an int. */
-    private static @Nullable Integer count(
-            final tools.jackson.databind.@Nullable JsonNode node, final long least) {
-        final @Nullable Long number = number(node, least);
-        if (number == null) {
-            return null;
-        }
-        return Math.toIntExact(number);
+    private static @Nullable Integer count(final @Nullable Long number, final long least) {
+        final @Nullable Long count = number(number, least);
+        return count == null ? null : Math.toIntExact(count);
     }
 
-    private static <T> java.util.@Nullable Map<String, T> counts(
-            final tools.jackson.databind.@Nullable JsonNode node,
-            final java.util.function.Function<tools.jackson.databind.JsonNode, @Nullable T> as) {
-        if (node == null) {
+    private static <T> @Nullable Map<String, T> counts(
+            final @Nullable Map<String, @Nullable Long> sent,
+            final Function<@Nullable Long, @Nullable T> as) {
+        if (sent == null) {
             return null;
         }
-        if (!node.isObject()) {
-            throw new IllegalArgumentException("not a map");
-        }
-        final java.util.Map<String, T> counts = new java.util.LinkedHashMap<>();
-        for (final String name : node.propertyNames()) {
-            counts.put(name, java.util.Objects.requireNonNull(as.apply(node.required(name))));
-        }
+        final Map<String, T> counts = new LinkedHashMap<>();
+        sent.forEach((name, count) -> counts.put(name, Objects.requireNonNull(as.apply(count))));
         return counts;
     }
 
-    private static java.time.@Nullable Instant instant(
-            final tools.jackson.databind.@Nullable JsonNode node) {
-        if (node == null) {
+    private static @Nullable Map<String, Bounds.StoryBound> bounds(
+            final @Nullable Map<String, PlanStoryBound.@Nullable Draft> sent) {
+        if (sent == null) {
             return null;
         }
-        if (!node.isString()) {
-            throw new IllegalArgumentException("not a time");
-        }
-        return java.time.OffsetDateTime.parse(node.stringValue()).toInstant();
-    }
-
-    private static java.util.@Nullable Map<String, Bounds.StoryBound> bounds(
-            final tools.jackson.databind.@Nullable JsonNode node) {
-        if (node == null) {
-            return null;
-        }
-        if (!node.isObject()) {
-            throw new IllegalArgumentException("not a map");
-        }
-        final java.util.Map<String, Bounds.StoryBound> bounds = new java.util.LinkedHashMap<>();
-        for (final String story : node.propertyNames()) {
-            final tools.jackson.databind.JsonNode bound = node.get(story);
-            if (bound == null
-                    || !bound.isObject()
-                    || bound.size() != 2
-                    || !bound.has("issues")
-                    || !bound.has("minutes")) {
-                throw new IllegalArgumentException("not a bound");
-            }
-            bounds.put(
-                    story,
-                    new Bounds.StoryBound(
-                            java.util.Objects.requireNonNull(count(bound.get("issues"), 0)),
-                            java.util.Objects.requireNonNull(count(bound.get("minutes"), 0))));
-        }
+        final Map<String, Bounds.StoryBound> bounds = new LinkedHashMap<>();
+        sent.forEach(
+                (story, given) -> {
+                    final PlanStoryBound.Draft bound = Objects.requireNonNull(given);
+                    bounds.put(
+                            story,
+                            new Bounds.StoryBound(
+                                    Objects.requireNonNull(count(bound.issues(), 0)),
+                                    Objects.requireNonNull(count(bound.minutes(), 0))));
+                });
         return bounds;
     }
 
@@ -612,24 +579,13 @@ public class PlanController {
                 "The since query parameter is one revision from 1 on.", Map.of("project", project));
     }
 
-    /** The revision a body's {@code seen} names; nothing else is taken. */
-    static long seen(final tools.jackson.databind.JsonNode body) {
-        if (body.size() != 1) {
-            throw WorkRefusal.invalidSettings("The plan's end names the revision seen alone.");
-        }
-        return revision(body.get("seen"));
-    }
-
-    /** The revision a {@code seen} object names. */
-    private static long revision(final tools.jackson.databind.@Nullable JsonNode seen) {
-        if (seen == null
-                || !seen.isObject()
-                || seen.size() != 1
-                || !seen.path("revision").isIntegralNumber()
-                || !seen.path("revision").canConvertToLong()
-                || seen.path("revision").asLong() < 1) {
+    /** The revision a body's {@code seen} names. */
+    private static long revision(
+            final SentBody.Draft<?> body, final PlanSeen.@Nullable Draft seen) {
+        final Long revision = seen == null ? null : seen.revision();
+        if (revision == null || revision < 1 || body.unknown("seen")) {
             throw WorkRefusal.invalidSettings("The call names the plan's revision seen.");
         }
-        return seen.path("revision").asLong();
+        return revision;
     }
 }

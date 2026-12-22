@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, IssueAdded, IssueWorker, SaveState;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -105,7 +106,7 @@ class _Source extends MockPlanningSource {
   @override
   Future<SaveState> readSave(String project, String save) async {
     lookUps++;
-    if (states.isNotEmpty) return SaveState.from({'id': save, 'items': <Object>[], ...states.removeAt(0)});
+    if (states.isNotEmpty) return SaveState.fromJson({'id': save, 'items': <Object>[], ...states.removeAt(0)});
     return super.readSave(project, save);
   }
 
@@ -117,7 +118,7 @@ class _Source extends MockPlanningSource {
     String mustBeTrue,
     String? size,
     Map<String, String> seen, {
-    IssueWorker worker = IssueWorker.agent,
+    String worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
     String? requestKey,
@@ -146,7 +147,7 @@ typedef _Save = ({String method, Future<void> Function(ProjectBoard board) press
 Map<String, dynamic> _story(_Source source, String id) =>
     (source.board('demo')['stories'] as List).cast<Map<String, dynamic>>().firstWhere((story) => story['id'] == id);
 
-BoardIssue _loose(ProjectBoard board, String id) => board.noStory.firstWhere((issue) => issue.id == id);
+Issue _loose(ProjectBoard board, String id) => board.noStory.firstWhere((issue) => issue.id == id);
 
 Future<String?> _create(ProjectBoard board, [String title = 'New idea']) =>
     board.createIssue('checkout', title, 'It works.', 'M');

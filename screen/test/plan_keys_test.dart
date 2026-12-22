@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkReply, ReleaseRepository;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_key_certifier.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 final _now = DateTime(2030, 1, 15, 9, 7);
 final _end = DateTime(2030, 1, 15, 18, 30);
@@ -27,7 +29,7 @@ const _waitingRead = PlanRunKeys(
   run: 'r2',
   keysWanted: 3,
   keysLeft: 0,
-  releaseRepositories: [ReleaseRepositoryRead(repository: 'repo', wanted: 3, left: 0)],
+  releaseRepositories: [ReleaseRepository(repository: 'repo', wanted: 3, left: 0)],
   wholeProject: false,
 );
 
@@ -178,8 +180,8 @@ void main() {
             keysWanted: 9,
             keysLeft: 0,
             releaseRepositories: [
-              ReleaseRepositoryRead(repository: 'repo', wanted: 5),
-              ReleaseRepositoryRead(repository: 'other', wanted: 4),
+              ReleaseRepository(repository: 'repo', wanted: 5),
+              ReleaseRepository(repository: 'other', wanted: 4),
             ],
           ),
         );
@@ -424,8 +426,8 @@ void main() {
           keysWanted: 99,
           keysLeft: 0,
           releaseRepositories: [
-            ReleaseRepositoryRead(repository: 'repo', wanted: 50),
-            ReleaseRepositoryRead(repository: 'further', wanted: 49),
+            ReleaseRepository(repository: 'repo', wanted: 50),
+            ReleaseRepository(repository: 'further', wanted: 49),
           ],
         ),
       );
@@ -590,7 +592,7 @@ void main() {
         run: 'r2',
         keysWanted: 3,
         keysLeft: 1,
-        releaseRepositories: [ReleaseRepositoryRead(repository: 'repo', wanted: 3, left: 1)],
+        releaseRepositories: [ReleaseRepository(repository: 'repo', wanted: 3, left: 1)],
         wholeProject: false,
       ),
     );
@@ -745,15 +747,16 @@ void main() {
 
   // Prevents an unread number from being taken for none, which would show a plan as short of keys or as fine.
   test('reads each run\'s keys from the project\'s work, an unreadable number as unread', () {
-    final read = planRunKeysOf({
-      'runs': [
-        {'story': 'ST1', 'run': 'r1', 'keysWanted': 2, 'keysLeft': 0},
-        {'story': 'ST2', 'run': 'r2', 'keysWanted': 1},
-        {'story': 'ST3', 'run': 'r3', 'keysWanted': -1, 'keysLeft': 'many'},
-        {'story': 'ST4', 'keysWanted': 1},
-      ],
-    });
-    expect(read.map((each) => each.run), ['r1', 'r2', 'r3'], reason: 'a run without an id is left out');
+    final read = ProjectWorkReply.fromJson(
+      wholeProjectWork({
+        'runs': [
+          {'story': 'ST1', 'run': 'r1', 'keysWanted': 2, 'keysLeft': 0},
+          {'story': 'ST2', 'run': 'r2', 'keysWanted': 1},
+          {'story': 'ST3', 'run': 'r3', 'keysWanted': -1, 'keysLeft': -2},
+        ],
+      }),
+    ).keys;
+    expect(read.map((each) => each.run), ['r1', 'r2', 'r3']);
     expect([read[0].keysWanted, read[0].keysLeft], [2, 0], reason: 'no keys left is a number');
     expect(read[1].keysLeft, isNull, reason: 'an absent number is unread');
     expect([read[2].keysWanted, read[2].keysLeft], [null, null], reason: 'a bad number is unread');
@@ -867,7 +870,7 @@ void main() {
           run: 'r2',
           keysWanted: 3,
           keysLeft: 0,
-          releaseRepositories: const [ReleaseRepositoryRead(repository: 'repo', wanted: 3, left: 0)],
+          releaseRepositories: const [ReleaseRepository(repository: 'repo', wanted: 3, left: 0)],
           wholeProject: false,
           lastReleaseEnd: DateTime.utc(2030, 1, 15, 8),
         ),

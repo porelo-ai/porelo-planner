@@ -2,6 +2,8 @@
 /// moved it last.
 library;
 
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent;
+
 import 'plan_events.dart';
 import 'plan_read.dart';
 
@@ -26,7 +28,7 @@ class PlanStoryShift {
   final DateTime end;
 
   /// The plan's last event that named the story, one of its issues or steps, or the whole plan; null when none did.
-  final PlanEventRead? event;
+  final PlanEvent? event;
 
   /// Whether [event] moved every story, such as a new story order, so the events section names it once.
   final bool wide;
@@ -43,11 +45,11 @@ class PlanStoryShift {
 
 /// The shift of [story] among the plan's [stories], from the plan's [events] oldest first, where an event whose
 /// subject is the plan [planId] moves every story; null while the story has no baseline.
-PlanStoryShift? planStoryShift(PlanStoryEnd story, List<PlanEventRead> events, Set<String> stories, String planId) {
+PlanStoryShift? planStoryShift(PlanStoryEnd story, List<PlanEvent> events, Set<String> stories, String planId) {
   final baseline = story.baseline;
   final end = story.end;
   if (baseline == null || end == null) return null;
-  PlanEventRead? last;
+  PlanEvent? last;
   for (final event in events) {
     if (event.subject == planId || event.storyIn(stories) == story.story) last = event;
   }
@@ -61,7 +63,7 @@ PlanStoryShift? planStoryShift(PlanStoryEnd story, List<PlanEventRead> events, S
 }
 
 /// The events about the plan [planId] as a whole, which move every story, each once, oldest first.
-List<PlanEventRead> planWideEvents(List<PlanEventRead> events, String planId) => [
+List<PlanEvent> planWideEvents(List<PlanEvent> events, String planId) => [
   for (final event in events)
     if (event.subject == planId) event,
 ];

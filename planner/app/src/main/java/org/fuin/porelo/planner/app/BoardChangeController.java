@@ -1,15 +1,15 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
+import org.fuin.porelo.contracts.planner.BatchSaved;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves a board change of new and changed issues in one call, as {@code openapi/planner.yaml}
- * describes it: the body is read here, and {@link BoardChangeService} judges and writes each item.
+ * Serves a board change of new and changed issues in one call, as the contract describes it: the
+ * body is read here, and {@link BoardChangeService} judges and writes each item.
  */
 @RestController
 public class BoardChangeController {

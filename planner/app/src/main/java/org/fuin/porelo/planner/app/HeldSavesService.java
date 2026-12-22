@@ -4,8 +4,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-import org.fuin.porelo.planner.app.answers.EditSaved;
-import org.fuin.porelo.planner.app.answers.SaveEnding;
+import org.fuin.porelo.contracts.planner.EditSaved;
+import org.fuin.porelo.contracts.planner.SaveEnding;
 import org.fuin.porelo.planner.core.Operation;
 import org.fuin.porelo.planner.core.Targets;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -61,7 +61,7 @@ public class HeldSavesService {
      * @return the ordered held lines
      * @throws StoreException.Loading while the store holds no board yet
      */
-    public List<org.fuin.porelo.planner.app.answers.HeldSave> list(final String name) {
+    public List<org.fuin.porelo.contracts.planner.HeldSave> list(final String name) {
         final PlanningStore store = projects.store(name);
         if (store.held().isEmpty()) {
             throw new StoreException.Loading(
@@ -271,7 +271,7 @@ public class HeldSavesService {
      * @return its state
      * @throws WorkRefusal NoSuchSave for a save the outbox keeps no more, or never took
      */
-    public org.fuin.porelo.planner.app.answers.SaveState state(final String name, final String id) {
+    public org.fuin.porelo.contracts.planner.SaveState state(final String name, final String id) {
         final PlanningStore store = projects.given(name).store();
         final HeldSaves saves = held.of(name);
         final java.util.Optional<CommandOutbox.Group> pending =
@@ -286,9 +286,9 @@ public class HeldSavesService {
                                     .toList());
             if (HeldSaveLines.stopped(group)) {
                 final HeldSaveLines.Stands stands = stands(store, saves, group);
-                return new org.fuin.porelo.planner.app.answers.SaveState(
+                return new org.fuin.porelo.contracts.planner.SaveState(
                         id,
-                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
+                        org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD,
                         stands.ending(),
                         null,
                         stands.reason(),
@@ -298,11 +298,11 @@ public class HeldSavesService {
             final boolean written =
                     group.commands().stream().allMatch(t -> t.state() == CommandOutbox.State.DONE);
             if (!written) {
-                return new org.fuin.porelo.planner.app.answers.SaveState(
+                return new org.fuin.porelo.contracts.planner.SaveState(
                         id,
                         HeldSaveLines.saving(group)
-                                ? org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING
-                                : org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED,
+                                ? org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVING
+                                : org.fuin.porelo.contracts.planner.SaveState.StateWords.QUEUED,
                         saves.waits(id) ? SaveEnding.NOT_SENT : null,
                         null,
                         null,
@@ -313,9 +313,9 @@ public class HeldSavesService {
         final java.util.Optional<HeldSaves.Stopped> refused = saves.stopped(id);
         if (refused.isPresent()) {
             final org.fuin.porelo.planner.core.work.SaveFailure why = refused.get().why();
-            return new org.fuin.porelo.planner.app.answers.SaveState(
+            return new org.fuin.porelo.contracts.planner.SaveState(
                     id,
-                    org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
+                    org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD,
                     // Told as refused, its caller would send again what may stand.
                     refused.get().sure() ? SaveEnding.REFUSED : null,
                     null,
@@ -330,9 +330,9 @@ public class HeldSavesService {
             // left: still saving while the worker is on it.
             final java.util.Optional<List<String>> working = saves.working(id);
             if (working.isPresent()) {
-                return new org.fuin.porelo.planner.app.answers.SaveState(
+                return new org.fuin.porelo.contracts.planner.SaveState(
                         id,
-                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
+                        org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVING,
                         null,
                         null,
                         null,
@@ -346,9 +346,9 @@ public class HeldSavesService {
             }
         }
         final CommandOutbox.Saved saved = kept.get();
-        return new org.fuin.porelo.planner.app.answers.SaveState(
+        return new org.fuin.porelo.contracts.planner.SaveState(
                 id,
-                org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED,
+                org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED,
                 saved.note() == CommandOutbox.Note.NEEDLESS
                         ? SaveEnding.NEEDLESS
                         : SaveEnding.SAVED,
@@ -374,14 +374,14 @@ public class HeldSavesService {
     }
 
     /** Which of a key's groups tells it first: what may be written, then what a person decides. */
-    private static final List<SaveEnding> FIRST =
+    private static final List<String> FIRST =
             List.of(SaveEnding.UNKNOWN, SaveEnding.HELD, SaveEnding.REFUSED);
 
     /**
      * Answers where the save of a caller's key stands: while its call runs it is saving, then it is
      * what its groups are together, and one whose groups left tells its answer alone.
      */
-    private org.fuin.porelo.planner.app.answers.SaveState byKey(
+    private org.fuin.porelo.contracts.planner.SaveState byKey(
             final String name, final String key, final HeldSaves saves) {
         final @Nullable KeptKeys keys = saves.keys();
         final KeptKeys.@Nullable Kept kept = keys == null ? null : keys.kept(key).orElse(null);
@@ -395,15 +395,14 @@ public class HeldSavesService {
         if (keys.runs(key)) {
             return stands(
                     key,
-                    org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
+                    org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVING,
                     null,
                     null,
                     null,
                     List.of());
         }
         final java.util.Set<String> items = new java.util.LinkedHashSet<>();
-        final List<org.fuin.porelo.planner.app.answers.SaveState> each =
-                new java.util.ArrayList<>();
+        final List<org.fuin.porelo.contracts.planner.SaveState> each = new java.util.ArrayList<>();
         for (final String group : kept.groups()) {
             if (group.equals(key)) {
                 continue;
@@ -422,13 +421,13 @@ public class HeldSavesService {
                                 one.ending() == null || !FIRST.contains(one.ending())
                                         ? FIRST.size()
                                         : FIRST.indexOf(one.ending())));
-        for (final org.fuin.porelo.planner.app.answers.SaveState.StateEnum open :
+        for (final String open :
                 List.of(
-                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD,
-                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING,
-                        org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED)) {
-            for (final org.fuin.porelo.planner.app.answers.SaveState one : each) {
-                if (one.state() == open) {
+                        org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD,
+                        org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVING,
+                        org.fuin.porelo.contracts.planner.SaveState.StateWords.QUEUED)) {
+            for (final org.fuin.porelo.contracts.planner.SaveState one : each) {
+                if (open.equals(one.state())) {
                     return stands(key, open, one.ending(), null, one.reason(), List.copyOf(items));
                 }
             }
@@ -443,8 +442,9 @@ public class HeldSavesService {
         }
         return stands(
                 key,
-                org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED,
-                each.stream().anyMatch(one -> one.ending() == SaveEnding.SAVED) || each.isEmpty()
+                org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED,
+                each.stream().anyMatch(one -> SaveEnding.SAVED.equals(one.ending()))
+                                || each.isEmpty()
                         ? SaveEnding.SAVED
                         : SaveEnding.NEEDLESS,
                 left,
@@ -452,14 +452,14 @@ public class HeldSavesService {
                 List.copyOf(items));
     }
 
-    private static org.fuin.porelo.planner.app.answers.SaveState stands(
+    private static org.fuin.porelo.contracts.planner.SaveState stands(
             final String key,
-            final org.fuin.porelo.planner.app.answers.SaveState.StateEnum state,
-            final @Nullable SaveEnding ending,
+            final String state,
+            final @Nullable String ending,
             final @Nullable String revision,
             final @Nullable String reason,
             final List<String> items) {
-        return new org.fuin.porelo.planner.app.answers.SaveState(
+        return new org.fuin.porelo.contracts.planner.SaveState(
                 key, state, ending, revision, reason, null, items);
     }
 

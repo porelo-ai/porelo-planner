@@ -1,11 +1,13 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 Map<String, dynamic> _issue(String id, String state, {String repository = 'repo', List<Object>? warnings}) => {
   'id': id,
@@ -237,17 +239,19 @@ void main() {
 
   // Harm: a move waiting for its save drops the mark, so a warned item looks sound until the board is read again.
   test('a story and its issues keep their warnings through a move', () {
-    final story = BoardStory.from({
-      'id': 'S1',
-      'title': 'Warned',
-      'state': 'Ready',
-      'issues': [
-        _issue('I1', 'Ready', warnings: [_warning('IdTwice', _twice)]),
-      ],
-      'warnings': [_warning('StateOutsideWorkflow', _outside)],
-    });
+    final story = Story.fromJson(
+      wholeStory({
+        'id': 'S1',
+        'title': 'Warned',
+        'state': 'Ready',
+        'issues': [
+          _issue('I1', 'Ready', warnings: [_warning('IdTwice', _twice)]),
+        ],
+        'warnings': [_warning('StateOutsideWorkflow', _outside)],
+      }),
+    );
 
-    final moved = BoardStory.withMoves(story, {'I1': 'Building'}, 'Building');
+    final moved = story.withMoves({'I1': 'Building'}, 'Building');
 
     expect(moved.warnings.map((warning) => warning.text), [_outside]);
     expect(moved.issues.single.warnings.map((warning) => warning.kind), ['IdTwice']);

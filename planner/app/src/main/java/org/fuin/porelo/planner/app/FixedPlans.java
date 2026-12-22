@@ -1,8 +1,8 @@
 package org.fuin.porelo.planner.app;
 
 import java.time.Instant;
-import org.fuin.porelo.planner.app.answers.Plan;
-import org.fuin.porelo.planner.app.answers.PlansList;
+import org.fuin.porelo.contracts.planner.Plan;
+import org.fuin.porelo.contracts.planner.PlansList;
 import org.jspecify.annotations.Nullable;
 
 /** Plans answered as they are written down, in place of the plans the projects hold. */

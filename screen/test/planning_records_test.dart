@@ -1,35 +1,36 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWork, State, Story;
 import 'package:porelo_planning/src/plans.dart';
+
+import 'support/whole_answers.dart';
+import 'support/read_work.dart';
 
 void main() {
   // Harm: omitted fields manufacture low priority, stopped work, or completed progress.
   test('missing and unknown planning fields remain unsaid', () {
-    final story = BoardStory.from({});
+    final story = Story.fromJson(wholeStory({}));
     expect(story.id, isEmpty);
     expect(story.state, isEmpty);
-    expect(story.priority, isNull);
-    expect(story.issuesReported, isFalse);
-    expect(story.completedIssues, isNull);
-    expect(StoryRun.from({}).atWork, isNull);
     expect(
-      BoardStory.from({
-        'issues': [
-          {'id': 'A'},
-        ],
-      }).completedIssues,
+      Story.fromJson(
+        wholeStory({
+          'issues': [
+            {'id': 'A'},
+          ],
+        }),
+      ).completedIssues,
       isNull,
     );
-    expect(BoardState.from({'kind': 'LATER'}).kind, 'LATER');
-    expect(BoardStory.from({'priority': 'Urgent'}).priority, 'Urgent');
-    expect(BoardStory.from({'issues': <Map<String, dynamic>>[]}).completedIssues, 0);
-    expect(StoryRun.from({'atWork': false}).atWork, isFalse);
-    final snapshot = BoardSnapshot.from({'states': 'wrong', 'phases': null, 'stories': false});
+    expect(State.fromJson(wholeState({'kind': 'LATER'})).kind, 'LATER');
+    expect(Story.fromJson(wholeStory({'priority': 'Urgent'})).priority, 'Urgent');
+    expect(Story.fromJson(wholeStory({'issues': <Map<String, dynamic>>[]})).completedIssues, 0);
+    final snapshot = boardRead({'revision': 'r1'});
     expect(snapshot.complete, isFalse);
     expect(snapshot.states, isEmpty);
     expect(snapshot.stories, isEmpty);
   });
 
-  // Harm: missing or malformed reading metadata becomes an invented round or a false stop signal.
+  // Harm: missing reading metadata becomes an invented round or a false stop signal.
   test('reading metadata preserves reported values and keeps absent fields unsaid', () {
     const none = {
       'issue': 'A',
@@ -39,21 +40,18 @@ void main() {
       'noRunHere': false,
       'attention': 'NONE',
     };
-    expect(IssueWork.from(none).rounds, isNull);
-    expect(IssueWork.from(none).roundsMost, isNull);
+    expect(IssueWork.fromJson(none).roundsDone, isNull);
+    expect(IssueWork.fromJson(none).roundsAllowed, isNull);
     for (final flag in ['atWork', 'needsYou', 'readingStopped', 'noRunHere']) {
-      expect(() => IssueWork.from({...none, flag: 'false'}), throwsFormatException, reason: flag);
-      expect(() => IssueWork.from({...none}..remove(flag)), throwsFormatException, reason: 'no $flag');
+      expect(() => IssueWork.fromJson({...none, flag: 'false'}), throwsNoAnswer, reason: flag);
+      expect(() => IssueWork.fromJson({...none}..remove(flag)), throwsNoAnswer, reason: 'no $flag');
     }
-    final malformed = IssueWork.from({...none, 'rounds': '2', 'roundsMost': 4.5});
-    expect(malformed.rounds, isNull);
-    expect(malformed.roundsMost, isNull);
-    final reported = IssueWork.from({...none, 'rounds': 2, 'roundsMost': 5, 'readingStopped': true});
-    expect(reported.rounds, 2);
-    expect(reported.roundsMost, 5);
+    final reported = IssueWork.fromJson({...none, 'rounds': 2, 'roundsMost': 5, 'readingStopped': true});
+    expect(reported.roundsDone, 2);
+    expect(reported.roundsAllowed, 5);
     expect(reported.readingStopped, isTrue);
-    final zero = IssueWork.from({...none, 'rounds': 0, 'roundsMost': 0});
-    expect(zero.rounds, 0);
-    expect(zero.roundsMost, isNull); // The allowance has a minimum of one; completed rounds can be zero.
+    final zero = IssueWork.fromJson({...none, 'rounds': 0, 'roundsMost': 0});
+    expect(zero.roundsDone, 0);
+    expect(zero.roundsAllowed, isNull); // The allowance has a minimum of one; completed rounds can be zero.
   });
 }

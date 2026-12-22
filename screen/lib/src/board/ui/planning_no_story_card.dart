@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue;
 
 import '../board_models.dart';
 import '../../shared/reading.dart';
@@ -42,10 +43,10 @@ class BoardNoStoryCard extends StatelessWidget {
   final Future<void> Function(Uri) openLink;
 
   /// Whether an issue stands in a working state that nothing here works.
-  final bool Function(BoardIssue) noRunHere;
+  final bool Function(Issue) noRunHere;
 
   /// Draws the board's reported size badge.
-  final Widget? Function(BoardIssue) sizeBadge;
+  final Widget? Function(Issue) sizeBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -115,7 +116,7 @@ class BoardNoStoryCard extends StatelessWidget {
                       story: false,
                       state: issue.state,
                       warnings: issue.warnings,
-                      link: issue.link,
+                      link: issue.address,
                       openLink: openLink,
                     ),
                   ),
@@ -133,7 +134,7 @@ class BoardNoStoryCard extends StatelessWidget {
     );
   }
 
-  Widget _menu(BuildContext context, BoardIssue issue) => PopupMenuButton<(String, String, int)>(
+  Widget _menu(BuildContext context, Issue issue) => PopupMenuButton<(String, String, int)>(
     key: Key('planning-no-story-menu ${issue.id}'),
     tooltip: 'Change ${planningShown(issue.id, multiline: false)}',
     // A move waits behind the saves out; changing a story's list is held while one is out.
@@ -162,7 +163,7 @@ class BoardNoStoryCard extends StatelessWidget {
     onSelected: (choice) => unawaited(_choose(context, issue, choice.$1, choice.$2, choice.$3)),
   );
 
-  Future<void> _choose(BuildContext context, BoardIssue issue, String action, String revision, int generation) async {
+  Future<void> _choose(BuildContext context, Issue issue, String action, String revision, int generation) async {
     if (board.disposed || board.generation != generation) return;
     if (action == 'read') {
       await board.readAnew(issue.id);
@@ -207,8 +208,7 @@ class BoardNoStoryCard extends StatelessWidget {
           title: const Text('Move to…'),
           children: [
             for (final target in board.states)
-              if ((target.name != issue.state || BoardWarning.repairable(issue.warnings)) &&
-                  board.issueMayEnter(issue, target))
+              if ((target.name != issue.state || issue.warnings.repairable) && board.issueMayEnter(issue, target))
                 SimpleDialogOption(
                   key: Key('planning-move-to ${issue.id} ${target.name}'),
                   onPressed: () => Navigator.pop(context, target.name),
@@ -255,7 +255,6 @@ class _StorySearchState extends State<_StorySearch> {
                     .where(
                       (story) =>
                           story.id.isNotEmpty &&
-                          story.issuesReported &&
                           (story.id.toLowerCase().contains(_search) || story.title.toLowerCase().contains(_search)),
                     )
                     .toList();

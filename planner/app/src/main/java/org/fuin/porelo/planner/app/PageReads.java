@@ -169,7 +169,7 @@ final class PageReads {
      * @return its length in characters
      */
     private int characters(final Object value) {
-        return json.writeValueAsString(value).length();
+        return AnswerJson.write(value).length();
     }
 
     /**

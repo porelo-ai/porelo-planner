@@ -58,6 +58,9 @@ void main() {
                   'revision': 'r1',
                   'states': <Object>[],
                   'phases': <Object>[],
+                  'faults': <String>[],
+                  'reasons': false,
+                  'confirmedAt': null,
                   'tracker': {'kind': 'github'},
                 }
               : {'revision': 'r1', 'stories': <Object>[]},
@@ -274,7 +277,10 @@ void main() {
     var log = <String, Object?>{};
     final running = await OwnPlanner.start(
       (method, path, _) => path == '/health'
-          ? (HttpStatus.ok, jsonEncode({'status': 'UP', 'version': '0.1.0', 'commit': null, ...log}))
+          ? (
+              HttpStatus.ok,
+              jsonEncode({'status': 'UP', 'version': '0.1.0', 'commit': null, 'poreloAnswers': true, ...log}),
+            )
           : (HttpStatus.noContent, ''),
     );
     planners.add(running);

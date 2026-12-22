@@ -12,7 +12,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
-import org.fuin.porelo.planner.app.answers.SaveState;
+import org.fuin.porelo.contracts.planner.SaveState;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -113,7 +113,7 @@ class DirectSaveEndingsTest {
         assertThat(saves.submit(save)).isInstanceOf(CommandOutcome.Done.class);
 
         final SaveState state = service.state("alpha", save.id());
-        assertThat(state.state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state.state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(state.items()).containsExactly(issue);
         assertThat(state.revision()).isEqualTo(store.board().revision().value());
     }
@@ -129,9 +129,8 @@ class DirectSaveEndingsTest {
         assertThat(saves.submit(late)).isInstanceOf(CommandOutcome.Refused.class);
 
         final SaveState state = service.state("alpha", late.id());
-        assertThat(state.state()).isEqualTo(SaveState.StateEnum.HELD);
-        assertThat(state.ending())
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveEnding.REFUSED);
+        assertThat(state.state()).isEqualTo(SaveState.StateWords.HELD);
+        assertThat(state.ending()).isEqualTo(org.fuin.porelo.contracts.planner.SaveEnding.REFUSED);
         assertThat(state.reason()).isNotBlank();
         assertThat(store.issue(issue).state()).as("the newer change stays").isEqualTo("Backlog");
         assertThat(saves.groups()).as("the saves that wait for a person").isEmpty();
@@ -184,7 +183,8 @@ class DirectSaveEndingsTest {
 
         assertThat(saves.submit(again)).isInstanceOf(CommandOutcome.Done.class);
 
-        assertThat(service.state("alpha", again.id()).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(service.state("alpha", again.id()).state())
+                .isEqualTo(SaveState.StateWords.SAVED);
         assertThat(store.board().revision().value()).isEqualTo(revision);
     }
 

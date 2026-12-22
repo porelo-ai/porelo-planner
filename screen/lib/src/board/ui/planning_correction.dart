@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Correction, ItemWarning, RepositoryWarning;
 
 import '../board_models.dart';
 import '../../shared/reading.dart';
@@ -17,7 +18,7 @@ Widget? planningCorrectionOffer({
   required String id,
   required bool story,
   required String state,
-  required List<BoardWarning> warnings,
+  required List<ItemWarning> warnings,
   required String link,
   required Future<void> Function(Uri) openLink,
 }) {
@@ -42,11 +43,11 @@ Widget? planningCorrectionOffer({
 Widget? _repair(
   ProjectBoard board,
   String id,
-  List<BoardWarning> warnings,
+  List<ItemWarning> warnings,
   String link,
   Future<void> Function(Uri) openLink,
 ) {
-  if (!warnings.any((warning) => warning.kind == BoardWarning.bodyNotSectioned)) return null;
+  if (!warnings.any((warning) => warning.kind == ItemWarningKind.bodyNotSectioned)) return null;
   final open = planningWebAction(
     'Repair its text where it is kept',
     link,
@@ -78,8 +79,8 @@ class _CorrectionMenu extends StatelessWidget {
   final String id;
   final bool story;
   final String state;
-  final BoardWarning warning;
-  final OfferedCorrection correction;
+  final ItemWarning warning;
+  final Correction correction;
 
   @override
   Widget build(BuildContext context) {
@@ -106,7 +107,7 @@ class _CorrectionMenu extends StatelessWidget {
       onPressed: () => _choose(choice, revision, generation),
       child: Text(planningShown(words, multiline: false)),
     );
-    if (correction.kind != OfferedCorrection.move) {
+    if (correction.kind != CorrectionKind.move) {
       return [for (final choice in correction.choices) entry(choice, 'Priority $choice')];
     }
     final groups = <String, List<Widget>>{for (final label in _kinds.values) label: [], _otherKind: []};
@@ -217,7 +218,7 @@ class _BoardRepositoryWarningsState extends State<BoardRepositoryWarnings> {
   /// The button that previews the warning's Labels correction and, while it cannot be taken, the reason in words;
   /// none when its store offers no correction the window knows.
   List<Widget> _offer(RepositoryWarning warning) {
-    if (warning.correction?.kind != OfferedCorrection.labels) return const [];
+    if (warning.offered?.kind != CorrectionKind.labels) return const [];
     final unavailable = board.correctionUnavailable;
     final generation = board.generation;
     return [

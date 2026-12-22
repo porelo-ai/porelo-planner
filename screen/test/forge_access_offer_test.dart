@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 /// A source whose fetches the test answers one by one and whose every watch it holds.
 class _Source extends Fake implements TrackerSource, PlannerSource {
@@ -15,7 +16,7 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   final fetches = <Completer<String>>[];
   final watches = <StreamController<BoardSnapshot>>[];
@@ -55,7 +56,7 @@ class _Window extends Fake implements PlanningHost, PlanningForgeAccess {
 /// A window that cannot hand a token on.
 class _PlainWindow extends Fake implements PlanningHost {}
 
-BoardSnapshot _board() => BoardSnapshot.from({
+BoardSnapshot _board() => boardRead({
   'revision': 'r1',
   'states': [
     {'name': 'Ready', 'kind': 'WAITING'},

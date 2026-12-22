@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Move, SaveQueued;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 /// A provider whose save is queued and not written yet, and whose stream opened anew after it fails, so the board shows
 /// what it took from the reply alone.
@@ -12,7 +14,7 @@ class _ReplyOnlySource extends FakePlanningSource {
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -21,12 +23,14 @@ class _ReplyOnlySource extends FakePlanningSource {
     saves.add((project, moves, board['revision'] as String));
     seens.add(seen);
     storiesFailure = const PlanningRefusal('Unavailable');
-    return SaveQueued.from({
-      'save': 'save-1',
-      'items': [
-        for (final move in moves) {'id': move.id, 'state': 'QUEUED'},
-      ],
-    });
+    return SaveQueued.fromJson(
+      wholeSaveQueued({
+        'save': 'save-1',
+        'items': [
+          for (final move in moves) {'id': move.id, 'state': 'QUEUED'},
+        ],
+      }),
+    );
   }
 }
 

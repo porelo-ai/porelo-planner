@@ -20,6 +20,9 @@ import org.springframework.web.bind.annotation.RestController;
 @ImportRuntimeHints(DescriptionController.DescriptionHints.class)
 public class DescriptionController {
 
+    /** The description in the contract's jar. */
+    static final String RESOURCE = "porelo-contracts/planner.json";
+
     /**
      * Takes the converted description into a native image, which holds no resource it is not told
      * of.
@@ -28,7 +31,7 @@ public class DescriptionController {
 
         @Override
         public void registerHints(final RuntimeHints hints, final @Nullable ClassLoader loader) {
-            hints.resources().registerPattern(Description.RESOURCE);
+            hints.resources().registerPattern(RESOURCE);
         }
     }
 
@@ -37,15 +40,13 @@ public class DescriptionController {
     /** Reads the converted description once, failing the start when the build left none. */
     public DescriptionController() {
         try (InputStream in =
-                DescriptionController.class
-                        .getClassLoader()
-                        .getResourceAsStream(Description.RESOURCE)) {
+                DescriptionController.class.getClassLoader().getResourceAsStream(RESOURCE)) {
             if (in == null) {
-                throw new IllegalStateException("The build left no " + Description.RESOURCE);
+                throw new IllegalStateException("No description " + RESOURCE);
             }
             this.description = in.readAllBytes();
         } catch (final IOException e) {
-            throw new UncheckedIOException("Cannot read " + Description.RESOURCE, e);
+            throw new UncheckedIOException("Cannot read " + RESOURCE, e);
         }
     }
 

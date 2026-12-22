@@ -4,10 +4,14 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.contracts.daemon.taskcertificates.EndStockRequest;
+import org.fuin.porelo.contracts.daemon.taskcertificates.Operation;
+import org.fuin.porelo.contracts.daemon.taskcertificates.StockLeftKey;
+import org.fuin.porelo.contracts.daemon.taskcertificates.StockLeftRequest;
+import org.fuin.porelo.contracts.daemon.taskcertificates.StockRelease;
+import org.fuin.porelo.contracts.daemon.taskcertificates.TaskCertificatesClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
@@ -33,32 +37,34 @@ public final class PoreloKeyStocks implements KeyStocks {
     @Override
     public StockLeft left(final String project, final String purpose) {
         try {
-            final Map<String, Object> answer =
-                    calls.call("StockLeft", Map.of("project", project, "purpose", purpose), LIMIT);
-            // The list is the answer: none named is none left, a missing list is no answer.
-            if (!(answer.get("left") instanceof List<?> keys)) {
-                return new StockLeft.NotReadable();
-            }
+            final StockLeftRequest request = new StockLeftRequest(project, purpose);
+            // The list is the answer: none named is none left.
+            final List<StockLeftKey> keys =
+                    calls.call(
+                                    Operation.STOCK_LEFT,
+                                    LIMIT,
+                                    (porelod, limits) ->
+                                            new TaskCertificatesClient(porelod)
+                                                    .stockLeft(request, limits))
+                            .left();
             final List<KeyStocks.Release> released = new ArrayList<>();
             @Nullable Instant until = null;
-            for (final Object key : keys) {
-                if (!(key instanceof Map<?, ?> named)) {
-                    return new StockLeft.NotReadable();
-                }
+            for (final StockLeftKey key : keys) {
                 // The end of a key, which tells that a release was seen; one not readable tells
                 // nothing of it.
-                final Instant end = end(named.get("until"));
+                final Instant end = end(key.until());
                 if (end != null && (until == null || end.isAfter(until))) {
                     until = end;
                 }
                 // A key without a release fits every repository.
-                final Object release = named.get("release");
+                final StockRelease release = key.release();
                 if (release != null) {
-                    final KeyStocks.@Nullable Release read = release(release);
-                    if (read == null) {
+                    if (release.repositories().stream().anyMatch(String::isBlank)) {
                         return new StockLeft.NotReadable();
                     }
-                    released.add(read);
+                    released.add(
+                            new KeyStocks.Release(
+                                    Set.copyOf(release.repositories()), release.wholeProject()));
                 }
             }
             return new StockLeft.Count(keys.size(), released, until);
@@ -68,38 +74,27 @@ public final class PoreloKeyStocks implements KeyStocks {
     }
 
     /** A key's end as Porelo names it, an ISO-8601 instant, or null where it cannot be read. */
-    private static @Nullable Instant end(final @Nullable Object until) {
-        if (!(until instanceof String text)) {
+    private static @Nullable Instant end(final @Nullable String until) {
+        if (until == null) {
             return null;
         }
         try {
-            return Instant.parse(text);
+            return Instant.parse(until);
         } catch (final DateTimeParseException notAnInstant) {
             return null;
         }
     }
 
     /** A key's release as Porelo names it, or null where it cannot be read. */
-    private static KeyStocks.@Nullable Release release(final Object release) {
-        if (!(release instanceof Map<?, ?> fields)
-                || !(fields.get("repositories") instanceof List<?> names)
-                || !(fields.get("wholeProject") instanceof Boolean whole)) {
-            return null;
-        }
-        final Set<String> repositories = new HashSet<>();
-        for (final Object name : names) {
-            if (!(name instanceof String text) || text.isBlank()) {
-                return null;
-            }
-            repositories.add(text);
-        }
-        return new KeyStocks.Release(repositories, whole);
-    }
-
     @Override
     public EndStock end(final String project, final String purpose) {
         try {
-            calls.call("EndStock", Map.of("project", project, "purpose", purpose), LIMIT);
+            calls.call(
+                    Operation.END_STOCK,
+                    LIMIT,
+                    (porelod, limits) ->
+                            new TaskCertificatesClient(porelod)
+                                    .endStock(new EndStockRequest(project, purpose), limits));
             return new EndStock.Done();
         } catch (final PoreloCalls.Refusal refused) {
             // An error is an answer: a stock never certified has nothing to end, so no retry.

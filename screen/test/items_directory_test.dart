@@ -3,11 +3,13 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Tracker, TrackerKind;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 const _kept = '/home/person/.local/share/porelo-planner/demo';
 const _chosen = '/home/person/planning';
@@ -18,7 +20,7 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   final watches = <StreamController<BoardSnapshot>>[];
   final fetches = <String>[];
@@ -62,18 +64,18 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   Future<BoardSnapshot> planningWorkflow(String project) async => _board(kept);
 
   @override
-  Future<BoardTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
+  Future<Tracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
     calls.add((project, directory, seen));
     await answer?.future;
     if (refuse case final refusal?) throw refusal;
     kept = _local(directory ?? _kept);
-    return BoardTracker.local(directory ?? _kept, _kept);
+    return Tracker(kind: TrackerKind.local, items: directory ?? _kept, default_: _kept);
   }
 }
 
 Map<String, dynamic> _local(String items) => {'kind': 'local', 'items': items, 'default': _kept};
 
-BoardSnapshot _board(Map<String, dynamic> tracker) => BoardSnapshot.from({
+BoardSnapshot _board(Map<String, dynamic> tracker) => boardRead({
   'revision': 'r1',
   'tracker': tracker,
   'states': [
@@ -370,7 +372,7 @@ class _Watched extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   _Watched(this.source, this.watch);
 

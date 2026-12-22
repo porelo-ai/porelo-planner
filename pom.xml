@@ -64,12 +64,11 @@
         <!-- The limit factors a test that asserts a time limit follows, in LimitFactors' form (machines=3 on a loaded
              build box); empty for the default ones. -->
         <planner.test.limits></planner.test.limits>
-        <!-- The generator the answer records are generated with, the version the templates are written for. -->
-        <openapi-generator.version>7.27.0</openapi-generator.version>
-        <!-- The templates for null-checked records; moved to their first release when there is one. -->
-        <porelo.openapi.templates.version>0.1.0-SNAPSHOT</porelo.openapi.templates.version>
+        <!-- Porelo's contracts, released together: the planner's own interface, porelod's, and
+             the HTTP library both are spoken with. -->
+        <porelo.contracts.version>0.1.0-SNAPSHOT</porelo.contracts.version>
         <!-- porelo's wire modules, released together: porelo-wire (LimitFactors among its records: the four factors
-             every time limit follows), the varlink transport, the adapter protocol and the daemon's Tasks1 contract. -->
+             every time limit follows) and the adapter protocol. -->
         <porelo.wire.version>0.5.1-SNAPSHOT</porelo.wire.version>
         <!-- porelo's adapter kit: the forge access an adapter is lent and the service it is started as. -->
         <porelo.build-api.version>0.5.1-SNAPSHOT</porelo.build-api.version>
@@ -100,22 +99,42 @@
             </dependency>
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-contracts-base</artifactId>
+                <version>${porelo.contracts.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-contracts-http</artifactId>
+                <version>${porelo.contracts.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-contracts-http-stand-in</artifactId>
+                <version>${porelo.contracts.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-contracts-daemon</artifactId>
+                <version>${porelo.contracts.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-contracts-adapter</artifactId>
+                <version>${porelo.contracts.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
+                <artifactId>porelo-contracts-planner</artifactId>
+                <version>${porelo.contracts.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-wire</artifactId>
                 <version>${porelo.wire.version}</version>
             </dependency>
             <dependency>
                 <groupId>org.fuin.porelo</groupId>
-                <artifactId>porelo-wire-varlink</artifactId>
-                <version>${porelo.wire.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.fuin.porelo</groupId>
                 <artifactId>porelo-wire-adapter</artifactId>
-                <version>${porelo.wire.version}</version>
-            </dependency>
-            <dependency>
-                <groupId>org.fuin.porelo</groupId>
-                <artifactId>porelo-tasks-contract</artifactId>
                 <version>${porelo.wire.version}</version>
             </dependency>
             <dependency>

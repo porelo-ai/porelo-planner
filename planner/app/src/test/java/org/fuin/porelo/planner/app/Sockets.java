@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.planner.client.PlannerClient;
 import org.fuin.porelo.planner.client.PlannerSockets;
 import org.jspecify.annotations.Nullable;
 

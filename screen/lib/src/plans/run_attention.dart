@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanWork, PlanWorkTask;
 
 import 'run_models.dart';
+import '../shared/task_role.dart';
 
 /// A reported issue reason in words a person can act on; a reason without words shows its wire name.
 String planningReasonWords(String reason) => switch (reason) {
@@ -28,22 +30,22 @@ const planningStopReasons = {'BLOCKING_FINDINGS', 'ROUND_LIMIT'};
 const planningTaskEndReasons = {'FAILED', 'BLOCKED', 'UNPUSHED', 'INVALID_FINDINGS'};
 
 /// Whether [task]'s end is one that raises [reason], so a row may open that task's result.
-bool planningEndRaised(String reason, RunTask task) {
+bool planningEndRaised(String reason, PlanWorkTask task) {
   final ended = task.ended;
   if (ended == null) return false;
   return switch (reason) {
     'BLOCKED' => ended.outcome == 'BLOCKED',
-    'FAILED' => ended.outcome != 'BLOCKED' && (ended.finished == false || ended.outcome == 'FAILED'),
+    'FAILED' => ended.outcome != 'BLOCKED' && (!ended.finished || ended.outcome == 'FAILED'),
     // A task that reads the work delivers only its answer, so what it left unpushed raises nothing.
-    'UNPUSHED' => !task.role.readsWork && !ended.declaredStop && ended.finished == true && (ended.unpushed ?? 0) > 0,
-    'INVALID_FINDINGS' => task.role.readsWork && !ended.declaredStop && ended.finished == true,
+    'UNPUSHED' => !task.role.readsWork && !ended.declaredStop && ended.finished && ended.unpushed > 0,
+    'INVALID_FINDINGS' => task.role.readsWork && !ended.declaredStop && ended.finished,
     _ => false,
   };
 }
 
 /// The task whose end raised [reason] for [issue]: the latest ended task of the issue, when its end is one that
 /// raises that reason; null where none can be told, such as an issue in a working state with no run.
-RunTask? planningRaisingTask(StoryRun? work, String issue, String reason) {
+PlanWorkTask? planningRaisingTask(PlanWork? work, String issue, String reason) {
   final latest = work?.tasks.reversed.where((task) => task.issues.contains(issue) && task.ended != null).firstOrNull;
   return latest != null && planningEndRaised(reason, latest) ? latest : null;
 }

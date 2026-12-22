@@ -42,6 +42,7 @@ class BusyUntilTest {
 
     private final MockMvc mvc =
             MockMvcBuilders.standaloneSetup(new Busy())
+                    .setMessageConverters(AnswerMvc.converters())
                     .setControllerAdvice(
                             new Problems(
                                     TestProjects.of(

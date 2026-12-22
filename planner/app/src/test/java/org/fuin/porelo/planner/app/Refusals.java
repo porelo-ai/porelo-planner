@@ -15,6 +15,6 @@ public final class Refusals {
      * @return the refusal
      */
     public static PoreloCalls.Refusal of(final String method, final String error) {
-        return new PoreloCalls.Refusal(method, error, Map.of(), new IllegalStateException(error));
+        return ScriptedPorelo.refusal(method, error, Map.of());
     }
 }

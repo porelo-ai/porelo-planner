@@ -1,11 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueReply, State, Story;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans.dart';
+
+import 'support/whole_answers.dart';
+import 'support/read_work.dart';
 
 void main() {
   // Harm: a daemon outcome disappears because the client reads obsolete fields.
   test('task outcomes remain available on story work', () {
-    final run = StoryRun.from({
+    final run = readRun({
       'atWork': false,
       'tasks': [
         {
@@ -27,19 +31,24 @@ void main() {
 
   // Harm: nested acceptance text is lost in the issue screen.
   test('issue details read the served nested record', () {
-    final detail = IssueDetail.from({
-      'issue': {'id': 'item', 'whatMustBeTrue': 'Preserve the data.', 'subAgents': <Object>[]},
-      'revision': 'r1',
-    });
-    expect(detail.whatMustBeTrue, ['Preserve the data.']);
+    final detail = IssueReply.fromJson(
+      wholeIssueReply({
+        'issue': {'id': 'item', 'whatMustBeTrue': 'Preserve the data.'},
+        'revision': 'r1',
+      }),
+    );
+    expect(detail.issue.whatMustBeTrue, 'Preserve the data.');
   });
 
   // Harm: a story's tested day read from an open or rejected story, or a board that fails on a story without one.
   test('a story reads the day it was closed, and none when the planner sends none', () {
-    final closed = BoardStory.from({'id': 'ST1', 'state': 'Finished', 'closedAt': '2026-03-04T05:06:07Z'});
-    expect(closed.closedAt, DateTime.utc(2026, 3, 4, 5, 6, 7), reason: 'the tested day is read');
-    expect(BoardStory.from({'id': 'ST1', 'state': 'Review', 'closedAt': null}).closedAt, isNull, reason: 'open');
-    expect(BoardStory.from({'id': 'ST1', 'state': 'Review'}).closedAt, isNull, reason: 'none sent');
+    final closed = Story.fromJson(wholeStory({'id': 'ST1', 'state': 'Finished', 'closedAt': '2026-03-04T05:06:07Z'}));
+    expect(closed.closedOn, DateTime.utc(2026, 3, 4, 5, 6, 7), reason: 'the tested day is read');
+    expect(
+      Story.fromJson(wholeStory({'id': 'ST1', 'state': 'Review', 'closedAt': null})).closedOn,
+      isNull,
+      reason: 'open',
+    );
   });
 
   // Harm: a rejected story whose issue is held back is saved, yet the window says the planner did not confirm it.
@@ -51,24 +60,26 @@ void main() {
         ('Done', 'CLOSED'),
         ('Cancelled', 'CLOSED'),
       ])
-        BoardState.from({'name': name, 'kind': kind}),
+        State.fromJson(wholeState({'name': name, 'kind': kind})),
     ];
-    final story = BoardStory.from({
-      'id': 'ST1',
-      'state': 'Backlog',
-      'issues': [
-        {'id': 'PL1', 'state': 'Backlog'},
-        {
-          'id': 'PL2',
-          'state': 'Backlog',
-          'warnings': [
-            {'kind': 'UnknownWorker', 'text': 'Its worker is unknown.', 'holds': true, 'holdsChange': true},
-          ],
-        },
-        {'id': 'PL3', 'state': 'Backlog', 'parent': 'PL2'},
-        {'id': 'PL4', 'state': 'Review'},
-      ],
-    });
+    final story = Story.fromJson(
+      wholeStory({
+        'id': 'ST1',
+        'state': 'Backlog',
+        'issues': [
+          {'id': 'PL1', 'state': 'Backlog'},
+          {
+            'id': 'PL2',
+            'state': 'Backlog',
+            'warnings': [
+              {'kind': 'UnknownWorker', 'text': 'Its worker is unknown.', 'holds': true, 'holdsChange': true},
+            ],
+          },
+          {'id': 'PL3', 'state': 'Backlog', 'parent': 'PL2'},
+          {'id': 'PL4', 'state': 'Review'},
+        ],
+      }),
+    );
     expect(story.closedIssues(states, 'Cancelled')!.map((issue) => issue.id), [
       'PL1',
       'PL4',
@@ -80,15 +91,17 @@ void main() {
 
   // Harm: after a save, a reopened story still showing the day it was closed until the board is read again.
   test('a save keeps the closed day of a story it left alone and drops it from one it moved', () {
-    final story = BoardStory.from({
-      'id': 'ST1',
-      'state': 'Finished',
-      'closedAt': '2026-03-04T05:06:07Z',
-      'issues': [
-        {'id': 'PL1', 'state': 'Finished'},
-      ],
-    });
-    expect(BoardStory.withMoves(story, {'PL9': 'Review'}, null).closedAt, isNotNull, reason: 'left alone');
-    expect(BoardStory.withMoves(story, const {}, 'Backlog').closedAt, isNull, reason: 'reopened');
+    final story = Story.fromJson(
+      wholeStory({
+        'id': 'ST1',
+        'state': 'Finished',
+        'closedAt': '2026-03-04T05:06:07Z',
+        'issues': [
+          {'id': 'PL1', 'state': 'Finished'},
+        ],
+      }),
+    );
+    expect(story.withMoves({'PL9': 'Review'}, null).closedAt, isNotNull, reason: 'left alone');
+    expect(story.withMoves(const {}, 'Backlog').closedAt, isNull, reason: 'reopened');
   });
 }

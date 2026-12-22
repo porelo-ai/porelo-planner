@@ -143,7 +143,7 @@ extension SaveTracker on ProjectBoard {
     final id = key.startsWith('issue ') ? key.substring('issue '.length) : key;
     for (final held in heldSaves) {
       if (held.earlier || !held.changes.any((change) => change.target == id && change.field == 'state')) continue;
-      return planningShown(switch (held.ending) {
+      return planningShown(switch (held.endingKnown) {
         // One that may stand is never said as not saved, or the person makes it again.
         'UNKNOWN' =>
           held.reason.isEmpty
@@ -205,10 +205,8 @@ extension SaveTracker on ProjectBoard {
     for (final entry in _pending.entries.toList()) {
       if (!entry.value.unanswered) continue;
       final reported = _reportedState(reply, entry.key, entry.value);
-      // An issue's absence is known only where the board names both parts it may stand in.
-      if (reported == null &&
-          entry.value.isIssue &&
-          (!reply.noStoryReported || reply.stories.any((story) => !story.issuesReported))) {
+      // An issue's absence is known only where the board names the issues in no story too.
+      if (reported == null && entry.value.isIssue && !reply.noStoryReported) {
         continue;
       }
       if (reported == null || reported == entry.value.to) {
@@ -247,7 +245,7 @@ extension SaveTracker on ProjectBoard {
         open = true;
         continue;
       }
-      if (heldSaves.any((held) => held.id == save || held.saves.contains(save))) {
+      if (heldSaves.any((held) => held.id == save || held.folded.contains(save))) {
         // The held save's card and the card's own words say why; nothing of it is lost.
         _pending.remove(entry.key);
         continue;
@@ -408,7 +406,7 @@ extension SaveTracker on ProjectBoard {
   /// became of the save, which goes on after this returns.
   Future<void> _save(
     String key,
-    BoardMove move,
+    Move move,
     MovePreview preview,
     String revision,
     TrackerSource source,
@@ -437,7 +435,7 @@ extension SaveTracker on ProjectBoard {
 
   Future<void> _saveToEnd(
     String key,
-    BoardMove move,
+    Move move,
     MovePreview preview,
     String revision,
     TrackerSource source,
@@ -460,7 +458,7 @@ extension SaveTracker on ProjectBoard {
       shown?.unanswered = false;
     }
 
-    final batch = MoveBatch([move], preview.targets, digest: preview.digest, confirm: confirmed);
+    final batch = Moves(moves: [move], seen: preview.targets.versions, digest: preview.digest, confirm: confirmed);
     final stopped = <String>[];
     // What a refusal leaves out: the tasks an earlier stop ended, and a stop nobody answered.
     String words(Object error) {
@@ -484,18 +482,18 @@ extension SaveTracker on ProjectBoard {
         source: source,
         project: name,
         method: 'saveMoves',
-        content: [move.toMap(), preview.targets, preview.digest, confirmed],
+        content: [move.toJson(), preview.targets.versions, preview.digest, confirmed],
         stands: () => _sameBoard(source, name) && !ended(),
         call: (requestKey) => source.saveMoves(
           name,
           batch.moves,
           batch.seen,
-          digest: batch.digest,
-          confirm: batch.confirm,
+          digest: preview.digest,
+          confirm: confirmed,
           requestKey: requestKey,
         ),
         // Whether it was written, waits or is held shows on the board by the save's id.
-        stood: (state) => SaveQueued.from({'save': state.id}),
+        stood: (state) => SaveQueued(save: state.id, items: const []),
         onLost: () {
           wasLost = true;
           shown?.sending = false;

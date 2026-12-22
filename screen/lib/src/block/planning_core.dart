@@ -12,6 +12,7 @@ import '../plans/planning_client.dart';
 import '../plans/start_hooks.dart';
 import '../shared/client.dart';
 import '../shared/hooks.dart';
+import '../shared/planning_machines.dart';
 import 'block_key_certifier.dart';
 import 'block_window.dart';
 import 'block_work.dart';
@@ -161,7 +162,7 @@ class PlanningCore extends ChangeNotifier {
     final rows = shown?.projectList?.value;
     if (shown == null || rows == null) return null;
     var total = 0;
-    for (final row in rows.where((row) => row.state.plannedHere)) {
+    for (final row in rows.where((row) => row.plannedHere)) {
       final board = shown.boards.selected;
       final count = board != null && board.project == row.name && board.live && shown.boards.isShown(board)
           ? shown.needsCount(board)

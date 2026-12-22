@@ -4,16 +4,19 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show InstallationKind;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
-import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
 import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
 import 'package:porelo_planning/src/plans.dart';
+
+import 'support/whole_answers.dart';
 
 /// The planner's mock plan, over the mock board's own made-up stories and issues.
 Map<String, dynamic> _plan() =>
@@ -69,7 +72,7 @@ Future<void> _show(
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final start = PlanRead.from(_plan()).placements.first.start!;
+  final start = planRead(_plan()).placements.first.start!;
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -239,6 +242,24 @@ void main() {
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
     expect(find.byKey(const Key('plans-need-homeserver')), findsNothing);
+  });
+
+  // Harm: each frame of the runs reads the plan again and drops what the view holds, though the installation it names
+  // says what the one before said.
+  testWidgets('an installation told again with the same words reads no plan again', (t) async {
+    final (source, board) = await _board(t, installation: const {'kind': 'READY'});
+    await _show(t, board);
+    final reads = source.planReads;
+    source.pushWork('demo', {
+      'installation': {'kind': 'READY'},
+    });
+    await _wait(t);
+    expect(source.planReads, reads, reason: 'nothing changed');
+    source.pushWork('demo', {
+      'installation': {'kind': 'READY', 'reason': 'Set up again.'},
+    });
+    await _wait(t);
+    expect(source.planReads, reads + 1, reason: 'another word of the installation reads the plan anew');
   });
 
   // Harm: the homeserver was installed since the board was read, and a new draft, or the project's plan, opens as
@@ -451,7 +472,7 @@ void main() {
         null,
         const {'kind': 'OTHER'},
       ]) {
-        final read = WorkRead.applied(null, {'frame': 0, 'revision': 'r1', 'installation': ?installation})!;
+        final read = WorkRead.applied(null, readFrame({'frame': 0, 'revision': 'r1', 'installation': ?installation}))!;
         expect(read.installation?.plansNeedHomeserver ?? false, isFalse, reason: '$installation');
       }
     });
@@ -459,15 +480,18 @@ void main() {
     // Harm: a change of the installation is dropped, or a frame without it drops the missing one, so the plan is asked
     // for and refused.
     test('a later frame carries a changed installation and keeps it where it names none', () {
-      final first = WorkRead.applied(null, {
-        'frame': 0,
-        'revision': 'r1',
-        'installation': const {'kind': 'READY'},
-      });
-      final missing = WorkRead.applied(first, {'frame': 1, 'revision': 'r1', 'installation': _missing});
-      expect(missing!.installation, const MachineInstallation.homeserverMissing());
-      final silent = WorkRead.applied(missing, {'frame': 2, 'revision': 'r2'});
-      expect(silent!.installation, const MachineInstallation.homeserverMissing());
+      final first = WorkRead.applied(
+        null,
+        readFrame({
+          'frame': 0,
+          'revision': 'r1',
+          'installation': const {'kind': 'READY'},
+        }),
+      );
+      final missing = WorkRead.applied(first, readFrame({'frame': 1, 'revision': 'r1', 'installation': _missing}));
+      expect(missing!.installation?.kind, InstallationKind.homeserverMissing);
+      final silent = WorkRead.applied(missing, readFrame({'frame': 2, 'revision': 'r2'}));
+      expect(silent!.installation?.kind, InstallationKind.homeserverMissing);
     });
 
     // Harm: a refusal of another name hides the plans behind the homeserver's notice.

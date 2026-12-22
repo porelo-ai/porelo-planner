@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show HeldSave;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart' show mockVersionedStories;
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 const _window = '11111111-1111-4111-8111-111111111111';
 const _halted = '22222222-2222-4222-8222-222222222222';
@@ -90,7 +92,7 @@ class _Source extends FakePlanningSource {
   final dropped = <String>[];
   final _whole = StreamController<BoardSnapshot>.broadcast();
 
-  BoardSnapshot _snapshot() => BoardSnapshot.from({...board, 'stories': mockVersionedStories(board)});
+  BoardSnapshot _snapshot() => boardRead({...board, 'stories': mockVersionedStories(board)});
 
   /// The planner's board with [held] as its held saves, as its stream tells a new one.
   void hold(List<Map<String, dynamic>> held) {
@@ -239,15 +241,9 @@ void main() {
 
   // Harm: a save kept from another repository or branch is offered for a resend the planner never writes here.
   test('a save kept from elsewhere is never resendable, whatever the board says', () {
-    final save = HeldSave.from({
-      'id': _elsewhere,
-      'settledByMaker': false,
-      'earlier': true,
-      'resendable': true,
-      'commands': <dynamic>[],
-    });
+    final save = HeldSave.fromJson({..._held().last, 'resendable': true});
 
-    expect(save.resendable, isFalse, reason: 'only this source\'s saves are resent');
+    expect(save.mayResend, isFalse, reason: 'only this source\'s saves are resent');
   });
 
   // Harm: a save the person opens shows neither what it would change from the value last read, nor GitHub's own answer
@@ -689,7 +685,7 @@ void main() {
     final copied = _copies(tester);
     final saves = [
       for (final held in _held())
-        HeldSave.from({
+        HeldSave.fromJson({
           ...held,
           'answer': {'status': 409, 'text': 'Conflict', 'requestId': 'C0DE:9'},
         }),
@@ -861,7 +857,7 @@ void main() {
         home: Scaffold(
           body: BoardKeptHeldSavesView(
             saves: [
-              HeldSave.from({..._held().first, 'saves': <dynamic>[]}),
+              HeldSave.fromJson({..._held().first, 'saves': <dynamic>[]}),
             ],
             project: 'demo',
           ),

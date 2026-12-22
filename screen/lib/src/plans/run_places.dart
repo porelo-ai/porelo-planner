@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanWorkIssue, StartedTaskWaitsOn, Story;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board/board_models.dart';
 import '../board/planning_board.dart';
@@ -30,6 +32,7 @@ import 'ui/plan_keys_notice.dart';
 import 'ui/planning_start.dart';
 import 'ui/run_widgets.dart';
 import 'ui/story_work_attention.dart';
+import '../shared/task_role.dart';
 
 /// Fills the places of a board's pages with its runs: Start and Stop work, what a run is at, its keys and what in it
 /// needs the person.
@@ -112,10 +115,10 @@ class RunPlaces implements BoardPlaces {
     final started = await _runs.discussIdea(idea, choose: hooks?.chooseDiscussion, press: hooks?.press);
     if (board.project != project) return;
     // A wait for the person's key is pressed by the window; these two only the person can lift, in Porelo.
-    final words = switch (started?.waitsOn) {
-      PlanningStartWait.vaultLocked when started?.state == PlanningStartState.waiting =>
+    final words = switch (started?.waiting) {
+      StartedTaskWaitsOn.vaultLocked =>
         'The discussion is offered and waits: the Porelo-Vault is locked. Unlock it in Porelo.',
-      PlanningStartWait.startsHeld when started?.state == PlanningStartState.waiting =>
+      StartedTaskWaitsOn.startsHeld =>
         'The discussion is offered and waits: Porelo holds the starts on this machine. Lift the hold in Porelo.',
       _ => null,
     };
@@ -125,7 +128,7 @@ class RunPlaces implements BoardPlaces {
   }
 
   @override
-  List<BoardLine> lines(BoardStory story) {
+  List<BoardLine> lines(Story story) {
     final stopped =
         !_runs.attentionSeen(story) && story.issues.any((issue) => _runs.issueWork(issue.id).readingStopped);
     final reading = story.issues.where((issue) => issue.state == 'Reading' || issue.state == 'Reworking');
@@ -136,7 +139,7 @@ class RunPlaces implements BoardPlaces {
         BoardLine(
           [
             for (final work in reading.map((issue) => _runs.issueWork(issue.id)))
-              'reading ${work.rounds ?? '?'} of ${work.roundsMost ?? '?'}',
+              'reading ${work.roundsDone ?? '?'} of ${work.roundsAllowed ?? '?'}',
             if (stopped) 'stopped in Reading - needs you',
           ],
           needsYou: stopped,
@@ -152,7 +155,7 @@ class RunPlaces implements BoardPlaces {
     ];
   }
 
-  String? _workWords(BoardStory story) {
+  String? _workWords(Story story) {
     // Said of every story left to finish, so no card reads as if nobody worked it while nobody can tell.
     if (!_runs.known && _runs.planner is! NoPlanner) {
       return board.state(story.state)?.kind == 'CLOSED' ? null : 'Its run is not known';
@@ -165,7 +168,6 @@ class RunPlaces implements BoardPlaces {
     if (work.atWork == false && work.issues.any((issue) => issue.reason == 'STOPPED')) return 'stopped';
     if (work.atWork == false) return working ? 'nobody at work' : null;
     return [
-      if (work.atWork == null) 'Work status not reported',
       if (work.coordinator?.isNotEmpty ?? false) planningLine(work.coordinator!),
       if (mainTasks > 0) '$mainTasks ${mainTasks == 1 ? 'task' : 'tasks'}',
       work.agent.isEmpty ? 'Agent not reported' : planningLine(work.agent),
@@ -181,19 +183,19 @@ class RunPlaces implements BoardPlaces {
   }
 
   @override
-  bool needsYou(BoardStory story) =>
+  bool needsYou(Story story) =>
       !_runs.attentionSeen(story) &&
       (_raised(story) || story.issues.any((issue) => _runs.issueWork(issue.id).readingStopped));
 
   /// Whether an issue of the story was raised outside a stopped reading, such as by a task that failed.
-  bool _raised(BoardStory story) {
+  bool _raised(Story story) {
     if (_runs.attentionSeen(story)) return false;
     final stopped = {
       for (final issue in story.issues)
         if (_runs.issueWork(issue.id).readingStopped) issue.id,
     };
     return story.issues.any((issue) => _runs.issueWork(issue.id).needsYou && !stopped.contains(issue.id)) ||
-        (_runs.workOf(story)?.issues ?? const <RunIssue>[]).any(
+        (_runs.workOf(story)?.issues ?? const <PlanWorkIssue>[]).any(
           (issue) =>
               (planReasonNeedsAttention(issue.reason) || issue.needsYou == true) &&
               issue.readingStopped != true &&
@@ -202,7 +204,7 @@ class RunPlaces implements BoardPlaces {
   }
 
   @override
-  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open}) => [
+  List<BoardAction> actions(BuildContext Function() context, Story story, {required VoidCallback open}) => [
     BoardAction(
       id: 'planning-start ${story.id}',
       label: 'Start work…',
@@ -223,7 +225,7 @@ class RunPlaces implements BoardPlaces {
   ];
 
   @override
-  Future<void> start(BuildContext context, BoardStory story, {BoardState? target, List<String>? issues}) async {
+  Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues}) async {
     target ??=
         board.states.where((state) => state.kind == 'WORKING' && state.name != story.state).firstOrNull ??
         board.states.where((state) => state.kind == 'WORKING').firstOrNull;
@@ -243,7 +245,7 @@ class RunPlaces implements BoardPlaces {
     );
   }
 
-  Future<void> _stop(BuildContext context, BoardStory story) async {
+  Future<void> _stop(BuildContext context, Story story) async {
     final planner = _runs.planner;
     final project = board.project;
     final revision = board.snapshot?.revision;
@@ -268,10 +270,10 @@ class RunPlaces implements BoardPlaces {
   }
 
   @override
-  bool noRunHere(BoardIssue issue) => _runs.issueWork(issue.id).noRunHere;
+  bool noRunHere(Issue issue) => _runs.issueWork(issue.id).noRunHere;
 
   @override
-  String? worker(BoardStory story, BoardIssue issue) => _runs
+  String? worker(Story story, Issue issue) => _runs
       .workOf(story)
       ?.tasks
       .where((task) => task.ended == null && task.agent.isNotEmpty && task.issues.contains(issue.id))
@@ -299,7 +301,7 @@ class RunPlaces implements BoardPlaces {
   }
 
   @override
-  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) {
+  List<Widget> storySections(BuildContext context, ItemDetail detail, Story story) {
     final work = _runs.workOf(story);
     return [
       if (detail.story != null)
@@ -307,17 +309,13 @@ class RunPlaces implements BoardPlaces {
           if (work == null)
             Text(_runs.known ? 'Work not reported' : 'Its run is not known')
           else ...[
-            Text(switch (work.atWork) {
-              true => 'At work',
-              false => 'Nobody at work',
-              null => 'Work status not reported',
-            }),
+            Text(work.atWork ? 'At work' : 'Nobody at work'),
             if (work.coordinator case final coordinator? when coordinator.trim().isNotEmpty)
               Text('Coordinator: ${planningShown(coordinator, multiline: false)}'),
             Text('Agent: ${planningValue(work.agent)} · Model: ${planningValue(work.model)}'),
             Text('Mode: ${planningWorkMode(work.mode)}'),
             if (work.since.isNotEmpty) Text('Since ${work.since}'),
-            if (work.run case final run?) PlanKeysNotice(board: board, run: run, story: story),
+            PlanKeysNotice(board: board, run: work.run, story: story),
             for (final task in work.tasks)
               BoardTaskLink(
                 name: task.task,
@@ -355,19 +353,17 @@ class RunPlaces implements BoardPlaces {
   }
 
   @override
-  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue) => [
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, Issue issue) => [
     planningSection(context, 'Last reader findings', [
       if (!_runs.known)
         const Text('Findings not reported')
-      else if (!_runs.issueWork(issue.id).findingsReported)
-        const Text('Findings not reported completely')
-      else if (_runs.issueWork(issue.id).findings.isEmpty)
+      else if (_runs.issueWork(issue.id).orderedFindings.isEmpty)
         const Text('No findings in the last reading.'),
       for (final finding in _runs.issueWork(issue.id).orderedFindings)
         Container(
           padding: const EdgeInsets.all(Space.small),
           child: Column(
-            key: finding.number == null ? null : Key('planning-finding ${finding.number}'),
+            key: Key('planning-finding ${finding.number}'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Wrap(
@@ -376,16 +372,16 @@ class RunPlaces implements BoardPlaces {
                   if (finding.severity == 'BLOCKING')
                     Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
                   Text(
-                    '${finding.number ?? '?'} · ${planningValue(finding.severity)}',
+                    '${finding.number} · ${planningValue(finding.severity)}',
                     style: Theme.of(context).textTheme.titleSmall,
                   ),
                 ],
               ),
               SelectableText(planningValue(finding.text)),
-              if (finding.file != null || finding.line != null)
+              if (finding.fileNamed != null || finding.line != null)
                 SelectableText(
                   [
-                    if (finding.file != null) planningShown(finding.file!, multiline: false),
+                    if (finding.fileNamed != null) planningShown(finding.fileNamed!, multiline: false),
                     if (finding.line != null) 'line ${finding.line}',
                   ].join(' · '),
                 ),
@@ -396,20 +392,16 @@ class RunPlaces implements BoardPlaces {
   ];
 
   @override
-  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story}) {
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, Issue issue, {required String? story}) {
     final held = detail.story?.story;
-    final work = held == null ? null : _runs.workOf(held);
+    final work = held == null ? null : _runs.workOf(held.onBoard);
     return [
       if (story == null)
         const Text('Owning story not reported')
       else if (work == null && detail.storyProblem == null)
         const Text('Not reported yet')
       else if (work != null) ...[
-        Text(switch (work.atWork) {
-          true => 'At work on this story',
-          false => 'Nobody at work on this story',
-          null => 'Work status not reported',
-        }),
+        Text(work.atWork ? 'At work on this story' : 'Nobody at work on this story'),
         for (final task in work.tasks.where(
           (task) => task.issues.contains(issue.id) || task.repository == issue.repository,
         ))
@@ -432,15 +424,18 @@ class RunPlaces implements BoardPlaces {
           if (step.reason == 'RESULT_WAITS')
             Text(planningReasonWords(step.reason), key: Key('planning-attention-reason ${issue.id}')),
           if (const {'NO_CERTIFIED_KEY', 'NOT_RELEASED'}.contains(step.reason))
-            if ((work.run, board.stories.where((story) => story.id == detail.storyId).firstOrNull) case (
-              final run?,
-              final story?,
-            )) ...[
+            if (board.stories.where((story) => story.id == detail.storyId).firstOrNull case final story?) ...[
               Text(
-                releaseReasonWords(board, run, step.reason, story: story, repository: issue.repository),
+                releaseReasonWords(board, work.run, step.reason, story: story, repository: issue.repository),
                 key: Key('planning-attention-reason ${issue.id}'),
               ),
-              PlanReleaseMore(board: board, run: run, story: story, reason: step.reason, repository: issue.repository),
+              PlanReleaseMore(
+                board: board,
+                run: work.run,
+                story: story,
+                reason: step.reason,
+                repository: issue.repository,
+              ),
             ],
         ],
       ],

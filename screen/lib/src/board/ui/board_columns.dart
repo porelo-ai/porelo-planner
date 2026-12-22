@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -97,7 +98,7 @@ class UnplacedColumn extends StatelessWidget {
   /// What the board page shares.
   final BoardViewModel model;
   final String state;
-  final List<BoardStory> stories;
+  final List<Story> stories;
 
   /// The board shown.
   ProjectBoard get board => model.board;
@@ -145,7 +146,7 @@ class UnplacedColumn extends StatelessWidget {
                   board: board,
                   state: state,
                   onIssue: (id) => model.settings.onIssue('', id),
-                  sizeBadge: (issue) => sizeBadge(context, issue.size, key: 'planning-issue-size ${issue.id}'),
+                  sizeBadge: (issue) => sizeBadge(context, issue.sizeName, key: 'planning-issue-size ${issue.id}'),
                   openLink: model.settings.host.openLink,
                   noRunHere: model.places.noRunHere,
                 ),
@@ -222,8 +223,8 @@ class UnlistedColumn extends StatelessWidget {
                             child: Text(
                               [
                                 issue.story ? 'Story' : 'Issue',
-                                if (issue.author.isNotEmpty) 'by ${planningLine(issue.author)}',
-                                if (issue.authorAssociation.isNotEmpty) planningLine(issue.authorAssociation),
+                                if (issue.authorName.isNotEmpty) 'by ${planningLine(issue.authorName)}',
+                                if (issue.authorStanding.isNotEmpty) planningLine(issue.authorStanding),
                               ].join('  '),
                               key: Key('planning-unlisted-author ${issue.id}'),
                               maxLines: 1,

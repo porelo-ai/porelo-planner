@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 
-import '../board_models.dart';
 import '../planning_board.dart';
 import '../story_issue_counts.dart';
 import 'board_marks.dart';
@@ -17,7 +17,7 @@ class CardOpenWork extends StatelessWidget {
   final BoardViewModel model;
 
   /// The story the card shows.
-  final BoardStory story;
+  final Story story;
 
   /// The board shown.
   ProjectBoard get board => model.board;

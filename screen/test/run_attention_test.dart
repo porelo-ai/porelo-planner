@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanWorkTask, ReadingReply, TaskEnded;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
 /// A board whose waiting story has one issue whose reading stopped and one whose run failed, beside a running story.
@@ -61,7 +63,7 @@ class _HeldResolve extends MockPlanningSource {
   Completer<void>? held;
   int asked = 0;
   @override
-  Future<ReadingResolution> resolveIssueReading(
+  Future<ReadingReply> resolveIssueReading(
     String project,
     String story,
     String issue,
@@ -123,7 +125,7 @@ void main() {
     // Harm: a task that declared its work blocked or failed, after a run that finished and pushed, is not raised,
     // so its issue is taken as done and nobody opens its why.
     test('a declared blocked or failed end raises its own reason and no other', () {
-      RunTask task(String role, String? outcome) => RunTask.from({
+      PlanWorkTask task(String role, String? outcome) => readRunTask({
         'role': mockRole(role),
         'readLanded': <String>[],
         'issues': ['A'],
@@ -144,7 +146,7 @@ void main() {
       expect(planningEndRaised('BLOCKED', task('author', 'DONE')), isFalse, reason: 'a done end raises nothing');
       expect(planningEndRaised('BLOCKED', task('author', null)), isFalse, reason: 'no outcome raises nothing');
       expect(planningTaskEndReasons, contains('BLOCKED'), reason: "a blocked end's result can be opened");
-      final work = StoryRun.from({
+      final work = readRun({
         'tasks': [
           {
             'role': mockRole('author'),
@@ -165,17 +167,10 @@ void main() {
 
     // Harm: the window's declared outcome is lost on the wire, so the planner judges a blocked end done.
     test('a task end sends a declared outcome unchanged and leaves an undeclared one out', () {
-      const declared = PlanningTaskEnded(
-        at: '',
-        finished: true,
-        why: 'Why',
-        answer: '',
-        unpushed: 0,
-        outcome: 'BLOCKED',
-      );
-      expect(declared.toMap()['outcome'], 'BLOCKED', reason: 'the declared outcome is sent');
-      const none = PlanningTaskEnded(at: '', finished: true, why: '', answer: '', unpushed: 0);
-      expect(none.toMap().containsKey('outcome'), isFalse, reason: 'a planner without outcomes refuses the field');
+      const declared = TaskEnded(at: '', finished: true, why: 'Why', answer: '', unpushed: 0, outcome: 'BLOCKED');
+      expect(declared.toJson()['outcome'], 'BLOCKED', reason: 'the declared outcome is sent');
+      const none = TaskEnded(at: '', finished: true, why: '', answer: '', unpushed: 0);
+      expect(none.toJson().containsKey('outcome'), isFalse, reason: 'a planner without outcomes refuses the field');
     });
 
     // Harm: a reason is shown as a bare wire name, or as nothing at all.

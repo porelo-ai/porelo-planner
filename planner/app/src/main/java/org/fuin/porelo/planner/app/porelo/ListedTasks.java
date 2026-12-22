@@ -3,9 +3,13 @@ package org.fuin.porelo.planner.app.porelo;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Task;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.jspecify.annotations.Nullable;
@@ -51,30 +55,38 @@ final class ListedTasks {
      * @throws TaskRecords.Unanswered when the list cannot be read
      */
     static ListedTasks read(final PoreloCalls calls, final String project) {
-        final Map<String, Object> answer = calls.call("List", Map.of(), LIMIT);
-        if (!(answer.get("tasks") instanceof List<?> tasks)) {
-            throw new TaskRecords.Unanswered("porelod's List names no tasks");
-        }
         final Map<String, Row> byKey = new HashMap<>();
         final Set<String> names = new HashSet<>();
-        for (final Object task : tasks) {
-            if (!(task instanceof Map<?, ?> row) || !(row.get("name") instanceof String name)) {
-                throw new TaskRecords.Unanswered("porelod's List holds a task without its name");
-            }
-            if (project.equals(row.get("project")) && row.get("task") instanceof String named) {
-                names.add(named);
-            }
-            if (!project.equals(row.get("project"))
-                    || !(row.get("callerKey") instanceof String key)
-                    || key.isEmpty()) {
+        for (final Task task : list(calls, LIMIT).tasks()) {
+            if (!project.equals(task.project())) {
                 continue;
             }
-            byKey.put(key, new Row(name, Boolean.TRUE.equals(row.get("running"))));
+            if (task.task() != null) {
+                names.add(task.task());
+            }
+            if (!task.callerKey().isEmpty()) {
+                byKey.put(task.callerKey(), new Row(task.name(), task.running()));
+            }
         }
         return new ListedTasks(byKey, names);
     }
 
     @Nullable Row byKey(final String key) {
         return byKey.get(key);
+    }
+
+    /**
+     * Asks porelod for every task that stands and for the holds on starts.
+     *
+     * @param calls the calls to porelod
+     * @param limit how long the answer may take
+     * @return the answer
+     */
+    static ListAnswer list(final PoreloCalls calls, final Duration limit) {
+        return calls.call(
+                Operation.LIST,
+                limit,
+                (porelod, limits) ->
+                        new TaskControlClient(porelod).list(new ListRequest(), limits));
     }
 }

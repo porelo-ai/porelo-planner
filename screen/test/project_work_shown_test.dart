@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans/plan_held_line.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -26,7 +27,7 @@ class _Planner extends MockPlanningSource {
       PlanningWatch(super.watchStories(project), reconnecting, savesChanged: savesTold);
 
   @override
-  Future<ProjectWorkRead> readProjectWork(String project) {
+  Future<ProjectWorkReply> readProjectWork(String project) {
     workReads++;
     return super.readProjectWork(project);
   }

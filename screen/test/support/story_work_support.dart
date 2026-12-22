@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Key, Text, Widget;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -34,7 +35,7 @@ class FakeAgents implements PlanningAgents {
 /// A start form whose start is the stand-in's own and whose agents are [agents], two by default.
 StoryWork planningStoryWork(
   ProjectBoard board,
-  BoardStory story,
+  Story story,
   String to, {
   Map<ProjectBoard, String>? machines,
   List<String> unavailableMachines = const [],

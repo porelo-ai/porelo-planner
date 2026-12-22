@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 
 import '../../shared/hooks.dart';
 import '../board_models.dart';
@@ -42,10 +43,10 @@ class BoardFilterState {
   PlanningFilter? fellBack;
 
   /// Each state's cards under the applied filter, with the cards and filter they were taken from.
-  final Map<String, (List<BoardStory>, PlanningFilter?, List<BoardStory>)> filtered = {};
+  final Map<String, (List<Story>, PlanningFilter?, List<Story>)> filtered = {};
 
   /// The cards of the state [name] the applied filter keeps.
-  List<BoardStory> shown(String name) {
+  List<Story> shown(String name) {
     final cards = board.cards(name);
     final filter = applied;
     if (filter == null) return cards;
@@ -61,8 +62,8 @@ class BoardFilterState {
 
   /// The columns at the board's end, one for each state no phase shows that a story the applied filter keeps, or an
   /// issue in no story, stands in: by the state's value, and no state last; each with its stories.
-  List<({String state, List<BoardStory> stories})> unplacedColumns() {
-    final stories = <String, List<BoardStory>>{};
+  List<({String state, List<Story> stories})> unplacedColumns() {
+    final stories = <String, List<Story>>{};
     for (final story in board.unplaced) {
       if (byWorkflow.keeps(story, applied)) (stories[board.displayedState(story)] ??= []).add(story);
     }
@@ -79,7 +80,7 @@ class BoardFilterState {
   bool noStoryShown(String name) => applied == null || byWorkflow.states(applied!).contains(name);
 
   /// Every story the board shows under its priority filter and search, before the story filter.
-  List<BoardStory> listed() {
+  List<Story> listed() {
     final placed = {for (final phase in board.phases) ...phase.states};
     final names = <String>{};
     return [

@@ -11,8 +11,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.LongSupplier;
-import org.fuin.porelo.planner.app.answers.ReadingReply;
-import org.fuin.porelo.planner.app.answers.TaskEventReply;
+import org.fuin.porelo.contracts.planner.ReadingReply;
+import org.fuin.porelo.contracts.planner.TaskEventReply;
 import org.fuin.porelo.planner.core.BoardHolds;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
@@ -1186,7 +1186,11 @@ public final class WorkRecord implements AutoCloseable {
                                     WorkAnswers.knownWork(run, issue -> false),
                                     WorkAnswers.starts(offers, run.places(), snapshot.builds()));
                     // Revision changes and cancellation must fit beside the work answer.
-                    if (JSON.writeValueAsBytes(answer).length + END_RESERVE > MOST_RECORD) {
+                    if (AnswerJson.write(answer)
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                                            .length
+                                    + END_RESERVE
+                            > MOST_RECORD) {
                         throw WorkRefusal.recordUnavailable(project, "The work record is full.");
                     }
                 }
@@ -1227,7 +1231,11 @@ public final class WorkRecord implements AutoCloseable {
                                             run, each -> WorkAnswers.manual(board, each)),
                                     board.revision().value(),
                                     WorkAnswers.starts(offers, run.places(), snapshot.builds()));
-                    if (JSON.writeValueAsBytes(answer).length + 65536 > MOST_RECORD) {
+                    if (AnswerJson.write(answer)
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8)
+                                            .length
+                                    + 65536
+                            > MOST_RECORD) {
                         throw WorkRefusal.recordUnavailable(project, "The work record is full.");
                     }
                 }

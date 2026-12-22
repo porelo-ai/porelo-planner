@@ -13,7 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
-import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.ProjectWorkReply;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
@@ -597,7 +597,7 @@ class BlockedPlanTest {
         return Objects.requireNonNull(projects.work(PROJECT).work(story));
     }
 
-    private int wanted(final String plan) {
+    private long wanted(final String plan) {
         return Objects.requireNonNull(service.getProjectWork(PROJECT).planStocks()).stream()
                 .filter(stock -> stock.plan().equals(plan))
                 .findFirst()

@@ -1,9 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlansList, ProjectRow, ProjectRowState, ProjectWorkReply;
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/src/block/needs_you_runs.dart';
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/plans/plan_read.dart';
-import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/fake_planning.dart';
 import 'support/both_blocks.dart';
@@ -16,11 +15,11 @@ class _Source extends FakePlanningSource {
   final plans = <Map<String, dynamic>>[];
 
   @override
-  Future<ProjectWorkRead> readProjectWork(String project) async =>
-      ProjectWorkRead.from(works[project] ?? {'runs': <Object>[], 'needsYou': <Object>[]});
+  Future<ProjectWorkReply> readProjectWork(String project) async =>
+      ProjectWorkReply.fromJson(works[project] ?? {'runs': <Object>[], 'needsYou': <Object>[]});
 
   @override
-  Future<PlansList> readPlans() async => PlansList.from({'plans': plans});
+  Future<PlansList> readPlans() async => PlansList.fromJson({'plans': plans});
 }
 
 /// A running plan's stock that asks the person: its released tasks are all started.
@@ -47,8 +46,8 @@ PlanningProvider _listed(_Source source, {int second = 3}) => PlanningProvider(
   tracker: source,
   planner: source,
   projectEntries: [
-    PlanningProjectEntry(name: 'first', state: PlanningProjectState.open, needsYou: 1, atWork: 0),
-    PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: second, atWork: 0),
+    ProjectRow(name: 'first', state: ProjectRowState.open, needsYou: 1, atWork: 0),
+    ProjectRow(name: 'second', state: ProjectRowState.open, needsYou: second, atWork: 0),
   ],
 );
 

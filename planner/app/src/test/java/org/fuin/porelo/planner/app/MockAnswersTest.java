@@ -217,8 +217,6 @@ class MockAnswersTest {
         final RuntimeDirectories.Address address = RuntimeDirectories.read(runtime);
         final PersonCalls.Call request =
                 PersonCalls.call(address, method, path, "application/json", body);
-        return request.send(
-                new org.fuin.porelo.planner.client.PlannerClient.Header(
-                        "Accept", "application/json"));
+        return request.send(new PlannerClient.Header("Accept", "application/json"));
     }
 }

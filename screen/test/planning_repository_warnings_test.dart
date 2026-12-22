@@ -3,12 +3,15 @@ import 'dart:async';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show Correction, CorrectionRequest, CorrectionSaved, RepositoryWarning;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_time.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 /// A repository whose labels the store offers to bring to the topic labels: one default to delete, one topic label
 /// to create and one to update.
@@ -56,7 +59,7 @@ class _Unshown extends _Counting {
   @override
   Future<CorrectionSaved> saveCorrection(
     String project,
-    ItemCorrection correction,
+    CorrectionRequest correction,
     Map<String, String> seen, {
     required String digest,
     String? requestKey,
@@ -342,17 +345,23 @@ void main() {
   // Harm: a correction without a choice is offered for an item, whose correction is then sent with none; or an
   // answer outside its bounds reaches the header.
   test('only a Labels offers no choice, and a repository warning is read only within its bounds', () {
-    expect(OfferedCorrection.read({'kind': 'Labels', 'choices': <String>[]})?.choices, isEmpty);
-    expect(OfferedCorrection.read({'kind': 'Priority', 'choices': <String>[]}), isNull, reason: 'a Priority picks one');
-    expect(OfferedCorrection.read({'kind': 'Move', 'choices': <String>[]}), isNull, reason: 'a Move picks one');
+    expect(Correction.fromJson({'kind': 'Labels', 'choices': <String>[]}).readable?.choices, isEmpty);
+    expect(
+      Correction.fromJson({'kind': 'Priority', 'choices': <String>[]}).readable,
+      isNull,
+      reason: 'a Priority picks one',
+    );
+    expect(Correction.fromJson({'kind': 'Move', 'choices': <String>[]}).readable, isNull, reason: 'a Move picks one');
 
-    expect(RepositoryWarning.read(_labels())?.words, contains('it lacks documentation'));
+    expect(RepositoryWarning.fromJson(_labels()).words, contains('it lacks documentation'));
     // A repository lacking every one of the planner's labels, the platforms included, is still told.
     expect(
-      RepositoryWarning.read({..._labels(), 'missing': planningTopicLabels, 'differing': <String>[]})?.missing,
-      planningTopicLabels,
+      RepositoryWarning.fromJson({..._labels(), 'missing': planningTopicLabels, 'differing': <String>[]}).readable,
+      isTrue,
       reason: 'all nine labels missing are read',
     );
+    List<RepositoryWarning> read(List<Object?> warnings) =>
+        boardRead({'states': <Object>[], 'stories': <Object>[], 'repositoryWarnings': warnings}).repositoryWarnings;
     for (final (value, why) in [
       ({..._labels(), 'repository': '/home/x:pw'}, 'a repository that is no name'),
       ({..._labels(), 'kind': 'topic labels'}, 'a kind that is no name'),
@@ -380,22 +389,26 @@ void main() {
       (
         {
           ..._labels(),
-          'missing': [for (var at = 0; at <= RepositoryWarning.mostTopicLabels; at++) 'l$at'],
+          'missing': [for (var at = 0; at <= RepositoryWarningView.mostTopicLabels; at++) 'l$at'],
         },
         'more labels than there are topic labels',
       ),
-      ({..._labels(), 'differing': null}, 'no list'),
     ]) {
-      expect(RepositoryWarning.read(value), isNull, reason: why);
+      expect(RepositoryWarning.fromJson(value).readable, isFalse, reason: why);
     }
     expect(
-      RepositoryWarning.readAll([for (var at = 0; at <= RepositoryWarning.mostWarnings; at++) _labels()]),
+      read([for (var at = 0; at <= RepositoryWarningView.mostWarnings; at++) _labels()]),
       isEmpty,
       reason: 'more warnings than a board sends',
     );
-    expect(RepositoryWarning.readAll([_labels(), 'no warning', _labels('repo-b')]).map((each) => each.repository), [
-      'repo-a',
-      'repo-b',
-    ], reason: 'one that cannot be read is left out');
+    expect(
+      read([
+        _labels(),
+        {..._labels(), 'kind': 'no warning'},
+        _labels('repo-b'),
+      ]).map((each) => each.repository),
+      ['repo-a', 'repo-b'],
+      reason: 'one that cannot be read is left out',
+    );
   });
 }

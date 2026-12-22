@@ -1,4 +1,5 @@
-import 'run_models.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanWork;
+
 import 'plan_keys.dart';
 import 'planner_source.dart';
 
@@ -27,7 +28,7 @@ class PlanningRun {
   void cancel() => epoch++;
 
   /// Takes a read of the run: its plan's keys are told of its run, and a recorded stop moves the epoch on.
-  void observe(StoryRun? work) {
+  void observe(PlanWork? work) {
     keys?.workSeen(source, project, story, work?.run);
     if (work?.issues.any((issue) => issue.reason == 'STOPPED') == true) cancel();
   }

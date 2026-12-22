@@ -41,7 +41,7 @@ String? planningFreshnessWords(BoardFreshness freshness, DateTime now) {
   return switch (failure.kind) {
     'RateLimited' =>
       'The tracker’s rate limit is reached$said; $standing. '
-          '${failure.retryAt == null || !failure.retryAt!.isAfter(now) ? 'The planner looks again when the limit allows.' : 'Next look at ${_clock(failure.retryAt!, now)}.'}',
+          '${failure.retryTime == null || !failure.retryTime!.isAfter(now) ? 'The planner looks again when the limit allows.' : 'Next look at ${_clock(failure.retryTime!, now)}.'}',
     'Unreachable' => 'The tracker cannot be reached$said; $standing. The planner looks again.',
     _ => 'The tracker refused the look$said; $standing.',
   };

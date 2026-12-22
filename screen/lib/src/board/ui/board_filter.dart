@@ -1,4 +1,5 @@
-import '../board_models.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, State, Story;
+
 import '../story_issue_counts.dart';
 import 'planning_state_kind.dart';
 import '../board_place.dart';
@@ -17,7 +18,7 @@ StateGroup? _group(PlanningFilter filter) => switch (filter) {
 class WorkflowFilter {
   /// Reads the workflow's [states] with [review] the states that wait for the person's review, and [storyReview]
   /// the state a story waits in for it; [issues] are every issue the board holds, whose states tell what is blocked.
-  WorkflowFilter(List<BoardState> states, this.review, {this.storyReview, Iterable<BoardIssue> issues = const []})
+  WorkflowFilter(List<State> states, this.review, {this.storyReview, Iterable<Issue> issues = const []})
     : _kinds = {for (final state in states) state.name: planningStateKind(state, review)},
       _counter = StoryIssueCounter(states, review, issues);
 
@@ -56,10 +57,10 @@ class WorkflowFilter {
   ];
 
   /// The counts of [story]'s issues; null when they are not all known.
-  StoryIssueCounts? countsOf(BoardStory story) => _counter.story(story);
+  StoryIssueCounts? countsOf(Story story) => _counter.story(story);
 
   /// Whether [story] has an issue [filter] keeps, counted from its issues; null when they are not all known.
-  bool? matches(BoardStory story, PlanningFilter filter) {
+  bool? matches(Story story, PlanningFilter filter) {
     // Only a story as a whole is reviewed, so the filter keeps the stories standing in the review state, which
     // needs none of its issues.
     if (filter == PlanningFilter.review) return storyReview != null && story.state == storyReview;
@@ -72,14 +73,14 @@ class WorkflowFilter {
 
   /// Whether [story] stays on a board filtered by [filter]: one whose issues are not all known stays under none that
   /// asks for them.
-  bool keeps(BoardStory story, PlanningFilter? filter) => filter == null || (matches(story, filter) ?? false);
+  bool keeps(Story story, PlanningFilter? filter) => filter == null || (matches(story, filter) ?? false);
 
   /// How many of [stories] have issues that are not all known.
-  int unknown(Iterable<BoardStory> stories) => stories.where((story) => _counter.story(story) == null).length;
+  int unknown(Iterable<Story> stories) => stories.where((story) => _counter.story(story) == null).length;
 
   /// How many of [stories] each usable filter keeps; partial when some stories' issues are not all known, so the count
   /// is the least.
-  Map<PlanningFilter, FilterCount> counts(Iterable<BoardStory> stories) {
+  Map<PlanningFilter, FilterCount> counts(Iterable<Story> stories) {
     final listed = stories.toList();
     final unknown = this.unknown(listed);
     return {

@@ -1,5 +1,7 @@
+import 'package:porelo_contracts_planner/planner.dart' show StoryWorkOrder, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plans.dart';
+
+import 'read_work.dart';
 
 /// What the planner answers of a start that waits for the person's key.
 Map<String, dynamic> waitsForKey(String offer, int index) => {'state': 'waiting', 'waitsOn': 'noCertifiedKey'};
@@ -15,9 +17,9 @@ class AnsweringSource extends MockPlanningSource {
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
     final proposal = await proposeStoryWork(request.project, request.story, request.to, issues: request.issues);
-    final order = work.call('StartStoryWork', request.toMap());
+    final order = work.call('StartStoryWork', request.toJson());
     final offers = [for (final task in (order['tasks'] as List).cast<Map<String, dynamic>>()) task['offer'] as String];
-    return StoryWorkOrder.from(
+    return readOrder(
       {
         ...order,
         'starts': [

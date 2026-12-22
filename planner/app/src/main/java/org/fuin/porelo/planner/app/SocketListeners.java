@@ -40,8 +40,13 @@ final class SocketListeners
         factory.addProtocolHandlerCustomizers(
                 (TomcatProtocolHandlerCustomizer<SocketProtocol>)
                         protocol -> protocol.listenOn(planner));
+        // On the connector, after Spring's own customizers, which set their limits there.
+        factory.addConnectorCustomizers(
+                connector -> ((SocketProtocol) connector.getProtocolHandler()).keepConnections());
         final SocketProtocol second = new SocketProtocol();
         second.listenOn(tasks);
+        second.keepConnections();
+        second.setMaxConnections(SocketProtocol.TASK_CONNECTIONS);
         final Connector tasksConnector = new Connector(second);
         // As the main connector: a socket that cannot open fails the start, saying so.
         tasksConnector.setThrowOnFailure(true);

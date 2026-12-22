@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_planning/src/plans/plan_events.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanBaseline, PlanEvent, PlanStory;
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_shift.dart';
 
-PlanEventRead _event(int revision, String kind, String subject, [Map<String, String> change = const {}]) =>
-    PlanEventRead.from({
+PlanEvent _event(int revision, String kind, String subject, [Map<String, String> change = const {}]) =>
+    PlanEvent.fromJson({
       'revision': revision,
       'at': '2026-01-01T14:00:00Z',
       'kind': kind,
@@ -14,11 +14,17 @@ PlanEventRead _event(int revision, String kind, String subject, [Map<String, Str
       'change': change,
     });
 
-PlanStoryEnd _story(String id, {String? baseline, String end = '2026-01-01T18:00:00Z'}) => PlanStoryEnd.from({
-  'story': id,
-  'endByEstimates': end,
-  'baseline': ?(baseline == null ? null : {'at': '2026-01-01T12:00:00Z', 'end': baseline}),
-});
+/// The story [id] built at [end] against its [baseline]; none where no baseline is shown.
+PlanStoryEnd _story(String id, {String? baseline, String end = '2026-01-01T18:00:00Z'}) => PlanStoryEnd(
+  PlanStory(
+    story: id,
+    endByEstimates: end,
+    baseline: PlanBaseline(at: '2026-01-01T12:00:00Z', end: baseline ?? end),
+    milestones: const [],
+  ),
+  end: DateTime.parse(end),
+  baseline: baseline == null ? null : DateTime.parse(baseline),
+);
 
 void main() {
   test('a story built after its baseline end is late by the difference, and one before it is early', () {

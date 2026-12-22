@@ -13,6 +13,17 @@ dependencies:
     flutter:
         sdk: flutter
     markdown: ^7.3.1
+    # The planner's contract: its models and the client, generated from its one source. The window takes the same commit.
+    porelo_contracts_planner:
+        git:
+            url: https://github.com/porelo-ai/porelo-contracts.git
+            ref: 3f9bc2326f84652404ce0ef4f66fd5328d217e5c
+            path: generated/dart/porelo_contracts_planner
+    porelo_contracts_wire:
+        git:
+            url: https://github.com/porelo-ai/porelo-contracts.git
+            ref: 3f9bc2326f84652404ce0ef4f66fd5328d217e5c
+            path: generated/dart/porelo_contracts_wire
     # What the window offers a building block and a block offers the window.
     porelo_block:
         git:

@@ -1,21 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show WorkRules;
 
 import '../board/planning_board.dart' show planningFailureWords;
 import 'work_rule.dart';
 
 /// The work rules of one project, which the planner's stream does not carry: read whenever the stream names another
-/// digest of them; null before the first answer, and [WorkRules.unread] after a read that failed.
+/// digest of them; null before the first answer, and [WorkRulesRead.unread] after a read that failed.
 ///
 /// The rules of before stand while they are read again. A read that failed leaves them not known, so no work is started
 /// by rules nobody knows, and is made again after a wait that doubles each time, as long as somebody listens.
-class RulesWatch extends ValueNotifier<WorkRules?> {
+class RulesWatch extends ValueNotifier<WorkRulesRead?> {
   /// Reads the rules with [ask]; a failed read is made again after [backoff], at most after [backoffMost].
   RulesWatch(this.ask, {required this.backoff, required this.backoffMost}) : super(null);
 
   /// Asks the planner for the project's work rules.
-  final Future<Map<String, dynamic>> Function() ask;
+  final Future<WorkRules> Function() ask;
 
   /// The first and the longest wait before a failed read is made again.
   final Duration backoff, backoffMost;
@@ -34,13 +35,11 @@ class RulesWatch extends ValueNotifier<WorkRules?> {
     final read = ++_reads;
     _again?.cancel();
     _owed = false;
-    WorkRules now;
+    WorkRulesRead now;
     try {
-      now = WorkRules.from(await ask());
-    } on FormatException catch (error) {
-      now = WorkRules.unread(error.message);
+      now = WorkRulesRead(await ask());
     } on Object catch (error) {
-      now = WorkRules.unread(planningFailureWords(error));
+      now = WorkRulesRead.unread(planningFailureWords(error));
     }
     if (_ended || read != _reads) return;
     if (now.unread != null) _readAgain(wait ?? backoff);

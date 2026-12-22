@@ -9,11 +9,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
-import org.fuin.porelo.planner.app.answers.IssueDetail;
-import org.fuin.porelo.planner.app.answers.IssueReply;
-import org.fuin.porelo.planner.app.answers.StoryDetail;
-import org.fuin.porelo.planner.app.answers.StoryReply;
+import org.fuin.porelo.contracts.planner.ChangedItem;
+import org.fuin.porelo.contracts.planner.IssueDetail;
+import org.fuin.porelo.contracts.planner.IssueReply;
+import org.fuin.porelo.contracts.planner.StoryDetail;
+import org.fuin.porelo.contracts.planner.StoryReply;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.store.Board;
@@ -69,20 +69,17 @@ final class BoardViews {
         return items;
     }
 
-    static org.fuin.porelo.planner.app.answers.UnlistedIssue unlistedIssue(
+    static org.fuin.porelo.contracts.planner.UnlistedIssue unlistedIssue(
             final UnlistedIssue issue) {
-        return new org.fuin.porelo.planner.app.answers.UnlistedIssue(
+        return new org.fuin.porelo.contracts.planner.UnlistedIssue(
                 issue.version().value(),
                 issue.id(),
                 issue.repository(),
                 issue.title(),
                 issue.kind() == UnlistedIssue.Kind.STORY ? "story" : "issue",
-                issue.link(),
+                issue.link().toString(),
                 issue.author(),
-                issue.authorAssociation() == null
-                        ? null
-                        : org.fuin.porelo.planner.app.answers.UnlistedIssue.AuthorAssociationEnum
-                                .fromValue(issue.authorAssociation()));
+                issue.authorAssociation() == null ? null : issue.authorAssociation());
     }
 
     static int place(final Board board, final String state) {
@@ -104,7 +101,7 @@ final class BoardViews {
                         StoryRules.leastPriorities(board).get(story.id()),
                         story.size(),
                         story.labels(),
-                        story.link(),
+                        AnswerValues.text(story.link()),
                         issues(board, story, MinutesLeft.of(board)),
                         warnings(
                                 story.warnings(),
@@ -113,7 +110,7 @@ final class BoardViews {
                         format));
     }
 
-    static List<org.fuin.porelo.planner.app.answers.Issue> noStory(
+    static List<org.fuin.porelo.contracts.planner.Issue> noStory(
             final Board board,
             final Map<String, Double> minutes,
             final java.util.function.Predicate<Issue> selected) {
@@ -144,7 +141,7 @@ final class BoardViews {
     static IssueReply issueDetail(final Board board, final String checked, final String format) {
         final Issue issue =
                 board.issue(checked).orElseThrow(() -> new StoreException.NoSuchIssue(checked));
-        final org.fuin.porelo.planner.app.answers.Issue view = issue(issue, MinutesLeft.of(board));
+        final org.fuin.porelo.contracts.planner.Issue view = issue(issue, MinutesLeft.of(board));
         return new IssueReply(
                 board.revision().value(),
                 new IssueDetail(
@@ -161,7 +158,7 @@ final class BoardViews {
                         issue.blockedBy(),
                         view.waitsOn(),
                         issue.parent(),
-                        issue.link(),
+                        AnswerValues.text(issue.link()),
                         view.worker(),
                         view.warnings(),
                         issue.text(),
@@ -182,12 +179,12 @@ final class BoardViews {
      *
      * @param minutes the minutes left of the story's issues at least, by id
      */
-    static org.fuin.porelo.planner.app.answers.Story story(
+    static org.fuin.porelo.contracts.planner.Story story(
             final Board board,
             final Story story,
             final Map<String, Double> minutes,
             final @Nullable String leastPriority) {
-        return new org.fuin.porelo.planner.app.answers.Story(
+        return new org.fuin.porelo.contracts.planner.Story(
                 story.version().value(),
                 story.id(),
                 story.title(),
@@ -197,7 +194,7 @@ final class BoardViews {
                 leastPriority,
                 story.size(),
                 story.labels(),
-                story.link(),
+                AnswerValues.text(story.link()),
                 issues(board, story, minutes),
                 warnings(story.warnings(), leastPriority));
     }
@@ -207,9 +204,9 @@ final class BoardViews {
         return at == null ? null : at.toString();
     }
 
-    static List<org.fuin.porelo.planner.app.answers.Issue> issues(
+    static List<org.fuin.porelo.contracts.planner.Issue> issues(
             final Board board, final Story story, final Map<String, Double> minutes) {
-        final List<org.fuin.porelo.planner.app.answers.Issue> issues = new ArrayList<>();
+        final List<org.fuin.porelo.contracts.planner.Issue> issues = new ArrayList<>();
         final BoardIndex index = BoardIndex.of(board);
         for (final String id : story.issues()) {
             // An id on two issues shows each, warned, so neither is hidden.
@@ -233,9 +230,9 @@ final class BoardViews {
      * @param minutes each issue's minutes left, as {@link MinutesLeft#of(Board)} answers
      * @return the issue's answer
      */
-    static org.fuin.porelo.planner.app.answers.Issue issue(
+    static org.fuin.porelo.contracts.planner.Issue issue(
             final Issue issue, final Map<String, Double> minutes) {
-        return new org.fuin.porelo.planner.app.answers.Issue(
+        return new org.fuin.porelo.contracts.planner.Issue(
                 issue.version().value(),
                 issue.id(),
                 issue.repository(),
@@ -245,12 +242,12 @@ final class BoardViews {
                 issue.size(),
                 issue.priority(),
                 issue.labels(),
-                decimal(minutes.get(issue.id())),
+                number(decimal(minutes.get(issue.id()))),
                 issue.blockedBy(),
                 waits(issue),
                 issue.parent(),
-                issue.link(),
-                org.fuin.porelo.planner.app.answers.Worker.fromValue(issue.worker().name()),
+                AnswerValues.text(issue.link()),
+                issue.worker().name(),
                 warnings(issue.warnings()));
     }
 
@@ -261,7 +258,7 @@ final class BoardViews {
      * @param warnings the store's warnings on the item
      * @return them, in order
      */
-    static List<org.fuin.porelo.planner.app.answers.ItemWarning> warnings(
+    static List<org.fuin.porelo.contracts.planner.ItemWarning> warnings(
             final List<org.fuin.porelo.planner.store.Warning> warnings) {
         return warnings(warnings, null);
     }
@@ -274,13 +271,13 @@ final class BoardViews {
      * @param least the lowest priority the story may be set to, or null for none
      * @return them, in order
      */
-    static List<org.fuin.porelo.planner.app.answers.ItemWarning> warnings(
+    static List<org.fuin.porelo.contracts.planner.ItemWarning> warnings(
             final List<org.fuin.porelo.planner.store.Warning> warnings,
             final @Nullable String least) {
         return warnings.stream()
                 .map(
                         warning ->
-                                new org.fuin.porelo.planner.app.answers.ItemWarning(
+                                new org.fuin.porelo.contracts.planner.ItemWarning(
                                         warning.kind(),
                                         warning.text(),
                                         warning.holdsWork(),
@@ -289,7 +286,7 @@ final class BoardViews {
                 .toList();
     }
 
-    private static org.fuin.porelo.planner.app.answers.@Nullable Correction correction(
+    private static org.fuin.porelo.contracts.planner.@Nullable Correction correction(
             final org.fuin.porelo.planner.store.@Nullable Correction correction,
             final @Nullable String least) {
         if (correction == null) {
@@ -300,7 +297,7 @@ final class BoardViews {
                 floor.isPresent()
                         && org.fuin.porelo.planner.store.Correction.PRIORITY.equals(
                                 correction.kind());
-        return new org.fuin.porelo.planner.app.answers.Correction(
+        return new org.fuin.porelo.contracts.planner.Correction(
                 correction.kind(),
                 narrow
                         ? correction.choices().stream()
@@ -319,12 +316,14 @@ final class BoardViews {
      * @param issue the issue
      * @return its waits, in the store's order
      */
-    static List<org.fuin.porelo.planner.app.answers.Wait> waits(final Issue issue) {
+    static List<org.fuin.porelo.contracts.planner.Wait> waits(final Issue issue) {
         return issue.waitsOn().stream()
                 .map(
                         wait ->
-                                new org.fuin.porelo.planner.app.answers.Wait(
-                                        wait.reference(), wait.done(), wait.link()))
+                                new org.fuin.porelo.contracts.planner.Wait(
+                                        wait.reference(),
+                                        wait.done(),
+                                        AnswerValues.text(wait.link())))
                 .toList();
     }
 
@@ -334,6 +333,10 @@ final class BoardViews {
      * @param minutes the minutes, or null
      * @return the number, or null
      */
+    private static @Nullable Double number(final @Nullable BigDecimal decimal) {
+        return decimal == null ? null : decimal.doubleValue();
+    }
+
     static @Nullable BigDecimal decimal(final @Nullable Double minutes) {
         return minutes == null
                 ? null

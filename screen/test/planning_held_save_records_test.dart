@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show HeldSave;
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
@@ -24,7 +25,7 @@ void main() {
   // Harm: a value the planner never read shown as GitHub's, one read empty shown as unknown, or the time of one
   // field's read given to another, so the person resends over a value they think is current.
   test('a change tells a value never read, read empty and read, each at its own time', () {
-    final save = HeldSave.from(
+    final save = HeldSave.fromJson(
       _held({
         'changes': [
           {'target': 'AA1', 'field': 'state', 'now': 'Ready', 'nowAt': '2026-05-06T07:08:09Z', 'saved': 'Building'},
@@ -46,8 +47,8 @@ void main() {
       HeldValueRead.never,
       HeldValueRead.value,
     ], reason: 'a value without its time, or with no time, is never read');
-    expect(changes.map((c) => c.now), ['Ready', null, null, null, null, 'High']);
-    expect(changes.map((c) => c.nowAt), [
+    expect(changes.map((c) => c.valueRead), ['Ready', null, null, null, null, 'High']);
+    expect(changes.map((c) => c.readAt), [
       DateTime.utc(2026, 5, 6, 7, 8, 9),
       DateTime.utc(2026, 5, 6, 9),
       null,
@@ -63,7 +64,7 @@ void main() {
   // Harm: the person sees a held save without why, without GitHub's own answer and its request id, or without when
   // it was tried and how each try ended, so they cannot tell a passing fault from a lasting refusal.
   test('a held save reads its reason, its answer and every try', () {
-    final save = HeldSave.from(
+    final save = HeldSave.fromJson(
       _held({
         'answer': {'status': 502, 'text': 'Server Error', 'requestId': 'C0DE:1234'},
         'tries': [
@@ -85,33 +86,36 @@ void main() {
     );
 
     expect(save.reason, 'AA1 was changed elsewhere since it was read.');
-    expect([save.answer?.status, save.answer?.text, save.answer?.requestId], [502, 'Server Error', 'C0DE:1234']);
-    expect(save.tries.map((t) => t.at), [
+    expect(
+      [save.answerTold?.statusShown, save.answerTold?.text, save.answerTold?.requestNamed],
+      [502, 'Server Error', 'C0DE:1234'],
+    );
+    expect(save.tries.map((t) => t.endedAt), [
       DateTime.utc(2026, 5, 6, 7),
       DateTime.utc(2026, 5, 6, 7, 5),
       DateTime.utc(2026, 5, 6, 7, 10),
     ]);
     expect(save.tries.map((t) => t.result), ['REFUSED', 'REFUSED', 'HELD']);
     expect(save.tries[1].reason, 'Your login was not accepted.');
-    expect(save.tries.first.answer, isNull, reason: 'a try without an answer has none');
-    expect(save.tries[1].answer?.requestId, isNull, reason: 'an answer without a request id names none');
-    expect(save.tries[1].answer?.text, 'Bad credentials');
-    expect(HeldSave.from(_held({})).answer, isNull, reason: 'a save whose last try kept no answer');
+    expect(save.tries.first.answerTold, isNull, reason: 'a try without an answer has none');
+    expect(save.tries[1].answerTold?.requestNamed, isNull, reason: 'an answer without a request id names none');
+    expect(save.tries[1].answerTold?.text, 'Bad credentials');
+    expect(HeldSave.fromJson(_held({})).answerTold, isNull, reason: 'a save whose last try kept no answer');
   });
 
   // Harm: a folded line whose Drop all or Resend acts on a list the planner did not send whole, so older folded saves
   // stay held unseen, or a list that is not the line's is taken for it.
   test('a folded line names every save it folds, and a list it cannot read leaves it unreadable', () {
     expect(
-      HeldSave.from(
+      HeldSave.fromJson(
         _held({
           'saves': [_older, _save],
         }),
-      ).saves,
+      ).folded,
       [_older, _save],
     );
     expect(
-      HeldSave.from(
+      HeldSave.fromJson(
         _held({
           'saves': [_save],
         }),
@@ -120,23 +124,20 @@ void main() {
       reason: 'a line of one save',
     );
     for (final malformed in <Object?>[
-      null,
       <dynamic>[],
       [_save, _older],
-      [_older, 7, _save],
       [_older, '', _save],
-      'not a list',
     ]) {
-      final save = HeldSave.from(_held({'saves': malformed}));
+      final save = HeldSave.fromJson(_held({'saves': malformed}));
       expect(save.savesUnreadable, isTrue, reason: '$malformed');
-      expect(save.saves, isEmpty, reason: 'never [id] alone: $malformed');
+      expect(save.folded, isEmpty, reason: 'never [id] alone: $malformed');
     }
   });
 
   // Harm: a time without its zone read as the screen's own local time, so a value or a try looks hours newer or older
   // than it is.
   test('a time without its zone is no time', () {
-    final save = HeldSave.from(
+    final save = HeldSave.fromJson(
       _held({
         'changes': [
           {'target': 'AA1', 'field': 'state', 'now': 'Ready', 'nowAt': '2026-05-06T07:08:09', 'saved': 'Building'},
@@ -150,35 +151,32 @@ void main() {
     );
 
     expect(save.changes.map((c) => c.read), [HeldValueRead.never, HeldValueRead.value]);
-    expect(save.changes.last.nowAt, DateTime.utc(2026, 5, 6, 7, 8, 9), reason: 'an offset is taken to UTC');
-    expect(save.tries.map((t) => t.at), [null, DateTime.utc(2026, 5, 6, 7)]);
+    expect(save.changes.last.readAt, DateTime.utc(2026, 5, 6, 7, 8, 9), reason: 'an offset is taken to UTC');
+    expect(save.tries.map((t) => t.endedAt), [null, DateTime.utc(2026, 5, 6, 7)]);
   });
 
-  // Harm: GitHub's words lost because its status is missing or out of range.
-  test('an answer without a status, or with one out of range, keeps its words as status 0', () {
+  // Harm: GitHub's words lost because its status is out of range.
+  test('an answer with a status out of range keeps its words as status 0', () {
     expect(
       [
         for (final answer in <Object?>[
-          {'text': 'Bad credentials'},
           {'status': 1000, 'text': 'Odd'},
           {'status': -1, 'text': 'Odder'},
         ])
           (
-            HeldSave.from(_held({'answer': answer})).answer?.status,
-            HeldSave.from(_held({'answer': answer})).answer?.text,
+            HeldSave.fromJson(_held({'answer': answer})).answerTold?.statusShown,
+            HeldSave.fromJson(_held({'answer': answer})).answerTold?.text,
           ),
       ],
-      [(0, 'Bad credentials'), (0, 'Odd'), (0, 'Odder')],
+      [(0, 'Odd'), (0, 'Odder')],
     );
-    expect(HeldSave.from(_held({'answer': 'words'})).answer, isNull, reason: 'no answer of another shape');
   });
 
-  // Harm: a malformed entry reads as a change or a try with made-up values, or an empty one as read empty.
-  test('a change or a try of another shape is told as it stands, and an unset without a time is never read', () {
-    final save = HeldSave.from(
+  // Harm: a value the planner did not read shows as read empty, or a try's unknown result as one of those known.
+  test('an unset value without a time is never read, and an unknown result is told as it stands', () {
+    final save = HeldSave.fromJson(
       _held({
         'changes': [
-          'not a change',
           {'target': 'AA1', 'field': 'size', 'nowUnset': true, 'saved': 'M'},
           {'target': 'AA1', 'field': 'size', 'nowUnset': false, 'nowAt': '2026-05-06T07:08:09Z', 'saved': 'M'},
         ],
@@ -188,29 +186,27 @@ void main() {
       }),
     );
 
-    expect(save.changes, hasLength(2), reason: 'an entry that is no map is left out');
     expect(save.changes.map((c) => c.read), [HeldValueRead.never, HeldValueRead.never]);
-    expect(save.changes.map((c) => c.nowAt), [null, null]);
+    expect(save.changes.map((c) => c.readAt), [null, null]);
     expect(save.tries.single.result, 'LOST', reason: 'an unknown result kept as the planner named it');
   });
 
   // Harm: an empty answer is shown as GitHub answering "No status", which it never did.
   test('an answer with neither status, words nor request id is no answer', () {
-    expect(HeldSave.from(_held({'answer': <String, dynamic>{}})).answer, isNull);
     expect(
-      HeldSave.from(
+      HeldSave.fromJson(
         _held({
           'answer': {'status': 0, 'text': ''},
         }),
-      ).answer,
+      ).answerTold,
       isNull,
     );
     expect(
-      HeldSave.from(
+      HeldSave.fromJson(
         _held({
-          'answer': {'requestId': 'C0DE:1'},
+          'answer': {'status': 0, 'text': '', 'requestId': 'C0DE:1'},
         }),
-      ).answer?.requestId,
+      ).answerTold?.requestNamed,
       'C0DE:1',
     );
   });

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show BrokenAnswer, Level, LogLevel;
 
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
@@ -34,7 +35,7 @@ Future<BlockLogLevel> tellPlannerLevel(
     final answer = await callOwnPlanner(
       'PUT',
       const ['log', 'level'],
-      json: {'level': _wordOf(level)},
+      json: Level(level: _wordOf(level)).toJson(),
       open: open,
       within: within,
       maxBody: 64 * 1024,
@@ -63,10 +64,20 @@ BlockLogLevel plannerLevelAnswered(int status, String body) {
     final detail = json is Map<String, dynamic> ? json['detail'] ?? json['title'] : null;
     throw PlannerLevelRefused(detail is String ? detail : 'the planner answered $status');
   }
-  final word = json is Map<String, dynamic> ? json['level'] : null;
+  final String word;
+  try {
+    word = Level.fromJson(json).level;
+  } on BrokenAnswer {
+    throw const PlannerLevelRefused('the planner answered the level none, which the window does not know');
+  }
   return BlockLogLevel.values.where((each) => _wordOf(each) == word).firstOrNull ??
-      (throw PlannerLevelRefused('the planner answered the level ${word ?? 'none'}, which the window does not know'));
+      (throw PlannerLevelRefused('the planner answered the level $word, which the window does not know'));
 }
 
 /// [level] as the planner names it.
-String _wordOf(BlockLogLevel level) => level.name.toUpperCase();
+String _wordOf(BlockLogLevel level) => switch (level) {
+  BlockLogLevel.error => LogLevel.error,
+  BlockLogLevel.warn => LogLevel.warn,
+  BlockLogLevel.info => LogLevel.info,
+  BlockLogLevel.debug => LogLevel.debug,
+};

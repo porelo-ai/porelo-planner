@@ -4,9 +4,15 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.contracts.adapter.issues.ChangedSinceAnswer;
+import org.fuin.porelo.contracts.adapter.issues.LabelsAnswer;
+import org.fuin.porelo.contracts.adapter.issues.Operation;
+import org.fuin.porelo.contracts.adapter.issues.SchemaAnswer;
+import org.fuin.porelo.contracts.adapter.issues.WholeBoardAnswer;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.standin.HttpStandIn;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.model.BoardRef;
@@ -15,9 +21,6 @@ import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.issues.api.model.Schema;
 import org.fuin.porelo.issues.api.view.BoardContent;
 import org.fuin.porelo.issues.api.view.View;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
 
 /** An in-process tracker whose generated replies pass through both real wire codecs. */
 public final class BoardWireFake implements AutoCloseable {
@@ -28,8 +31,7 @@ public final class BoardWireFake implements AutoCloseable {
     private static final String HELD = "held";
     private static final String CHANGED = "changed";
 
-    private final VarlinkServer server;
-    private final Thread serving;
+    private final HttpStandIn server;
     private final InstalledIssueTracker wire;
     private final IssueTracker held;
     private volatile String since = "";
@@ -68,100 +70,71 @@ public final class BoardWireFake implements AutoCloseable {
                         throw new IllegalStateException("The growth fixture writes nothing");
                     }
                 };
-        final Map<String, Object> defined = Map.of("schema", IssuesWire.schema(schema));
+        // Built once, so that no answer adds the making of its document to what is measured.
+        final Map<String, Object> defined =
+                new SchemaAnswer(IssuesWire.schema(schema)).toDocument();
         final List<Map<String, Object>> pages = new ArrayList<>();
         for (int first = 0; first < issues.size(); first += 100) {
             final int end = Math.min(first + 100, issues.size());
-            final Map<String, Object> page =
-                    new LinkedHashMap<>(
-                            Map.of(
-                                    "issues",
-                                    issues.subList(first, end).stream()
-                                            .map(IssuesWire::issue)
-                                            .toList(),
-                                    "read",
-                                    (long) end,
-                                    "continues",
-                                    end < issues.size()));
-            if (end == issues.size()) {
-                page.put("token", HELD);
-            }
-            pages.add(page);
+            pages.add(
+                    new WholeBoardAnswer(
+                                    IssuesWire.each(issues.subList(first, end), IssuesWire::issue),
+                                    end,
+                                    end < issues.size(),
+                                    end == issues.size() ? HELD : null)
+                            .toDocument());
         }
         final Map<String, Object> delta =
-                Map.of(
-                        "changed",
-                        List.of(IssuesWire.issue(changed)),
-                        "gone",
-                        List.of(),
-                        "whole",
-                        false,
-                        "failed",
-                        Map.of(),
-                        "read",
-                        1L,
-                        "continues",
-                        false,
-                        "token",
-                        CHANGED);
+                new ChangedSinceAnswer(
+                                List.of(IssuesWire.issue(changed)),
+                                List.of(),
+                                false,
+                                Map.of(),
+                                1L,
+                                false,
+                                CHANGED)
+                        .toDocument();
         final Map<String, Object> unchanged =
-                Map.of(
-                        "changed",
-                        List.of(),
-                        "gone",
-                        List.of(),
-                        "whole",
-                        false,
-                        "failed",
-                        Map.of(),
-                        "read",
-                        0L,
-                        "continues",
-                        false,
-                        "token",
-                        CHANGED);
-        this.server = new VarlinkServer(socket, IssuesContract.ISSUES.varlinkInterface());
-        server.method(
-                "Schema", Allowed.OWNER, (caller, parameters, replies) -> replies.last(defined));
-        server.method(
-                "WholeBoard",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    if (!board.equals(parameters.get("board"))) {
+                new ChangedSinceAnswer(List.of(), List.of(), false, Map.of(), 0L, false, CHANGED)
+                        .toDocument();
+        final Map<String, Object> labels = new LabelsAnswer(List.of()).toDocument();
+        this.server = HttpStandIn.at(socket);
+        server.on(Operation.SCHEMA, (asked, answering) -> answering.document(defined));
+        server.on(
+                Operation.WHOLE_BOARD,
+                (asked, answering) -> {
+                    if (!board.equals(asked.document().get("board"))) {
                         throw new IllegalArgumentException("Another board was requested");
                     }
                     for (int index = 0; index < pages.size(); index++) {
                         if (index + 1 == pages.size()) {
-                            replies.last(pages.get(index));
+                            answering.last(pages.get(index));
                         } else {
-                            replies.more(pages.get(index));
+                            answering.more(pages.get(index));
                         }
                     }
                 });
         // The fixture's repositories hold no labels.
-        server.method(
-                "Labels",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> replies.last(Map.of("labels", List.of())));
-        server.method(
-                "ChangedSince",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    since = String.valueOf(parameters.get("since"));
+        server.on(Operation.LABELS, (asked, answering) -> answering.document(labels));
+        server.on(
+                Operation.CHANGED_SINCE,
+                (asked, answering) -> {
+                    since = String.valueOf(asked.document().get("since"));
                     changes++;
                     if (HELD.equals(since)) {
-                        replies.last(delta);
+                        answering.last(delta);
                     } else if (CHANGED.equals(since)) {
-                        replies.last(unchanged);
+                        answering.last(unchanged);
                     } else {
                         throw new IllegalArgumentException("An unknown change token was requested");
                     }
                 });
-        this.serving = Thread.ofPlatform().daemon().start(server);
         try {
             this.wire =
                     new InstalledIssueTracker(
-                            new VarlinkClient(socket),
+                            HttpClient.of(
+                                    new HttpClient.Settings(
+                                            socket, Duration.ofSeconds(10), peer -> {})),
                             new Access(null, MARKER),
                             new BoardRef(board));
         } catch (final RuntimeException | Error failure) {
@@ -170,7 +143,7 @@ public final class BoardWireFake implements AutoCloseable {
         }
     }
 
-    /** The actual client, including Varlink framing, UTF-8, JSON, and issue decoding. */
+    /** The actual client, including HTTP framing, UTF-8, JSON, and issue decoding. */
     public IssueTracker wire() {
         return wire;
     }
@@ -191,11 +164,8 @@ public final class BoardWireFake implements AutoCloseable {
     }
 
     @Override
-    public void close() throws InterruptedException {
+    public void close() {
         wire.close();
         server.close();
-        if (!serving.join(Duration.ofSeconds(30))) {
-            throw new IllegalStateException("The fake tracker did not stop");
-        }
     }
 }

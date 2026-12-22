@@ -8,16 +8,12 @@ import org.springframework.util.ClassUtils;
 
 /**
  * Registers, for the native image, the array type of every class of the planner's own, whose
- * records go out in its answers and events and into the records it keeps. Jackson makes an array of
- * a list's element type when it looks at the constructors of the list's class, so native reflection
- * needs those array types too.
+ * records go into the documents it keeps. Jackson makes an array of a list's element type when it
+ * looks at the constructors of the list's class, so native reflection needs those array types too.
  */
 final class AnswerArrays implements RuntimeHintsRegistrar {
 
-    /**
-     * The planner's own packages: its answers, events and the records it keeps hold types of all of
-     * them in lists.
-     */
+    /** The planner's own packages: the documents it keeps hold types of all of them in lists. */
     static final String[] PACKAGES = {"org.fuin.porelo.planner"};
 
     @Override

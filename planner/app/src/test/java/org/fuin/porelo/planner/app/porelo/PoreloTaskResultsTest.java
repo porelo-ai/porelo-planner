@@ -3,8 +3,9 @@ package org.fuin.porelo.planner.app.porelo;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.Refusals;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.porelo.TaskResults.Result;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +20,8 @@ class PoreloTaskResultsTest {
         return new PoreloTaskResults(
                         new FakeCalls(
                                 method -> {
-                                    throw Refusals.of(method, error);
+                                    throw ScriptedPorelo.refusal(
+                                            method, error, Map.of("task", "t1"));
                                 }))
                 .of("example", "t1");
     }
@@ -63,18 +65,6 @@ class PoreloTaskResultsTest {
         assertThat(read(Map.of("state", "handed")))
                 .as("no content")
                 .isInstanceOf(Result.Unreadable.class);
-        assertThat(read(Map.of("state", "handed", "content", 5)))
-                .as("content that is no text")
-                .isInstanceOf(Result.Unreadable.class);
-    }
-
-    // Harm: an answer with no state asked for for ever, so the stage's end is never taken.
-    @Test
-    void anAnswerWithNoStateIsUnreadable() {
-        assertThat(read(Map.of())).as("no state").isInstanceOf(Result.Unreadable.class);
-        assertThat(read(Map.of("state", 3)))
-                .as("a state that is no text")
-                .isInstanceOf(Result.Unreadable.class);
     }
 
     // Harm: a task started with no result named waited on for ever, or a name no task holds
@@ -108,6 +98,24 @@ class PoreloTaskResultsTest {
         assertThat(read(Map.of("state", "handed", "content", "\u00e4".repeat(524_289))))
                 .as("counted in bytes, not characters")
                 .isInstanceOf(Result.TooLarge.class);
+    }
+
+    // Harm: an answer the contract does not allow read as none is asked for again without end, so
+    // the stage's end is never taken.
+    @Test
+    void anAnswerOutsideTheContractIsAResultThatCannotBeRead() {
+        for (final Map<String, Object> answer :
+                List.<Map<String, Object>>of(
+                        Map.of(),
+                        Map.of("content", "Size: M"),
+                        Map.of("state", 3),
+                        Map.of("state", "handed", "content", 5))) {
+            assertThat(
+                            new PoreloTaskResults(new FakeCalls(method -> answer, true))
+                                    .of("example", "t1"))
+                    .as("the answer %s", answer)
+                    .isInstanceOf(Result.Unreadable.class);
+        }
     }
 
     // Harm: a name Porelo would take as an option reaches it, or stalls the stage's end.

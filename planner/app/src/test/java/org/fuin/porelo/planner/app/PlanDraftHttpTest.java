@@ -176,6 +176,7 @@ class PlanDraftHttpTest {
                                         planChanges,
                                         java.time.Duration.ofHours(1),
                                         java.time.Duration.ofMillis(100)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();

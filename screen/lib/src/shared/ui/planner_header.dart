@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState;
 
 import '../hooks.dart';
 import '../planning_machines.dart';
@@ -54,7 +55,7 @@ class PlannerHeader extends StatelessWidget {
 
   /// The machine of the window that is the host [entry] names, or null where none is; never this computer itself,
   /// and a machine that is reached before one that is not.
-  BlockMachine? machineOf(PlanningProjectEntry entry) {
+  BlockMachine? machineOf(ProjectRow entry) {
     final named = view.machines
         .where((machine) => !machine.isThisComputer && machine.host != null && machine.host == entry.host)
         .toList();
@@ -62,17 +63,18 @@ class PlannerHeader extends StatelessWidget {
   }
 
   /// How the count is said where it is known, and where it is not.
-  static String _count(PlanningProjectEntry entry) => entry.needsYou?.toString() ?? 'not known yet';
+  static String _count(ProjectRow entry) => entry.needsYou?.toString() ?? 'not known yet';
 
   /// The words of a project's state, for the menu.
-  static String words(PlanningProjectEntry entry) => switch (entry.state) {
-    PlanningProjectState.open => 'Needs you: ${_count(entry)}',
-    PlanningProjectState.opening => 'Opening, needs you: ${_count(entry)}',
-    PlanningProjectState.unreadable => 'Cannot be read, needs you: ${_count(entry)}',
-    PlanningProjectState.vaultLocked => 'Porelo-Vault locked, needs you: ${_count(entry)}',
-    PlanningProjectState.elsewhere => 'Planned on ${entry.host}',
-    PlanningProjectState.unknown => 'Host not known yet',
-    PlanningProjectState.noRepository => 'Needs a repository',
+  static String words(ProjectRow entry) => switch (entry.state) {
+    ProjectRowState.open => 'Needs you: ${_count(entry)}',
+    ProjectRowState.opening => 'Opening, needs you: ${_count(entry)}',
+    ProjectRowState.unreadable => 'Cannot be read, needs you: ${_count(entry)}',
+    ProjectRowState.vaultLocked => 'Porelo-Vault locked, needs you: ${_count(entry)}',
+    ProjectRowState.elsewhere => 'Planned on ${entry.host}',
+    ProjectRowState.unknown => 'Host not known yet',
+    ProjectRowState.noRepository => 'Needs a repository',
+    _ => 'State not known',
   };
 
   /// What a screen reader says of a count: one needs the person, several need.
@@ -83,8 +85,8 @@ class PlannerHeader extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
     final projects = view.projects?.map((entry) {
-      if (entry.name != project || shownCount == null || entry.state != PlanningProjectState.open) return entry;
-      return PlanningProjectEntry(
+      if (entry.name != project || shownCount == null || entry.state != ProjectRowState.open) return entry;
+      return ProjectRow(
         name: entry.name,
         state: entry.state,
         needsYou: shownCount!(),
@@ -141,11 +143,11 @@ class PlannerHeader extends StatelessWidget {
         else
           Flexible(
             flex: 2,
-            child: PopupMenuButton<PlanningProjectEntry>(
+            child: PopupMenuButton<ProjectRow>(
               key: const Key('planning-project'),
               tooltip: 'Projects of ${machine.name}',
               onSelected: (picked) async {
-                if (picked.state == PlanningProjectState.elsewhere) {
+                if (picked.state == ProjectRowState.elsewhere) {
                   final machine = machineOf(picked);
                   if (machine != null && await leave()) view.goTo(machine, picked.name);
                 } else if (picked.name != project) {
@@ -167,14 +169,14 @@ class PlannerHeader extends StatelessWidget {
                     height: 0,
                     padding: const EdgeInsets.symmetric(horizontal: Space.wide, vertical: Space.normal),
                     enabled: switch (each.state) {
-                      PlanningProjectState.unknown || PlanningProjectState.noRepository => false,
-                      PlanningProjectState.elsewhere => machineOf(each) != null,
+                      ProjectRowState.unknown || ProjectRowState.noRepository => false,
+                      ProjectRowState.elsewhere => machineOf(each) != null,
                       _ => showable(each.name),
                     },
                     child: _Row(
                       entry: each,
-                      leads: each.state == PlanningProjectState.elsewhere ? machineOf(each)?.name : null,
-                      shown: !each.state.plannedHere || showable(each.name),
+                      leads: each.state == ProjectRowState.elsewhere ? machineOf(each)?.name : null,
+                      shown: !each.plannedHere || showable(each.name),
                     ),
                   ),
               ],
@@ -213,7 +215,7 @@ class PlannerHeader extends StatelessWidget {
 class _Row extends StatelessWidget {
   const _Row({required this.entry, required this.leads, required this.shown});
 
-  final PlanningProjectEntry entry;
+  final ProjectRow entry;
 
   /// Whether a board of the project can be shown here.
   final bool shown;
@@ -224,7 +226,7 @@ class _Row extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final elsewhere = entry.state == PlanningProjectState.elsewhere;
+    final elsewhere = entry.state == ProjectRowState.elsewhere;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,

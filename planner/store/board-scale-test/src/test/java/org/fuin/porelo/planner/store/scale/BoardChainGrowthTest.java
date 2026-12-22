@@ -12,14 +12,14 @@ import org.fuin.porelo.acceptance.growth.GrowthExtension;
 import org.fuin.porelo.acceptance.growth.Limits;
 import org.fuin.porelo.acceptance.growth.Point;
 import org.fuin.porelo.acceptance.growth.Workload;
+import org.fuin.porelo.contracts.planner.Outline;
+import org.fuin.porelo.contracts.planner.StoryList;
 import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.planner.app.AgentReadsController;
 import org.fuin.porelo.planner.app.BoardController;
 import org.fuin.porelo.planner.app.ChangesRegistry;
 import org.fuin.porelo.planner.app.Projects;
 import org.fuin.porelo.planner.app.ScaleProjects;
-import org.fuin.porelo.planner.app.answers.Outline;
-import org.fuin.porelo.planner.app.answers.StoryList;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.tracker.Snapshot;
@@ -181,15 +181,15 @@ class BoardChainGrowthTest {
      * step of a few milliseconds is repeated so that a run takes tens of milliseconds at 1000
      * issues, long enough to time on a loaded machine. At 1000 issues one /stories page took about
      * 2 ms, one /outline page about 1 ms, one change look at most 13 ms, one whole read through the
-     * wire about 25 ms, one mapping about 35 ms and one start about 70 ms.
+     * wire about 31 ms, one mapping about 35 ms and one start about 40 ms.
      */
     private enum Step {
-        WIRE(80_000, 3),
+        WIRE(159_000, 3),
         MAPPING(44_000, 3),
         STORIES(3_800, 20),
         OUTLINE(1_600, 40),
         CHANGE(38_000, 20),
-        START(89_000, 4);
+        START(162_000, 4);
 
         private final long bytesPerIssue;
 

@@ -15,8 +15,8 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-import org.fuin.porelo.planner.app.answers.HeldSave;
-import org.fuin.porelo.planner.app.answers.PendingSave;
+import org.fuin.porelo.contracts.planner.HeldSave;
+import org.fuin.porelo.contracts.planner.PendingSave;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -192,6 +192,7 @@ class SaveStatesHttpTest {
                                         new StoreConfiguration().commandQueues(projects.tracker())),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -390,7 +391,7 @@ class SaveStatesHttpTest {
         frame.held().stream()
                 .filter(PendingSave.class::isInstance)
                 .map(PendingSave.class::cast)
-                .forEach(save -> of.put(save.id(), save.state().getValue()));
+                .forEach(save -> of.put(save.id(), save.state()));
         return of;
     }
 

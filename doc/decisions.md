@@ -176,11 +176,12 @@ has told yet; polls never take the token held, so a lock is seen as soon. A lock
 ## The planner asks porelod over its socket
 
 What the planner reads of Porelo - the project list, task records, reports, reviews, the limits line, the judging of a
-task's signature - comes over porelod's Varlink socket, one connection per call, and a stream tells of a task's change. One interface
-takes the place of a process per read and of parsing a command's output, and an answer that does not come is an error,
-never an empty list. The socket is used only in a directory of the account alone, when it is no link and when its
-listener runs as the account. The lent login stays with Porelo's executable, since no value of the vault crosses the
-socket.
+task's signature - comes over porelod's HTTP socket through the clients generated from porelod's contract, one
+connection per call, and a stream tells of a task's change. A call whose answer never comes is not sent again, since
+porelod may have acted on it. One interface takes the place of a process per read and of parsing a command's output, and
+an answer that does not come is an error, never an empty list. The socket is used only in a directory of the account
+alone, when it is no link and when its listener runs as the account. The lent login stays with Porelo's executable,
+since no value of the vault crosses the socket.
 
 ## Porelo holds unattended starts, the planner holds attended ones too
 

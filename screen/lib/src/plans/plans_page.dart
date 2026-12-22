@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraft, PlanSummary, PlansList;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -521,9 +522,8 @@ class _PlansPageState extends State<_PlansView> {
     int byName() => a.title.toLowerCase().compareTo(b.title.toLowerCase());
     int byProject() => a.project.compareTo(b.project);
     int byEnd() {
-      final left = a.ended ?? a.end;
-      final right = b.ended ?? b.end;
-      if (left == null || right == null) return (left == null ? 1 : 0) - (right == null ? 1 : 0);
+      final left = a.endedAt ?? a.endsAt;
+      final right = b.endedAt ?? b.endsAt;
       return left.compareTo(right);
     }
 
@@ -658,7 +658,7 @@ class _PlansPageState extends State<_PlansView> {
           for (final order in released.refused) order.words,
         ].join(' ');
       } on PlanningRefusal catch (refusal) {
-        final checks = PlanDraftCheck.ofRefusal(refusal);
+        final checks = planChecksOf(refusal);
         if (checks.isEmpty) rethrow;
         said = 'Not released: ${refusal.description}';
         // The checks the planner named stand in the draft's fold, opened, as a check the list named does.
@@ -793,8 +793,8 @@ class _PlanRow extends StatelessWidget {
               project: plan.project,
               plan: plan.id,
               name: plan.title,
-              end: plan.end,
-              tokens: plan.tokens,
+              end: plan.endsAt,
+              tokens: plan.bounds.tokens,
               padding: const EdgeInsets.only(top: 6),
             ),
           if (narrow) ...[const SizedBox(height: 8), buttons],
@@ -885,9 +885,9 @@ class _PlanRow extends StatelessWidget {
         final built => '$issues, $built built',
       });
       if (plan.isRunning) {
-        if (plan.started case final started?) parts.add('since ${page._clock(started)}');
-        if (plan.end case final end?) parts.add('ends ${page._clock(end)}');
-      } else if (plan.ended case final ended?) {
+        if (plan.startedAt case final started?) parts.add('since ${page._clock(started)}');
+        parts.add('ends ${page._clock(plan.endsAt)}');
+      } else if (plan.endedAt case final ended?) {
         parts.add('ended ${page._clock(ended, withToday: true)}');
       }
     }
@@ -1042,15 +1042,13 @@ class _PlanRow extends StatelessWidget {
   }
 
   List<String> _bounds() {
-    final end = plan.end;
-    final tokens = plan.tokens;
-    final started = plan.started;
-    final span = end != null && started != null ? _span(end.difference(started)) : null;
-    final limits = [?span, if (tokens != null) '${_tokens(tokens)} tokens'];
+    final end = plan.endsAt;
+    final tokens = plan.bounds.tokens;
+    final started = plan.startedAt;
+    final span = started == null ? null : _span(end.difference(started));
     return [
-      if (end != null) 'ends ${page._clock(end, withToday: true)}',
-      if (limits.isNotEmpty) limits.join(', '),
-      if (end == null && tokens == null) 'no bounds set',
+      'ends ${page._clock(end, withToday: true)}',
+      [?span, '${_tokens(tokens)} tokens'].join(', '),
     ];
   }
 

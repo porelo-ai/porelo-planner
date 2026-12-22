@@ -7,15 +7,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ItemResult;
+import org.fuin.porelo.contracts.planner.MoveWarning;
+import org.fuin.porelo.contracts.planner.MovedIssue;
+import org.fuin.porelo.contracts.planner.MovedStory;
+import org.fuin.porelo.contracts.planner.QueuedItem;
+import org.fuin.porelo.contracts.planner.SaveQueued;
+import org.fuin.porelo.contracts.planner.TrackerProblem;
 import org.fuin.porelo.planner.app.BoardService.SavedMoves;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ItemResult;
-import org.fuin.porelo.planner.app.answers.MoveWarning;
-import org.fuin.porelo.planner.app.answers.MovedIssue;
-import org.fuin.porelo.planner.app.answers.MovedStory;
-import org.fuin.porelo.planner.app.answers.QueuedItem;
-import org.fuin.porelo.planner.app.answers.SaveQueued;
-import org.fuin.porelo.planner.app.answers.TrackerProblem;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.MovePreview;
 import org.fuin.porelo.planner.core.Moves;
@@ -93,7 +93,7 @@ public class MoveService {
      * @param moves the checked moves, in order
      * @return the preview with its digest
      */
-    public org.fuin.porelo.planner.app.answers.MovePreview previewMoves(
+    public org.fuin.porelo.contracts.planner.MovePreview previewMoves(
             final String name, final List<Moves.Move> moves) {
         final BoardProjects.Given given = projects.given(name);
         refuseReasons(given.store(), moves);
@@ -106,7 +106,7 @@ public class MoveService {
         } catch (final UnsupportedOperationException e) {
             throw movesNotOffered(name);
         }
-        return new org.fuin.porelo.planner.app.answers.MovePreview(
+        return new org.fuin.porelo.contracts.planner.MovePreview(
                 preview.revision(),
                 preview.digest(given.repository(), given.branch(), laid),
                 BoardSaves.targets(preview.targets()),
@@ -172,10 +172,10 @@ public class MoveService {
                                                     batch.seen(),
                                                     moves));
             // A batch that changes nothing queues no save: its items stand unchanged.
-            final QueuedItem.StateEnum state =
+            final String state =
                     queued.save() == null
-                            ? QueuedItem.StateEnum.UNCHANGED
-                            : QueuedItem.StateEnum.QUEUED;
+                            ? QueuedItem.StateWords.UNCHANGED
+                            : QueuedItem.StateWords.QUEUED;
             return new SaveQueued(
                     queued.save(),
                     queued.moved().stream()
@@ -349,7 +349,7 @@ public class MoveService {
      * @param caller who asks: a task, or the window
      * @return the save queued, if any, and what became of each move, in the order sent
      */
-    public org.fuin.porelo.planner.app.answers.MovesQueued moveIssues(
+    public org.fuin.porelo.contracts.planner.MovesQueued moveIssues(
             final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
         try {
             final BoardProjects.Given given = projects.given(name);
@@ -372,30 +372,29 @@ public class MoveService {
                     }
                 }
             }
-            final org.fuin.porelo.planner.app.answers.MovesQueued went =
+            final org.fuin.porelo.contracts.planner.MovesQueued went =
                     allowed.isEmpty()
-                            ? new org.fuin.porelo.planner.app.answers.MovesQueued(null, List.of())
+                            ? new org.fuin.porelo.contracts.planner.MovesQueued(null, List.of())
                             : allowed.stream().allMatch(ask -> ask.through().isEmpty())
                                     ? queuedIssues(name, given, allowed, caller)
                                     : stagedNow(name, given, allowed);
-            final List<org.fuin.porelo.planner.app.answers.MoveQueued> items = new ArrayList<>();
-            final java.util.Iterator<org.fuin.porelo.planner.app.answers.MoveQueued> rest =
+            final List<org.fuin.porelo.contracts.planner.MoveQueued> items = new ArrayList<>();
+            final java.util.Iterator<org.fuin.porelo.contracts.planner.MoveQueued> rest =
                     went.items().iterator();
             for (int at = 0; at < asks.size(); at++) {
                 final Refusal refused = personOnly.get(at);
                 if (refused != null) {
                     items.add(
-                            new org.fuin.porelo.planner.app.answers.MoveQueued(
+                            new org.fuin.porelo.contracts.planner.MoveQueued(
                                     asks.get(at).issue(),
-                                    org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum
-                                            .REFUSED,
+                                    org.fuin.porelo.contracts.planner.MoveQueued.StateWords.REFUSED,
                                     Problems.answer(refused)));
                 } else if (rest.hasNext()) {
                     items.add(rest.next());
                 }
             }
             rest.forEachRemaining(items::add);
-            return new org.fuin.porelo.planner.app.answers.MovesQueued(went.save(), items);
+            return new org.fuin.porelo.contracts.planner.MovesQueued(went.save(), items);
         } finally {
             changes.saved(name);
         }
@@ -407,7 +406,7 @@ public class MoveService {
      * without it. The window's group is queued as the person's window's, so a later save of the
      * person is judged behind it and its moves are the person's.
      */
-    private org.fuin.porelo.planner.app.answers.MovesQueued queuedIssues(
+    private org.fuin.porelo.contracts.planner.MovesQueued queuedIssues(
             final String name,
             final BoardProjects.Given given,
             final List<MoveIssues.Ask> asks,
@@ -509,11 +508,11 @@ public class MoveService {
                                                 LogText.of(name),
                                                 LogText.of(save));
                                     }
-                                    final List<org.fuin.porelo.planner.app.answers.MoveQueued>
+                                    final List<org.fuin.porelo.contracts.planner.MoveQueued>
                                             answered = new ArrayList<>();
                                     for (int at = 0; at < asks.size(); at++) {
                                         final @Nullable ItemResult refused = unsaved.get(at);
-                                        final org.fuin.porelo.planner.app.answers.MoveQueued item =
+                                        final org.fuin.porelo.contracts.planner.MoveQueued item =
                                                 refused != null
                                                         ? queued(refused)
                                                         : queued(
@@ -525,7 +524,7 @@ public class MoveService {
                                                         ? item
                                                         : stoppedAt(store, item, stopped));
                                     }
-                                    return new org.fuin.porelo.planner.app.answers.MovesQueued(
+                                    return new org.fuin.porelo.contracts.planner.MovesQueued(
                                             save, answered);
                                 }
                             });
@@ -538,11 +537,11 @@ public class MoveService {
      * A move of a group written on the call that the store stopped: refused with the store's reason
      * unless its command stands written.
      */
-    private org.fuin.porelo.planner.app.answers.MoveQueued stoppedAt(
+    private org.fuin.porelo.contracts.planner.MoveQueued stoppedAt(
             final PlanningStore store,
-            final org.fuin.porelo.planner.app.answers.MoveQueued item,
+            final org.fuin.porelo.contracts.planner.MoveQueued item,
             final CommandOutcome.Refused refused) {
-        if (item.state() != org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED
+        if (!org.fuin.porelo.contracts.planner.MoveQueued.StateWords.QUEUED.equals(item.state())
                 || refused.done().stream()
                         .anyMatch(command -> Rebasing.target(command).equals(item.id()))) {
             return item;
@@ -551,9 +550,9 @@ public class MoveService {
                 refused.cause() instanceof RuntimeException cause
                         ? cause
                         : new IllegalStateException(refused.cause());
-        return new org.fuin.porelo.planner.app.answers.MoveQueued(
+        return new org.fuin.porelo.contracts.planner.MoveQueued(
                 item.id(),
-                org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED,
+                org.fuin.porelo.contracts.planner.MoveQueued.StateWords.REFUSED,
                 refusal(store, why));
     }
 
@@ -568,31 +567,34 @@ public class MoveService {
     }
 
     /** A move judged at queue time: queued when it stands in the save, else as judged. */
-    private org.fuin.porelo.planner.app.answers.MoveQueued queued(
+    private org.fuin.porelo.contracts.planner.MoveQueued queued(
             final PlanningStore store, final MoveIssues.Item item) {
         final @Nullable RuntimeException refusal = item.refusal();
-        return new org.fuin.porelo.planner.app.answers.MoveQueued(
+        return new org.fuin.porelo.contracts.planner.MoveQueued(
                 item.issue(),
                 switch (item.outcome()) {
-                    case SAVED -> org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED;
+                    case SAVED -> org.fuin.porelo.contracts.planner.MoveQueued.StateWords.QUEUED;
                     case UNCHANGED ->
-                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.UNCHANGED;
-                    case REFUSED ->
-                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED;
+                            org.fuin.porelo.contracts.planner.MoveQueued.StateWords.UNCHANGED;
+                    case REFUSED -> org.fuin.porelo.contracts.planner.MoveQueued.StateWords.REFUSED;
                 },
                 refusal == null ? null : refusal(store, refusal));
     }
 
     /** A move answered as a batch answers it, a written one as queued. */
-    private static org.fuin.porelo.planner.app.answers.MoveQueued queued(final ItemResult result) {
-        return new org.fuin.porelo.planner.app.answers.MoveQueued(
+    private static org.fuin.porelo.contracts.planner.MoveQueued queued(final ItemResult result) {
+        return new org.fuin.porelo.contracts.planner.MoveQueued(
                 java.util.Objects.requireNonNullElse(result.item(), ""),
                 switch (result.outcome()) {
-                    case SAVED -> org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED;
-                    case UNCHANGED ->
-                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.UNCHANGED;
-                    case REFUSED ->
-                            org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED;
+                    case ItemResult.OutcomeWords.SAVED ->
+                            org.fuin.porelo.contracts.planner.MoveQueued.StateWords.QUEUED;
+                    case ItemResult.OutcomeWords.UNCHANGED ->
+                            org.fuin.porelo.contracts.planner.MoveQueued.StateWords.UNCHANGED;
+                    case ItemResult.OutcomeWords.REFUSED ->
+                            org.fuin.porelo.contracts.planner.MoveQueued.StateWords.REFUSED;
+                    default ->
+                            throw new IllegalStateException(
+                                    "A batch answers no " + result.outcome());
                 },
                 result.refusal());
     }
@@ -604,13 +606,13 @@ public class MoveService {
      * the store's reason, so getSave reads how it ended as it reads a queued save's end; one that
      * wrote nothing names no save.
      */
-    private org.fuin.porelo.planner.app.answers.MovesQueued stagedNow(
+    private org.fuin.porelo.contracts.planner.MovesQueued stagedNow(
             final String name, final BoardProjects.Given given, final List<MoveIssues.Ask> asks) {
         final SavedMoves saved = moveMany(name, given, asks, Map.of());
-        final List<org.fuin.porelo.planner.app.answers.MoveQueued> answered =
+        final List<org.fuin.porelo.contracts.planner.MoveQueued> answered =
                 saved.answer().results().stream().map(MoveService::queued).toList();
         if (saved.written().isEmpty()) {
-            return new org.fuin.porelo.planner.app.answers.MovesQueued(null, answered);
+            return new org.fuin.porelo.contracts.planner.MovesQueued(null, answered);
         }
         final String save = java.util.UUID.randomUUID().toString();
         final boolean kept =
@@ -624,7 +626,7 @@ public class MoveService {
                     LogText.of(name),
                     LogText.of(save));
         }
-        return new org.fuin.porelo.planner.app.answers.MovesQueued(kept ? save : null, answered);
+        return new org.fuin.porelo.contracts.planner.MovesQueued(kept ? save : null, answered);
     }
 
     private static MovedIssue movedIssue(final MovePreview.MovedIssue issue) {
@@ -633,7 +635,7 @@ public class MoveService {
 
     private static MoveWarning warning(final MovePreview.Warning warning) {
         return new MoveWarning(
-                MoveWarning.KindEnum.fromValue(warning.kind()),
+                warning.kind(),
                 warning.item(),
                 warning.from(),
                 warning.to(),
@@ -831,7 +833,7 @@ public class MoveService {
                         // Found in the stage without a write of this call, someone else put it
                         // there since the caller saw it.
                         final @Nullable TrackerProblem refusal =
-                                result.outcome() == ItemResult.OutcomeEnum.UNCHANGED
+                                ItemResult.OutcomeWords.UNCHANGED.equals(result.outcome())
                                                 && seen(asks.get(at.get(i)), stood.get(at.get(i)))
                                                         != null
                                         ? refusal(store, new StoreException.Changed(List.of(issue)))
@@ -922,7 +924,7 @@ public class MoveService {
             if (!steps.isEmpty()
                     || result != null
                             && result.refusal() == null
-                            && result.outcome() == ItemResult.OutcomeEnum.SAVED) {
+                            && ItemResult.OutcomeWords.SAVED.equals(result.outcome())) {
                 wrote.add(ask.issue());
             }
             wrote.addAll(raised.getOrDefault(at, List.of()));
@@ -1095,7 +1097,7 @@ public class MoveService {
 
     private static ItemResult refused(final String issue, final TrackerProblem refusal) {
         return new ItemResult(
-                issue, null, ItemResult.OutcomeEnum.REFUSED, null, null, null, refusal);
+                issue, null, ItemResult.OutcomeWords.REFUSED, null, null, null, refusal);
     }
 
     /**
@@ -1252,7 +1254,7 @@ public class MoveService {
                                 new ItemResult(
                                         issue,
                                         null,
-                                        ItemResult.OutcomeEnum.SAVED,
+                                        ItemResult.OutcomeWords.SAVED,
                                         to,
                                         version,
                                         null,
@@ -1358,12 +1360,12 @@ public class MoveService {
                 saved.answer().results().stream()
                         .map(
                                 result ->
-                                        result.outcome() == ItemResult.OutcomeEnum.UNCHANGED
+                                        ItemResult.OutcomeWords.UNCHANGED.equals(result.outcome())
                                                         && written.contains(result.item())
                                                 ? new ItemResult(
                                                         result.item(),
                                                         result.key(),
-                                                        ItemResult.OutcomeEnum.SAVED,
+                                                        ItemResult.OutcomeWords.SAVED,
                                                         result.state(),
                                                         result.version(),
                                                         result.raised(),
@@ -1548,7 +1550,7 @@ public class MoveService {
         return new ItemResult(
                 item.issue(),
                 null,
-                ItemResult.OutcomeEnum.valueOf(item.outcome().name()),
+                item.outcome().name(),
                 item.state(),
                 refusal == null ? versions.get(item.issue()) : null,
                 null,
@@ -1574,7 +1576,7 @@ public class MoveService {
         return new ItemResult(
                 item.issue(),
                 null,
-                ItemResult.OutcomeEnum.valueOf(item.outcome().name()),
+                item.outcome().name(),
                 item.state(),
                 refusal == null ? versions.get(item.issue()) : null,
                 raised.isEmpty() ? null : raised,

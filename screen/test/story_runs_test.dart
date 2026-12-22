@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show IssueWorkReply, Moves, ReadingReply, StoryWorkOrder, StoryWorkProposal, StoryWorkReply, StoryWorkRequest;
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/fake_planning.dart';
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
 
@@ -25,7 +28,7 @@ class _Source extends FakePlanningSource {
   final decisions = <Map<String, dynamic>>[];
   Map<String, dynamic> reply = {'revision': 'r1', 'work': servedContinuationWork(), 'tasks': <dynamic>[]};
   Completer<StoryWorkOrder>? orderGate;
-  final reads = <Completer<PlanningIssueDetail>>[];
+  final reads = <Completer<IssueWorkReply>>[];
   bool holdReads = false;
   Object? decisionError;
   Object? stopError;
@@ -33,25 +36,24 @@ class _Source extends FakePlanningSource {
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
-      StoryWorkOrder.readProposal(servedProposal());
+      readProposal(servedProposal());
 
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async =>
-      orderGate?.future ??
-      StoryWorkOrder.from(servedOrder(), request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
+      orderGate?.future ?? readOrder(servedOrder(), request: request, proposal: readProposal(servedProposal()));
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(
+  Future<StoryWorkReply> stopStoryWork(
     String project,
     String story, {
     String? run,
     List<String>? tasks,
     List<String>? offers,
-    MoveBatch? move,
+    Moves? move,
   }) async {
     stops++;
     if (stopError case final error?) throw error;
-    return StoryWorkStatus.from({
+    return readRunReply({
       'work': servedWork()
         ..['tasks'] = [servedRunTask()]
         ..['issues'] = [_reason('STOPPED')],
@@ -59,17 +61,17 @@ class _Source extends FakePlanningSource {
   }
 
   @override
-  Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async {
+  Future<IssueWorkReply> getPlanningIssue(String project, String issue) async {
     if (holdReads) {
-      final gate = Completer<PlanningIssueDetail>();
+      final gate = Completer<IssueWorkReply>();
       reads.add(gate);
       return gate.future;
     }
-    return PlanningIssueDetail.from({'revision': board['revision'], 'work': servedReadingWork()});
+    return readIssueReply({'revision': board['revision'], 'work': servedReadingWork()});
   }
 
   @override
-  Future<ReadingResolution> resolveIssueReading(
+  Future<ReadingReply> resolveIssueReading(
     String project,
     String story,
     String issue,
@@ -90,7 +92,7 @@ class _Source extends FakePlanningSource {
       'rework': rework,
     });
     if (decisionError case final error?) throw error;
-    return ReadingResolution.from({...reply, 'issue': servedReadingIssue(stopped: false)});
+    return readReadingReply({...reply, 'issue': servedReadingIssue(stopped: false)});
   }
 
   void showWork(Map<String, dynamic>? work, {bool stopped = false, String revision = 'r1'}) => replace({
@@ -166,11 +168,7 @@ void main() {
     source.showWork(servedWork()..['tasks'] = [servedRunTask()]);
     await pumpEventQueue();
     source.orderGate!.complete(
-      StoryWorkOrder.from(
-        servedOrder(),
-        request: servedRequest(),
-        proposal: StoryWorkOrder.readProposal(servedProposal()),
-      ),
+      readOrder(servedOrder(), request: servedRequest(), proposal: readProposal(servedProposal())),
     );
     expect(await pending, isTrue, reason: 'the planner took the order');
     expect(work.tasks, hasLength(2), reason: 'an order the planner answered is shown as taken');
@@ -255,9 +253,9 @@ void main() {
     source.holdReads = true;
     final old = decision.load();
     final fresh = decision.load();
-    source.reads.last.complete(PlanningIssueDetail.from({'revision': 'r1', 'work': servedReadingWork()}));
+    source.reads.last.complete(readIssueReply({'revision': 'r1', 'work': servedReadingWork()}));
     await fresh;
-    source.reads.first.complete(PlanningIssueDetail.from({'revision': 'r0', 'work': servedReadingWork(round: 1)}));
+    source.reads.first.complete(readIssueReply({'revision': 'r0', 'work': servedReadingWork(round: 1)}));
     await old;
     expect(decision.detail!.revision, 'r1');
     expect(decision.canResolve, isTrue);
@@ -268,7 +266,7 @@ void main() {
       {'revision': 'r1', 'work': servedReadingWork(stopped: false)},
     ]) {
       final pending = decision.load();
-      source.reads.last.complete(PlanningIssueDetail.from(answer));
+      source.reads.last.complete(readIssueReply(answer));
       await pending;
       expect(decision.canResolve, isFalse);
     }
@@ -324,16 +322,16 @@ void main() {
 
   // Harm: controls or directional characters hide findings while reported machine and answer fields are rewritten.
   test('display filtering preserves raw records and granted rounds remain known above ten', () {
-    final task = RunTask.from(
+    final task = readRunTask(
       servedRunTask(ended: {'at': '', 'finished': true, 'why': 'a\u202eb', 'answer': 'x\u0000y\n\tz', 'unpushed': 0}),
     );
     expect(task.machine, 'Machine 🚀');
     expect(task.ended!.why, 'a\u202eb');
     expect(planningShown(task.ended!.why), 'ab');
     expect(planningShown(task.ended!.answer), 'xy\n\tz');
-    expect(IssueWork.from(servedReadingWork()).roundsMost, 12);
-    expect(IssueWork.from(servedReadingWork()..['rounds'] = -1).rounds, isNull);
-    expect(RunIssue.from(_reason('ROUND_LIMIT')..['roundsMost'] = 0).roundsMost, isNull);
+    expect(readIssueWork(servedReadingWork()).roundsAllowed, 12);
+    expect(readIssueWork(servedReadingWork()..['rounds'] = -1).roundsDone, isNull);
+    expect(readRunIssue(_reason('ROUND_LIMIT')..['roundsMost'] = 0).roundsAllowed, isNull);
   });
 
   // Harm: issue failures unrelated to a stopped reading offer reading choices that cannot apply.

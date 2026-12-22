@@ -11,8 +11,8 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ItemResult;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ItemResult;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.FieldsOfMany;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -167,7 +167,7 @@ class FieldsOfManyServiceTest {
         assertThat(saved.revision()).as("the revision after the save").isEqualTo("r3");
         assertThat(saved.results().getFirst().outcome())
                 .as("the item")
-                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+                .isEqualTo(ItemResult.OutcomeWords.SAVED);
         assertThat(written).as("the one write").containsExactly("AB1 size M");
         assertThat(locked).as("no write holds the record's lock").containsExactly(false);
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
@@ -209,7 +209,7 @@ class FieldsOfManyServiceTest {
 
         assertThat(saved.results().getFirst().outcome())
                 .as("the second judging sees the size the other writer set")
-                .isEqualTo(ItemResult.OutcomeEnum.UNCHANGED);
+                .isEqualTo(ItemResult.OutcomeWords.UNCHANGED);
         assertThat(saved.revision()).as("the board the other writer left").isEqualTo("r2");
         assertThat(written).as("nothing written over the other writer's change").isEmpty();
         assertThat(locked).as("the one write that lost, and no second").hasSize(1);
@@ -223,7 +223,7 @@ class FieldsOfManyServiceTest {
 
         assertThat(saved.results().getFirst().outcome())
                 .as("the unknown issue")
-                .isEqualTo(ItemResult.OutcomeEnum.REFUSED);
+                .isEqualTo(ItemResult.OutcomeWords.REFUSED);
         assertThat(saved.results().getFirst().refusal().title())
                 .as("its refusal")
                 .isEqualTo("NoSuchIssue");
@@ -289,7 +289,7 @@ class FieldsOfManyServiceTest {
         final BatchSaved saved =
                 forgetting.setFieldsOfMany("alpha", List.of(size("AB1", "M")), List.of());
 
-        assertThat(saved.results().getFirst().outcome()).isEqualTo(ItemResult.OutcomeEnum.SAVED);
+        assertThat(saved.results().getFirst().outcome()).isEqualTo(ItemResult.OutcomeWords.SAVED);
         assertThat(queues.submitted).as("two tries, two groups").hasSize(2);
         assertThat(queues.forgotten)
                 .as("the first try's group given up, the second's kept as written")

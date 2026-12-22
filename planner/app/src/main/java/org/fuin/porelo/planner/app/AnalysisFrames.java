@@ -3,7 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.Analysis;
+import org.fuin.porelo.contracts.planner.Analysis;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
@@ -31,8 +31,8 @@ final class AnalysisFrames {
             final Analysis analysis = each.getValue();
             final boolean skipped =
                     first
-                            ? analysis.state() == Analysis.StateEnum.ACCEPTED
-                                    || analysis.state() == Analysis.StateEnum.ENDED
+                            ? Analysis.StateWords.ACCEPTED.equals(analysis.state())
+                                    || Analysis.StateWords.ENDED.equals(analysis.state())
                             : analysis.equals(sent.get(each.getKey()));
             if (!skipped) {
                 emitter.send(

@@ -1,0 +1,98 @@
+import 'package:porelo_contracts_planner/planner.dart';
+
+/// An analysis with the members no page shows filled in.
+Analysis analysisOf({
+  required String analysis,
+  required List<String> stories,
+  required String chat,
+  required String state,
+  required int bound,
+  required AnalysisRelease release,
+  int revision = 1,
+  String? stoppedBy,
+  int? hours,
+  List<AnalysisAgent> agents = const [],
+  List<AnalysisPoint> points = const [],
+  List<AnalysisQuestion> questions = const [],
+  List<AnalysisChange> changes = const [],
+}) => Analysis(
+  analysis: analysis,
+  stories: stories,
+  chat: chat,
+  revision: revision,
+  state: state,
+  stoppedBy: stoppedBy,
+  hours: hours,
+  bound: bound,
+  usage: 0,
+  release: release,
+  agents: agents,
+  points: points,
+  questions: questions,
+  between: const [],
+  changes: changes,
+  waiting: const [],
+);
+
+/// The planner's answer [json] with the members no page shows filled in where it leaves them out.
+Map<String, Object?> wholeAnalysis(Map<String, Object?> json) => {'usage': 0, 'waiting': const <Object?>[], ...json};
+
+/// [read] with its release ending at [until].
+Analysis analysisUntil(Analysis read, DateTime until) => Analysis.fromJson({
+  ...read.toJson(),
+  'release': {...read.release.toJson(), 'until': until.toIso8601String()},
+});
+
+/// An agent with the members no page shows filled in: a lane's, or a whole-set [reviewer].
+AnalysisAgent analysisAgent({
+  required String name,
+  required String live,
+  required int resultRevision,
+  bool reviewer = false,
+  List<String> repositories = const [],
+  AnalysisTask? task,
+}) => AnalysisAgent(
+  name: name,
+  kind: reviewer ? AnalysisAgentKind.reviewer : AnalysisAgentKind.lane,
+  repositories: repositories,
+  wholeProject: reviewer,
+  role: reviewer ? 'reviewer' : 'analyst',
+  model: 'opus',
+  task: task,
+  live: live,
+  results: resultRevision == 0 ? 0 : 1,
+  resultRevision: resultRevision,
+  refused: const [],
+);
+
+/// A point whose id in its agent's result is its key.
+AnalysisPoint analysisPoint({
+  required String key,
+  required String agent,
+  required String kind,
+  required String standing,
+  AnalysisTask? task,
+  String? issue,
+  List<String>? issues,
+  String? plan,
+  String? size,
+  int? estimate,
+  String? findingKind,
+  bool? blocks,
+  String? text,
+}) => AnalysisPoint(
+  key: key,
+  id: key,
+  agent: agent,
+  task: task,
+  kind: kind,
+  standing: standing,
+  issue: issue,
+  issues: issues,
+  plan: plan,
+  size: size,
+  estimate: estimate,
+  findingKind: findingKind,
+  blocks: blocks,
+  text: text,
+);

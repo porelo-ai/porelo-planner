@@ -297,6 +297,7 @@ final class WritePathRig implements AutoCloseable {
                                                 new TaskHelds(),
                                                 QueryRecords.none())),
                                 new PlanController(new PlanService(projects, changes)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                         .build();
@@ -569,7 +570,7 @@ final class WritePathRig implements AutoCloseable {
     /** Takes the result a task handed back, as the planner does at the task's end. */
     void takeResult(final String task, final String offer, final byte[] bytes) {
         new WorkService(projects, changes, ReportReading.idle(), new TaskHelds(), HOLDING)
-                .takeStageResult(PROJECT, task, offer, PlanRequests.resultFromBytes(bytes));
+                .takeStageResult(PROJECT, task, offer, AgentTexts.resultFromBytes(bytes));
     }
 
     JsonNode call(final String method, final String path, final List<String> ids, final String body)
@@ -593,13 +594,13 @@ final class WritePathRig implements AutoCloseable {
 
     /** The state of a save as a window is told it, refused when the outbox knows none of it. */
     String saveState(final String save) {
-        return saveStates.state(PROJECT, save).state().name();
+        return saveStates.state(PROJECT, save).state();
     }
 
     /** Whether the save a call waits for in {@link #ended} still stands in the queue. */
     boolean queuedStill() {
-        return saveStates.state(PROJECT, waitedFor).state()
-                == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.QUEUED;
+        return org.fuin.porelo.contracts.planner.SaveState.StateWords.QUEUED.equals(
+                saveStates.state(PROJECT, waitedFor).state());
     }
 
     /**
@@ -618,12 +619,13 @@ final class WritePathRig implements AutoCloseable {
         // Read beside the calls, so no call's line and no request of its own is counted.
         final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         while (true) {
-            final org.fuin.porelo.planner.app.answers.SaveState state =
+            final org.fuin.porelo.contracts.planner.SaveState state =
                     saveStates.state(PROJECT, save);
             final boolean ended =
-                    state.state() == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED
-                            || state.state()
-                                    == org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD;
+                    org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED.equals(
+                                    state.state())
+                            || org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD.equals(
+                                    state.state());
             // The worker's line is written once the group left it.
             if (ended && projects.tracker().held(PROJECT).working(save).isEmpty()) {
                 return JSON.valueToTree(state);

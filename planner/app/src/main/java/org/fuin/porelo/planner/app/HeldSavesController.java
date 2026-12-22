@@ -1,7 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.EditSaved;
+import org.fuin.porelo.contracts.planner.EditSaved;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -11,8 +11,8 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves the saves a project's outbox keeps for the person, as {@code openapi/planner.yaml}
- * describes them: listed, resent or dropped by the owner account.
+ * Serves the saves a project's outbox keeps for the person, as the contract describes them: listed,
+ * resent or dropped by the owner account.
  */
 @RestController
 public class HeldSavesController {
@@ -48,9 +48,9 @@ public class HeldSavesController {
      * @return its held saves
      */
     @GetMapping("/projects/{project}/saves")
-    public org.fuin.porelo.planner.app.answers.HeldSaveList listHeldSaves(
+    public org.fuin.porelo.contracts.planner.HeldSaveList listHeldSaves(
             @PathVariable("project") final String project) {
-        return new org.fuin.porelo.planner.app.answers.HeldSaveList(
+        return new org.fuin.porelo.contracts.planner.HeldSaveList(
                 service.list(BoardController.name(project)));
     }
 
@@ -87,7 +87,7 @@ public class HeldSavesController {
      * @return its state
      */
     @GetMapping("/projects/{project}/saves/{save}")
-    public org.fuin.porelo.planner.app.answers.SaveState getSave(
+    public org.fuin.porelo.contracts.planner.SaveState getSave(
             @PathVariable("project") final String project,
             @PathVariable("save") final String save) {
         final String name = BoardController.name(project);

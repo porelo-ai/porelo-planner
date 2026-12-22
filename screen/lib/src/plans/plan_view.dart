@@ -18,10 +18,10 @@ import 'board_runs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Installation, Issue, PlanInputsRequest, Story;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
-import '../board/board_models.dart';
 import '../board/planning_board.dart';
 import '../board/planning_detail.dart';
 import '../board/ui/planning_issue_view.dart';
@@ -112,7 +112,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   String? _boardSeen;
 
   /// The installation the board named when last seen; another one is shown at once and the plan read anew.
-  MachineInstallation? _installationSeen;
+  Installation? _installationSeen;
 
   /// Whether the planner answered a plan route while the board still says the homeserver is missing: the board names
   /// the installation only with its next change, so the person's own read is the newer word.
@@ -226,10 +226,11 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     final revision = board.snapshot?.revision;
     final installation = board.runs.read?.installation;
     final answered = _waiting && (board.runs.read != null || board.problem != null);
-    if (!answered && revision == _boardSeen && installation == _installationSeen) return;
+    final sameInstallation = installation?.same(_installationSeen) ?? _installationSeen == null;
+    if (!answered && revision == _boardSeen && sameInstallation) return;
     final wasMissing = _installationSeen?.plansNeedHomeserver ?? false;
     _boardSeen = revision;
-    if (installation != _installationSeen) _homeserverAnswered = false;
+    if (!sameInstallation) _homeserverAnswered = false;
     _installationSeen = installation;
     if (wasMissing != (installation?.plansNeedHomeserver ?? false)) setState(_drop);
     _read();
@@ -329,7 +330,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           _failed = null;
           _homeserverAnswered = true;
         });
-        await _readExtras(source, plan.id);
+        await _readExtras(source, plan.answer.id);
       }
     } on PlanningRefusal catch (refusal) {
       if (mounted && dropped == _dropped) {
@@ -362,19 +363,20 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   Future<void> _rename(PlanRead plan, String name) async {
     final source = _source;
     if (source == null) return;
-    final renamed = await source.renamePlan(widget.board.project, plan.id, name, plan.revision);
+    final renamed = await source.renamePlan(widget.board.project, plan.answer.id, name, plan.answer.revision);
     if (!mounted) return;
-    setState(() => _plan = plan.copy(name: renamed.name, revision: renamed.revision));
+    setState(() => _plan = plan.named(renamed));
   }
 
   /// Sends [issues] as the order of [plan]'s issues; a refusal, such as a plan changed since it was read, reads the
   /// plan again so that the next change is sent on the revision the planner holds, and is passed on to be shown.
   Future<void> _order(PlanRead plan, List<String> issues) =>
-      _change((source) => source.orderPlan(widget.board.project, plan.id, issues, plan.revision));
+      _change((source) => source.orderPlan(widget.board.project, plan.answer.id, issues, plan.answer.revision));
 
   /// Sends [inputs] as [plan]'s inputs, as [_order] sends an order.
-  Future<void> _inputs(PlanRead plan, PlanInputsSet inputs) =>
-      _change((source) => source.setPlanInputs(widget.board.project, plan.id, inputs, plan.revision));
+  Future<void> _inputs(PlanRead plan, PlanInputsRequest inputs) => _change(
+    (source) => source.setPlanInputs(widget.board.project, plan.answer.id, inputs.seenAt(plan.answer.revision)),
+  );
 
   /// Sends a change through [send] and reads the plan anew, after a refusal too, which is passed on to be shown.
   Future<void> _change(Future<void> Function(PlannerSource source) send) async {
@@ -393,13 +395,13 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
 
   /// The ids of the issues [plan] holds, its steps' sub-issues included.
   static Set<String> _issuesOf(PlanRead? plan) => {
-    for (final placed in plan?.placements ?? const <PlanPlaced>[]) placed.group.split(':').last,
+    for (final placed in plan?.placements ?? const <PlanPlaced>[]) placed.answer.group.split(':').last,
   };
 
   /// The board's issues that the plan drawn does not hold while it runs, by story, and those of no story; an ended
   /// plan holds none, so the issues it left can join a new draft.
   List<PlanCandidateStory> get _candidates =>
-      planCandidates(widget.board.snapshot, _plan?.state == 'RUNNING' ? _issuesOf(_plan) : const <String>{});
+      planCandidates(widget.board.snapshot, _plan?.answer.state == 'RUNNING' ? _issuesOf(_plan) : const <String>{});
 
   /// Makes a new draft of the issues [picked] and shows it; a refusal is said.
   Future<void> _newDraft(Set<String> picked) async {
@@ -439,9 +441,9 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   void _open(PlanPlaced placed) {
     final alone = _plan?.stories.any((end) => end.alone && end.story == placed.story) ?? false;
     if (alone) {
-      _go('', placed.group.split(':').last);
+      _go('', placed.answer.group.split(':').last);
     } else {
-      _go(placed.story, placed.group.contains(':') ? placed.group.split(':').last : null);
+      _go(placed.story, placed.answer.group.contains(':') ? placed.answer.group.split(':').last : null);
     }
   }
 
@@ -468,20 +470,20 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
 
   /// The issue [issue] is a sub-issue of, as the board holds it.
   String? _parentOf(String issue) {
-    for (final story in widget.board.snapshot?.stories ?? const <BoardStory>[]) {
+    for (final story in widget.board.snapshot?.stories ?? const <Story>[]) {
       for (final each in story.issues) {
         if (each.id == issue) return each.parent;
       }
     }
     // A sub-issue of an issue of no story stands among the board's issues of no story.
-    for (final each in widget.board.snapshot?.noStory ?? const <BoardIssue>[]) {
+    for (final each in widget.board.snapshot?.noStory ?? const <Issue>[]) {
       if (each.id == issue) return each.parent;
     }
     return null;
   }
 
   String? _storyTitle(String story) =>
-      _plan?.stories.where((s) => s.story == story).firstOrNull?.title ??
+      _plan?.stories.where((s) => s.story == story).firstOrNull?.answer.title ??
       widget.board.snapshot?.stories.where((s) => s.id == story).firstOrNull?.title;
 
   @override
@@ -579,15 +581,15 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _statusLine(theme, plan),
-            if (plan.state == 'RUNNING')
+            if (plan.answer.state == 'RUNNING')
               PlanStockNotice(
                 keys: widget.board.runs.keys,
                 source: source,
                 project: widget.board.project,
-                plan: plan.id,
-                name: plan.name ?? plan.id,
-                end: plan.endBound,
-                tokens: plan.tokens,
+                plan: plan.answer.id,
+                name: plan.answer.name ?? plan.answer.id,
+                end: plan.answer.endsAt,
+                tokens: plan.answer.bounds.tokens,
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
               ),
             Expanded(
@@ -603,8 +605,8 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                       onLink: widget.openLink,
                       onRename: (name) => _rename(plan, name),
                       // Only a running plan takes a change; an ended one is read, not changed.
-                      onOrder: plan.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
-                      onInputs: plan.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
+                      onOrder: plan.answer.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
+                      onInputs: plan.answer.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
                       // Issues picked over the plan make a draft of their own, not a change of this plan.
                       candidates: _candidates,
                       onAdd: _newDraft,
@@ -636,8 +638,11 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   /// The way to [plan]'s chat; none for a draft, which has no chat, and in a window that opens none.
   Widget? _chat(PlanRead plan) {
     final window = widget.host;
-    final conversation = plan.conversation;
-    if (plan.state == 'DRAFT' || conversation == null || widget.provider.isEmpty || window is! PlanningConversation) {
+    final conversation = plan.answer.conversation;
+    if (plan.answer.state == 'DRAFT' ||
+        conversation == null ||
+        widget.provider.isEmpty ||
+        window is! PlanningConversation) {
       return null;
     }
     return PlanChatLink(
@@ -669,13 +674,13 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         crossAxisAlignment: WrapCrossAlignment.center,
         spacing: 12,
         children: [
-          if (plan.state == 'ENDED')
+          if (plan.answer.state == 'ENDED')
             const Chip(
               key: Key('plan-ended'),
               visualDensity: VisualDensity.compact,
               label: Text('This plan has ended'),
             ),
-          if (plan.state == 'DRAFT')
+          if (plan.answer.state == 'DRAFT')
             const Chip(key: Key('plan-draft'), visualDensity: VisualDensity.compact, label: Text('Draft')),
           if (_draftWords case final words?) Text(words, key: const Key('plan-draft-words'), style: muted),
           if (failed != null && readAt != null)

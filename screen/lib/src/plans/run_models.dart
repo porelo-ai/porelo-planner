@@ -1,256 +1,95 @@
-/// The records of a story's runs: their tasks, readings and findings, what a start offers and what a report tells.
+/// What the screen asks of a story's runs: their tasks, readings and findings, what a start offers and what a report
+/// tells; and the choices a person makes over a proposal.
 library;
 
-import 'work_models.dart';
+import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Finding,
+        FindingSeverity,
+        HeldIssue,
+        IssueReadingRounds,
+        IssueWork,
+        IssueWorkReply,
+        PassOverReason,
+        PlanAssignment,
+        PlanAssignmentChoice,
+        PlanRepositoryWork,
+        PlanWork,
+        PlanWorkIssue,
+        PlanWorkIssueReason,
+        PlanWorkTask,
+        PlanWorker,
+        PlanningStartTask,
+        ReadingChoice,
+        ReadingReply,
+        RunPlace,
+        StoryWorkProposal,
+        TaskEnded,
+        TaskEventReply,
+        TaskOutcome,
+        TaskRefusal,
+        TaskRole;
 
-import '../board/board_models.dart';
-import '../shared/reading.dart';
 import 'story_work_order.dart';
 import 'work_reply.dart';
-import '../shared/run_worker.dart';
 import '../shared/task_role.dart';
-import 'work_rule.dart';
 
-/// Work reported for a story, without inferring whether anyone is working.
-class StoryRun {
-  /// Reads the complete durable work record.
-  StoryRun.from(Map<String, dynamic> map)
-    : basis = recordBasis(map),
-      run = map['run'] is String ? map['run'] as String : null,
-      _tasksReported = mapsReported(map['tasks']),
-      tasks = readRecords(map['tasks'], RunTask.from),
-      coordinator = map['coordinator'] is String ? map['coordinator'] as String : null,
-      since = readText(map, 'since'),
-      atWork = map['atWork'] is bool ? map['atWork'] as bool : null,
-      repositories = readRecords(map['repositories'], RunRepositoryWork.from),
-      comment = readText(map, 'comment'),
-      readingRounds = map['readingRounds'] is int ? map['readingRounds'] as int : null,
-      issueReadingRounds = readRecords(map['issueReadingRounds'], ReadingRounds.from),
-      issues = readRecords(map['issues'], RunIssue.from);
-
-  /// The record as the planner sent it, in one text: two records are the same work exactly when their texts are equal.
-  final String basis;
-
-  /// The run the planner drew when the work started, compared only for equality; null from a planner without it.
-  final String? run;
-
-  /// The tasks reported by the daemon.
-  final List<RunTask> tasks;
-
-  /// The coordinator reported by the daemon.
-  final String? coordinator;
-
-  /// The since reported by the daemon.
-  final String since;
-
-  /// The atWork reported by the daemon.
-  final bool? atWork;
-
-  /// The repositories reported by the daemon.
-  final List<RunRepositoryWork> repositories;
-
-  /// The comment reported by the daemon.
-  final String comment;
-
-  /// The readingRounds reported by the daemon.
-  final int? readingRounds;
-
-  /// The issueReadingRounds reported by the daemon.
-  final List<ReadingRounds> issueReadingRounds;
-
-  /// The issues reported by the daemon.
-  final List<RunIssue> issues;
+/// What the screen asks of a story's run.
+extension PlanWorkView on PlanWork {
+  /// The record in one text: two records are the same work exactly when their texts are equal.
+  String get basis => jsonEncode(this);
 
   /// The first recorded outcome requiring attention, if any.
-  WorkEnded? get ended => tasks
+  TaskEnded? get ended => tasks
       .map((task) => task.ended)
-      .whereType<WorkEnded>()
-      .where((end) => end.finished != true || (end.unpushed ?? 0) > 0 || end.declaredStop)
+      .nonNulls
+      .where((end) => !end.finished || end.unpushed > 0 || end.declaredStop)
       .firstOrNull;
 
-  /// The reported value presented to the window.
-  bool get tasksReported => _tasksReported;
-
-  /// The _tasksReported reported by the daemon.
-  final bool _tasksReported;
-
-  /// The reported value presented to the window.
+  /// The mode of its first task; empty without one.
   String get mode => tasks.firstOrNull?.mode ?? '';
 
-  /// The reported value presented to the window.
+  /// The agent of its first task; empty without one.
   String get agent => tasks.firstOrNull?.agent ?? '';
 
-  /// The reported value presented to the window.
+  /// The model of its first task; empty without one.
   String get model => tasks.firstOrNull?.model ?? '';
 }
 
-/// One recorded runtime participant; identity is never inferred from its name.
-class RunTask {
-  /// Reads the fields reported by the daemon.
-  RunTask.from(Map<String, dynamic> map)
-    : task = readText(map, 'task'),
-      containerId = readText(map, 'containerId'),
-      machine = map['machine'] is String ? map['machine'] as String : null,
-      repository = readText(map, 'repository'),
-      issues = readStrings(map['issues']),
-      state = readText(map, 'state'),
-      done = readText(map, 'done'),
-      mode = readText(map, 'mode'),
-      agent = readText(map, 'agent'),
-      model = readText(map, 'model'),
-      role = PlanningTaskRole.fromJson(map['role']),
-      readLanded = readStrings(map['readLanded']),
-      since = readText(map, 'since'),
-      atWork = map['atWork'] is bool ? map['atWork'] as bool : null,
-      ended = map['ended'] is Map<String, dynamic> ? WorkEnded.from(map['ended'] as Map<String, dynamic>) : null,
-      place = _readPlace(map['place']),
-      placeUnreadable = map['place'] != null && _readPlace(map['place']) == null,
-      held = map['held'] is int && (map['held'] as int) >= 0 ? map['held'] as int : null;
-
-  /// The place as served, or null where none is served or the one served cannot be read.
-  static PlanningRunPlace? _readPlace(Object? value) {
-    try {
-      return value == null ? null : PlanningRunPlace.fromJson(value);
-    } on FormatException {
-      return null;
-    }
-  }
-
-  /// The role the task was started with, as the project's work rules defined it then. The contract requires it, so
-  /// a task whose role cannot be read refuses the whole answer, never stands as a builder by default.
-  final PlanningTaskRole role;
-
-  /// The Porelo task names whose forwarded work the task was started to read besides; empty for none.
-  final List<String> readLanded;
+/// What the screen asks of one recorded task; its identity is never inferred from its name.
+extension PlanWorkTaskView on PlanWorkTask {
+  /// Whether the planner served a place the screen refuses, which is shown as unreadable and never as a default.
+  bool get placeUnreadable => place?.readable == false;
 
   /// Where the run works; null for a new task's own gate push, and where [placeUnreadable].
-  final PlanningRunPlace? place;
-
-  /// Whether the planner served a place the screen refuses, which is shown as unreadable and never as a default.
-  final bool placeUnreadable;
+  RunPlace? get placeShown => placeUnreadable ? null : place;
 
   /// The undecided held items Porelo's newest record of the task gave, as served; null where the planner read no
   /// record of the task, which is not none held. Shown, never judged.
-  final int? held;
-
-  /// The task, containerId, repository, state, done, mode, agent, model, since reported by the daemon.
-  final String task, containerId, repository, state, done, mode, agent, model, since;
-
-  /// The machine name as reported, preserved verbatim.
-  final String? machine;
-
-  /// The issues reported by the daemon.
-  final List<String> issues;
-
-  /// The atWork reported by the daemon.
-  final bool? atWork;
-
-  /// The recorded outcome, absent while a task has no outcome.
-  final WorkEnded? ended;
+  int? get heldCount => held == null || held! < 0 ? null : held;
 }
 
-/// A saved per-issue reading allowance.
-class ReadingRounds {
-  /// Reads the fields reported by the daemon.
-  ReadingRounds.from(Map<String, dynamic> map)
-    : issue = readText(map, 'issue'),
-      rounds = validRound(map['rounds']) ? map['rounds'] as int : null;
+/// What the screen asks of one issue's step in a story's run.
+extension PlanWorkIssueView on PlanWorkIssue {
+  /// The readings done; null for a number that is none.
+  int? get roundsDone => validRound(rounds) ? rounds : null;
 
-  /// The issue reported by the daemon.
-  final String issue;
-
-  /// The rounds reported by the daemon.
-  final int? rounds;
-}
-
-/// A durable issue result, including the reason for its stop.
-class RunIssue {
-  /// Reads the fields reported by the daemon.
-  RunIssue.from(Map<String, dynamic> map)
-    : issue = readText(map, 'issue'),
-      rounds = validRound(map['rounds']) ? map['rounds'] as int : null,
-      roundsMost = validRound(map['roundsMost'], minimum: 1) ? map['roundsMost'] as int : null,
-      atWork = map['atWork'] is bool ? map['atWork'] as bool : null,
-      needsYou = map['needsYou'] is bool ? map['needsYou'] as bool : null,
-      readingStopped = map['readingStopped'] is bool ? map['readingStopped'] as bool : null,
-      findings = readRecords(map['findings'], RunFinding.from),
-      reason = readText(map, 'reason'),
-      startRefusal = PlanningStartRefusal.read(map['startRefusal']);
-
-  /// The issue, reason reported by the daemon.
-  final String issue, reason;
-
-  /// What Porelo refused the Start of the issue's offered task with, while that refusal stands; null otherwise.
-  final PlanningStartRefusal? startRefusal;
-
-  /// The rounds, roundsMost reported by the daemon.
-  final int? rounds, roundsMost;
-
-  /// The atWork, needsYou, readingStopped reported by the daemon.
-  final bool? atWork, needsYou, readingStopped;
-
-  /// The findings reported by the daemon.
-  final List<RunFinding> findings;
+  /// The most readings its rule allows; null for a number that is none.
+  int? get roundsAllowed => validRound(roundsMost, minimum: 1) ? roundsMost : null;
 }
 
 /// Whether an issue's durable [reason] asks for a person: `NONE` does not, nor `MANUAL`, an issue a person works.
-bool planReasonNeedsAttention(String reason) => reason.isNotEmpty && reason != 'NONE' && reason != 'MANUAL';
+bool planReasonNeedsAttention(String reason) =>
+    reason.isNotEmpty && reason != PlanWorkIssueReason.none && reason != PlanWorkIssueReason.manual;
 
-/// One finding from the reader's last report, preserving unknown severities.
-class RunFinding {
-  /// Reads optional locations without manufacturing a file or line.
-  RunFinding.from(Map<String, dynamic> map)
-    : number = map['number'] is int ? map['number'] as int : null,
-      severity = readText(map, 'severity'),
-      text = readText(map, 'text'),
-      file = map['file'] is String && (map['file'] as String).isNotEmpty ? map['file'] as String : null,
-      line = map['line'] is int ? map['line'] as int : null;
-
-  /// The reported number, absent when malformed or unsaid.
-  final int? number;
-
-  /// BLOCKING, NOTE, an unknown value, or empty when unsaid.
-  final String severity;
-
-  /// The reader's words.
-  final String text;
-
-  /// The file, if given.
-  final String? file;
-
-  /// The line, if given.
-  final int? line;
-}
-
-/// The machine's reason for an ended story run.
-class WorkEnded {
-  /// Reads the fields reported by the daemon.
-  WorkEnded.from(Map<String, dynamic> map)
-    : at = readText(map, 'at'),
-      finished = map['finished'] is bool ? map['finished'] as bool : null,
-      unpushed = map['unpushed'] is int ? map['unpushed'] as int : null,
-      why = readText(map, 'why'),
-      answer = readText(map, 'answer'),
-      outcome = map['outcome'] is String ? map['outcome'] as String : null,
-      neverLands = map['neverLands'] is String ? map['neverLands'] as String : null;
-
-  /// The original end record, without mapping the agent’s result.
-  final String at, why, answer;
-  final bool? finished;
-  final int? unpushed;
-
-  /// The outcome the task declared, absent when it declared none.
-  final String? outcome;
-
-  /// Why the planner settled that the task's work never lands, absent while it may still land.
-  final String? neverLands;
-
+/// What the screen asks of the end of one task.
+extension TaskEndedView on TaskEnded {
   /// Whether the task declared its work blocked or failed, which no finished run overrides.
-  bool get declaredStop => outcome == 'BLOCKED' || outcome == 'FAILED';
+  bool get declaredStop => outcome == TaskOutcome.blocked || outcome == TaskOutcome.failed;
 
-  /// The reported value presented to the window.
+  /// Why it ended and what it answered, as Porelo recorded them.
   String get reason => [why, answer].where((text) => text.isNotEmpty).join('\n');
 }
 
@@ -258,195 +97,53 @@ class WorkEnded {
 /// role.
 const planningHelper = 'HELPER';
 
-/// One proposed helper inside its repository's main task.
-class RunAssignment {
-  /// Reads the fields reported by the daemon.
-  RunAssignment.from(Map<String, dynamic> map)
-    : id = readText(map, 'id'),
-      issue = readText(map, 'issue'),
-      name = readText(map, 'name'),
-      kind = readText(map, 'kind'),
-      agent = readText(map, 'agent'),
-      model = readText(map, 'model'),
-      workingState = readText(map, 'workingState'),
-      brief = readText(map, 'brief'),
-      choice = readText(map, 'choice'),
-      effort = map['effort'] is String ? map['effort'] as String : null,
-      chosenBy = map['chosenBy'] is String ? map['chosenBy'] as String : null;
-
-  /// The effort proposed, null for none.
-  final String? effort;
-
-  /// Where the rule's choice of agent, model and effort came from, as the planner says it; null when unsaid.
-  final String? chosenBy;
-
-  /// The id, issue, name, kind, agent, model, workingState, brief, choice reported by the daemon.
-  final String id, issue, name, kind, agent, model, workingState, brief, choice;
-
+/// What the screen asks of one proposed helper inside its repository's main task.
+extension PlanAssignmentView on PlanAssignment {
   /// Whether it is of the planner's helper kind, the one a start may keep or change.
   bool get isHelper => kind == planningHelper;
-
-  /// Serializes the complete record with its stable identity.
-  Map<String, dynamic> toMap() => {
-    'id': id,
-    'issue': issue,
-    'name': name,
-    'kind': kind,
-    'agent': agent,
-    'model': model,
-    'workingState': workingState,
-    'brief': brief,
-    'choice': choice,
-    'effort': ?effort,
-  };
 }
 
-/// A repository's task and its proposed participants.
-class RunRepositoryWork {
-  /// Reads the fields reported by the daemon.
-  RunRepositoryWork.from(Map<String, dynamic> map)
-    : repository = readText(map, 'repository'),
-      issues = readStrings(map['issues']),
-      main = RunWorker.from(map['main'] is Map<String, dynamic> ? map['main'] as Map<String, dynamic> : {}),
-      subAgents = readRecords(map['subAgents'], RunAssignment.from);
-
-  /// The repository reported by the daemon.
-  final String repository;
-
-  /// The issues reported by the daemon.
-  final List<String> issues;
-
-  /// The required main worker for this repository.
-  final RunWorker main;
-
-  /// The subAgents reported by the daemon.
-  final List<RunAssignment> subAgents;
-
-  /// The reported value presented to the window.
+/// What the screen asks of a repository's task and its proposed participants.
+extension PlanRepositoryWorkView on PlanRepositoryWork {
+  /// The agent of its main worker.
   String get agent => main.agent;
 
-  /// The reported value presented to the window.
+  /// The model of its main worker.
   String get model => main.model;
 
-  /// The reported value presented to the window.
+  /// The name of its task.
   String get task => main.name;
 
-  /// The reported value presented to the window.
+  /// What its task is told to do.
   String get workOrder => main.brief;
-
-  /// Serializes the complete record with its stable identity.
-  Map<String, dynamic> toMap() => {
-    'repository': repository,
-    'issues': issues,
-    'main': {
-      'name': main.name,
-      'role': main.role?.toJson(),
-      'agent': main.agent,
-      'model': main.model,
-      'brief': main.brief,
-      'effort': ?main.effort,
-    },
-    'subAgents': subAgents.map((sub) => sub.toMap()).toList(),
-  };
 }
 
-/// An issue whose reading limit can be overridden at start.
-class StoryWorkIssue {
-  /// Reads the machine’s reported fields.
-  StoryWorkIssue.from(Map<String, dynamic> map) : id = readText(map, 'id'), repository = readText(map, 'repository');
-
-  /// The issue identifier supplied by the machine.
-  final String id;
-
-  /// The repository name supplied by the machine.
-  final String repository;
-}
-
-/// The complete proposal for a start; missing limits are never invented.
-class StoryWorkProposal {
-  /// Reads the fields reported by the daemon.
-  StoryWorkProposal.from(Map<String, dynamic> map)
-    : modes = readStrings(map['modes']),
-      repositories = readRecords(map['repositories'], RunRepositoryWork.from),
-      coordinator = readText(map, 'coordinator'),
-      comment = readText(map, 'comment'),
-      readingRounds = map['readingRounds'] is int ? map['readingRounds'] as int : null,
-      issueReadingRounds = readRecords(map['issueReadingRounds'], ReadingRounds.from),
-      revision = readText(map, 'revision'),
-      manual = readStrings(map['manual']),
-      held = _heldOnce(readRecords(map['held'], StoryWorkHeld.from)),
-      noModel = readStrings(map['noModel']),
-      releaseRepositories = [
-        if (map['releaseRepositories'] case final List<dynamic> listed)
-          for (final each in listed.whereType<Map<String, dynamic>>())
-            if (each['repository'] case final String name when name.isNotEmpty) name,
-      ],
-      wholeProject = map['wholeProject'] == true,
-      issue = switch (map['issue']) {
-        final String issue when issue.isNotEmpty => issue,
-        _ => null,
-      };
-
-  /// The modes reported by the daemon.
-  final List<String> modes;
-
-  /// The repositories reported by the daemon.
-  final List<RunRepositoryWork> repositories;
-
-  /// The coordinator, comment, revision reported by the daemon.
-  final String coordinator, comment, revision;
-
-  /// The readingRounds reported by the daemon.
-  final int? readingRounds;
-
-  /// The issueReadingRounds reported by the daemon.
-  final List<ReadingRounds> issueReadingRounds;
-
-  /// The story's open issues a person works, which no task of the proposal names; empty from an older planner.
-  final List<String> manual;
-
-  /// The story's open issues the board holds back, such as by a blocker not done, each with why; no task of the
+/// What the screen asks of the complete proposal for a start.
+extension StoryWorkProposalView on StoryWorkProposal {
+  /// The story's open issues the board holds back, such as by a blocker not done, each once with why; no task of the
   /// proposal names them.
-  final List<StoryWorkHeld> held;
+  List<HeldIssue> get heldOnce {
+    final seen = <String>{};
+    return [
+      for (final each in held)
+        if (each.issue.isNotEmpty && seen.add(each.issue)) each,
+    ];
+  }
 
-  /// The agents of the planner's machine that take no model: Porelo refuses any model for them, so none is asked.
-  final List<String> noModel;
-
-  /// The repositories the release of the Start's stock has to name, held back issues' included.
-  final List<String> releaseRepositories;
-
-  /// Whether a first task of the order reads every repository of the project.
-  final bool wholeProject;
+  /// The names of the repositories the release of the Start's stock has to name, held back issues' included.
+  List<String> get releaseNames => [
+    for (final each in releaseRepositories)
+      if (each.repository.isNotEmpty) each.repository,
+  ];
 
   /// The one issue the work is for, where its stock serves that issue alone; null for the work of a story.
-  final String? issue;
+  String? get issueAlone => issue?.isEmpty == true ? null : issue;
 
-  /// The proposed issue identities grouped by repository.
-  List<StoryWorkIssue> get issues => [
+  /// The proposed issues, each with its repository.
+  List<({String id, String repository})> get issues => [
     for (final repo in repositories)
-      for (final issue in repo.issues) StoryWorkIssue.from({'id': issue, 'repository': repo.repository}),
+      for (final issue in repo.issues) (id: issue, repository: repo.repository),
   ];
-}
-
-/// An open issue of the story the board holds back from the proposal's work, and why.
-/// Each held issue once, in the order served, leaving out an entry that names no issue.
-List<StoryWorkHeld> _heldOnce(List<StoryWorkHeld> all) {
-  final seen = <String>{};
-  return [
-    for (final held in all)
-      if (held.issue.isNotEmpty && seen.add(held.issue)) held,
-  ];
-}
-
-class StoryWorkHeld {
-  /// Reads one held issue as served.
-  StoryWorkHeld.from(Map<String, dynamic> map) : issue = readText(map, 'issue'), reason = readText(map, 'reason');
-
-  /// The held issue.
-  final String issue;
-
-  /// Why it is held, in the planner's words, such as the blocker it waits on.
-  final String reason;
 }
 
 /// The main agent and model chosen for one repository.
@@ -498,285 +195,141 @@ class StoryWorkChoice {
   final String? effort;
 }
 
-/// A revision-bound start decision.
-class StoryWorkRequest {
-  /// Keeps the source facts and choices for this view or decision.
-  const StoryWorkRequest({
-    required this.project,
-    required this.story,
-    required this.to,
-    required this.mode,
-    required this.seen,
-    required this.subAgents,
-    this.repositories = const [],
-    this.proposedRepositories = const [],
-    this.comment,
-    this.readingRounds,
-    this.issueReadingRounds = const {},
-    this.issues,
-    this.replaces,
-    this.passOver,
-    this.findings,
-  });
-
-  /// What the person found, sent only for a rework from outside its reading, such as of a story sent back from Review.
-  final String? findings;
-
-  /// The story's issues the work is for, or null for the story's own work.
-  final List<String>? issues;
-
-  /// The run this Start replaces, as the board showed it, or null where the board showed none.
-  final String? replaces;
-
-  /// The reason of one issue this Start answers with a new run, or null for a Start from the story.
-  final PlanningPassOver? passOver;
-
-  /// The project name sent to the machine.
-  final String project;
-
-  /// The story identifier reported by the board.
-  final String story;
-
-  /// The target working state named by the workflow.
-  final String to;
-
-  /// The explicitly selected wire mode.
-  final String mode;
-
-  /// The versions the person saw of the story and its issues, by id, which bind this decision.
-  final Map<String, String> seen;
-
-  /// The proposed participants, or the explicit choices sent at start.
-  final List<StoryWorkChoice> subAgents;
-
-  /// The chosen main agent and model for every proposed repository.
-  final List<StoryWorkMainAgent> repositories;
-
-  /// The proposedRepositories reported by the daemon.
-  final List<RunRepositoryWork> proposedRepositories;
-
-  /// The explanation for changed or dropped participants.
-  final String? comment;
-
-  /// The proposed or selected overall reading limit, null when unsaid.
-  final int? readingRounds;
-
-  /// Explicit issue limits, omitted on the wire when there are no overrides.
-  final Map<String, int> issueReadingRounds;
-
-  Map<String, dynamic> _selectedRepository(RunRepositoryWork repo) {
-    final main = repositories.where((each) => each.repository == repo.repository).firstOrNull;
-    final worker = {
-      ...(repo.toMap()['main'] as Map<String, dynamic>),
-      if (main != null) 'agent': main.agent,
-      if (main != null) 'model': main.model,
-    };
-    // The effort chosen is sent back as chosen; none is no effort, never the proposal's.
-    if (main != null) {
-      worker.remove('effort');
-      if (main.effort != null) worker['effort'] = main.effort;
-    }
-    return {
-      ...repo.toMap(),
-      'main': worker,
-      'subAgents': [for (final sub in repo.subAgents) _selectedAssignment(repo.repository, sub)],
-    };
-  }
-
-  Map<String, dynamic> _selectedAssignment(String repository, RunAssignment sub) {
-    final choice = subAgents.where((each) => each.repository == repository && each.name == sub.id).firstOrNull;
-    final selected = {
-      ...sub.toMap(),
-      'choice': !sub.isHelper ? 'DROP' : choice?.choice ?? sub.choice,
-      if (choice?.choice == 'CHANGE') 'agent': choice!.agent,
-      if (choice?.choice == 'CHANGE') 'model': choice!.model,
-    };
-    if (choice?.choice == 'CHANGE') {
-      selected.remove('effort');
-      if (choice!.effort != null) selected['effort'] = choice.effort;
-    }
-    return selected;
-  }
-
-  /// Serializes the exact fields sent to the daemon, omitting absent overrides.
-  Map<String, dynamic> toMap() => {
-    'project': project,
-    'story': story,
-    'to': to,
-    'mode': mode,
-    'seen': seen,
-    if (proposedRepositories.isNotEmpty)
-      'repositories': [for (final repo in proposedRepositories) _selectedRepository(repo)],
-    'comment': ?comment,
-    'findings': ?findings,
-    if (readingRounds != null) 'readingRounds': readingRounds,
-    if (issueReadingRounds.isNotEmpty)
-      'issueReadingRounds': [
-        for (final each in issueReadingRounds.entries) {'issue': each.key, 'rounds': each.value},
+/// The work [proposed], with the main agents and the helpers' choices a person made, as a start sends it back. Where a
+/// choice came from and what else the rule offers stay the planner's.
+List<PlanRepositoryWork> chosenWork(
+  List<PlanRepositoryWork> proposed, {
+  Iterable<StoryWorkMainAgent> mains = const [],
+  Iterable<StoryWorkChoice> helpers = const [],
+}) => [
+  for (final repo in proposed)
+    PlanRepositoryWork(
+      repository: repo.repository,
+      issues: repo.issues,
+      main: _chosenMain(repo.main, mains.where((each) => each.repository == repo.repository).firstOrNull),
+      subAgents: [
+        for (final sub in repo.subAgents)
+          _chosenHelper(
+            sub,
+            helpers.where((each) => each.repository == repo.repository && each.name == sub.id).firstOrNull,
+          ),
       ],
-    'issues': ?issues,
-    'replaces': ?replaces,
-    if (passOver case final passOver?) 'passOver': passOver.toMap(),
-  };
-}
+    ),
+];
 
-/// The reason of one issue a Start from its row answers, as the row showed it.
-@immutable
-class PlanningPassOver {
-  /// Takes the issue, its reason and the run the row showed.
-  const PlanningPassOver({required this.issue, required this.reason, required this.run});
+// The effort chosen is sent back as chosen; none is no effort, never the proposal's.
+PlanWorker _chosenMain(PlanWorker main, StoryWorkMainAgent? chosen) => PlanWorker(
+  name: main.name,
+  role: main.role,
+  agent: chosen?.agent ?? main.agent,
+  model: chosen?.model ?? main.model,
+  brief: main.brief,
+  effort: chosen == null ? main.effort : chosen.effort,
+);
 
-  /// The reasons a row's Start may pass over; a blocked task said it cannot go on unless something changes.
-  static const reasons = {'NEXT_STEP_UNAVAILABLE', 'SAVE_REFUSED', 'STOPPED', 'FAILED'};
-
-  /// The issue whose row it is.
-  final String issue;
-
-  /// The reason the row showed.
-  final String reason;
-
-  /// The run the row showed.
-  final String run;
-
-  /// The fields sent to the planner.
-  Map<String, dynamic> toMap() => {'issue': issue, 'reason': reason, 'run': run};
-
-  @override
-  bool operator ==(Object other) =>
-      other is PlanningPassOver && other.issue == issue && other.reason == reason && other.run == run;
-
-  @override
-  int get hashCode => Object.hash(issue, reason, run);
-}
-
-/// The work and any ended outcome returned by GetStoryWork.
-class StoryWorkStatus {
-  /// Reads the fields reported by the daemon.
-  StoryWorkStatus.from(Map<String, dynamic> map)
-    : work = map['work'] is Map<String, dynamic> ? StoryRun.from(map['work'] as Map<String, dynamic>) : null,
-      resavable = List.unmodifiable(readStrings(map['resavable']));
-
-  /// The work record returned by the daemon.
-  final StoryRun? work;
-
-  /// The held saves the run saves again when the person asks.
-  final List<String> resavable;
-
-  /// The first recorded outcome requiring attention, if any.
-  WorkEnded? get ended => work?.ended;
-}
-
-/// One issue's work with its last findings, as a read of its own answers them.
-class PlanningIssueDetail {
-  /// Reads the machine’s reported fields.
-  factory PlanningIssueDetail.from(Map<String, dynamic> map) => PlanningIssueDetail._(
-    map['work'] is Map<String, dynamic> ? map['work'] as Map<String, dynamic> : {},
-    readText(map, 'revision'),
+PlanAssignment _chosenHelper(PlanAssignment sub, StoryWorkChoice? chosen) {
+  final change = chosen?.choice == PlanAssignmentChoice.change ? chosen : null;
+  return PlanAssignment(
+    id: sub.id,
+    issue: sub.issue,
+    name: sub.name,
+    kind: sub.kind,
+    agent: change == null ? sub.agent : change.agent ?? '',
+    model: change == null ? sub.model : change.model ?? '',
+    workingState: sub.workingState,
+    brief: sub.brief,
+    choice: !sub.isHelper ? PlanAssignmentChoice.drop : chosen?.choice ?? sub.choice,
+    effort: change == null ? sub.effort : change.effort,
   );
-  PlanningIssueDetail._(Map<String, dynamic> map, this.revision)
-    : issue = IssueWork.from(map),
-      findings = readRecords(map['findings'], RunFinding.from),
-      findingsReported = reportedFindings(map['findings']);
-
-  /// The exact revision and issue whose findings were read.
-  final String revision;
-  final IssueWork issue;
-
-  /// Whether the reply supplied a complete, correctly shaped findings list.
-  final bool findingsReported;
-
-  /// The last findings returned by the machine.
-  final List<RunFinding> findings;
-
-  /// Findings in reported order within blocking and remaining severities.
-  List<RunFinding> get blockingFirst => [
-    ...findings.where((each) => each.severity == 'BLOCKING'),
-    ...findings.where((each) => each.severity != 'BLOCKING'),
-  ];
 }
 
-/// The authoritative outcome of a reading decision.
-class ReadingResolution {
-  /// Reads the fields reported by the daemon.
-  ReadingResolution.from(Map<String, dynamic> map)
-    : issue = map['issue'] is Map<String, dynamic> ? BoardIssue.from(map['issue'] as Map<String, dynamic>) : null,
-      work = map['work'] is Map<String, dynamic> ? StoryRun.from(map['work'] as Map<String, dynamic>) : null,
-      revision = readText(map, 'revision'),
-      tasks = readFollowUps(map, readWork(map['work']));
+/// The reading limits [limits] names by their issue, as a start sends them; null for none.
+List<IssueReadingRounds>? readingLimits(Map<String, int> limits) => limits.isEmpty
+    ? null
+    : [
+        for (final MapEntry(key: issue, value: rounds) in limits.entries)
+          IssueReadingRounds(issue: issue, rounds: rounds),
+      ];
 
-  /// Checks the exact issue and the kind of task the reading choice authorized before Start: one more round reads
-  /// the work again, a rework pushes it.
-  void checkDecision(String decidedIssue, String choice) {
-    bool fits(PlanningTaskRole? role) => switch (choice) {
-      'ONE_MORE_ROUND' => role?.readsWork == true,
-      'REWORK' => role?.pushesWork == true,
+/// The reasons a row's Start may pass over; a blocked task said it cannot go on unless something changes.
+const passOverReasons = {
+  PassOverReason.nextStepUnavailable,
+  PassOverReason.saveRefused,
+  PassOverReason.stopped,
+  PassOverReason.failed,
+};
+
+/// What the screen asks of one finding.
+extension FindingView on Finding {
+  /// The file, if given.
+  String? get fileNamed => file?.isEmpty == true ? null : file;
+}
+
+/// What the screen asks of one issue's work.
+extension IssueWorkView on IssueWork {
+  /// The readings done; null when no reading record is known.
+  int? get roundsDone => validRound(rounds) ? rounds : null;
+
+  /// The most readings its rule allows; null when no reading record is known.
+  int? get roundsAllowed => validRound(roundsMost, minimum: 1) ? roundsMost : null;
+
+  /// BLOCKING first, NOTE next, then unknown severities; report order within each group.
+  List<Finding> get orderedFindings {
+    final all = findings ?? const <Finding>[];
+    return [
+      ...all.where((finding) => finding.severity == FindingSeverity.blocking),
+      ...all.where((finding) => finding.severity == FindingSeverity.note),
+      ...all.where((finding) => !_severities.contains(finding.severity)),
+    ];
+  }
+}
+
+const _severities = {FindingSeverity.blocking, FindingSeverity.note};
+
+/// What the screen asks of one issue's work with its last findings, as a read of its own answers them.
+extension IssueWorkReplyView on IssueWorkReply {
+  /// Whether the reply supplied its findings, each of a severity the screen knows and with words.
+  bool get findingsReported =>
+      work.findings?.every((each) => _severities.contains(each.severity) && each.text.trim().isNotEmpty) ?? false;
+
+  /// The last findings in reported order within blocking and remaining severities.
+  List<Finding> get blockingFirst {
+    final all = work.findings ?? const <Finding>[];
+    return [
+      ...all.where((each) => each.severity == FindingSeverity.blocking),
+      ...all.where((each) => each.severity != FindingSeverity.blocking),
+    ];
+  }
+}
+
+/// The checks of the authoritative outcome of a reading decision.
+extension ReadingReplyCheck on ReadingReply {
+  /// Refuses an answer whose work or follow-ups the screen cannot act on, or that does not confirm the decision
+  /// [choice] on [decided]: one more round reads the work again, a rework pushes it.
+  void check(String decided, String choice) {
+    checkFollowUps(revision, tasks, work);
+    bool fits(TaskRole? role) => switch (choice) {
+      ReadingChoice.oneMoreRound => role?.readsWork == true,
+      ReadingChoice.rework => role?.pushesWork == true,
       _ => false,
     };
-    final stopped = work?.issues.any((step) => step.issue == decidedIssue && step.readingStopped == true) ?? true;
-    if (issue?.id != decidedIssue ||
-        stopped ||
-        tasks.any((task) => !fits(task.role) || task.issues.single != decidedIssue)) {
+    if (issue.id != decided ||
+        work.issues.any((step) => step.issue == decided && step.readingStopped) ||
+        tasks.any((PlanningStartTask task) => !fits(task.role) || task.issues.single != decided)) {
       throw const FormatException('The reading answer does not confirm this decision.');
     }
   }
-
-  /// All checked follow-up Start arguments.
-  final List<PlanningTaskOrder> tasks;
-
-  /// The issue record returned by the daemon.
-  final BoardIssue? issue;
-
-  /// The work record returned by the daemon.
-  final StoryRun? work;
-
-  /// The revision reported by the daemon.
-  final String revision;
 }
 
-/// Where a task's work landed, copied unchanged from Porelo's task row; the planner checks it.
-class PlanningLanding {
-  const PlanningLanding({required this.branch, required this.ref, required this.remote, required this.commit});
-
-  /// The branch, the ref Porelo serves it under, the name a reader sees after a plain fetch, and the commit.
-  final String branch, ref, remote, commit;
-
-  /// The exact fields Porelo supplied.
-  Map<String, dynamic> toMap() => {'branch': branch, 'ref': ref, 'remote': remote, 'commit': commit};
+/// The checks of what a report of a task answers.
+extension TaskEventReplyCheck on TaskEventReply {
+  /// Refuses an answer whose work or still-valid follow-up offers the screen cannot act on.
+  void check() => checkFollowUps(revision, tasks, work);
 }
 
-/// What Porelo refused a Start with, as the planner reports it: Porelo's name for the refusal, its parameters and its
-/// words. The planner keeps any well-shaped name as given and judges none.
-class PlanningStartRefusal {
-  const PlanningStartRefusal({required this.name, this.parameters = const {}, this.detail = ''});
-
-  /// Reads the refusal the planner answers an issue with; null when the issue stands under none.
-  static PlanningStartRefusal? read(Object? value) {
-    if (value is! Map<String, dynamic>) return null;
-    final parameters = value['parameters'];
-    return PlanningStartRefusal(
-      name: readText(value, 'name'),
-      parameters: parameters is Map
-          ? {
-              for (final entry in parameters.entries)
-                if (entry.key is String && entry.value is String) entry.key as String: entry.value as String,
-            }
-          : const {},
-      detail: readText(value, 'detail'),
-    );
-  }
-
-  /// Porelo's name for the refusal, 1 to 64 letters and digits.
-  final String name;
-
-  /// The refusal's parameters, at most 16, each key 1 to 64 characters and each value at most 500.
-  final Map<String, String> parameters;
-
-  /// Porelo's words, at most 1000 characters; line breaks allowed.
-  final String detail;
-
-  /// The exact fields Porelo supplied.
-  Map<String, dynamic> toMap() => {'name': name, 'parameters': parameters, 'detail': detail};
-
+/// The checks of what Porelo refused a Start with, as the planner reports it: Porelo's name for the refusal, its
+/// parameters and its words. The planner keeps any well-shaped name as given and judges none.
+extension TaskRefusalView on TaskRefusal {
   /// Whether this refusal lies within the planner's own bounds: a name of 1 to 64 ASCII letters and digits, at most 16
   /// parameters, each key 1 to 64 and each value at most 500 code points, a detail of at most 1000, and no control
   /// character nor line or paragraph separator, but for a line break in the detail.
@@ -801,50 +354,4 @@ class PlanningStartRefusal {
               (point <= 0x1f || (point >= 0x7f && point <= 0x9f) || point == 0x2028 || point == 0x2029),
         );
   }
-}
-
-/// Porelo's original end record, sent without interpreting or rewriting any field.
-class PlanningTaskEnded {
-  const PlanningTaskEnded({
-    required this.at,
-    required this.finished,
-    required this.why,
-    required this.answer,
-    required this.unpushed,
-    this.landed = const [],
-    this.outcome,
-  });
-
-  final String at, why, answer;
-  final bool finished;
-  final int unpushed;
-
-  /// The outcome the task declared, Porelo's `DONE`, `BLOCKED` or `FAILED`; null when it declared none.
-  final String? outcome;
-
-  /// Where the work landed; empty while it still waits at Porelo's gate.
-  final List<PlanningLanding> landed;
-
-  /// The exact fields Porelo supplied.
-  Map<String, dynamic> toMap() => {
-    'at': at,
-    'finished': finished,
-    'why': why,
-    'answer': answer,
-    'unpushed': unpushed,
-    if (landed.isNotEmpty) 'landed': [for (final landing in landed) landing.toMap()],
-    if (outcome != null) 'outcome': outcome,
-  };
-}
-
-/// A checked task report answer, including every still-valid follow-up offer.
-class TaskEventResolution {
-  TaskEventResolution.from(Map<String, dynamic> map)
-    : revision = readText(map, 'revision'),
-      work = readWork(map['work']),
-      tasks = readFollowUps(map, readWork(map['work']));
-
-  final String revision;
-  final StoryRun work;
-  final List<PlanningTaskOrder> tasks;
 }

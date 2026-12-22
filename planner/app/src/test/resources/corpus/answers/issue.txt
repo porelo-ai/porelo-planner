@@ -1,0 +1,3 @@
+200
+application/json
+{"revision":"mock@1","issue":{"version":"bd77cf9e402e25b230ea812936c73fd115b94bffaa27180fe13dab03c3bcc2ed","id":"B541","repository":"porelo","title":"The host tool reads the organization and a task by its signature","state":"Implementing","stateSince":"0000-00-00T00:00:00Z","size":"L","priority":"Highest","labels":[],"minutesLeft":null,"blockedBy":["B540"],"waitsOn":[],"parent":null,"link":"https://example.org/issues/B541","worker":"AGENT","warnings":[],"text":"**What must be true.** The work meets the story description.\n","textFormat":"MARKDOWN","subIssues":[],"whatMustBeTrue":"The work meets the story description."}}

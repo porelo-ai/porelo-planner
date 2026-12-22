@@ -11,6 +11,8 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show Issue, PlanDraft, PlanDraftCheck, PlanDraftIssue, PlanDraftSettle, PlanReleased, Story;
 
 import '../shared/client.dart';
 import '../board/board_models.dart';
@@ -19,6 +21,7 @@ import 'plan_draft.dart';
 import 'plan_gantt.dart';
 import 'draft_analysis.dart';
 import 'plan_list.dart';
+import 'plan_read.dart';
 import 'plan_pick.dart';
 import 'planner_source.dart';
 import 'ui/plan_release_dialog.dart';
@@ -186,16 +189,16 @@ class _PlanDraftViewState extends State<PlanDraftView> {
   }
 
   /// The board's issues by their ids, those of a story and those of no story.
-  Map<String, BoardIssue> get _issues => {
-    for (final story in widget.board?.stories ?? const <BoardStory>[])
+  Map<String, Issue> get _issues => {
+    for (final story in widget.board?.stories ?? const <Story>[])
       for (final issue in story.issues) issue.id: issue,
-    for (final issue in widget.board?.noStory ?? const <BoardIssue>[]) issue.id: issue,
+    for (final issue in widget.board?.noStory ?? const <Issue>[]) issue.id: issue,
   };
 
   /// The story of the board that holds [issue] or its parent, or null.
   String? _storyOf(String issue) {
     final parent = _issues[issue]?.parent;
-    for (final story in widget.board?.stories ?? const <BoardStory>[]) {
+    for (final story in widget.board?.stories ?? const <Story>[]) {
       if (story.issues.any((each) => each.id == issue || each.id == parent)) return story.id;
     }
     return null;
@@ -287,7 +290,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     ]);
   }
 
-  Future<void> _settle(PlanDraftCheck check, PlanDraftSettle settle) async {
+  Future<void> _settle(PlanDraftCheck check, String settle) async {
     final draft = _draft;
     if (draft == null) return;
     switch (settle) {
@@ -352,7 +355,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       if (!mounted) return;
       setState(() {
         _said = 'The draft was not released: ${_why(refusal)}';
-        _refusedChecks = PlanDraftCheck.ofRefusal(refusal);
+        _refusedChecks = planChecksOf(refusal);
       });
       await _read();
     } finally {
@@ -500,9 +503,13 @@ class _PlanDraftViewState extends State<PlanDraftView> {
             Text('The plan as a release now would start it', style: theme.textTheme.titleSmall),
             // Read only: the planner takes an order, inputs and a name of a running plan alone.
             if (narrow)
-              PlanList(plan: draft.plan)
+              PlanList(plan: draft.picture)
             else
-              PlanGantt(plan: draft.plan, now: (widget.now ?? () => DateTime.now().toUtc())(), onLink: widget.openLink),
+              PlanGantt(
+                plan: draft.picture,
+                now: (widget.now ?? () => DateTime.now().toUtc())(),
+                onLink: widget.openLink,
+              ),
             const SizedBox(height: 16),
             Text('Issues', style: theme.textTheme.titleSmall),
             if (draft.issues.isEmpty)
@@ -539,18 +546,18 @@ class _PlanDraftViewState extends State<PlanDraftView> {
             child: const Text('Open analysis'),
           ),
         // A check settled outside the planner, as NO_PLAN_FIELD is, offers no way here.
-        if (check.settles.isNotEmpty)
+        if (check.ways.isNotEmpty)
           Wrap(
             spacing: 8,
             children: [
-              for (final settle in check.settles)
+              for (final settle in check.ways)
                 TextButton(
-                  key: Key('plan-draft-settle ${_checkKey(check)} ${settle.wire}'),
+                  key: Key('plan-draft-settle ${_checkKey(check)} $settle'),
                   // Each way reads the board: the story an issue is taken in with, and what waits for one left out.
                   onPressed: _busy || widget.board == null ? null : () => _settle(check, settle),
                   child: Text(switch (settle) {
                     PlanDraftSettle.takeIn => 'Take in ${check.names ?? 'the issue it names'}',
-                    PlanDraftSettle.leaveOut => 'Leave out ${check.issue}',
+                    _ => 'Leave out ${check.issue}',
                   }),
                 ),
             ],
@@ -622,7 +629,7 @@ class _PlanDraftViewState extends State<PlanDraftView> {
                         Text(
                           [
                             if (board[issue.issue] case final known?) ...[
-                              if (known.size.isNotEmpty) known.size,
+                              if (known.sizeName.isNotEmpty) known.sizeName,
                               known.state,
                               if (known.parent case final parent?) 'step of $parent',
                             ],
@@ -670,8 +677,8 @@ class _PlanDraftViewState extends State<PlanDraftView> {
         project: widget.project,
         plan: released.plan.id,
         name: released.plan.name ?? released.plan.id,
-        end: released.plan.endBound,
-        tokens: released.plan.tokens,
+        end: released.plan.endsAt,
+        tokens: released.plan.bounds.tokens,
         padding: const EdgeInsets.only(top: 12),
       ),
       if (widget.onShowPlan case final show?)

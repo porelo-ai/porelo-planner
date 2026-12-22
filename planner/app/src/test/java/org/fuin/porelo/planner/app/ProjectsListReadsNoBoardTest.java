@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
-import org.fuin.porelo.planner.app.answers.ProjectRow;
+import org.fuin.porelo.contracts.planner.ProjectRow;
 import org.fuin.porelo.planner.core.porelo.FakePoreloProjects;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;

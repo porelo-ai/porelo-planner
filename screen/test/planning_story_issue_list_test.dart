@@ -5,6 +5,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 Map<String, dynamic> _issue(String id, String state) => {
   'id': id,
@@ -36,11 +37,11 @@ Map<String, dynamic> _board() => {
     },
   ],
   'work': [
-    {
+    wholeWorkRule({
       'state': 'Implementing',
       'from': ['Backlog'],
       'done': 'Review',
-    },
+    }),
   ],
   'faults': <dynamic>[],
   'stories': [

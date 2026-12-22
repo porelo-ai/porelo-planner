@@ -1,29 +1,33 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
-import org.fuin.porelo.planner.app.answers.CorrectionPreview;
-import org.fuin.porelo.planner.app.answers.CorrectionSaved;
-import org.fuin.porelo.planner.app.answers.IssueAdded;
-import org.fuin.porelo.planner.app.answers.IssueList;
-import org.fuin.porelo.planner.app.answers.IssueReply;
-import org.fuin.porelo.planner.app.answers.ItemRefreshed;
-import org.fuin.porelo.planner.app.answers.PrioritySaved;
-import org.fuin.porelo.planner.app.answers.Refreshed;
-import org.fuin.porelo.planner.app.answers.StoryList;
-import org.fuin.porelo.planner.app.answers.StoryReply;
-import org.fuin.porelo.planner.app.answers.Tracker;
-import org.fuin.porelo.planner.app.answers.WorkerSaved;
+import org.fuin.porelo.contracts.planner.ChangedItem;
+import org.fuin.porelo.contracts.planner.CorrectionConfirm;
+import org.fuin.porelo.contracts.planner.CorrectionPreview;
+import org.fuin.porelo.contracts.planner.CorrectionRequest;
+import org.fuin.porelo.contracts.planner.CorrectionSaved;
+import org.fuin.porelo.contracts.planner.IssueAdded;
+import org.fuin.porelo.contracts.planner.IssueList;
+import org.fuin.porelo.contracts.planner.IssueReply;
+import org.fuin.porelo.contracts.planner.ItemRefreshed;
+import org.fuin.porelo.contracts.planner.Move;
+import org.fuin.porelo.contracts.planner.MovesPreviewRequest;
+import org.fuin.porelo.contracts.planner.PrioritySaved;
+import org.fuin.porelo.contracts.planner.Refreshed;
+import org.fuin.porelo.contracts.planner.StoryList;
+import org.fuin.porelo.contracts.planner.StoryReply;
+import org.fuin.porelo.contracts.planner.Tracker;
+import org.fuin.porelo.contracts.planner.WorkerSaved;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.Corrections;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
+import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
@@ -37,13 +41,12 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves a project's board as {@code openapi/planner.yaml} describes it; each answer is read from
- * one board, so its parts and its revision agree.
+ * Serves a project's board as the contract describes it; each answer is read from one board, so its
+ * parts and its revision agree.
  */
 @RestController
 public class BoardController {
@@ -112,68 +115,31 @@ public class BoardController {
         this.reads = reads;
     }
 
-    /**
-     * A batch of moves as the window sends it.
-     *
-     * @param seen the versions the person saw, by item id: the preview's targets
-     * @param moves the moves, in order
-     * @param digest the digest of the batch's preview
-     * @param confirm whether the person confirmed the preview's warnings
-     */
-    public record MovesBody(
-            @Nullable Map<String, String> seen,
-            @Nullable List<@Nullable MoveBody> moves,
-            @Nullable String digest,
-            @Nullable Boolean confirm) {}
-
-    /**
-     * A batch of moves to preview, as the window sends it.
-     *
-     * @param moves the moves, in order
-     */
-    public record PreviewBody(@Nullable List<@Nullable MoveBody> moves) {}
-
-    /**
-     * One move as the window sends it, naming a story or an issue.
-     *
-     * @param story the story's id, or null
-     * @param issue the issue's id, or null
-     * @param to the state it moves to
-     * @param reason the person's one sentence why the item is closed, or null
-     */
-    public record MoveBody(
-            @Nullable String story,
-            @Nullable String issue,
-            @Nullable String to,
-            @Nullable String reason) {
-
-        /**
-         * One plain move.
-         *
-         * @param story the story's id, or null
-         * @param issue the issue's id, or null
-         * @param to the state it moves to
-         */
-        public MoveBody(
-                final @Nullable String story,
-                final @Nullable String issue,
-                final @Nullable String to) {
-            this(story, issue, to, null);
-        }
+    /** The moves of a batch to preview, checked. */
+    static List<Moves.Move> previewed(final String name, final HttpServletRequest request) {
+        return moves(
+                name,
+                SentBody.judged(
+                                request,
+                                MovesPreviewRequest::readDraft,
+                                WorkRefusal::invalidSettings)
+                        .moves());
     }
 
     /**
      * Answers what a batch of moves would do and what it can do harm by, writing nothing.
      *
      * @param project the project's name
-     * @param body the batch
+     * @param request the request, whose body is the batch
      * @return the preview with its digest
      */
-    @PostMapping("/projects/{project}/moves/preview")
-    public org.fuin.porelo.planner.app.answers.MovePreview previewMoves(
-            @PathVariable("project") final String project, @RequestBody final PreviewBody body) {
+    @PostMapping(
+            path = "/projects/{project}/moves/preview",
+            consumes = {SentBody.JSON, SentBody.JSON_OF_A_KIND})
+    public org.fuin.porelo.contracts.planner.MovePreview previewMoves(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
-        return boardService.previewMoves(name, moves(name, body.moves()));
+        return boardService.previewMoves(name, previewed(name, request));
     }
 
     /**
@@ -183,7 +149,8 @@ public class BoardController {
      * @param seen the body's member
      * @return the versions
      */
-    private static Basis seen(final String item, final @Nullable Map<String, String> seen) {
+    private static Basis seen(
+            final String item, final @Nullable Map<String, @Nullable String> seen) {
         final Basis basis = TrackerRequests.seen(seen);
         if (basis == null) {
             throw notAllowed(
@@ -197,14 +164,22 @@ public class BoardController {
      * saw; the project's worker writes it later.
      *
      * @param project the project's name
-     * @param body the batch
+     * @param request the request, whose body is the batch
      * @return the save queued, and the issues it moves, as accepted
      */
-    @PostMapping("/projects/{project}/moves")
-    public ResponseEntity<org.fuin.porelo.planner.app.answers.SaveQueued> saveMoves(
-            @PathVariable("project") final String project, @RequestBody final MovesBody body) {
+    @PostMapping(
+            path = "/projects/{project}/moves",
+            consumes = {SentBody.JSON, SentBody.JSON_OF_A_KIND})
+    public ResponseEntity<org.fuin.porelo.contracts.planner.SaveQueued> saveMoves(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
-        final MoveService.Batch batch = batch(name, body);
+        final MoveService.Batch batch =
+                batch(
+                        name,
+                        SentBody.judged(
+                                request,
+                                org.fuin.porelo.contracts.planner.Moves::readDraft,
+                                () -> notAllowed("", "", "The body is no batch of moves.")));
         return ResponseEntity.status(HttpStatus.ACCEPTED)
                 .body(
                         boardService.saveMoves(
@@ -216,7 +191,8 @@ public class BoardController {
     }
 
     /** Checks a batch of moves as the window sends it to save. */
-    static MoveService.Batch batch(final String name, final MovesBody body) {
+    static MoveService.Batch batch(
+            final String name, final org.fuin.porelo.contracts.planner.Moves.Draft body) {
         return new MoveService.Batch(
                 moves(name, body.moves()),
                 seen("", body.seen()),
@@ -225,55 +201,23 @@ public class BoardController {
     }
 
     /**
-     * The correction of one warning, as the window sends it to preview.
-     *
-     * @param story the story's id, or null
-     * @param issue the issue's id, or null
-     * @param repository the repository's name, or null
-     * @param warning the kind of the warning it sets right
-     * @param choice what the person picked among the correction's choices, or null for a correction
-     *     that offers none
-     */
-    public record CorrectionRequest(
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String story,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String issue,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String repository,
-            @Nullable String warning,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String choice) {}
-
-    /**
-     * A correction the person confirmed, as the window sends it to save.
-     *
-     * @param seen the versions the person saw, by item id: the preview's targets
-     * @param story the story's id, or null
-     * @param issue the issue's id, or null
-     * @param repository the repository's name, or null
-     * @param warning the kind of the warning it sets right
-     * @param choice what the person picked among the correction's choices, or null for a correction
-     *     that offers none
-     * @param digest the preview's digest
-     */
-    public record CorrectionConfirm(
-            @Nullable Map<String, String> seen,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String story,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String issue,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String repository,
-            @Nullable String warning,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String choice,
-            @Nullable String digest) {}
-
-    /**
      * Answers what the correction of one warning would write, writing nothing.
      *
      * @param project the project's name
-     * @param body the correction
+     * @param request the request, whose body is the correction
      * @return the preview with its digest
      */
-    @PostMapping("/projects/{project}/corrections/preview")
+    @PostMapping(
+            path = "/projects/{project}/corrections/preview",
+            consumes = {SentBody.JSON, SentBody.JSON_OF_A_KIND})
     public CorrectionPreview previewCorrection(
-            @PathVariable("project") final String project,
-            @RequestBody final CorrectionRequest body) {
+            @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
+        final CorrectionRequest.Draft body =
+                SentBody.judged(
+                        request,
+                        CorrectionRequest::readDraft,
+                        () -> notAllowed("", "", "The body is no correction."));
         final Corrections.@Nullable Repository labels =
                 repository(
                         name,
@@ -295,14 +239,20 @@ public class BoardController {
      * state, so it stops no run.
      *
      * @param project the project's name
-     * @param body the confirmed correction
+     * @param request the request, whose body is the confirmed correction
      * @return the revision after the save
      */
-    @PostMapping("/projects/{project}/corrections")
+    @PostMapping(
+            path = "/projects/{project}/corrections",
+            consumes = {SentBody.JSON, SentBody.JSON_OF_A_KIND})
     public CorrectionSaved saveCorrection(
-            @PathVariable("project") final String project,
-            @RequestBody final CorrectionConfirm body) {
+            @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
+        final CorrectionConfirm.Draft body =
+                SentBody.judged(
+                        request,
+                        CorrectionConfirm::readDraft,
+                        () -> notAllowed("", "", "The body is no correction."));
         final Corrections.@Nullable Repository labels =
                 repository(
                         name,
@@ -402,7 +352,7 @@ public class BoardController {
      * @return the save queued, if any, and what became of each move, as accepted
      */
     @PostMapping("/projects/{project}/states")
-    public ResponseEntity<org.fuin.porelo.planner.app.answers.MovesQueued> moveIssues(
+    public ResponseEntity<org.fuin.porelo.contracts.planner.MovesQueued> moveIssues(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final List<MoveIssues.Ask> asks =
@@ -484,12 +434,12 @@ public class BoardController {
     }
 
     static List<Moves.Move> moves(
-            final String project, final @Nullable List<@Nullable MoveBody> given) {
+            final String project, final @Nullable List<Move.@Nullable Draft> given) {
         if (given == null || given.size() > MOST_MOVES) {
             throw notAllowed("", "", "Moves must be a list of at most " + MOST_MOVES + ".");
         }
         final List<Moves.Move> moves = new ArrayList<>();
-        for (final MoveBody move : given) {
+        for (final Move.@Nullable Draft move : given) {
             if (move == null || (move.story() == null) == (move.issue() == null)) {
                 throw notAllowed("", "", "Each move must name exactly one item, once.");
             }
@@ -531,7 +481,7 @@ public class BoardController {
      * @return the workflow
      */
     @GetMapping("/projects/{project}/workflow")
-    public org.fuin.porelo.planner.app.answers.Workflow workflow(
+    public org.fuin.porelo.contracts.planner.Workflow workflow(
             @PathVariable("project") final String project) {
         return reads.workflow(name(project));
     }
@@ -555,7 +505,7 @@ public class BoardController {
      * @param freshness when the board's source confirmed it, and why its last look failed
      * @return the workflow's answer
      */
-    static org.fuin.porelo.planner.app.answers.Workflow workflowOf(
+    static org.fuin.porelo.contracts.planner.Workflow workflowOf(
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
@@ -572,7 +522,7 @@ public class BoardController {
      * @param freshness when the board's source confirmed it, and why its last look failed
      * @return the workflow's answer and every story in one
      */
-    static org.fuin.porelo.planner.app.answers.Board boardOf(
+    static org.fuin.porelo.contracts.planner.Board boardOf(
             final Board board,
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
@@ -635,7 +585,7 @@ public class BoardController {
      * @return the currently completed stories after that UTC day
      */
     @GetMapping("/projects/{project}/stories/finished")
-    public List<org.fuin.porelo.planner.app.answers.FinishedStory> finishedStories(
+    public List<org.fuin.porelo.contracts.planner.FinishedStory> finishedStories(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = name(project);
         final String[] values = request.getParameterValues("after");

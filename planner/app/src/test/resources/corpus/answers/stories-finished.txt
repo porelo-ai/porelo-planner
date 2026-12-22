@@ -1,0 +1,3 @@
+501
+application/problem+json
+{"detail":"This store cannot provide every completed story's close time.","instance":"/","status":501,"title":"NotOffered","type":"urn:porelo-planner:NotOffered","parameters":{"project":"demo"}}

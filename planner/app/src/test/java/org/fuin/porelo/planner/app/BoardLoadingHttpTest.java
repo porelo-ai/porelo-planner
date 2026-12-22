@@ -120,6 +120,7 @@ class BoardLoadingHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
                                 new AgentReadsController(projects.tracker()))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new BoardWaits())
                         .build();

@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow;
 
-import '../shared/planning_machines.dart';
 import 'tracker_source.dart';
 
 /// One place that serves planning, with the projects it lists.
@@ -27,7 +27,7 @@ class BoardProvider {
   final List<String> projects;
 
   /// The planner's project counts, absent until its list supplies them.
-  final List<PlanningProjectEntry> projectEntries;
+  final List<ProjectRow> projectEntries;
 
   /// Where its board is read and written.
   final TrackerSource tracker;

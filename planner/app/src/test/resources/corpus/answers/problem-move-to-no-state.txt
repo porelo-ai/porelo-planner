@@ -1,0 +1,3 @@
+422
+application/problem+json
+{"detail":"The destination must be a configured waiting or closed state.","instance":"/","status":422,"title":"StateNotAllowed","type":"urn:porelo-planner:StateNotAllowed","parameters":{"item":"B542","from":"Backlog","to":"Nowhere","reason":"The destination must be a configured waiting or closed state."}}

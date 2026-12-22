@@ -13,7 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
-import org.fuin.porelo.planner.app.answers.RuleBreach;
+import org.fuin.porelo.contracts.planner.RuleBreach;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.store.Board;
@@ -67,9 +67,9 @@ final class FrameAnswers {
      * @param working the board's working issues, as {@link WorkingIssues} finds them
      */
     record Answer(
-            org.fuin.porelo.planner.app.answers.Board board,
-            @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Story> stories,
-            @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Issue> noStory,
+            org.fuin.porelo.contracts.planner.Board board,
+            @Nullable LaidRows<org.fuin.porelo.contracts.planner.Story> stories,
+            @Nullable LaidRows<org.fuin.porelo.contracts.planner.Issue> noStory,
             Set<String> working) {
 
         /**
@@ -77,7 +77,7 @@ final class FrameAnswers {
          *
          * @param board the answer
          */
-        Answer(final org.fuin.porelo.planner.app.answers.Board board) {
+        Answer(final org.fuin.porelo.contracts.planner.Board board) {
             this(board, null, null, Set.of());
         }
     }
@@ -88,7 +88,7 @@ final class FrameAnswers {
             final boolean reasons,
             final org.fuin.porelo.planner.store.Tracker tracker,
             final BoardAnswers.Freshness freshness,
-            final List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves) {
+            final List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves) {
         final Inputs inputs = new Inputs(reasons, tracker, freshness, pendingSaves);
         final @Nullable Laid before = laid;
         @Nullable Laid next = null;
@@ -134,7 +134,7 @@ final class FrameAnswers {
         // Held by the board's lists, so the store's next board, laid from them, lays its index too.
         BoardIndex.of(board);
         final MinutesLeft estimates = new MinutesLeft(board);
-        final org.fuin.porelo.planner.app.answers.Board answer =
+        final org.fuin.porelo.contracts.planner.Board answer =
                 BoardAnswers.boardOf(
                         board,
                         inputs.reasons(),
@@ -148,7 +148,7 @@ final class FrameAnswers {
                 notWhole++;
             }
         }
-        final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted = answer.unlisted();
+        final List<org.fuin.porelo.contracts.planner.UnlistedIssue> unlisted = answer.unlisted();
         final List<RuleBreach> rules = answer.rules();
         final Set<String> working = new HashSet<>();
         return new Laid(
@@ -192,7 +192,7 @@ final class FrameAnswers {
             boolean reasons,
             org.fuin.porelo.planner.store.Tracker tracker,
             BoardAnswers.Freshness freshness,
-            List<org.fuin.porelo.planner.app.answers.PendingSave> pendingSaves) {}
+            List<org.fuin.porelo.contracts.planner.PendingSave> pendingSaves) {}
 
     /** Where two lists stop holding the same items: the same before, the same after. */
     private record Window(int from, int toBefore, int toNow) {
@@ -238,13 +238,13 @@ final class FrameAnswers {
     /** The answer last mapped, with what the next is laid on. */
     private record Laid(
             Board board,
-            org.fuin.porelo.planner.app.answers.Board answer,
+            org.fuin.porelo.contracts.planner.Board answer,
             Inputs inputs,
-            ItemList<org.fuin.porelo.planner.app.answers.Story> stories,
-            ItemList<org.fuin.porelo.planner.app.answers.Issue> noStory,
-            @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Story> storiesLaid,
-            @Nullable LaidRows<org.fuin.porelo.planner.app.answers.Issue> noStoryLaid,
-            List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted,
+            ItemList<org.fuin.porelo.contracts.planner.Story> stories,
+            ItemList<org.fuin.porelo.contracts.planner.Issue> noStory,
+            @Nullable LaidRows<org.fuin.porelo.contracts.planner.Story> storiesLaid,
+            @Nullable LaidRows<org.fuin.porelo.contracts.planner.Issue> noStoryLaid,
+            List<org.fuin.porelo.contracts.planner.UnlistedIssue> unlisted,
             List<RuleBreach> rules,
             MinutesLeft estimates,
             int notWhole,
@@ -272,10 +272,10 @@ final class FrameAnswers {
     private static final class Layer {
 
         /** The rules a story breaks; every other is an issue's. */
-        private static final Set<RuleBreach.RuleEnum> OF_STORIES =
+        private static final Set<String> OF_STORIES =
                 java.util.Arrays.stream(StoryRules.Rule.values())
                         .filter(StoryRules.Rule::ofStory)
-                        .map(rule -> RuleBreach.RuleEnum.fromValue(rule.spelled()))
+                        .map(rule -> rule.spelled())
                         .collect(java.util.stream.Collectors.toUnmodifiableSet());
 
         private final Laid last;
@@ -390,13 +390,13 @@ final class FrameAnswers {
             storiesAgain.addAll(StoryRules.holding(before, changedIssues));
             storiesAgain.addAll(StoryRules.holding(now, changedIssues));
 
-            final Rows<org.fuin.porelo.planner.app.answers.Story> stories =
+            final Rows<org.fuin.porelo.contracts.planner.Story> stories =
                     stories(storyWindow, storiesWas, storiesAgain);
             final Set<String> noStoryAgain = new LinkedHashSet<>(changedIssues);
             noStoryAgain.addAll(resettled);
             noStoryAgain.addAll(issuesWas.keySet());
             noStoryAgain.addAll(issuesIs.keySet());
-            final Rows<org.fuin.porelo.planner.app.answers.Issue> noStory =
+            final Rows<org.fuin.porelo.contracts.planner.Issue> noStory =
                     noStory(noStoryAgain, changedIssues);
             // A story ranked moves its breach among the others too.
             final List<RuleBreach> rules =
@@ -406,11 +406,11 @@ final class FrameAnswers {
                                     storiesAgain,
                                     judgedAgain(noStoryAgain, changedIssues, issuesWas, issuesIs),
                                     notWhole);
-            final List<org.fuin.porelo.planner.app.answers.UnlistedIssue> unlisted =
+            final List<org.fuin.porelo.contracts.planner.UnlistedIssue> unlisted =
                     now.unlisted() == before.unlisted() || now.unlisted().equals(before.unlisted())
                             ? last.unlisted()
                             : now.unlisted().stream().map(BoardViews::unlistedIssue).toList();
-            final org.fuin.porelo.planner.app.answers.Board answer =
+            final org.fuin.porelo.contracts.planner.Board answer =
                     BoardAnswers.board(
                             BoardAnswers.workflowOf(
                                     now, inputs.reasons(), inputs.tracker(), inputs.freshness()),
@@ -502,13 +502,13 @@ final class FrameAnswers {
         private record Rows<T>(List<T> answer, ItemList<T> rows, @Nullable LaidRows<T> laid) {}
 
         /** The stories' rows: the window's laid anew, and each story to map again outside it. */
-        private Rows<org.fuin.porelo.planner.app.answers.Story> stories(
+        private Rows<org.fuin.porelo.contracts.planner.Story> stories(
                 final Window window, final Map<String, Story> storiesWas, final Set<String> again) {
-            ItemList<org.fuin.porelo.planner.app.answers.Story> rows = last.stories();
-            final Map<String, org.fuin.porelo.planner.app.answers.Story> sent = new HashMap<>();
+            ItemList<org.fuin.porelo.contracts.planner.Story> rows = last.stories();
+            final Map<String, org.fuin.porelo.contracts.planner.Story> sent = new HashMap<>();
             final List<String> idsWas = new ArrayList<>();
             for (int at = window.from(); at < window.toBefore(); at++) {
-                final org.fuin.porelo.planner.app.answers.Story row = rows.get(at);
+                final org.fuin.porelo.contracts.planner.Story row = rows.get(at);
                 sent.put(row.id(), row);
                 idsWas.add(row.id());
             }
@@ -519,8 +519,8 @@ final class FrameAnswers {
             final List<String> idsIs = new ArrayList<>();
             for (int at = window.from(); at < window.toNow(); at++) {
                 final Story story = now.stories().get(at);
-                final org.fuin.porelo.planner.app.answers.Story row = sent.get(story.id());
-                final org.fuin.porelo.planner.app.answers.Story laid =
+                final org.fuin.porelo.contracts.planner.Story row = sent.get(story.id());
+                final org.fuin.porelo.contracts.planner.Story laid =
                         row != null
                                         && !again.contains(story.id())
                                         && story.equals(storiesWas.get(story.id()))
@@ -539,7 +539,7 @@ final class FrameAnswers {
                     continue;
                 }
                 final int at = is.place(found.getFirst());
-                final org.fuin.porelo.planner.app.answers.Story laid = story(found.getFirst());
+                final org.fuin.porelo.contracts.planner.Story laid = story(found.getFirst());
                 if (!laid.equals(rows.get(at))) {
                     rows = rows.with(at, laid);
                     changed.add(id);
@@ -551,8 +551,8 @@ final class FrameAnswers {
             }
             final Set<String> stay = new HashSet<>(idsIs);
             final List<String> removed = idsWas.stream().filter(id -> !stay.contains(id)).toList();
-            final List<org.fuin.porelo.planner.app.answers.Story> changedRows = new ArrayList<>();
-            final ItemList<org.fuin.porelo.planner.app.answers.Story> laidRows = rows;
+            final List<org.fuin.porelo.contracts.planner.Story> changedRows = new ArrayList<>();
+            final ItemList<org.fuin.porelo.contracts.planner.Story> laidRows = rows;
             changed.stream()
                     .map(id -> is.place(is.storiesById(id).getFirst()))
                     .sorted()
@@ -565,7 +565,7 @@ final class FrameAnswers {
         }
 
         /** A story's answer on the board now. */
-        private org.fuin.porelo.planner.app.answers.Story story(final Story story) {
+        private org.fuin.porelo.contracts.planner.Story story(final Story story) {
             final Map<String, Double> minutes = new HashMap<>();
             final List<String> shown = new ArrayList<>(story.issues());
             // The story shows its issues' sub-issues too, each with its own minutes.
@@ -581,7 +581,7 @@ final class FrameAnswers {
         }
 
         /** An issue's answer on the board now, as the issues in no story show it. */
-        private org.fuin.porelo.planner.app.answers.Issue issue(final Issue issue) {
+        private org.fuin.porelo.contracts.planner.Issue issue(final Issue issue) {
             final Double own = last.estimates().left(is, issue.id());
             return BoardViews.issue(issue, own == null ? Map.of() : Map.of(issue.id(), own));
         }
@@ -598,7 +598,7 @@ final class FrameAnswers {
 
         /** The first index whose row does not come before the place given. */
         private static int lowerBound(
-                final List<org.fuin.porelo.planner.app.answers.Issue> rows,
+                final List<org.fuin.porelo.contracts.planner.Issue> rows,
                 final long place,
                 final Board board,
                 final BoardIndex index) {
@@ -619,11 +619,11 @@ final class FrameAnswers {
          * The rows of the issues in no story: each to show again taken out where it stood and put
          * in where it stands now, the others keeping their order.
          */
-        private Rows<org.fuin.porelo.planner.app.answers.Issue> noStory(
+        private Rows<org.fuin.porelo.contracts.planner.Issue> noStory(
                 final Set<String> again, final Set<String> changedIssues) {
-            ItemList<org.fuin.porelo.planner.app.answers.Issue> rows = last.noStory();
+            ItemList<org.fuin.porelo.contracts.planner.Issue> rows = last.noStory();
             final Map<String, Integer> stood = new HashMap<>();
-            final Map<String, org.fuin.porelo.planner.app.answers.Issue> sent = new HashMap<>();
+            final Map<String, org.fuin.porelo.contracts.planner.Issue> sent = new HashMap<>();
             for (final String id : again) {
                 if (was.issues(id).size() == 1 && !rulesBefore.inStories(id)) {
                     final int at = lowerBound(rows, place(before, was, id), before, was);
@@ -647,8 +647,8 @@ final class FrameAnswers {
                     continue;
                 }
                 final Issue issue = is.issues(id).getFirst();
-                final org.fuin.porelo.planner.app.answers.Issue row = sent.get(id);
-                final org.fuin.porelo.planner.app.answers.Issue laid =
+                final org.fuin.porelo.contracts.planner.Issue row = sent.get(id);
+                final org.fuin.porelo.contracts.planner.Issue laid =
                         row != null && !changedIssues.contains(id) ? row : issue(issue);
                 if (!laid.equals(row)) {
                     changed.add(id);
@@ -677,7 +677,7 @@ final class FrameAnswers {
             if (changed.isEmpty() && !reordered) {
                 return new Rows<>(last.answer().noStory(), rows, null);
             }
-            final List<org.fuin.porelo.planner.app.answers.Issue> changedRows = new ArrayList<>();
+            final List<org.fuin.porelo.contracts.planner.Issue> changedRows = new ArrayList<>();
             for (final Map.Entry<Integer, String> row : at.entrySet()) {
                 if (changed.contains(row.getValue())) {
                     changedRows.add(rows.get(row.getKey()));

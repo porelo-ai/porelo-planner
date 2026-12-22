@@ -3,9 +3,12 @@ package org.fuin.porelo.planner.app.porelo;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.fuin.porelo.contracts.daemon.machine.InstallationAnswer;
+import org.fuin.porelo.contracts.daemon.machine.InstallationRequest;
+import org.fuin.porelo.contracts.daemon.machine.InstalledFeature;
+import org.fuin.porelo.contracts.daemon.machine.MachineClient;
+import org.fuin.porelo.contracts.daemon.machine.Operation;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.jspecify.annotations.Nullable;
@@ -131,9 +134,15 @@ public final class InstallationOverCalls implements Installation {
     }
 
     private Fact asked() {
-        final Map<String, Object> answer;
+        final InstallationAnswer answer;
         try {
-            answer = calls.call("Installation", Map.of(), LIMIT);
+            answer =
+                    calls.call(
+                            Operation.INSTALLATION,
+                            LIMIT,
+                            (porelod, limits) ->
+                                    new MachineClient(porelod)
+                                            .installation(new InstallationRequest(), limits));
         } catch (final PoreloCalls.Refusal refused) {
             return Fact.unreadable(
                     refused.parameters().get("reason") instanceof String reason && !reason.isBlank()
@@ -152,27 +161,25 @@ public final class InstallationOverCalls implements Installation {
      * @param answer the answer's members
      * @return the fact
      */
-    static Fact fact(final Map<String, Object> answer) {
-        if (answer.get("features") instanceof List<?> features) {
-            for (final Object each : features) {
-                if (each instanceof Map<?, ?> feature && "matrix".equals(feature.get("name"))) {
-                    return homeserver(feature);
-                }
+    static Fact fact(final InstallationAnswer answer) {
+        for (final InstalledFeature feature : answer.features()) {
+            if ("matrix".equals(feature.name())) {
+                return homeserver(feature);
             }
         }
         return Fact.unreadable("Porelo's answer says nothing of the Matrix homeserver.");
     }
 
-    private static Fact homeserver(final Map<?, ?> feature) {
-        final String state = String.valueOf(feature.get("state"));
+    private static Fact homeserver(final InstalledFeature feature) {
+        final String state = feature.state();
         return switch (state) {
             case "installed" -> Fact.ready();
             case "removing" -> Fact.homeserverRemoving();
             case "absent", "installing", "partial" -> Fact.homeserverMissing();
             case "unread" ->
                     Fact.unreadable(
-                            feature.get("reason") instanceof String reason && !reason.isBlank()
-                                    ? reason
+                            feature.reason() != null && !feature.reason().isBlank()
+                                    ? feature.reason()
                                     : "Porelo cannot say whether the Matrix homeserver is"
                                             + " installed.");
             default ->

@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
-import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
@@ -30,6 +30,10 @@ class StartsHoldsOverCallsTest {
 
     private static StartsHolds.Held read(final Map<String, Object> answer) {
         return new StartsHoldsOverCalls(new FakeCalls(method -> answer)).read();
+    }
+
+    private static StartsHolds.Held holds(final List<Map<String, Object>> listed) {
+        return read(Map.of("startsHeld", listed));
     }
 
     // Harm: no list of holds taken as none, so a restarted host starts its tasks unasked.
@@ -74,7 +78,7 @@ class StartsHoldsOverCallsTest {
     @Test
     void anEmergencyAndAHostHoldAreReadWithWhoSetThemAndTheHostsReasons() {
         final StartsHolds.Held held =
-                StartsHoldsOverCalls.held(
+                holds(
                         List.of(
                                 Map.of(
                                         "kind",
@@ -117,7 +121,7 @@ class StartsHoldsOverCallsTest {
         final Map<String, Object> host =
                 Map.of("kind", "host", "id", "h-1", "since", "", "reasons", "lock");
 
-        assertThat(StartsHoldsOverCalls.held(List.of(host)))
+        assertThat(holds(List.of(host)))
                 .as("it holds, and the starter asks again")
                 .isInstanceOf(StartsHolds.Held.NotReadable.class);
     }
@@ -179,7 +183,7 @@ class StartsHoldsOverCallsTest {
     }
 
     /** Takes each Start asked and fails every List. */
-    private static final class Broken implements PoreloCalls {
+    private static final class Broken extends ScriptedPorelo {
         final List<String> asked = new ArrayList<>();
 
         @Override

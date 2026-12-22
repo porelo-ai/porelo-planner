@@ -1,11 +1,26 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        CorrectionPreview,
+        CorrectionRequest,
+        CorrectionSaved,
+        HeldSave,
+        IssueAdded,
+        IssueList,
+        IssueReply,
+        IssueWorker,
+        Move,
+        MovePreview,
+        SaveQueued,
+        SaveState,
+        StoryReply,
+        Tracker,
+        WorkerSaved;
 
 import '../shared/client.dart';
 import 'board_models.dart';
-import 'held_models.dart';
-import 'move_models.dart';
 import '../shared/planning_load.dart';
 
 /// Optional watch status for sources that reconnect without ending their board stream.
@@ -81,14 +96,14 @@ abstract interface class TrackerSource {
 
   /// Answers what [moves] would do against the board as the planner holds it, the items they change with their
   /// versions and what they can do harm by, writing nothing.
-  Future<MovePreview> previewMoves(String project, List<BoardMove> moves);
+  Future<MovePreview> previewMoves(String project, List<Move> moves);
 
   /// Queues [moves] as one save, only as the preview answered by [digest] showed them, sending its targets back as
   /// [seen]; [confirm] lets a story stand where its issues do not fit, as that preview warned. The planner judges the
   /// batch at once and writes it later, in the order taken; the board's pending saves and held saves tell its end.
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -98,13 +113,13 @@ abstract interface class TrackerSource {
   /// Answers what [correction] of a warning would write against the board as the planner holds it and the items it
   /// changes with their versions, writing nothing. A Move is previewed by [previewMoves]
   /// instead, as any move of the issue.
-  Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction);
+  Future<CorrectionPreview> previewCorrection(String project, CorrectionRequest correction);
 
   /// Saves [correction] only as the preview answered by [digest] showed it, sending its targets back as [seen]; a
   /// correction writes no state, so it stops no run.
   Future<CorrectionSaved> saveCorrection(
     String project,
-    ItemCorrection correction,
+    CorrectionRequest correction,
     Map<String, String> seen, {
     required String digest,
     String? requestKey,
@@ -121,7 +136,7 @@ abstract interface class TrackerSource {
     String mustBeTrue,
     String? size,
     Map<String, String> seen, {
-    IssueWorker worker = IssueWorker.agent,
+    String worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
     String? requestKey,
@@ -131,7 +146,7 @@ abstract interface class TrackerSource {
   Future<WorkerSaved> setWorker(
     String project,
     String issue,
-    IssueWorker worker,
+    String worker,
     Map<String, String> seen, {
     String? requestKey,
   });
@@ -169,7 +184,7 @@ abstract interface class TrackerSource {
   });
 
   /// Reads one story and its source text.
-  Future<StoryDetail> getStory(String project, String story);
+  Future<StoryReply> getStory(String project, String story);
 
   /// Reads exactly the issues of one story.
   Future<IssueList> listStoryIssues(String project, String story);
@@ -188,7 +203,7 @@ abstract interface class TrackerSource {
   /// where it keeps them now. A directory the planner cannot use is refused as `ItemsDirectoryRefused` in one of its
   /// fixed phrases, naming it in `parameters['directory']` where it follows the rule, and a project not kept locally
   /// as not offered.
-  Future<BoardTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen);
+  Future<Tracker> setItemsDirectory(String project, String? directory, Map<String, String> seen);
 
   /// Adds an issue the board offers as made outside the project to the project, against the versions [seen];
   /// answers the board's revision after the save.
@@ -212,7 +227,7 @@ abstract interface class TrackerSource {
   Future<void> dropSave(String project, String save);
 
   /// Reads one issue and its last reader report.
-  Future<IssueDetail> getIssue(String project, String issue);
+  Future<IssueReply> getIssue(String project, String issue);
 }
 
 /// The priorities a story may have, the highest first, as the planner names them.

@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent;
 
 import 'plan_events.dart';
 
@@ -133,7 +134,7 @@ class _EventRow extends StatelessWidget {
     required this.muted,
   });
 
-  final PlanEventRead event;
+  final PlanEvent event;
   final String? story;
   final bool whole;
   final bool marked;
@@ -142,7 +143,7 @@ class _EventRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final at = event.at.toLocal();
+    final at = event.time.toLocal();
     final time = '${_two(at.hour)}:${_two(at.minute)}';
     final story = this.story;
     final String about;
@@ -180,7 +181,7 @@ class _EventRow extends StatelessWidget {
             child: Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(text: event.reason, style: small),
+                  TextSpan(text: event.reason.text, style: small),
                   if (change.isNotEmpty) TextSpan(text: '  $change', style: muted),
                 ],
               ),

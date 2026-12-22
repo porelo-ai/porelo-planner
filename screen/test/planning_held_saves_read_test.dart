@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show HeldSave, SaveState;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 import 'package:porelo_planning/src/plans.dart';
 
@@ -55,12 +57,8 @@ class _Planner extends MockPlanningSource {
   }
 }
 
-Map<String, dynamic> _held(String id) => {
-  'id': id,
-  'saves': [id],
-  'reason': 'The forge did not answer the save.',
-  'resendable': true,
-};
+Map<String, dynamic> _held(String id) =>
+    wholeHeldSave({'id': id, 'reason': 'The forge did not answer the save.', 'resendable': true});
 
 /// One open story and a closed state, so a move has one card to save.
 Map<String, dynamic> _board() => {

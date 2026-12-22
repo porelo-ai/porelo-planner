@@ -1,15 +1,8 @@
-/// Reads the members of an answer, and shows a text of outside as one a person may read.
+/// Reads values of an open form, and shows a text of outside as one a person may read.
 library;
-
-String readText(Map<String, dynamic> map, String key) => map[key] is String ? map[key] as String : '';
 
 List<String> readStrings(Object? value) =>
     value is List ? value.whereType<String>().where((text) => text.trim().isNotEmpty).toList() : const [];
-bool mapsReported(Object? value) => value is List && value.every((entry) => entry is Map<String, dynamic>);
-bool stringsReported(Object? value) =>
-    value is List && value.every((entry) => entry is String && entry.trim().isNotEmpty);
-List<T> readRecords<T>(Object? value, T Function(Map<String, dynamic>) read) =>
-    value is List ? value.whereType<Map<String, dynamic>>().map(read).toList() : <T>[];
 
 /// Removes directional, control and invisible format characters only for display; wire records remain unchanged.
 String planningShown(String text, {bool multiline = true}) => text.replaceAll(

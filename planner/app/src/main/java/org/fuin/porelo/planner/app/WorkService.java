@@ -7,17 +7,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
-import org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted;
-import org.fuin.porelo.planner.app.answers.MovesOverWork;
-import org.fuin.porelo.planner.app.answers.PlanStock;
-import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
-import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
-import org.fuin.porelo.planner.app.answers.ReadingReply;
-import org.fuin.porelo.planner.app.answers.RunAtWork;
-import org.fuin.porelo.planner.app.answers.StoryWorkOrder;
-import org.fuin.porelo.planner.app.answers.StoryWorkProposal;
-import org.fuin.porelo.planner.app.answers.StoryWorkReply;
-import org.fuin.porelo.planner.app.answers.TaskEventReply;
+import org.fuin.porelo.contracts.planner.IdeaDiscussionStarted;
+import org.fuin.porelo.contracts.planner.MovesOverWork;
+import org.fuin.porelo.contracts.planner.PlanStock;
+import org.fuin.porelo.contracts.planner.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.ProjectWorkTask;
+import org.fuin.porelo.contracts.planner.ReadingReply;
+import org.fuin.porelo.contracts.planner.RunAtWork;
+import org.fuin.porelo.contracts.planner.StoryWorkOrder;
+import org.fuin.porelo.contracts.planner.StoryWorkProposal;
+import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
+import org.fuin.porelo.contracts.planner.StoryWorkReply;
+import org.fuin.porelo.contracts.planner.TaskEventReply;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.IdeaDiscussion;
 import org.fuin.porelo.planner.core.MinutesLeft;
@@ -365,7 +366,7 @@ public class WorkService {
      * Answers the project's sound work rules and what could not be read of them, judged on the
      * workflow of the board.
      */
-    public org.fuin.porelo.planner.app.answers.WorkRules workRules(final String project) {
+    public org.fuin.porelo.contracts.planner.WorkRules workRules(final String project) {
         final WorkProjects.Given given = projects.given(project);
         return WorkViews.workRules(
                 given.store().board().workflow(), given.work().rules().current());
@@ -411,7 +412,7 @@ public class WorkService {
 
     /** Proposes work without recording or starting it. */
     public StoryWorkProposal proposeStoryWork(
-            final String project, final String checked, final PlanRequests.Proposal body) {
+            final String project, final String checked, final StoryWorkProposalRequest body) {
         return WorkAnswers.proposal(
                 projects.work(project).proposed(checked, body.to(), body.issues()), noModel.get());
     }
@@ -706,7 +707,7 @@ public class WorkService {
      * @throws org.fuin.porelo.planner.store.StoreException.NoSuchIssue for an id the board does not
      *     hold once
      */
-    public org.fuin.porelo.planner.app.answers.IssueWorkReply getIssueWork(
+    public org.fuin.porelo.contracts.planner.IssueWorkReply getIssueWork(
             final String project, final String issue) {
         return projects.work(project)
                 .view(
@@ -715,7 +716,7 @@ public class WorkService {
                                 throw new org.fuin.porelo.planner.store.StoreException.NoSuchIssue(
                                         issue);
                             }
-                            return new org.fuin.porelo.planner.app.answers.IssueWorkReply(
+                            return new org.fuin.porelo.contracts.planner.IssueWorkReply(
                                     board.revision().value(),
                                     IssueWorks.of(board, snapshot, issue));
                         });
@@ -1199,10 +1200,8 @@ public class WorkService {
                     store.tracker(),
                     BoardAnswers.Freshness.of(store, frame.board()),
                     frame.held().stream()
-                            .filter(
-                                    org.fuin.porelo.planner.app.answers.PendingSave.class
-                                            ::isInstance)
-                            .map(org.fuin.porelo.planner.app.answers.PendingSave.class::cast)
+                            .filter(org.fuin.porelo.contracts.planner.PendingSave.class::isInstance)
+                            .map(org.fuin.porelo.contracts.planner.PendingSave.class::cast)
                             .toList());
         }
 
@@ -1220,7 +1219,7 @@ public class WorkService {
                 final org.fuin.porelo.planner.store.Board board,
                 final java.util.Set<String> working) {
             final String revision = board.revision().value();
-            final org.fuin.porelo.planner.app.answers.Installation installation =
+            final org.fuin.porelo.contracts.planner.Installation installation =
                     WorkViews.installation(projects.installation());
             @Nullable String rules = null;
             try {
@@ -1271,9 +1270,7 @@ public class WorkService {
                     return known.digest();
                 }
                 final String digest =
-                        KeptKeys.digest(
-                                StateJson.MAPPER.writeValueAsString(
-                                        WorkViews.workRules(workflow, read)));
+                        KeptKeys.digest(AnswerJson.write(WorkViews.workRules(workflow, read)));
                 digested = new Digested(workflow, read, digest);
                 return digest;
             } catch (final RuntimeException unread) {

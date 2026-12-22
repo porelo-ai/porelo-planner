@@ -1,16 +1,33 @@
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, immutable;
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        IdeaDiscussionStarted,
+        IssueWorkReply,
+        Landing,
+        Move,
+        Moves,
+        Plan,
+        PlanDraft,
+        PlanDraftIssue,
+        PlanEvents,
+        PlanInputsRequest,
+        PlanReleased,
+        PlansList,
+        ProjectWorkReply,
+        ReadingReply,
+        RunAtWork,
+        StoryWorkOrder,
+        StoryWorkProposal,
+        StoryWorkReply,
+        StoryWorkRequest,
+        TaskEventKind,
+        TaskRefusal;
 
-import '../board/board_work.dart';
-import '../board/move_models.dart';
 import '../shared/client.dart';
-import 'plan_draft.dart';
 import 'plan_durations.dart';
-import 'plan_events.dart';
 import 'plan_read.dart';
-import 'project_work.dart';
 import 'run_models.dart';
 import 'work_rule.dart';
-import 'story_work_order.dart';
 import 'work_models.dart';
 
 /// The runs and the plans one provider keeps: what works on a project's stories, and what a plan holds for them.
@@ -27,7 +44,7 @@ abstract interface class PlannerSource {
   /// The work rules of [project] as the provider answered them last, with their faults; null while they are not known.
   /// They are read when the runs told name another digest of them than that of the last read, and it tells its listeners
   /// of each change.
-  ValueListenable<WorkRules?> watchRules(String project);
+  ValueListenable<WorkRulesRead?> watchRules(String project);
 
   /// Reads the proposed tasks and participants for a working state; with [issues], for those of the story's issues
   /// alone.
@@ -42,7 +59,7 @@ abstract interface class PlannerSource {
   /// The offer belongs to no story: the planner records no run for it. The planner starts it with [agent] and [model],
   /// or its work rule's where null, answers what became of the start, reads the reports of the task and saves the idea
   /// it reports, which the changes stream then shows like any save.
-  Future<PlanningDiscussion> discussIdea(
+  Future<IdeaDiscussionStarted> discussIdea(
     String project,
     String idea, {
     String? agent,
@@ -51,34 +68,34 @@ abstract interface class PlannerSource {
   });
 
   /// Reads current work and any ended outcome for a story.
-  Future<StoryWorkStatus> getStoryWork(String project, String story);
+  Future<StoryWorkReply> getStoryWork(String project, String story);
 
   /// The runs with a task at work over [moves]: over a story the batch moves, or an issue it moves or carries along;
   /// empty where none works there. Writes nothing.
-  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves);
+  Future<List<RunAtWork>> movesOverWork(String project, List<Move> moves);
 
   /// Stops the story's work without changing its planning state; with [run], only while that run stands, and with the
   /// [tasks] and [offers] the person was shown, only while it has no others. With [move], the batch saved right after,
   /// nothing is stopped when the planner would refuse that batch. The planner ends the tasks itself.
-  Future<StoryWorkStatus> stopStoryWork(
+  Future<StoryWorkReply> stopStoryWork(
     String project,
     String story, {
     String? run,
     List<String>? tasks,
     List<String>? offers,
-    MoveBatch? move,
+    Moves? move,
   });
 
   /// Has the run of [story] save again the task's end the held save [save] keeps, which the store refused before it
   /// wrote; refused as `SaveOfRun` when the run keeps no such save.
-  Future<StoryWorkStatus> resaveWork(String project, String story, String save);
+  Future<StoryWorkReply> resaveWork(String project, String story, String save);
 
   /// Reads one issue's work with its last findings.
-  Future<PlanningIssueDetail> getPlanningIssue(String project, String issue);
+  Future<IssueWorkReply> getPlanningIssue(String project, String issue);
 
   /// Sends a decision for one stopped reading round, bound to the versions [seen]; only a rework takes [rework], and
   /// without it the planner takes the Reworking rule's first mode and model.
-  Future<ReadingResolution> resolveIssueReading(
+  Future<ReadingReply> resolveIssueReading(
     String project,
     String story,
     String issue,
@@ -96,7 +113,7 @@ abstract interface class PlannerSource {
 
   /// One page of the events of the plan [plan] of [project] from the revision [since], 1 and on; a revision the
   /// planner no longer keeps is refused as `RevisionGone` with the oldest kept revision in its `oldest` parameter.
-  Future<PlanEventsPage> readPlanEvents(String project, String plan, {required int since});
+  Future<PlanEvents> readPlanEvents(String project, String plan, {required int since});
 
   /// The 80th percentile of the minutes finished issues of each size took, per repository and for the project, as
   /// the planner's view `durations` answers them; empty where the planner measured none.
@@ -105,11 +122,11 @@ abstract interface class PlannerSource {
   /// Gives the running plan [plan] of [project] the person's [name], on the plan's revision [seen] the person saw;
   /// answers the plan without its placements. A stale [seen] is refused as `PlanChanged`, a name outside its rules as
   /// `InvalidInput`, a plan that no longer runs as `NoPlan`.
-  Future<PlanRead> renamePlan(String project, String plan, String name, int seen);
+  Future<Plan> renamePlan(String project, String plan, String name, int seen);
 
   /// Ends the running plan [plan] of [project], seen at its revision [seen], as the person decides, and answers the
   /// plan as it then stands. A stale [seen] is refused as `PlanChanged`, a plan that no longer runs as `NoPlan`.
-  Future<PlanRead> endPlan(String project, String plan, int seen);
+  Future<Plan> endPlan(String project, String plan, int seen);
 
   /// Sets the order of the running plan [plan] of [project] to [issues], each named by its group (`<story>:<issue>`,
   /// or `<issue>` for an issue of no story; a sub-issue's step goes with its issue and is not named), on the plan's
@@ -119,9 +136,9 @@ abstract interface class PlannerSource {
   Future<void> orderPlan(String project, String plan, List<String> issues, int seen);
 
   /// Sets the inputs of the running plan [plan] of [project] that [inputs] names, each other one staying as it is, on
-  /// the plan's revision [seen]; the planner places the plan anew, which a read then answers. A stale [seen] is
+  /// the plan's revision it was seen at; the planner places the plan anew, which a read then answers. A stale one is
   /// refused as `PlanChanged`, sub-agents above [planMostSubAgents] or a lane the plan does not know as `InvalidInput`.
-  Future<void> setPlanInputs(String project, String plan, PlanInputsSet inputs, int seen);
+  Future<void> setPlanInputs(String project, String plan, PlanInputsRequest inputs);
 
   /// Makes a new draft of [project] of [issues], in the person's order, under an id the planner makes, and answers it
   /// with its open checks; [issues] may be empty. An issue named twice is refused as `InvalidSettings`.
@@ -163,7 +180,7 @@ abstract interface class PlannerSource {
   Future<PlanReleased> releasePlan(String project, String plan, int seen, {required DateTime end, required int tokens});
 
   /// The running work of [project] at this read.
-  Future<ProjectWorkRead> readProjectWork(String project);
+  Future<ProjectWorkReply> readProjectWork(String project);
 }
 
 /// A following of the plans' changes, ended by [close].
@@ -187,44 +204,26 @@ class NoPlanner implements PlannerSource {
   static final _none = ValueNotifier<WorkRead?>(null);
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => _noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => _noRules;
 
-  static final _noRules = ValueNotifier<WorkRules?>(null);
+  static final _noRules = ValueNotifier<WorkRulesRead?>(null);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw const PlanningUnsupported('This project has no planner that keeps runs and plans.');
 }
 
-/// How a task the planner started for a story changed.
-enum PlanningTaskEvent {
-  /// The task started.
-  started,
-
-  /// The task ended by itself.
-  ended,
-
-  /// The task was stopped.
-  stopped,
-
-  /// The work of a task that ended while it still waited at Porelo's gate has landed.
-  landed,
-
-  /// Porelo refused the planner's Start of the offered task, so no task started and no container exists.
-  refused,
-}
-
-/// Refuses a report whose landings do not fit its event: only [PlanningTaskEvent.landed] carries them, at least one.
-void checkLanded(PlanningTaskEvent event, List<PlanningLanding> landed) {
-  if (event == PlanningTaskEvent.landed ? landed.isEmpty : landed.isNotEmpty) {
+/// Refuses a report whose landings do not fit its event: only [TaskEventKind.landed] carries them, at least one.
+void checkLanded(String event, List<Landing> landed) {
+  if (event == TaskEventKind.landed ? landed.isEmpty : landed.isNotEmpty) {
     throw ArgumentError.value(landed, 'landed', 'Only a landed report names where the work landed');
   }
 }
 
-/// Refuses a report whose refusal does not fit its event: only [PlanningTaskEvent.refused] carries one, and it names
+/// Refuses a report whose refusal does not fit its event: only [TaskEventKind.refused] carries one, and it names
 /// no container, since Porelo started none; every other event names its container.
-void checkRefused(PlanningTaskEvent event, String container, PlanningStartRefusal? refusal) {
-  final refused = event == PlanningTaskEvent.refused;
+void checkRefused(String event, String container, TaskRefusal? refusal) {
+  final refused = event == TaskEventKind.refused;
   if (refused != (refusal != null)) {
     throw ArgumentError.value(refusal, 'refusal', 'Only a refused report carries the refusal, and it must');
   }

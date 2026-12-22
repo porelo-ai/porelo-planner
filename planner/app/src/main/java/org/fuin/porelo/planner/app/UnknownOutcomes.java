@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.fuin.porelo.planner.app.answers.HeldStanding;
-import org.fuin.porelo.planner.app.answers.SaveEnding;
+import org.fuin.porelo.contracts.planner.HeldStanding;
+import org.fuin.porelo.contracts.planner.SaveEnding;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandShown;
 import org.fuin.porelo.planner.store.Ids;
@@ -615,14 +615,14 @@ final class UnknownOutcomes {
      * @param words the sentence for it, or empty where its reason's own words say why
      * @param matches the items like what it makes, none where none is known
      */
-    record Ended(SaveEnding ending, Optional<String> words, List<String> matches) {
+    record Ended(String ending, Optional<String> words, List<String> matches) {
 
         /** Copies the matches. */
         Ended {
             matches = List.copyOf(matches);
         }
 
-        static Ended of(final SaveEnding ending) {
+        static Ended of(final String ending) {
             return new Ended(ending, Optional.empty(), List.of());
         }
     }
@@ -714,8 +714,8 @@ final class UnknownOutcomes {
      * @param save how the group stands
      * @return the command's ending
      */
-    static SaveEnding ending(
-            final CommandOutbox.Told told, final CommandOutbox.Group group, final SaveEnding save) {
+    static String ending(
+            final CommandOutbox.Told told, final CommandOutbox.Group group, final String save) {
         return switch (told.state()) {
             case DONE -> SaveEnding.SAVED;
             case QUEUED, IN_FLIGHT -> SaveEnding.NOT_SENT;
@@ -723,7 +723,7 @@ final class UnknownOutcomes {
             case HELD ->
                     !sent(told, group)
                             ? SaveEnding.NOT_SENT
-                            : save == SaveEnding.REFUSED ? SaveEnding.HELD : save;
+                            : SaveEnding.REFUSED.equals(save) ? SaveEnding.HELD : save;
         };
     }
 
@@ -823,7 +823,7 @@ final class UnknownOutcomes {
 
     private static HeldStanding standing(
             final String id, final String title, final java.net.@Nullable URI link) {
-        return new HeldStanding(id, title, link);
+        return new HeldStanding(id, title, AnswerValues.text(link));
     }
 
     /** What the first command not written writes to, as the person reads it; empty if unshown. */

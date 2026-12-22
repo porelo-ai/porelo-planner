@@ -67,6 +67,7 @@ final class ManySavesRig implements AutoCloseable {
                                         projects.tracker(), changes, projects.tracker()::held),
                                 new EventsController(
                                         projects, changes, Duration.ofHours(1), new TaskHelds()))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(holds, keys)
                         .build();
@@ -122,7 +123,7 @@ final class ManySavesRig implements AutoCloseable {
                         new TaskHelds(),
                         RunStops.unavailable())
                 .takeStageResult(
-                        StandInBoard.PROJECT, task, offer, PlanRequests.resultFromBytes(bytes));
+                        StandInBoard.PROJECT, task, offer, AgentTexts.resultFromBytes(bytes));
     }
 
     @Override

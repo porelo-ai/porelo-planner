@@ -2,8 +2,14 @@ package org.fuin.porelo.planner.app;
 
 import java.time.Duration;
 import java.util.Base64;
-import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.contracts.daemon.common.CheckImpossible;
+import org.fuin.porelo.contracts.daemon.taskcertificates.Operation;
+import org.fuin.porelo.contracts.daemon.taskcertificates.ServiceNotSigned;
+import org.fuin.porelo.contracts.daemon.taskcertificates.SignatureRefused;
+import org.fuin.porelo.contracts.daemon.taskcertificates.TaskCertificatesClient;
+import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureAnswer;
+import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureRequest;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
@@ -59,21 +65,21 @@ final class PoreloTaskVerifier implements TaskVerifier {
             return new Refused("The request is larger than " + MOST_FORM + " bytes");
         }
         final Base64.Encoder base64 = Base64.getEncoder();
-        final Map<String, Object> answer;
+        final VerifySignatureRequest request =
+                new VerifySignatureRequest(
+                        SERVICE,
+                        project,
+                        base64.encodeToString(form),
+                        base64.encodeToString(signature));
+        final VerifySignatureAnswer answer;
         try {
             answer =
                     calls.call(
-                            "VerifySignature",
-                            Map.of(
-                                    "service",
-                                    SERVICE,
-                                    "project",
-                                    project,
-                                    "bytes",
-                                    base64.encodeToString(form),
-                                    "signature",
-                                    base64.encodeToString(signature)),
-                            LIMIT);
+                            Operation.VERIFY_SIGNATURE,
+                            LIMIT,
+                            (porelod, limits) ->
+                                    new TaskCertificatesClient(porelod)
+                                            .verifySignature(request, limits));
         } catch (final PoreloCalls.Refusal refused) {
             return refused(refused);
         } catch (final TaskRecords.Unanswered unanswered) {
@@ -87,46 +93,43 @@ final class PoreloTaskVerifier implements TaskVerifier {
 
     /** Only SignatureRefused judges the signature; any other error is a check not made. */
     private static Refused refused(final PoreloCalls.Refusal refused) {
-        if (refused.error().equals("SignatureRefused")) {
-            final Object reason = refused.parameters().get("reason");
+        if (refused.answer() instanceof SignatureRefused judged) {
             final String told =
-                    reason instanceof String name && REASONS.contains(name)
-                            ? "Porelo refused the signature (" + name + ")"
+                    REASONS.contains(judged.reason())
+                            ? "Porelo refused the signature (" + judged.reason() + ")"
                             : "Porelo refused the signature";
-            final String detail =
-                    refused.parameters().get("detail") instanceof String said ? line(said) : "";
+            final String detail = line(judged.detail());
             return new Refused(detail.isEmpty() ? told : told + ": " + detail);
         }
-        if (refused.error().equals("ServiceNotSigned")) {
+        if (refused.answer() instanceof ServiceNotSigned) {
             // The project does not let its tasks sign for the planner: no signature of theirs can
             // hold, which is the task's refusal and not porelod failing.
             return new Refused(
                     "Porelo refused the signature (the project does not list the planner among"
                             + " the services its tasks sign for)");
         }
-        if (refused.error().equals("org.varlink.service.InvalidParameter")) {
+        if ("InvalidParameter".equals(refused.error())) {
             // The planner's own fault, never the task's: said in the log for the person.
             LOG.warn("porelod refused the planner's call of its verifier as malformed");
             return new Refused(CANNOT + "porelod refused the planner's call");
         }
         final String detail =
-                refused.error().equals("CheckImpossible")
-                                && refused.parameters().get("detail") instanceof String said
-                        ? line(said)
+                refused.answer() instanceof CheckImpossible impossible
+                        ? line(impossible.detail())
                         : "";
         return new Refused(CANNOT + (detail.isEmpty() ? line(refused.getMessage()) : detail));
     }
 
     /** The caller Porelo's answer names, only when it is exactly a task of the project. */
     private static @Nullable TaskPrincipal caller(
-            final Map<String, Object> answer, final String project) {
-        if (!(answer.get("principal") instanceof String principal)
-                || !project.equals(answer.get("project"))
-                || !(answer.get("task") instanceof String task)) {
+            final VerifySignatureAnswer answer, final String project) {
+        if (!project.equals(answer.project())) {
             return null;
         }
-        final TaskPrincipal caller = TaskPrincipal.of(principal);
-        if (caller == null || !caller.project().equals(project) || !caller.task().equals(task)) {
+        final TaskPrincipal caller = TaskPrincipal.of(answer.principal());
+        if (caller == null
+                || !caller.project().equals(project)
+                || !caller.task().equals(answer.task())) {
             return null;
         }
         return caller;

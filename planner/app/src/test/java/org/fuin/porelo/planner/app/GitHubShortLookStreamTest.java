@@ -109,6 +109,7 @@ class GitHubShortLookStreamTest {
                                             changes,
                                             Duration.ofSeconds(15),
                                             new TaskHelds()))
+                            .setMessageConverters(AnswerMvc.converters())
                             .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);

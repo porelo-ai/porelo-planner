@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.planner.app.answers.HeldChange;
+import org.fuin.porelo.contracts.planner.HeldChange;
 import org.fuin.porelo.planner.core.HeldValues;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;

@@ -5,6 +5,7 @@ import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 Map<String, dynamic> _issue(String id, String state) => {
   'id': id,
@@ -231,9 +232,9 @@ void main() {
 
   // Harm: a new screen against an older planner offering a reason its store drops.
   test('a workflow without the flag keeps no reasons, and a story list read beside it keeps the workflow’s', () {
-    expect(BoardSnapshot.from(_board()..remove('reasons')).reasons, isFalse);
-    final workflow = BoardSnapshot.from(_board());
-    final stories = BoardSnapshot.from({'stories': _board()['stories'], 'revision': 'r2'});
+    expect(boardRead(_board()..remove('reasons')).reasons, isFalse);
+    final workflow = boardRead(_board());
+    final stories = boardRead({'stories': _board()['stories'], 'revision': 'r2'});
     expect(BoardSnapshot.fromParts(workflow, stories).reasons, isTrue);
   });
 }

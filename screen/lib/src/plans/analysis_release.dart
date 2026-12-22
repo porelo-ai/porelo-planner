@@ -1,4 +1,5 @@
-import 'analysis_models.dart';
+import 'package:porelo_contracts_planner/planner.dart' show AnalysisRelease;
+
 import 'plan_release.dart' show PlanRelease, storyWorkWords;
 
 /// The words after `Work on` for an analysis of [stories], each its id and title, in the order analyzed:
@@ -8,11 +9,11 @@ String analysisWorkWords(List<(String, String?)> stories) => stories.length == 1
     : 'analysis of ${stories.length} stories';
 
 /// The repositories [release] names, sorted by character code, each once.
-List<String> analysisReleaseRepositories(AnalysisReleaseRead release) =>
-    {for (final each in release.repositories) each.repository}.toList()..sort();
+List<String> analysisReleaseRepositories(AnalysisRelease release) =>
+    {for (final each in release.releaseRepositories) each.repository}.toList()..sort();
 
 /// The read-only line above a button that releases keys: [verb] is `Starting`, `Extending` or `Analyzing again`.
-String analysisReleaseLine(String verb, AnalysisReleaseRead release, int agents) {
+String analysisReleaseLine(String verb, AnalysisRelease release, int agents) {
   final names = analysisReleaseRepositories(release);
   final where = switch (names.length) {
     0 => '',
@@ -31,11 +32,10 @@ DateTime? analysisReleaseUntil(DateTime wanted, DateTime? latest) {
 
 /// What the person releases for the analysis: the planner's values, passed on unread, with [until] and [work]; its
 /// [PlanRelease.workProblem] says where the window would refuse the words.
-PlanRelease analysisRelease(AnalysisReleaseRead release, {required String work, required DateTime until}) =>
-    PlanRelease(
-      work: work,
-      repositories: [for (final each in release.repositories) each.repository],
-      wholeProject: release.wholeProject,
-      tasks: release.tasksWanted,
-      until: until,
-    );
+PlanRelease analysisRelease(AnalysisRelease release, {required String work, required DateTime until}) => PlanRelease(
+  work: work,
+  repositories: [for (final each in release.releaseRepositories) each.repository],
+  wholeProject: release.wholeProject,
+  tasks: release.tasksWanted,
+  until: until,
+);

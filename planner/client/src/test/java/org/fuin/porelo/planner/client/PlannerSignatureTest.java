@@ -19,7 +19,7 @@ class PlannerSignatureTest {
                 new PlannerSignature.Request(
                         "POST",
                         "/projects/walk357/states",
-                        PlannerClient.HOST,
+                        PlannerSignature.HOST,
                         "application/json",
                         "{\"moves\":[{\"issue\":\"porelo-planner#1\",\"to\":\"Implementing\"}]}"
                                 .getBytes(StandardCharsets.UTF_8),

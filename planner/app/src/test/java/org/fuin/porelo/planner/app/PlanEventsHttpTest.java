@@ -175,6 +175,7 @@ class PlanEventsHttpTest {
                                                 projects::work,
                                                 new TaskHelds(),
                                                 QueryRecords.none())))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new PlanNoteHolds(projects))
                         .build();

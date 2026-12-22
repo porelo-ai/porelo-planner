@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Phase;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -19,7 +21,7 @@ class PhaseBoxes extends StatelessWidget {
   final BoardViewModel model;
 
   /// The phase whose boxes stand here.
-  final BoardPhase phase;
+  final Phase phase;
 
   /// Whether the column is folded, which shows the same boxes in its narrower width.
   final bool folded;
@@ -35,8 +37,8 @@ class PhaseBoxes extends StatelessWidget {
       if (first != null && phase.states.contains(first.name))
         if (model.places.discussion(context) case final discussion?) _discussion(context, discussion),
       for (final state in board.states)
-        if (phase.states.contains(state.name) && state.box != null && state.kind != 'WORKING')
-          _box(context, target: state, label: state.box!, id: state.name),
+        if (phase.states.contains(state.name) && state.boxLabel != null && state.kind != 'WORKING')
+          _box(context, target: state, label: state.boxLabel!, id: state.name),
       if (first != null && closed != null && phase.states.contains(closed.name))
         _box(context, target: first, label: 'Reopen', id: 'reopen'),
     ];
@@ -77,7 +79,7 @@ class PhaseBoxes extends StatelessWidget {
     );
   }
 
-  Widget _box(BuildContext context, {required BoardState target, required String label, required String id}) {
+  Widget _box(BuildContext context, {required planner.State target, required String label, required String id}) {
     final hover = 'box $id';
     final scheme = Theme.of(context).colorScheme;
     return Padding(

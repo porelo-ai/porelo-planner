@@ -1,0 +1,3 @@
+404
+application/problem+json
+{"detail":"The project holds no such plan.","instance":"/","status":404,"title":"NoPlan","type":"urn:porelo-planner:NoPlan","parameters":{"project":"demo"}}

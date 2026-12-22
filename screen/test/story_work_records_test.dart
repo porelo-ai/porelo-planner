@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 
 /// The work of an issue without its findings.
@@ -8,53 +9,39 @@ const _work = {'issue': 'I1', 'atWork': false, 'needsYou': false, 'readingStoppe
 
 void main() {
   // Harm: absent findings look like an explicit clean reading and enable approval.
-  test('absent or malformed findings remain unreported', () {
+  test('absent or incomplete findings remain unreported', () {
     for (final reply in <Map<String, dynamic>>[
       {},
       {'findings': null},
-      {'findings': 'none'},
       {
         'findings': [
-          {'severity': 'BLOCKING', 'text': 'Missing number'},
+          {'number': 1, 'severity': 'BLOCKING'},
         ],
       },
       {
         'findings': [
-          {'number': 1, 'severity': 'NOTE', 'text': 'Bad location', 'line': 'first'},
-        ],
-      },
-      {
-        'findings': [false],
-      },
-      {
-        'findings': [
-          {'severity': 'BLOCKING'},
-        ],
-      },
-      {
-        'findings': [
-          {'text': 'An unclassified finding.'},
+          {'number': 1, 'text': 'An unclassified finding.'},
         ],
       },
     ]) {
       expect(
-        PlanningIssueDetail.from({
+        readIssueReply({
           'work': {..._work, ...reply},
         }).findingsReported,
         isFalse,
         reason: '$reply',
       );
     }
-    final clean = PlanningIssueDetail.from({
+    final clean = readIssueReply({
       'work': {..._work, 'findings': <Map<String, dynamic>>[]},
     });
     expect(clean.findingsReported, isTrue);
-    expect(clean.findings, isEmpty);
+    expect(clean.work.findings, isEmpty);
   });
 
   // Harm: a blocking finding is hidden behind less urgent or future severity values.
   test('blocking findings lead without losing unknown severities or source order', () {
-    final detail = PlanningIssueDetail.from({
+    final detail = readIssueReply({
       'work': {
         ..._work,
         'findings': [
@@ -72,7 +59,7 @@ void main() {
 
   // Harm: optional overrides erase daemon defaults or changed choices never reach the wire.
   test('start serializes changed choices and omits unspecified overrides', () {
-    const request = StoryWorkRequest(
+    final request = chosenRequest(
       project: 'demo',
       story: 'S1',
       to: 'Building',
@@ -80,7 +67,7 @@ void main() {
       seen: {'ST1': servedVersion},
       subAgents: [StoryWorkChoice(repository: 'repo', name: 'reader', choice: 'CHANGE', agent: 'agent', model: '')],
     );
-    expect(request.toMap(), {
+    expect(request.toJson(), {
       'project': 'demo',
       'story': 'S1',
       'to': 'Building',

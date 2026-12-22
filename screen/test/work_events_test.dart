@@ -25,6 +25,7 @@ Map<String, dynamic> _running({int frame = 0, String revision = 'r1'}) => {
     {
       'story': 'ST1',
       'work': servedWork()..['tasks'] = [servedRunTask()],
+      'resavable': <String>[],
     },
   ],
   'issues': [

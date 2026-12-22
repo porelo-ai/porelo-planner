@@ -56,6 +56,7 @@ class WorkRunHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes, projects::queue),
                                 RunOperations.over(projects, changes))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
@@ -96,6 +97,7 @@ class WorkRunHttpTest {
                                 RunOperations.over(projects, changes),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
@@ -527,7 +529,7 @@ class WorkRunHttpTest {
         assertThat(stopped.runs().get("ST1").issues().get("AA1").rounds().stopped())
                 .as("the fixture's reading of AA1 stopped")
                 .isTrue();
-        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+        final org.fuin.porelo.contracts.planner.IssueWork answered =
                 IssueWorks.of(board, stopped, manual.id());
         assertThat(answered.needsYou() || answered.readingStopped())
                 .as("a stop left from before the switch asks the person for no choice")

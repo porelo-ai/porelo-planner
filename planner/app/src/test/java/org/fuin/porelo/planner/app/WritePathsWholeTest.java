@@ -24,7 +24,8 @@ class WritePathsWholeTest {
         final Set<String> operations = new TreeSet<>();
         try (InputStream in =
                 Objects.requireNonNull(
-                        Description.class.getResourceAsStream("/" + Description.RESOURCE))) {
+                        DescriptionController.class.getResourceAsStream(
+                                "/" + DescriptionController.RESOURCE))) {
             for (final JsonNode path : WritePathRig.JSON.readTree(in).path("paths")) {
                 for (final String method : path.propertyNames()) {
                     if (!Set.of("get", "parameters").contains(method)) {

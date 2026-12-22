@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow;
 
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
@@ -731,8 +732,8 @@ class LocalPlanner extends ChangeNotifier implements PlanningClient, PlanningRea
   List<String> _plannedHere() {
     final skipped = _unplanned?.call().toSet() ?? const <String>{};
     return [
-      for (final row in projectList.value ?? const <PlanningProjectEntry>[])
-        if (row.state.plannedHere && !skipped.contains(row.name)) row.name,
+      for (final row in projectList.value ?? const <ProjectRow>[])
+        if (row.plannedHere && !skipped.contains(row.name)) row.name,
     ];
   }
 

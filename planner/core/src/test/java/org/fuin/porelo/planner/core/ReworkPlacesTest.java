@@ -1680,7 +1680,7 @@ class ReworkPlacesTest extends WorkRunSupport {
         "StartFailed, host_refused",
         "UnknownForge, ''",
         "NoSuchPullRequest, ''",
-        "org.varlink.service.InvalidParameter, ''"
+        "InvalidParameter, ''"
     })
     void anyOtherRefusalOfAStartInThePullRequestAsksThePersonWithPorelosWords(
             final String name, final String reason) {

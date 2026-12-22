@@ -2,5 +2,6 @@
 # `<schema> <reason>` or `<schema>.<field> <reason>`, as DescriptionGroupsTest finds them. The list only gets shorter: a
 # new name is red, and so is a line whose name is gone.
 IssueTextRequest.plan The issue's text has a part headed Plan; it names no plan of the planner.
+ItemUpdateParts.plan The parts an update writes have one headed Plan, as the issue's text; it names no plan of the planner.
 StoryTextRequest.plan The story's text has a part headed Plan; it names no plan of the planner.
 TextParts.plan The item's text has a part headed Plan; it names no plan of the planner.

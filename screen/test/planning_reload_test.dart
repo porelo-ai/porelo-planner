@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 /// A source whose fetches the test answers one by one and whose every watch it holds.
 class _Source extends Fake implements TrackerSource, PlannerSource {
@@ -14,7 +15,7 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   final fetches = <Completer<String>>[];
   final watches = <StreamController<BoardSnapshot>>[];
@@ -37,7 +38,7 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   Future<BoardSnapshot> planningWorkflow(String project) async => _board(const []);
 }
 
-BoardSnapshot _board(List<String> faults) => BoardSnapshot.from({
+BoardSnapshot _board(List<String> faults) => boardRead({
   'revision': 'r1',
   'states': [
     {'name': 'Ready', 'kind': 'WAITING'},

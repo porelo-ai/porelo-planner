@@ -10,8 +10,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import org.fuin.porelo.planner.app.answers.Board;
-import org.fuin.porelo.planner.app.answers.WorkFrame;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.StoreException;
@@ -19,7 +17,6 @@ import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -33,8 +30,6 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
  * repositories when a window asks.
  */
 @RestController
-// The board goes out through SseEmitter, so no return type tells the native image of it.
-@RegisterReflectionForBinding({Board.class, WorkFrame.class})
 public class EventsController {
 
     private static final Logger LOG = LoggerFactory.getLogger(EventsController.class);
@@ -274,7 +269,7 @@ public class EventsController {
      */
     private static boolean toldLocked(
             final SseEmitter emitter,
-            final org.fuin.porelo.planner.app.answers.Board answer,
+            final org.fuin.porelo.contracts.planner.Board answer,
             final boolean told)
             throws IOException {
         final boolean locked = Boolean.TRUE.equals(answer.vaultLocked());
@@ -305,8 +300,7 @@ public class EventsController {
             final AnalysisFrames analysisFrames = new AnalysisFrames();
             // The reads ended before the first board are told by that board.
             ChangesRegistry.ReadEnds told = follow.readEnds();
-            java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> saves =
-                    java.util.List.of();
+            java.util.List<org.fuin.porelo.contracts.planner.HeldSave> saves = java.util.List.of();
             boolean toldLocked = false;
             org.fuin.porelo.planner.store.@Nullable Board shown = null;
             java.util.Set<String> working = java.util.Set.of();
@@ -485,11 +479,11 @@ public class EventsController {
     }
 
     /** The held saves a frame tells, the lines {@code GET /projects/{project}/saves} answers. */
-    private static java.util.List<org.fuin.porelo.planner.app.answers.HeldSave> heldSaves(
+    private static java.util.List<org.fuin.porelo.contracts.planner.HeldSave> heldSaves(
             final Changes.Frame frame) {
         return frame.held().stream()
-                .filter(org.fuin.porelo.planner.app.answers.HeldSave.class::isInstance)
-                .map(org.fuin.porelo.planner.app.answers.HeldSave.class::cast)
+                .filter(org.fuin.porelo.contracts.planner.HeldSave.class::isInstance)
+                .map(org.fuin.porelo.contracts.planner.HeldSave.class::cast)
                 .toList();
     }
 

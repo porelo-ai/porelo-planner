@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkNeed;
 
 import '../board/planning_board.dart';
 import '../plans/board_runs.dart';
 import '../plans/machine_plans.dart';
 import '../plans/plan_keys.dart';
+import '../plans/plan_read.dart';
 import '../plans/planner_source.dart';
 import '../plans/plans_place.dart';
 import '../plans/project_work.dart';
@@ -16,6 +18,7 @@ import '../plans/ui/story_work_attention.dart';
 import '../shared/reading.dart';
 import 'needs_you.dart';
 import 'seen_marks.dart';
+import '../plans/run_models.dart';
 
 /// A story's ended work, or an issue that waits for the person.
 class NeedsYouWork extends NeedsYouPanel {
@@ -293,8 +296,8 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
           project: board.project,
           asking: asking,
           name: summary?.title ?? asking.plan,
-          end: summary?.end,
-          tokens: summary?.tokens,
+          end: summary?.endsAt,
+          tokens: summary?.bounds.tokens,
           source: board.runs.planner,
           keys: plans.keys,
         );

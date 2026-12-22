@@ -15,7 +15,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
-import org.fuin.porelo.planner.app.answers.EditSaved;
+import org.fuin.porelo.contracts.planner.EditSaved;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.SaveFailure;
@@ -419,11 +419,11 @@ class HeldSavesServiceTest {
         written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.FOUND));
         written.put(QUEUED, saved(QUEUED, CommandOutbox.Note.RESENT));
 
-        final org.fuin.porelo.planner.app.answers.SaveState found = service.state("alpha", WINDOW);
-        final org.fuin.porelo.planner.app.answers.SaveState sent = service.state("alpha", QUEUED);
+        final org.fuin.porelo.contracts.planner.SaveState found = service.state("alpha", WINDOW);
+        final org.fuin.porelo.contracts.planner.SaveState sent = service.state("alpha", QUEUED);
 
         assertThat(found.state())
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+                .isEqualTo(org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED);
         assertThat(found.note()).isEqualTo(HeldSavesService.FOUND_WRITTEN);
         assertThat(sent.note()).isEqualTo(HeldSavesService.SENT_AGAIN);
         assertThat(found.reason()).as("no reason beside a save written").isNull();
@@ -434,10 +434,10 @@ class HeldSavesServiceTest {
         // Harm: a save written at once is told as one the planner had to find or send again.
         written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.NONE));
 
-        final org.fuin.porelo.planner.app.answers.SaveState state = service.state("alpha", WINDOW);
+        final org.fuin.porelo.contracts.planner.SaveState state = service.state("alpha", WINDOW);
 
         assertThat(state.state())
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+                .isEqualTo(org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED);
         assertThat(state.note()).isNull();
     }
 
@@ -448,10 +448,10 @@ class HeldSavesServiceTest {
         kept.add(group(WINDOW, CommandOutbox.State.HELD, false, false));
         written.put(WINDOW, saved(WINDOW, CommandOutbox.Note.FOUND));
 
-        final org.fuin.porelo.planner.app.answers.SaveState state = service.state("alpha", WINDOW);
+        final org.fuin.porelo.contracts.planner.SaveState state = service.state("alpha", WINDOW);
 
         assertThat(state.state())
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.HELD);
+                .isEqualTo(org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD);
         assertThat(state.reason()).isNotNull();
         assertThat(state.note()).isNull();
     }
@@ -493,12 +493,12 @@ class HeldSavesServiceTest {
                         throw new AssertionError("no drop");
                     }
                 };
-        final org.fuin.porelo.planner.app.answers.SaveState state =
+        final org.fuin.porelo.contracts.planner.SaveState state =
                 new HeldSavesService(projects.tracker(), changes, project -> ending)
                         .state("alpha", QUEUED);
         assertThat(state.state())
                 .as("a save the worker kept written between the reads")
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+                .isEqualTo(org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED);
         assertThat(state.revision()).as("its revision").isEqualTo("r2");
     }
 
@@ -549,11 +549,11 @@ class HeldSavesServiceTest {
 
         assertThat(asked.state("alpha", QUEUED).state())
                 .as("while the worker is on it")
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVING);
+                .isEqualTo(org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVING);
         revision.set("r2");
         assertThat(asked.state("alpha", QUEUED).state())
                 .as("once the worker kept the revision")
-                .isEqualTo(org.fuin.porelo.planner.app.answers.SaveState.StateEnum.SAVED);
+                .isEqualTo(org.fuin.porelo.contracts.planner.SaveState.StateWords.SAVED);
     }
 
     /**

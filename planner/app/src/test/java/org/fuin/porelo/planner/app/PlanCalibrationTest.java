@@ -387,9 +387,7 @@ class PlanCalibrationTest {
                 .as("the analysis marker survives all copies")
                 .isEqualTo("target");
         final var answer = PlanService.answer(plan, false, PlanService.Facts.NONE).calibration();
-        assertThat(answer.source().getValue())
-                .as("the API names measured throughput")
-                .isEqualTo("MEASURED");
+        assertThat(answer.source()).as("the API names measured throughput").isEqualTo("MEASURED");
         assertThat(answer.stories()).as("the API names its usable samples").isEqualTo(3);
         assertThat(answer.plans()).as("the API names its distinct plans").isEqualTo(2);
     }

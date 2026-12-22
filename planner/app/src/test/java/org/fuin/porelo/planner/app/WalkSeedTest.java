@@ -149,6 +149,7 @@ class WalkSeedTest {
                     MockMvcBuilders.standaloneSetup(
                                     new BoardController(projects.tracker(), changes),
                                     RunOperations.over(projects, changes))
+                            .setMessageConverters(AnswerMvc.converters())
                             .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             for (final String name : NAMES) {

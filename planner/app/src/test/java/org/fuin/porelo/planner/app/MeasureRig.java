@@ -135,6 +135,7 @@ final class MeasureRig implements AutoCloseable {
                                                 projects::work,
                                                 new TaskHelds(),
                                                 QueryRecords.none())))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()));
         final jakarta.servlet.Filter log = tree.callLog(clock);
         if (log != null) {

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/src/plans/project_work.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 
 import 'support/own_planner.dart';
@@ -55,7 +56,7 @@ void main() {
 
     expect(planner.calls.single.$1, 'GET', reason: 'a read');
     expect(planner.calls.single.$2, '/projects/demo/work', reason: 'the work of the project');
-    expect(read.taskOf('k1')?.story, 'ST1', reason: 'the task is found by its key');
+    expect(read.taskOf('k1')?.run.story, 'ST1', reason: 'the task is found by its key');
     expect(read.keys.single.keysLeft, 1, reason: 'the run\'s keys are read');
     expect(read.needsYou.single.issue, 'repo#8', reason: 'the item that asks the person is read');
   });

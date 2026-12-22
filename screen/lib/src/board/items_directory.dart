@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../shared/directory_path.dart';
 import '../shared/client.dart';
+import 'board_models.dart';
 import 'planning_board.dart';
 import '../shared/ui/style.dart';
 import 'tracker_source.dart';

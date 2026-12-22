@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, IssueList, IssueReply, State, Story, StoryReply;
 
 import 'board_models.dart';
 import 'planning_board.dart';
@@ -24,13 +25,13 @@ class ItemDetail extends ChangeNotifier {
   final String? issueId;
 
   /// The standalone story from the last completed read group.
-  StoryDetail? story;
+  StoryReply? story;
 
   /// The issue list from that same completed read group.
   IssueList? issues;
 
   /// The standalone issue from that same completed read group.
-  IssueDetail? issue;
+  IssueReply? issue;
 
   /// The failure to read the story, with the daemon's words intact.
   String? storyProblem;
@@ -51,7 +52,7 @@ class ItemDetail extends ChangeNotifier {
   bool loading = true;
 
   /// The matching board row while the first standalone story read is pending.
-  BoardStory? get boardStory =>
+  Story? get boardStory =>
       loading && story == null ? board.stories.where((story) => story.id == storyId).firstOrNull : null;
 
   /// The issue move in flight on the board.
@@ -67,7 +68,7 @@ class ItemDetail extends ChangeNotifier {
   bool get saving => board.saving;
 
   /// States that a person may request for [issue], in the configured workflow order.
-  List<BoardState> moveStatesOf(BoardIssue issue) =>
+  List<State> moveStatesOf(Issue issue) =>
       board.states.where((state) => state.name.isNotEmpty && board.issueMayEnter(issue, state)).toList();
 
   /// Why an issue cannot be moved now.
@@ -81,7 +82,7 @@ class ItemDetail extends ChangeNotifier {
       ? 'A live planning answer is needed before changing issues.'
       : problem != null
       ? 'The latest planning details could not be read.'
-      : issues?.reported != true
+      : issues == null
       ? 'The complete issue list must be read before changing issues.'
       : board.snapshot?.revision.isNotEmpty != true
       ? 'The planning revision was not reported.'
@@ -105,8 +106,8 @@ class ItemDetail extends ChangeNotifier {
   bool workerSaving = false;
 
   /// Has the planner set who works the issue shown; a refusal stays in [workerProblem].
-  Future<void> setWorker(IssueWorker worker) async {
-    final shown = issue?.issue;
+  Future<void> setWorker(String worker) async {
+    final shown = issue?.issue.onBoard;
     if (_disposed || board.disposed || shown == null || workerSaving) return;
     workerSaving = true;
     workerProblem = null;
@@ -175,16 +176,16 @@ class ItemDetail extends ChangeNotifier {
     bool current() => !_disposed && !board.disposed && generation == _generation;
     loading = true;
     notifyListeners();
-    StoryDetail? nextStory;
+    StoryReply? nextStory;
     IssueList? nextIssues;
-    IssueDetail? nextIssue;
+    IssueReply? nextIssue;
     String? storyError, issuesError, issueError;
 
     Future<void> readStory(String id) async {
       try {
         if (id.isEmpty) throw const FormatException('The planner did not report a story identifier.');
         final reply = await board.tracker.getStory(board.project, id);
-        if (reply.story?.id != id) throw const FormatException('The planner did not return the requested story.');
+        if (reply.story.id != id) throw const FormatException('The planner did not return the requested story.');
         nextStory = reply;
       } catch (error) {
         storyError = 'Story: ${planningFailureWords(error)}';
@@ -195,7 +196,7 @@ class ItemDetail extends ChangeNotifier {
       try {
         if (id.isEmpty) throw const FormatException('The planner did not report an issue identifier.');
         final reply = await board.tracker.getIssue(board.project, id);
-        if (reply.issue?.id != id) throw const FormatException('The planner did not return the requested issue.');
+        if (reply.issue.id != id) throw const FormatException('The planner did not return the requested issue.');
         nextIssue = reply;
       } catch (error) {
         issueError = 'Issue: ${planningFailureWords(error)}';

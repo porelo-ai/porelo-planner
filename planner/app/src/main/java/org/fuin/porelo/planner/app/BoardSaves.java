@@ -3,7 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.fuin.porelo.planner.app.answers.Target;
+import org.fuin.porelo.contracts.planner.Target;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WrittenVersions;
 import org.fuin.porelo.planner.store.Basis;

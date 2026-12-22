@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 Map<String, dynamic> _issue(String id, String worker, {String state = 'Backlog', String? parent}) => {
   'id': id,
@@ -298,7 +301,7 @@ void main() {
     final data = _board();
     ((data['stories'] as List).first['issues'] as List).add(_issue('PL2.1', 'MANUAL', parent: 'PL2'));
     final (source, board) = await _open(tester, data);
-    BoardIssue issue(String id) => board.stories.single.issues.firstWhere((each) => each.id == id);
+    Issue issue(String id) => board.stories.single.issues.firstWhere((each) => each.id == id);
     expect(board.workerUnavailable(issue('PL2')), isNull, reason: 'nothing is saved, so the switch is offered');
 
     for (final moved in ['PL2', 'PL2.1']) {
@@ -327,7 +330,7 @@ void main() {
     expect(board.workerUnavailable(issue('PL2')), isNotNull, reason: 'its sub-issue\'s save is unanswered');
     final shown = board.snapshot!;
     final head = issue('PL2');
-    board.snapshot = BoardSnapshot.from({'revision': shown.revision, 'stories': <dynamic>[]});
+    board.snapshot = boardRead({'revision': shown.revision, 'stories': <dynamic>[]});
     expect(board.snapshot!.complete, isFalse, reason: 'the fixture shows a partial board');
     expect(board.workerUnavailable(head), isNotNull, reason: 'a partial board cannot tell what is staged');
     board.snapshot = shown;
@@ -419,16 +422,16 @@ void main() {
       ...servedProposal(),
       'manual': ['PR1'],
     };
-    expect(() => StoryWorkOrder.readProposal(answer), throwsFormatException, reason: 'worked twice');
+    expect(() => readProposal(answer), throwsFormatException, reason: 'worked twice');
     expect(
-      StoryWorkOrder.readProposal({
+      readProposal({
         ...servedProposal(),
         'manual': ['PR2'],
       }).manual,
       ['PR2'],
       reason: 'a person\'s issue apart from the tasks is read',
     );
-    expect(StoryWorkOrder.readProposal(servedProposal()).manual, isEmpty, reason: 'an older planner names none');
+    expect(readProposal(servedProposal()).manual, isEmpty, reason: 'an older planner names none');
   });
 
   // Harm: an issue a person moved into work raises an alarm or blocks the story's start as lost work.

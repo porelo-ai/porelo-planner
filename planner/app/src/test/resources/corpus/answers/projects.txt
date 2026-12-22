@@ -1,0 +1,3 @@
+200
+application/json
+[{"name":"any","state":"open","needsYou":1,"atWork":0},{"name":"other","state":"open","needsYou":0,"atWork":0},{"name":"elsewhere","state":"elsewhere","host":"mock-host"},{"name":"later","state":"unknown"}]

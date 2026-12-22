@@ -3,13 +3,13 @@ package org.fuin.porelo.planner.app;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.Breaches;
-import org.fuin.porelo.planner.app.answers.IssueParts;
-import org.fuin.porelo.planner.app.answers.Outline;
-import org.fuin.porelo.planner.app.answers.OutlineIssue;
-import org.fuin.porelo.planner.app.answers.OutlineStory;
-import org.fuin.porelo.planner.app.answers.SearchAnswer;
-import org.fuin.porelo.planner.app.answers.SearchMatch;
+import org.fuin.porelo.contracts.planner.Breaches;
+import org.fuin.porelo.contracts.planner.IssueParts;
+import org.fuin.porelo.contracts.planner.Outline;
+import org.fuin.porelo.contracts.planner.OutlineIssue;
+import org.fuin.porelo.contracts.planner.OutlineStory;
+import org.fuin.porelo.contracts.planner.SearchAnswer;
+import org.fuin.porelo.contracts.planner.SearchMatch;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
@@ -20,8 +20,8 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves the reads an agent asks of the board the planner holds as {@code openapi/planner.yaml}
- * describes them; each reads one board and asks the store for nothing anew.
+ * Serves the reads an agent asks of the board the planner holds as the contract describes them;
+ * each reads one board and asks the store for nothing anew.
  */
 @RestController
 public class AgentReadsController {

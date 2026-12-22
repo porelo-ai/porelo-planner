@@ -2,10 +2,10 @@ package org.fuin.porelo.planner.app;
 
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.IssueList;
-import org.fuin.porelo.planner.app.answers.IssueReply;
-import org.fuin.porelo.planner.app.answers.ItemRefreshed;
-import org.fuin.porelo.planner.app.answers.StoryReply;
+import org.fuin.porelo.contracts.planner.IssueList;
+import org.fuin.porelo.contracts.planner.IssueReply;
+import org.fuin.porelo.contracts.planner.ItemRefreshed;
+import org.fuin.porelo.contracts.planner.StoryReply;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.MinutesLeft;
 import org.fuin.porelo.planner.core.StoryRules;
@@ -35,14 +35,14 @@ public class BoardItemReads {
             List<org.fuin.porelo.planner.store.Story> stories,
             java.util.function.Function<
                             org.fuin.porelo.planner.store.Story,
-                            org.fuin.porelo.planner.app.answers.Story>
+                            org.fuin.porelo.contracts.planner.Story>
                     mapped) {}
 
     /** The unassigned issues and their board for HTTP pagination. */
-    public record Issues(Board board, List<org.fuin.porelo.planner.app.answers.Issue> issues) {}
+    public record Issues(Board board, List<org.fuin.porelo.contracts.planner.Issue> issues) {}
 
     /** Answers the workflow and the store's supported features. */
-    public org.fuin.porelo.planner.app.answers.Workflow workflow(final String project) {
+    public org.fuin.porelo.contracts.planner.Workflow workflow(final String project) {
         final PlanningStore store = projects.store(project);
         final Board board = store.board();
         return BoardAnswers.workflowOf(
@@ -59,7 +59,7 @@ public class BoardItemReads {
      * @param after the excluded UTC day
      * @return the completed stories in release order
      */
-    public List<org.fuin.porelo.planner.app.answers.FinishedStory> finishedStories(
+    public List<org.fuin.porelo.contracts.planner.FinishedStory> finishedStories(
             final String project, final java.time.LocalDate after) {
         final List<org.fuin.porelo.planner.store.FinishedStory> stories;
         try {
@@ -71,10 +71,10 @@ public class BoardItemReads {
         return stories.stream()
                 .map(
                         story ->
-                                new org.fuin.porelo.planner.app.answers.FinishedStory(
+                                new org.fuin.porelo.contracts.planner.FinishedStory(
                                         story.id(),
                                         story.title(),
-                                        story.link(),
+                                        AnswerValues.text(story.link()),
                                         story.closedAt().toString()))
                 .toList();
     }

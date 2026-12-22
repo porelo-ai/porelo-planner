@@ -13,7 +13,7 @@ class AnalysisQuestionBlock {
   final String group;
 
   /// Its questions, in the planner's order.
-  final List<AnalysisQuestionRead> questions;
+  final List<AnalysisQuestion> questions;
 
   /// How many of its questions are open.
   int get open => questions.where((question) => question.open).length;
@@ -24,9 +24,9 @@ class AnalysisQuestionBlock {
 
 /// The blocks of [questions]: those about one issue, each issue in [order], then those about several issues or none,
 /// each in the planner's order and cut into blocks of at most [analysisQuestionsPerBlock].
-List<AnalysisQuestionBlock> analysisQuestionBlocks(List<AnalysisQuestionRead> questions, List<String> order) {
-  final byIssue = <String, List<AnalysisQuestionRead>>{};
-  final across = <AnalysisQuestionRead>[];
+List<AnalysisQuestionBlock> analysisQuestionBlocks(List<AnalysisQuestion> questions, List<String> order) {
+  final byIssue = <String, List<AnalysisQuestion>>{};
+  final across = <AnalysisQuestion>[];
   for (final question in questions) {
     final issues = question.issues.toSet();
     if (issues.length == 1) {
@@ -68,13 +68,13 @@ class _QuestionWalk {
   /// Whether the list of blocks is shown.
   bool list = false;
 
-  TextEditingController wordsOf(AnalysisQuestionRead question) =>
+  TextEditingController wordsOf(AnalysisQuestion question) =>
       words.putIfAbsent(question.key, () => TextEditingController(text: question.answer?.words ?? ''));
 
   /// The answer to [question] as it would go now, or null where the person gave none; [sending] refuses words
   /// longer than the contract takes, which the field keeps out but a value set otherwise could hold.
-  AnalysisQuestionAnswer? answerOf(AnalysisQuestionRead question, {bool sending = false}) {
-    if (!question.open) return null;
+  AnalysisQuestionAnswer? answerOf(AnalysisQuestion question, {bool sending = false}) {
+    if (!question.answerable) return null;
     final choice = choices[question.key];
     final text = words[question.key]?.text.trim() ?? '';
     if (choice == null && text.isEmpty) return null;
@@ -89,7 +89,7 @@ class _QuestionWalk {
   }
 
   /// Takes the answers [questions] hold that the person gave elsewhere, in the asking agent's console.
-  void follow(List<AnalysisQuestionRead> questions) {
+  void follow(List<AnalysisQuestion> questions) {
     for (final question in questions) {
       if (question.open) continue;
       choices.remove(question.key);
@@ -156,22 +156,26 @@ class _QuestionsTab extends StatefulWidget {
     required this.narrow,
     required this.busy,
     required this.canDiscuss,
+    required this.ended,
     required this.submit,
     required this.discuss,
     required this.refuse,
   });
 
-  final AnalysisRead read;
+  final Analysis read;
   final AnalysisBoard board;
   final _QuestionWalk walk;
   final bool narrow;
   final bool busy;
   final bool canDiscuss;
 
+  /// Whether the analysis ended: its questions are read, no longer answered.
+  final bool ended;
+
   /// Sends a block's answers, then calls the function given once they are sent.
   final void Function(List<AnalysisQuestionAnswer> answers, VoidCallback sent) submit;
 
-  final void Function(AnalysisQuestionRead question) discuss;
+  final void Function(AnalysisQuestion question) discuss;
 
   /// Shows why a block is not sent.
   final void Function(String problem) refuse;
@@ -202,7 +206,7 @@ class _QuestionsTabState extends State<_QuestionsTab> {
   String _groupName(String group) =>
       group == analysisAcross ? analysisAcross : '$group ${widget.board.issueTitle(group) ?? ''}'.trim();
 
-  static String _choiceText(AnalysisQuestionRead question, String? id) {
+  static String _choiceText(AnalysisQuestion question, String? id) {
     for (final choice in question.choices) {
       if (choice.id == id) return choice.text;
     }
@@ -317,6 +321,8 @@ class _QuestionsTabState extends State<_QuestionsTab> {
 
   Widget _block(AnalysisQuestionBlock block, List<AnalysisQuestionBlock> blocks) {
     final questions = block.questions;
+    // An ended analysis has no answers to review and send, so its last question ends the block.
+    if (widget.ended && _walk.at >= questions.length) _walk.at = questions.length - 1;
     final review = _walk.at >= questions.length;
     final total = widget.read.questions.length;
     final answered = total - widget.read.questionsOpen;
@@ -384,13 +390,14 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                   done: !question.open || _walk.answerOf(question) != null,
                   onTap: () => setState(() => _walk.at = index),
                 ),
-              _bullet(
-                'Submit',
-                key: const Key('analysis-question-bullet submit'),
-                current: review,
-                done: false,
-                onTap: () => setState(() => _walk.at = questions.length),
-              ),
+              if (!widget.ended)
+                _bullet(
+                  'Submit',
+                  key: const Key('analysis-question-bullet submit'),
+                  current: review,
+                  done: false,
+                  onTap: () => setState(() => _walk.at = questions.length),
+                ),
             ],
           ),
           const SizedBox(height: 16),
@@ -438,13 +445,17 @@ class _QuestionsTabState extends State<_QuestionsTab> {
     );
   }
 
-  Widget _question(AnalysisQuestionRead question, int count) {
-    final open = question.open;
+  Widget _question(AnalysisQuestion question, int count) {
+    final open = question.answerable && !widget.ended;
     final chosen = open ? _walk.choices[question.key] : question.answer?.choice;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('asked by ${question.agent}', style: const TextStyle(fontSize: 13, color: AnalysisColors.muted)),
+        Text(
+          // A standing this screen does not know is shown as the planner names it.
+          'asked by ${question.agent}${question.open && !question.answerable ? ' · ${planningUnknownWord(question.standing)}' : ''}',
+          style: const TextStyle(fontSize: 13, color: AnalysisColors.muted),
+        ),
         const SizedBox(height: 4),
         Text(question.text, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
         if (question.example.isNotEmpty) ...[
@@ -497,60 +508,57 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                 key: Key('analysis-question-discuss ${question.key}'),
                 onPressed: widget.busy ? null : () => widget.discuss(question),
               ),
-            _filled('Next', key: const Key('analysis-question-next'), onPressed: () => setState(() => _walk.at++)),
+            if (!widget.ended || _walk.at < count - 1)
+              _filled('Next', key: const Key('analysis-question-next'), onPressed: () => setState(() => _walk.at++)),
           ],
         ),
       ],
     );
   }
 
-  Widget _choice(
-    AnalysisQuestionRead question,
-    AnalysisChoiceRead choice, {
-    required bool chosen,
-    required bool enabled,
-  }) => InkWell(
-    key: Key('analysis-question-choice ${question.key} ${choice.id}'),
-    borderRadius: BorderRadius.circular(8),
-    onTap: enabled ? () => setState(() => _walk.choices[question.key] = choice.id) : null,
-    child: Container(
-      decoration: BoxDecoration(
-        border: Border.all(color: chosen ? AnalysisColors.teal : AnalysisColors.line, width: chosen ? 1.5 : 1),
+  Widget _choice(AnalysisQuestion question, AnalysisChoice choice, {required bool chosen, required bool enabled}) =>
+      InkWell(
+        key: Key('analysis-question-choice ${question.key} ${choice.id}'),
         borderRadius: BorderRadius.circular(8),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            chosen ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-            size: 22,
-            color: chosen ? AnalysisColors.teal : AnalysisColors.heading,
+        onTap: enabled ? () => setState(() => _walk.choices[question.key] = choice.id) : null,
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border.all(color: chosen ? AnalysisColors.teal : AnalysisColors.line, width: chosen ? 1.5 : 1),
+            borderRadius: BorderRadius.circular(8),
           ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  choice.recommended ? '${choice.text} (Recommended)' : choice.text,
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                chosen ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+                size: 22,
+                color: chosen ? AnalysisColors.teal : AnalysisColors.heading,
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      choice.recommended ? '${choice.text} (Recommended)' : choice.text,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    if (choice.line.isNotEmpty)
+                      Text(choice.line, style: const TextStyle(fontSize: 13, color: AnalysisColors.heading)),
+                  ],
                 ),
-                if (choice.line.isNotEmpty)
-                  Text(choice.line, style: const TextStyle(fontSize: 13, color: AnalysisColors.heading)),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
-    ),
-  );
+        ),
+      );
 
   // The review.
 
   Widget _review(AnalysisQuestionBlock block, List<AnalysisQuestionBlock> blocks) {
-    String? words(AnalysisQuestionRead question) {
-      final answer = question.open ? _walk.answerOf(question) : question.answer;
+    String? words(AnalysisQuestion question) {
+      final answer = question.answerable ? _walk.answerOf(question) : question.answer;
       if (answer == null) return null;
       final choice = answer.choice == null ? null : _choiceText(question, answer.choice);
       return switch ((choice, answer.words)) {
@@ -598,7 +606,7 @@ class _QuestionsTabState extends State<_QuestionsTab> {
                     ],
                   ),
                 ),
-                if (question.open)
+                if (question.answerable)
                   _textButton(
                     'Change',
                     key: Key('analysis-question-change ${question.key}'),

@@ -3,7 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
+import org.fuin.porelo.contracts.planner.ChangedItem;
 import org.fuin.porelo.planner.core.ItemSaves;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;

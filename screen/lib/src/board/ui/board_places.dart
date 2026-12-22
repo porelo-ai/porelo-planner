@@ -1,7 +1,8 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, Story;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
-import '../board_models.dart';
 import '../planning_detail.dart';
 import 'actions.dart';
 
@@ -97,35 +98,35 @@ abstract interface class BoardPlaces {
   BoardAction? discussion(BuildContext context);
 
   /// The lines of [story]'s card under its title.
-  List<BoardLine> lines(BoardStory story);
+  List<BoardLine> lines(Story story);
 
   /// Whether [story] waits on the person, which a folded column still marks.
-  bool needsYou(BoardStory story);
+  bool needsYou(Story story);
 
   /// The actions of [story]'s menu before the board's own; [open] opens the story's page.
-  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open});
+  List<BoardAction> actions(BuildContext Function() context, Story story, {required VoidCallback open});
 
   /// Starts work on [story], toward [target] or the workflow's first working state; on [issues] of it alone where
   /// given.
-  Future<void> start(BuildContext context, BoardStory story, {BoardState? target, List<String>? issues});
+  Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues});
 
   /// Whether [issue] stands in a working state that nothing here works, which its row marks.
-  bool noRunHere(BoardIssue issue);
+  bool noRunHere(Issue issue);
 
   /// Who works [issue] of [story] now, or null when nobody does.
-  String? worker(BoardStory story, BoardIssue issue);
+  String? worker(Story story, Issue issue);
 
   /// The analyses of the board's stories; null where nothing here analyzes them.
   BoardAnalyses? get analyses;
 
   /// The sections of [story]'s page after its issues.
-  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story);
+  List<Widget> storySections(BuildContext context, ItemDetail detail, Story story);
 
   /// The sections of [issue]'s page after its text.
-  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue);
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, Issue issue);
 
   /// What the details of [issue]'s page say of its work; null for no such row. [story] is the story that holds it.
-  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story});
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, Issue issue, {required String? story});
 }
 
 /// Every place empty: the board as it stands on its own.
@@ -143,33 +144,32 @@ class NoPlaces implements BoardPlaces {
   BoardAction? discussion(BuildContext context) => null;
 
   @override
-  List<BoardLine> lines(BoardStory story) => const [];
+  List<BoardLine> lines(Story story) => const [];
 
   @override
-  bool needsYou(BoardStory story) => false;
+  bool needsYou(Story story) => false;
 
   @override
-  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open}) =>
-      const [];
+  List<BoardAction> actions(BuildContext Function() context, Story story, {required VoidCallback open}) => const [];
 
   @override
-  Future<void> start(BuildContext context, BoardStory story, {BoardState? target, List<String>? issues}) async {}
+  Future<void> start(BuildContext context, Story story, {planner.State? target, List<String>? issues}) async {}
 
   @override
-  bool noRunHere(BoardIssue issue) => false;
+  bool noRunHere(Issue issue) => false;
 
   @override
-  String? worker(BoardStory story, BoardIssue issue) => null;
+  String? worker(Story story, Issue issue) => null;
 
   @override
   BoardAnalyses? get analyses => null;
 
   @override
-  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) => const [];
+  List<Widget> storySections(BuildContext context, ItemDetail detail, Story story) => const [];
 
   @override
-  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue) => const [];
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, Issue issue) => const [];
 
   @override
-  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story}) => null;
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, Issue issue, {required String? story}) => null;
 }

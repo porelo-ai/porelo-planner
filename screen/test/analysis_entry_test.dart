@@ -3,12 +3,23 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Analysis,
+        AnalysisMade,
+        AnalysisRelease,
+        AnalysisState,
+        HeldSave,
+        IssueList,
+        IssueReply,
+        ReleaseRepository,
+        StoryReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans/analysis_entry.dart';
-import 'package:porelo_planning/src/plans/analysis_models.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
 
+import 'support/analysis_support.dart';
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
 
@@ -32,61 +43,55 @@ class _Tracker extends Fake implements TrackerSource {
   Future<List<HeldSave>> listHeldSaves(String project) async => const [];
 
   @override
-  Future<StoryDetail> getStory(String project, String story) => _pages.getStory(project, story);
+  Future<StoryReply> getStory(String project, String story) => _pages.getStory(project, story);
 
   @override
   Future<IssueList> listStoryIssues(String project, String story) => _pages.listStoryIssues(project, story);
 
   @override
-  Future<IssueDetail> getIssue(String project, String issue) => _pages.getIssue(project, issue);
+  Future<IssueReply> getIssue(String project, String issue) => _pages.getIssue(project, issue);
 }
 
 /// The planner's analyses: each make is kept and answers the analysis `a1`, which a test tells as made.
 class _Source implements AnalysisSource {
   final made = <(List<String>, Map<String, String>)>[];
-  final list = ValueNotifier<List<AnalysisRead>>(const []);
-  final live = ValueNotifier<AnalysisRead?>(null);
+  final list = ValueNotifier<List<Analysis>>(const []);
+  final live = ValueNotifier<Analysis?>(null);
 
   @override
-  Future<AnalysisMadeRead> makeAnalysis(String project, List<String> stories, Map<String, String> seen) async {
+  Future<AnalysisMade> makeAnalysis(String project, List<String> stories, Map<String, String> seen) async {
     made.add((stories, seen));
     final read = _analysis(stories);
     live.value = read;
-    return AnalysisMadeRead(id: read.id, chat: read.chat, release: read.release);
+    return AnalysisMade(analysis: read.analysis, chat: read.chat, agents: read.agents, release: read.release);
   }
 
   @override
-  Future<AnalysisRead> readAnalysis(String project, String analysis) async => live.value ?? (throw StateError('none'));
+  Future<Analysis> readAnalysis(String project, String analysis) async => live.value ?? (throw StateError('none'));
 
   @override
-  ValueListenable<AnalysisRead?> watchAnalysis(String project, String analysis) => live;
+  ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
 
   @override
-  ValueListenable<List<AnalysisRead>> analysesOf(String project) => list;
+  ValueListenable<List<Analysis>> analysesOf(String project) => list;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-AnalysisRead _analysis(List<String> stories, {AnalysisState state = AnalysisState.made}) => AnalysisRead(
-  id: 'a1',
+Analysis _analysis(List<String> stories, {String state = AnalysisState.made}) => analysisOf(
+  analysis: 'a1',
   stories: stories,
   chat: 'analysis-a1',
-  revision: 1,
   state: state,
   bound: 40000000,
-  release: AnalysisReleaseRead(
+  release: const AnalysisRelease(
     stock: 'planner/analysis/a1',
     tasksWanted: 1,
-    repositories: const [AnalysisReleaseRepository(repository: 'repo', wanted: 1)],
+    releaseRepositories: [ReleaseRepository(repository: 'repo', wanted: 1)],
     wholeProject: false,
-    until: DateTime.utc(2026, 12, 21, 23),
+    until: '2026-12-21T23:00:00Z',
   ),
-  agents: const [],
-  points: const [],
-  questions: const [],
-  between: const [],
-  changes: const [],
 );
 
 /// The places of a board with its analyses alone.
@@ -188,6 +193,13 @@ void main() {
       _analysis(['S1'], state: AnalysisState.accepted),
     ];
     host.go(const BoardPlace(project: 'demo', source: 'local', story: 'S1'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('planning-story-analyze S1')), findsOneWidget);
+
+    // Harm: a story whose analysis ended leads to it for good and is never analyzed again.
+    source.list.value = [
+      _analysis(['S1'], state: AnalysisState.ended),
+    ];
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('planning-story-analyze S1')), findsOneWidget);
   });

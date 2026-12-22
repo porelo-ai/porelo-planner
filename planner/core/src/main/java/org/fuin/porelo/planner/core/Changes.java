@@ -206,7 +206,7 @@ public final class Changes {
 
         private @Nullable Frame pending;
 
-        private String last;
+        private List<Object> last;
 
         private boolean told;
 
@@ -290,9 +290,9 @@ public final class Changes {
                 return;
             }
             // A fault or a held save alone must reach followers even when no store head changed.
-            final String revision = identity(board);
-            if (!revision.equals(last)) {
-                last = revision;
+            final List<Object> identity = identity(board);
+            if (!identity.equals(last)) {
+                last = identity;
                 pending = board;
             }
             told = true;
@@ -300,19 +300,17 @@ public final class Changes {
         }
 
         /**
-         * What makes a frame new: its revision, its faults, its repositories' warnings and its held
-         * saves, since a fault such as GitHub's spent rate limit, a warning a correction of a
-         * repository's labels lifts, or a held save dropped, comes and goes while the revision
-         * stays.
+         * What makes a frame new, compared by value: its revision, its faults, its repositories'
+         * warnings and its held saves, since a fault such as GitHub's spent rate limit, a warning a
+         * correction of a repository's labels lifts, or a held save dropped, comes and goes while
+         * the revision stays.
          */
-        private static String identity(final Frame frame) {
-            return frame.board().revision().value()
-                    + "/"
-                    + String.join("\n", frame.board().faults())
-                    + "/"
-                    + frame.board().repositoryWarnings()
-                    + "/"
-                    + frame.held();
+        private static List<Object> identity(final Frame frame) {
+            return List.of(
+                    frame.board().revision().value(),
+                    frame.board().faults(),
+                    frame.board().repositoryWarnings(),
+                    frame.held());
         }
 
         /**

@@ -2,13 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show PlanAssignment, PlanRepositoryWork, StartedTask, StartedTaskState, StartedTaskWaitsOn, StoryWorkProposal;
 
 import '../run_models.dart';
 import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
 import '../../board/story_issue_counts.dart';
 import '../story_work.dart';
-import '../story_work_order.dart';
 import '../work_mode_words.dart';
 import '../../shared/ui/style.dart';
 import '../start_hooks.dart';
@@ -320,13 +321,13 @@ class _StoryWorkSteps {
   String _effortShort(String? effort) => effort == null ? 'default effort' : 'effort ${_said(effort)}';
 
   /// The setting of the task of [repo], in words.
-  String? _mainSaid(RunRepositoryWork repo) => switch (work.repositories[repo.repository]) {
+  String? _mainSaid(PlanRepositoryWork repo) => switch (work.repositories[repo.repository]) {
     final main? => '${_said(main.agent)} · ${_modelSaid(main.agent, main.model)} · ${_effortShort(main.effort)}',
     null => null,
   };
 
   /// The settings of the helpers of [repo], in words, each once; empty where it has none.
-  String _helpersSaid(RunRepositoryWork repo) => {
+  String _helpersSaid(PlanRepositoryWork repo) => {
     for (final sub in repo.subAgents)
       if (work.choices[(repo.repository, sub.id)] case final chosen?)
         switch (chosen.choice) {
@@ -369,7 +370,8 @@ class _StoryWorkSteps {
           'Different: ${_said(repo.repository)}: ${[if (mains[index] != main) ?mains[index], if (helpers[index] != helper) 'helpers ${helpers[index].isEmpty ? 'none' : helpers[index]}'].join('; ')}',
       _coordinatorShort,
       if (proposal.manual.isNotEmpty) 'Worked by a person, with no task: ${proposal.manual.join(', ')}',
-      if (proposal.held.isNotEmpty) 'Stays behind: ${proposal.held.map((held) => _said(held.issue)).join(', ')}',
+      if (proposal.heldOnce.isNotEmpty)
+        'Stays behind: ${proposal.heldOnce.map((held) => _said(held.issue)).join(', ')}',
     ];
   }
 
@@ -429,10 +431,10 @@ class _StoryWorkSteps {
           key: const Key('story-work-manual'),
         ),
       ],
-      if (proposal.held.isNotEmpty) ...[
+      if (proposal.heldOnce.isNotEmpty) ...[
         const SizedBox(height: Space.normal),
         Text('Stays behind', key: const Key('story-work-held'), style: Theme.of(context).textTheme.titleSmall),
-        for (final held in proposal.held)
+        for (final held in proposal.heldOnce)
           Text('${_said(held.issue)}: ${_said(held.reason)}', key: Key('story-work-held ${held.issue}')),
       ],
       const SizedBox(height: Space.normal),
@@ -551,7 +553,7 @@ class _StoryWorkSteps {
     );
   }
 
-  Widget _sub(String repository, RunAssignment sub, bool enabled) {
+  Widget _sub(String repository, PlanAssignment sub, bool enabled) {
     final chosen = work.choices[(repository, sub.id)]!;
     return Padding(
       key: Key('story-work-sub $repository ${sub.id}'),
@@ -976,19 +978,19 @@ class _TasksFieldState extends State<_TasksField> {
 }
 
 /// How the planner's start of a task stands, in words.
-String _startWords(PlanningStartedTask start) => switch (start) {
-  PlanningStartedTask(state: PlanningStartState.started, :final container, :final machine) =>
+String _startWords(StartedTask start) => switch (start) {
+  StartedTask(state: StartedTaskState.started, :final container, :final machine) =>
     'Started in ${container ?? 'a container'}${machine == null ? '' : ' on $machine'}',
-  PlanningStartedTask(state: PlanningStartState.starting) => 'Starting',
-  PlanningStartedTask(state: PlanningStartState.waiting, :final waitsOn) => switch (waitsOn) {
-    PlanningStartWait.vaultLocked => 'Waiting: the Porelo-Vault is locked',
-    PlanningStartWait.startsHeld => 'Waiting: Porelo holds the starts on this machine',
-    PlanningStartWait.noCertifiedKey => 'Waiting for your release',
-    PlanningStartWait.notReleased => 'Waiting: its repository is not released',
-    PlanningStartWait.conversationUnreachable => 'Waiting: the plan\'s chat cannot be reached',
-    null => 'Waiting',
+  StartedTask(state: StartedTaskState.starting) => 'Starting',
+  StartedTask(state: StartedTaskState.waiting, :final waitsOn) => switch (waitsOn) {
+    StartedTaskWaitsOn.vaultLocked => 'Waiting: the Porelo-Vault is locked',
+    StartedTaskWaitsOn.startsHeld => 'Waiting: Porelo holds the starts on this machine',
+    StartedTaskWaitsOn.noCertifiedKey => 'Waiting for your release',
+    StartedTaskWaitsOn.notReleased => 'Waiting: its repository is not released',
+    StartedTaskWaitsOn.conversationUnreachable => 'Waiting: the plan\'s chat cannot be reached',
+    _ => 'Waiting',
   },
-  PlanningStartedTask(state: PlanningStartState.refused) => 'Not started',
+  _ => 'Not started',
 };
 
 /// The effort a task starts with, typed, for an agent whose efforts the window does not know; empty is none.

@@ -9,6 +9,7 @@ app.AccessFilter neutral
 app.AdapterTrackers tracker
 app.AgentOperations neutral
 app.AgentReadsController tracker
+app.AgentTexts planner
 app.AlreadyRunsReporter wiring
 app.AnalysisAnswers planner
 app.AnalysisCodec planner
@@ -19,6 +20,10 @@ app.AnalysisJournal planner
 app.AnalysisPorts planner
 app.AnalysisService planner
 app.AnswerArrays neutral
+app.AnswerConfiguration wiring
+app.AnswerConverter neutral
+app.AnswerJson neutral
+app.AnswerValues neutral
 app.BoardAnswers tracker
 app.BoardChangeController tracker
 app.BoardChangeCreates tracker
@@ -49,7 +54,6 @@ app.CommandOutbox tracker
 app.CommandQueues tracker
 app.CommandRunner tracker
 app.CorrectionService tracker
-app.Description wiring
 app.DescriptionController wiring
 app.DirectSaves tracker
 app.DraftAnalysesOver planner
@@ -153,13 +157,13 @@ app.Refusal neutral
 app.RefusalAnswers neutral
 app.ReleaseNotes tracker
 app.ReportReading planner
-app.RequestBodies neutral
 app.ResultValues tracker
 app.RunController wiring
 app.RunnerQueues tracker
 app.SaveHolds tracker
 app.SaveNames tracker
 app.SeenNonces neutral
+app.SentBody neutral
 app.SerializationCheck wiring
 app.SocketEndpoint neutral
 app.SocketFolder neutral
@@ -188,7 +192,6 @@ app.TrackerService tracker
 app.UnforeseenLog neutral
 app.UnitReload neutral
 app.UnknownOutcomes tracker
-app.WholeNumbers neutral
 app.WorkAnswers planner
 app.WorkCommands wiring
 app.WorkFacts planner
@@ -199,7 +202,6 @@ app.WorkRecord planner
 app.WorkService planner
 app.WorkViews planner
 app.WorkingIssues tracker
-app.answers.* neutral
 app.mock.MockController wiring
 app.mock.MockMode wiring
 app.mock.MockPlans wiring
@@ -207,7 +209,6 @@ app.mock.MockSeed wiring
 app.mock.MockStore wiring
 app.mock.WithoutVersions wiring
 app.porelo.* planner
-client.PlannerClient wiring
 client.PlannerSignature neutral
 client.PlannerSockets wiring
 core.AgentReads tracker

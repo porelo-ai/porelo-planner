@@ -7,7 +7,7 @@ import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.ProjectRow;
+import org.fuin.porelo.contracts.planner.ProjectRow;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.jspecify.annotations.Nullable;
@@ -95,7 +95,7 @@ public class ProjectsController {
         try {
             final byte[] digest =
                     MessageDigest.getInstance("SHA-256")
-                            .digest(rows.toString().getBytes(StandardCharsets.UTF_8));
+                            .digest(AnswerJson.write(rows).getBytes(StandardCharsets.UTF_8));
             return "\"" + HexFormat.of().formatHex(digest, 0, 16) + "\"";
         } catch (final NoSuchAlgorithmException e) {
             throw new IllegalStateException("SHA-256 is part of every Java platform", e);
@@ -151,6 +151,7 @@ public class ProjectsController {
             final @Nullable Integer needsYou,
             final @Nullable Integer atWork,
             final @Nullable String host) {
-        return new ProjectRow(name, ProjectRow.StateEnum.fromValue(state), needsYou, atWork, host);
+        return new ProjectRow(
+                name, state, AnswerValues.whole(needsYou), AnswerValues.whole(atWork), host);
     }
 }

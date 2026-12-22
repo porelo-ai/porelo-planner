@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
+import 'package:porelo_contracts_planner/planner.dart' hide Size, State;
 import 'package:porelo_planning/src/block/block_window.dart';
 import 'package:porelo_planning/src/board/board_place.dart';
 import 'package:porelo_planning/src/fake/key_certifier.dart';
@@ -14,18 +15,20 @@ import 'package:porelo_planning/src/plans/analysis_view.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/shared/hooks.dart';
 
+import 'support/analysis_support.dart';
+
 /// The planner's analyses as a test sets them, keeping each call in order.
 class _Source implements AnalysisSource {
-  _Source(AnalysisRead read) : live = ValueNotifier(read);
+  _Source(Analysis read) : live = ValueNotifier(read);
 
-  final ValueNotifier<AnalysisRead?> live;
+  final ValueNotifier<Analysis?> live;
   final calls = <String>[];
 
   /// What [calls] held when [startAnalysis] came, so a test sees what went before it.
   List<String>? beforeStart;
 
   /// What a read anew answers, where it differs from [live].
-  AnalysisRead? fresh;
+  Analysis? fresh;
 
   /// Holds each call that writes until it completes, so a test can press twice while the first is under way.
   Completer<void>? gate;
@@ -36,17 +39,17 @@ class _Source implements AnalysisSource {
   Future<void> _through() async => gate?.future;
 
   @override
-  Future<AnalysisMadeRead> makeAnalysis(String project, List<String> stories, Map<String, String> seen) =>
+  Future<AnalysisMade> makeAnalysis(String project, List<String> stories, Map<String, String> seen) =>
       throw UnimplementedError();
 
   @override
-  Future<AnalysisRead> readAnalysis(String project, String analysis) async => fresh ?? live.value!;
+  Future<Analysis> readAnalysis(String project, String analysis) async => fresh ?? live.value!;
 
   @override
-  ValueListenable<AnalysisRead?> watchAnalysis(String project, String analysis) => live;
+  ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
 
   @override
-  ValueListenable<List<AnalysisRead>> analysesOf(String project) => ValueNotifier([?live.value]);
+  ValueListenable<List<Analysis>> analysesOf(String project) => ValueNotifier([?live.value]);
 
   @override
   Future<void> startAnalysis(String project, String analysis) async {
@@ -55,20 +58,14 @@ class _Source implements AnalysisSource {
   }
 
   @override
-  Future<AnalysisRead> answerPoint(
-    String project,
-    String analysis,
-    String point,
-    AnalysisAnswer answer, {
-    String? reason,
-  }) async {
-    calls.add('answer $point ${answer.name}${reason == null ? '' : ' $reason'}');
+  Future<Analysis> answerPoint(String project, String analysis, String point, String answer, {String? reason}) async {
+    calls.add('answer $point ${answer.toLowerCase()}${reason == null ? '' : ' $reason'}');
     await _through();
     return live.value!;
   }
 
   @override
-  Future<AnalysisRead> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers) async {
+  Future<Analysis> answerQuestions(String project, String analysis, List<AnalysisQuestionAnswer> answers) async {
     calls.add(
       'questions ${answers.map((answer) => '${answer.question}:${answer.choice ?? ''}:${answer.words ?? ''}').join(' ')}',
     );
@@ -78,13 +75,13 @@ class _Source implements AnalysisSource {
   }
 
   @override
-  Future<AnalysisRead> acceptAll(String project, String analysis) async {
+  Future<Analysis> acceptAll(String project, String analysis) async {
     calls.add('accept-all');
     return live.value!;
   }
 
   @override
-  Future<AnalysisRead> acceptAnalysis(String project, String analysis) async {
+  Future<Analysis> acceptAnalysis(String project, String analysis) async {
     calls.add('accept');
     await _through();
     return live.value!;
@@ -146,22 +143,22 @@ class _Window extends Fake implements PlanningConsole, PlanningConversation {
   }) async {}
 }
 
-const _taskA = AnalysisTaskRef(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-a');
-const _taskB = AnalysisTaskRef(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-b');
+const _taskA = AnalysisTask(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-a');
+const _taskB = AnalysisTask(machine: 'here', project: 'porelo-planner', name: 'analysis-7f3a-b');
 
 final _until = DateTime.utc(2026, 12, 21, 23);
 
-AnalysisRead _analysis({
-  AnalysisState state = AnalysisState.running,
+Analysis _analysis({
+  String state = AnalysisState.running,
   int? hours,
-  List<AnalysisPointRead>? points,
-  List<AnalysisAgentRead>? agents,
-  AnalysisBound? stoppedBy,
+  List<AnalysisPoint>? points,
+  List<AnalysisAgent>? agents,
+  String? stoppedBy,
   int revision = 1,
   List<AnalysisChange> changes = const [],
-  List<AnalysisQuestionRead> questions = const [],
-}) => AnalysisRead(
-  id: '7f3a',
+  List<AnalysisQuestion> questions = const [],
+}) => analysisOf(
+  analysis: '7f3a',
   stories: const ['o/s#545'],
   chat: 'analysis-7f3a',
   revision: revision,
@@ -169,77 +166,70 @@ AnalysisRead _analysis({
   stoppedBy: stoppedBy,
   hours: hours,
   bound: 80000000,
-  release: AnalysisReleaseRead(
+  release: AnalysisRelease(
     stock: 'planner/analysis/7f3a',
     tasksWanted: 3,
-    repositories: const [
-      AnalysisReleaseRepository(repository: 'porelo-planner', wanted: 1),
-      AnalysisReleaseRepository(repository: 'porelo-mcp', wanted: 1),
+    releaseRepositories: const [
+      ReleaseRepository(repository: 'porelo-planner', wanted: 1),
+      ReleaseRepository(repository: 'porelo-mcp', wanted: 1),
     ],
     wholeProject: true,
-    until: _until,
+    until: _until.toIso8601String(),
   ),
   agents:
       agents ??
       [
-        AnalysisAgentRead(
+        analysisAgent(
           name: 'Agent Planner',
-          reviewer: false,
           repositories: const ['porelo-planner'],
-          wholeProject: false,
-          model: 'opus',
-          live: AnalysisLive.resultGiven,
+          live: AnalysisAgentLive.resultGiven,
           resultRevision: revision,
           task: _taskA,
         ),
-        AnalysisAgentRead(
+        analysisAgent(
           name: 'Software architect',
           reviewer: true,
-          repositories: const [],
-          wholeProject: true,
-          model: 'opus',
-          live: AnalysisLive.resultGiven,
+          live: AnalysisAgentLive.resultGiven,
           resultRevision: revision,
           task: _taskB,
         ),
       ],
   points:
       points ??
-      const [
-        AnalysisPointRead(
+      [
+        analysisPoint(
           key: 'p1',
           agent: 'Agent Planner',
           task: _taskA,
           kind: AnalysisPointKind.issue,
-          standing: AnalysisStanding.open,
+          standing: AnalysisPointStanding.open,
           issue: 'o/p#1',
           plan: 'the attach call goes through the adapter',
           size: 'L',
           estimate: 210,
         ),
-        AnalysisPointRead(
+        analysisPoint(
           key: 'p2',
           agent: 'Software architect',
           task: _taskB,
           kind: AnalysisPointKind.finding,
-          standing: AnalysisStanding.accepted,
-          issues: ['o/p#1'],
+          standing: AnalysisPointStanding.accepted,
+          issues: const ['o/p#1'],
           findingKind: 'SCOPE',
           text: 'The plan reads no size limit.',
         ),
       ],
   questions: questions,
-  between: const [],
   changes: changes,
 );
 
-const _blocking = AnalysisPointRead(
+final _blocking = analysisPoint(
   key: 'p3',
   agent: 'Software architect',
   task: _taskB,
   kind: AnalysisPointKind.finding,
-  standing: AnalysisStanding.open,
-  issues: ['o/p#1'],
+  standing: AnalysisPointStanding.open,
+  issues: const ['o/p#1'],
   findingKind: 'SCOPE',
   blocks: true,
   text: 'The plan reads no size limit.',
@@ -280,39 +270,15 @@ Future<void> _show(
   await tester.pump();
 }
 
-/// [read] with its release ending at [until].
-AnalysisRead _withUntil(AnalysisRead read, DateTime until) => AnalysisRead(
-  id: read.id,
-  stories: read.stories,
-  chat: read.chat,
-  revision: read.revision,
-  state: read.state,
-  stoppedBy: read.stoppedBy,
-  hours: read.hours,
-  bound: read.bound,
-  release: AnalysisReleaseRead(
-    stock: read.release.stock,
-    tasksWanted: read.release.tasksWanted,
-    repositories: read.release.repositories,
-    wholeProject: read.release.wholeProject,
-    until: until,
-  ),
-  agents: read.agents,
-  points: read.points,
-  questions: read.questions,
-  between: read.between,
-  changes: read.changes,
-);
-
-const _taskMcp = AnalysisTaskRef(machine: 'here', project: 'porelo-mcp', name: 'analysis-7f3a-c');
+const _taskMcp = AnalysisTask(machine: 'here', project: 'porelo-mcp', name: 'analysis-7f3a-c');
 
 /// A question of Agent MCP about [issues], with two choices, the first recommended.
-AnalysisQuestionRead _question(
+AnalysisQuestion _question(
   String key, {
   List<String> issues = const ['o/p#1'],
-  AnalysisQuestionStanding standing = AnalysisQuestionStanding.open,
+  String standing = AnalysisQuestionStanding.open,
   AnalysisQuestionAnswer? answer,
-}) => AnalysisQuestionRead(
+}) => AnalysisQuestion(
   key: key,
   agent: 'Agent MCP',
   task: _taskMcp,
@@ -320,8 +286,8 @@ AnalysisQuestionRead _question(
   example: 'Example of $key.',
   issues: issues,
   choices: const [
-    AnalysisChoiceRead(id: 'no', text: 'No, refuse it', line: 'The agent is told the limit.', recommended: true),
-    AnalysisChoiceRead(id: 'yes', text: 'Yes, up to 50 MB', line: 'Larger logs fit.'),
+    AnalysisChoice(id: 'no', text: 'No, refuse it', line: 'The agent is told the limit.', recommended: true),
+    AnalysisChoice(id: 'yes', text: 'Yes, up to 50 MB', line: 'Larger logs fit.', recommended: false),
   ],
   standing: standing,
   answer: answer,
@@ -401,15 +367,15 @@ void main() {
     tester,
   ) async {
     const kept = "every agent's task is stopped. Results, points and your answers are kept. Extend, or Analyze again.";
-    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time, hours: 1));
+    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time, hours: 1));
     await _show(tester, source);
     expect(find.text('Stopped at its end time (1 hour): $kept'), findsOneWidget);
 
-    source.live.value = _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time, hours: 3);
+    source.live.value = _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time, hours: 3);
     await tester.pump();
     expect(find.text('Stopped at its end time (3 hours): $kept'), findsOneWidget);
 
-    source.live.value = _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time);
+    source.live.value = _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time);
     await tester.pump();
     expect(find.text('Stopped at its end time: $kept'), findsOneWidget);
   });
@@ -471,7 +437,7 @@ void main() {
   });
 
   testWidgets('Accept analysis stays off while a blocking finding is open', (tester) async {
-    final source = _Source(_analysis(points: const [_blocking]));
+    final source = _Source(_analysis(points: [_blocking]));
     await _show(tester, source);
 
     expect(_enabled(tester, 'analysis-accept'), isFalse);
@@ -484,7 +450,7 @@ void main() {
 
   testWidgets('Extend sends the hours and tokens per issue entered, after certify', (tester) async {
     final now = DateTime.utc(2026, 12, 21, 20);
-    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time));
+    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time));
     final certifier = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
     await _show(tester, source, certifier: certifier, now: () => now);
 
@@ -516,12 +482,12 @@ void main() {
     expect(source.calls, ['accept-all']);
 
     source.live.value = _analysis(
-      points: const [
-        AnalysisPointRead(
+      points: [
+        analysisPoint(
           key: 'p1',
           agent: 'Agent Planner',
           kind: AnalysisPointKind.issue,
-          standing: AnalysisStanding.accepted,
+          standing: AnalysisPointStanding.accepted,
           issue: 'o/p#1',
         ),
       ],
@@ -553,13 +519,10 @@ void main() {
     source.live.value = _analysis(
       agents: [
         before.agents.first,
-        AnalysisAgentRead(
+        analysisAgent(
           name: 'Software architect',
           reviewer: true,
-          repositories: const [],
-          wholeProject: true,
-          model: 'opus',
-          live: AnalysisLive.ended,
+          live: AnalysisAgentLive.ended,
           resultRevision: 1,
           task: _taskB,
         ),
@@ -575,19 +538,50 @@ void main() {
     expect(window.closed, hasLength(1));
   });
 
+  // Harm: a word a later planner adds is taken for one this screen knows, and the person answers what it means wrongly.
+  testWidgets('a state, a kind or a standing the screen does not know is shown as its word, with nothing to press', (
+    tester,
+  ) async {
+    AnalysisPoint point(String key, {required String kind, required String standing}) =>
+        analysisPoint(key: key, agent: 'Agent Planner', kind: kind, standing: standing, issue: 'o/p#1', text: 'Words.');
+    final source = _Source(
+      _analysis(
+        points: [
+          point('p1', kind: 'LATER_KIND', standing: AnalysisPointStanding.open),
+          point('p2', kind: AnalysisPointKind.proposal, standing: 'LATER_STANDING'),
+        ],
+        questions: [_question('q1', standing: 'LATER_ASKED')],
+      ),
+    );
+    await _show(tester, source, window: _Window(), certifier: FakeKeyCertifier());
+    await _tap(tester, 'analysis-group o/p#1');
+    expect(find.text('LATER_KIND'), findsOneWidget);
+    expect(find.byKey(const Key('analysis-point-accept p1')), findsNothing);
+    expect(find.text('LATER_STANDING'), findsOneWidget);
+    expect(find.byKey(const Key('analysis-point-accept p2')), findsNothing);
+    await _openQuestions(tester);
+    expect(find.text('asked by Agent MCP · LATER_ASKED'), findsOneWidget);
+    expect(tester.widget<InkWell>(find.byKey(const Key('analysis-question-choice q1 no'))).onTap, isNull);
+    expect(find.byKey(const Key('analysis-question-discuss q1')), findsNothing);
+
+    source.live.value = _analysis(state: 'LATER_STATE');
+    await tester.pump();
+    expect(find.text('LATER_STATE'), findsOneWidget);
+    for (final key in ['again', 'chat', 'accept', 'start', 'extend']) {
+      expect(find.byKey(Key('analysis-$key')), findsNothing, reason: key);
+    }
+  });
+
   testWidgets('an asking agent waits for you, and the agent counts carry no tooltip', (tester) async {
     final before = _analysis();
     final source = _Source(
       _analysis(
         agents: [
           before.agents.first,
-          AnalysisAgentRead(
+          analysisAgent(
             name: 'Software architect',
             reviewer: true,
-            repositories: const [],
-            wholeProject: true,
-            model: 'opus',
-            live: AnalysisLive.asking,
+            live: AnalysisAgentLive.asking,
             resultRevision: 1,
             task: _taskB,
           ),
@@ -625,7 +619,7 @@ void main() {
   });
 
   test('a question is read with its asking agent, example, choices, standing and answer', () {
-    final read = AnalysisRead.from({
+    final json = wholeAnalysis({
       'analysis': '7f3a',
       'stories': ['o/s#545'],
       'chat': 'analysis-7f3a',
@@ -663,15 +657,14 @@ void main() {
       ],
     });
 
-    final question = read.questions.single;
+    final question = Analysis.fromJson(json).questions.single;
     expect(question.agent, 'Agent MCP');
-    expect(question.task, _taskMcp);
+    expect(question.task!.toJson(), _taskMcp.toJson());
     expect(question.example, 'A 40 MB log.');
     expect(question.issues, ['o/p#1']);
     expect([for (final choice in question.choices) (choice.id, choice.recommended)], [('no', true), ('yes', false)]);
     expect(question.standing, AnalysisQuestionStanding.answered);
     expect(question.open, isFalse);
-    expect(question.answer, const AnalysisQuestionAnswer(question: 'q1', choice: 'no', words: 'Logs as text.'));
     expect(question.answer!.toJson(), {'question': 'q1', 'choice': 'no', 'words': 'Logs as text.'});
   });
 
@@ -886,14 +879,14 @@ void main() {
     final later = DateTime.utc(2026, 12, 22, 4);
     final certifier = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
     final made = _Source(_analysis(state: AnalysisState.made));
-    made.fresh = _withUntil(_analysis(state: AnalysisState.made), later);
+    made.fresh = analysisUntil(_analysis(state: AnalysisState.made), later);
     await _show(tester, made, certifier: certifier);
     await _tap(tester, 'analysis-start');
     expect(certifier.calls.single.until, later);
     expect(certifier.calls.single.release.until, later);
 
-    final stopped = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time));
-    stopped.fresh = _withUntil(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time), later);
+    final stopped = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time));
+    stopped.fresh = analysisUntil(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time), later);
     final again = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
     await tester.pumpWidget(const SizedBox());
     await _show(tester, stopped, certifier: again);
@@ -904,7 +897,7 @@ void main() {
 
   testWidgets('a stopped analysis offers no Discuss in console, for points or questions', (tester) async {
     final source = _Source(
-      _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time, questions: [_question('q1')]),
+      _analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time, questions: [_question('q1')]),
     );
     await _show(tester, source, window: _Window());
     await _tap(tester, 'analysis-group o/p#1');
@@ -971,7 +964,7 @@ void main() {
   });
 
   testWidgets('Extend takes no more tokens per issue than the contract holds', (tester) async {
-    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisBound.time));
+    final source = _Source(_analysis(state: AnalysisState.stopped, stoppedBy: AnalysisStoppedBy.time));
     final certifier = FakeKeyCertifier()..latestEnd = DateTime.utc(2026, 12, 25);
     await _show(tester, source, certifier: certifier);
     await _tap(tester, 'analysis-extend');

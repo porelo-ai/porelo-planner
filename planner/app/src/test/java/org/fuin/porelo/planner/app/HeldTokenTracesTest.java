@@ -16,12 +16,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
+import org.fuin.porelo.contracts.planner.SaveState;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.view.View;
-import org.fuin.porelo.planner.app.answers.SaveState;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -96,6 +96,7 @@ class HeldTokenTracesTest {
                                                 // tracked board's saves.
                                                 new StoreConfiguration()
                                                         .commandQueues(projects.tracker())))
+                                .setMessageConverters(AnswerMvc.converters())
                                 .setControllerAdvice(new Problems(projects.tracker()))
                                 .addFilters(new SaveHolds(System::nanoTime))
                                 .build();
@@ -154,7 +155,7 @@ class HeldTokenTracesTest {
         final String save = WritePathRig.JSON.readTree(queued).path("save").asString("");
         assertThat(save).as("the save named in %s", queued).isNotEmpty();
         final long until = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (saves.state(StandInBoard.PROJECT, save).state() != SaveState.StateEnum.HELD
+        while (!SaveState.StateWords.HELD.equals(saves.state(StandInBoard.PROJECT, save).state())
                 || !projects.tracker().held(StandInBoard.PROJECT).working(save).isEmpty()) {
             assertThat(System.nanoTime() - until)
                     .as("the wait for the end of save %s, past its limit", save)

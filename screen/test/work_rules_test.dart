@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show WorkRules;
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/http_planner.dart';
+import 'support/whole_work.dart';
 
 void main() {
   const route = 'GET /projects/demo/work/rules';
@@ -21,7 +23,7 @@ void main() {
     final streams = HttpStreams(planner, first: false);
     final rules = source.planner.watchRules('demo')..addListener(() {});
     watched(planner, source.tracker);
-    String? order() => rules.value?.rules.single.order;
+    String? order() => rules.value?.rules?.rules.single.order;
     await untilHolds(() => streams.opened.isNotEmpty, 'the stream');
     expect((reads(planner), rules.value), (0, null), reason: 'nothing is known before the board');
 
@@ -43,7 +45,7 @@ void main() {
       ..add(workEvent('r2', rules: 'two', frame: 2));
     await untilHolds(() => order() == 'Build again.', 'the rules after an edit of the files');
     expect(reads(planner), 2, reason: 'neither a move nor a told workflow reads the rules');
-    expect(rules.value!.faults, ['stories/work.yml: Reading: no such role']);
+    expect(rules.value!.rules!.faults, ['stories/work.yml: Reading: no such role']);
 
     await streams.end();
     await untilHolds(() => streams.opened.length == 2, 'the stream opened again');
@@ -67,11 +69,7 @@ void main() {
       () => HttpReply.problem('StoreUnreachable', {}, 'The repository cannot be reached.', 504),
       'The repository cannot be reached.',
     ),
-    (
-      'come in another form',
-      () => HttpReply(200, {'rules': 'none', 'faults': <String>[]}),
-      'the work rules are named in another form',
-    ),
+    ('come in another form', () => HttpReply(200, {'rules': 'none', 'faults': <String>[]}), 'cannot be read at rules'),
   ]) {
     test('work rules that $what are not known until a later read answers them', () async {
       final (planner, source) = await startedSources(backoff: const Duration(milliseconds: 5));
@@ -103,6 +101,30 @@ void main() {
       expect(streams.opened, hasLength(1), reason: 'the board\'s stream goes on');
     });
   }
+
+  // Harm: rules read again that say the same redraw the board and end a dialog the person has open.
+  test('rules read again with the same words tell nobody, and other words do', () async {
+    var state = 'Building';
+    final watch = RulesWatch(
+      () async => WorkRules.fromJson({
+        'rules': [
+          wholeWorkRule({'state': state, 'done': 'Review'}),
+        ],
+        'faults': <String>[],
+      }),
+      backoff: const Duration(milliseconds: 1),
+      backoffMost: const Duration(milliseconds: 1),
+    );
+    addTearDown(watch.dispose);
+    var told = 0;
+    watch.addListener(() => told++);
+    await watch.read();
+    await watch.read();
+    expect(told, 1, reason: 'the second read answered equal rules');
+    state = 'Reading';
+    await watch.read();
+    expect(told, 2, reason: 'another rule is told');
+  });
 
   // Harm: a board the window closed has the planner asked for its rules for ever, or one opened later never asks.
   test('a failed read is made again only while somebody listens, and at once for the next who does', () async {

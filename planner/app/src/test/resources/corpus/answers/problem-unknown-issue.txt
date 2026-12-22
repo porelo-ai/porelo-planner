@@ -1,0 +1,3 @@
+404
+application/problem+json
+{"detail":"No issue B1","instance":"/","status":404,"title":"NoSuchIssue","type":"urn:porelo-planner:NoSuchIssue","parameters":{"issue":"B1"}}

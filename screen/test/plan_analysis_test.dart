@@ -1,34 +1,46 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Analysis,
+        AnalysisAgentLive,
+        AnalysisPoint,
+        AnalysisPointKind,
+        AnalysisPointStanding,
+        AnalysisRelease,
+        AnalysisState,
+        AnalysisTask,
+        PlanDraft,
+        PlanDraftCheck,
+        ReleaseRepository;
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plans/analysis_models.dart';
 import 'package:porelo_planning/src/plans/analysis_source.dart';
 import 'package:porelo_planning/src/plans/analysis_view.dart';
 import 'package:porelo_planning/src/plans/draft_analysis.dart';
 import 'package:porelo_planning/src/plans/machine_plans.dart';
-import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plans_pages.dart';
 import 'package:porelo_planning/src/plans/plans_place.dart';
 import 'package:porelo_planning/src/plans/run_places.dart';
 
+import 'support/analysis_support.dart';
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
 
 /// The planner's analyses of a plan's draft: `a1` of the board's story, read as the test sets it.
 class _Analyses implements AnalysisSource {
-  _Analyses(AnalysisRead read) : live = ValueNotifier(read);
+  _Analyses(Analysis read) : live = ValueNotifier(read);
 
-  final ValueNotifier<AnalysisRead?> live;
-
-  @override
-  Future<AnalysisRead> readAnalysis(String project, String analysis) async => live.value!;
+  final ValueNotifier<Analysis?> live;
 
   @override
-  ValueListenable<AnalysisRead?> watchAnalysis(String project, String analysis) => live;
+  Future<Analysis> readAnalysis(String project, String analysis) async => live.value!;
 
   @override
-  ValueListenable<List<AnalysisRead>> analysesOf(String project) => ValueNotifier([?live.value]);
+  ValueListenable<Analysis?> watchAnalysis(String project, String analysis) => live;
+
+  @override
+  ValueListenable<List<Analysis>> analysesOf(String project) => ValueNotifier([?live.value]);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -76,40 +88,33 @@ class _DraftAnalysis implements DraftAnalysis {
   bool waitsForAnalysis(PlanDraftCheck check) => check.kind == _analysisCheck;
 }
 
-AnalysisRead _analysis({
+Analysis _analysis({
   List<String> stories = const ['S1'],
   String chat = 'plan-d1',
-  List<AnalysisPointRead> points = const [],
-}) => AnalysisRead(
-  id: 'a1',
+  List<AnalysisPoint> points = const [],
+}) => analysisOf(
+  analysis: 'a1',
   stories: stories,
   chat: chat,
-  revision: 1,
   state: AnalysisState.running,
   bound: 40000000,
-  release: AnalysisReleaseRead(
+  release: const AnalysisRelease(
     stock: 'planner/analysis/a1',
     tasksWanted: 1,
-    repositories: const [AnalysisReleaseRepository(repository: 'repo', wanted: 1)],
+    releaseRepositories: [ReleaseRepository(repository: 'repo', wanted: 1)],
     wholeProject: false,
-    until: DateTime.utc(2026, 12, 21, 23),
+    until: '2026-12-21T23:00:00Z',
   ),
-  agents: const [
-    AnalysisAgentRead(
+  agents: [
+    analysisAgent(
       name: 'Agent Planner',
-      reviewer: false,
-      repositories: ['repo'],
-      wholeProject: false,
-      model: 'opus',
-      live: AnalysisLive.running,
+      repositories: const ['repo'],
+      live: AnalysisAgentLive.running,
       resultRevision: 0,
-      task: AnalysisTaskRef(machine: 'here', project: 'demo', name: 'analysis-a1-a'),
+      task: const AnalysisTask(machine: 'here', project: 'demo', name: 'analysis-a1-a'),
     ),
   ],
   points: points,
-  questions: const [],
-  between: const [],
-  changes: const [],
 );
 
 class _Board implements AnalysisBoard {
@@ -124,12 +129,12 @@ class _Board implements AnalysisBoard {
 }
 
 /// A point of the analysis on [issue] alone.
-AnalysisPointRead _point(String issue) => AnalysisPointRead(
+AnalysisPoint _point(String issue) => analysisPoint(
   key: 'p-$issue',
   agent: 'Agent Planner',
-  task: const AnalysisTaskRef(machine: 'here', project: 'demo', name: 'analysis-a1-a'),
+  task: const AnalysisTask(machine: 'here', project: 'demo', name: 'analysis-a1-a'),
   kind: AnalysisPointKind.issue,
-  standing: AnalysisStanding.open,
+  standing: AnalysisPointStanding.open,
   issue: issue,
   plan: 'Its plan.',
   size: 'S',

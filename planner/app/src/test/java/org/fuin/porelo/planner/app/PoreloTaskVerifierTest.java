@@ -119,8 +119,7 @@ class PoreloTaskVerifierTest {
                 Map.of("reason", "listingUnreadable", "detail", "the listing cannot be read"));
         assertThat(judged())
                 .isEqualTo(new TaskVerifier.Refused(CANNOT + "the listing cannot be read"));
-        for (final String error :
-                List.of("org.varlink.service.InvalidParameter", "SomeLaterError", "NotAllowed")) {
+        for (final String error : List.of("InvalidParameter", "SomeLaterError", "NotAllowed")) {
             porelo.refuse(error, Map.of("detail", "unchecked"));
             assertThat(judged())
                     .as("the error %s", error)
@@ -131,6 +130,10 @@ class PoreloTaskVerifierTest {
                                             .startsWith(CANNOT)
                                             .doesNotContain("unchecked"));
         }
+        // Harm: the planner's own fault read as the task's sends the person looking there.
+        porelo.refuse("InvalidParameter", Map.of("parameter", "task"));
+        assertThat(judged())
+                .isEqualTo(new TaskVerifier.Refused(CANNOT + "porelod refused the planner's call"));
     }
 
     @Test

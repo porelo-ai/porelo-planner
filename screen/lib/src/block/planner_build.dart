@@ -1,36 +1,34 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:porelo_contracts_planner/planner.dart' show BrokenAnswer, Health;
+
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
 import '../shared/planning_limits.dart';
 import 'local_planner.dart' show LocalPlanner;
 import 'planner_call.dart';
 
-/// What a planner that answered says of its own build: the version of its package and the commit it was built from,
-/// each null where it names none.
+/// What a planner that answered says of its own build: its health, null where its answer is none this screen can
+/// read.
 final class PlannerBuild {
-  /// Takes what the planner named.
-  const PlannerBuild({this.version, this.commit, this.log});
+  /// Takes what the planner answered.
+  const PlannerBuild([this.health]);
+
+  /// The planner's answer as it came; [version], [commit] and [log] are what of it may be shown.
+  final Health? health;
 
   /// The package's version, `x.y.z` or `x.y.z~snapshot.<run>`; null where the planner names none.
-  final String? version;
+  String? get version => _shaped(health?.version, _version);
 
-  /// The full commit the planner was built from; null where its build had no checkout or it names no version.
-  final String? commit;
+  /// The full commit the planner was built from; null where its build had no checkout or it names no version. One that
+  /// is no full commit is dropped alone: the version still tells which build answers.
+  String? get commit => version == null ? null : _shaped(health?.commit, _commit);
 
   /// The planner's log file, an absolute path; null where it names none.
-  final String? log;
+  String? get log => _shaped(health?.log, _path);
 
-  @override
-  bool operator ==(Object other) =>
-      other is PlannerBuild && other.version == version && other.commit == commit && other.log == log;
-
-  @override
-  int get hashCode => Object.hash(version, commit, log);
-
-  @override
-  String toString() => 'PlannerBuild($version, $commit, $log)';
+  static String? _shaped(String? text, RegExp shape) => text != null && shape.hasMatch(text) ? text : null;
 }
 
 /// The planner's line in About: the build [build] names, the commit by its first twelve characters, or in words why
@@ -72,36 +70,21 @@ Future<PlannerBuild?> askPlannerBuild({
   }
 }
 
-/// What the planner's answer [status] and [body] to `/health` say of its build: `version` a package version and
-/// `commit` 40 hex digits, else none; an older answer, a version of another shape or any other status names none.
-/// `log` is kept where it is an absolute path without control characters, with or without a version.
+/// What the planner's answer [status] and [body] to `/health` say of its build; an answer in another form or any other
+/// status names none.
 PlannerBuild plannerBuildAnswered(int status, String body) {
   if (status != HttpStatus.ok) return const PlannerBuild();
-  final Object? json;
   try {
-    json = jsonDecode(body);
+    return PlannerBuild(Health.fromJson(jsonDecode(body)));
   } on FormatException {
     return const PlannerBuild();
+  } on BrokenAnswer {
+    return const PlannerBuild();
   }
-  final log = switch (json) {
-    {'log': final String log} when log.startsWith('/') && !_control.hasMatch(log) => log,
-    _ => null,
-  };
-  return switch (json) {
-    {'version': final String version} when _version.hasMatch(version) => PlannerBuild(
-      log: log,
-      version: version,
-      // A commit that is no full commit is dropped alone: the version still tells which build answers.
-      commit: switch (json['commit']) {
-        final String commit when _commit.hasMatch(commit) => commit,
-        _ => null,
-      },
-    ),
-    _ => PlannerBuild(log: log),
-  };
 }
 
-final _control = RegExp(r'[\x00-\x1f\x7f]');
+// An absolute path without control characters.
+final _path = RegExp(r'^/[^\x00-\x1f\x7f]*$');
 
 // The package's version as its .deb and .rpm carry it; anything else is not shown, being text from another program.
 final _version = RegExp(r'^[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(~snapshot\.[0-9]{1,9})?$');

@@ -86,6 +86,7 @@ class FinishedStoriesHttpTest {
                                                 java.time.Duration.ofHours(1),
                                                 java.util.concurrent.Executors
                                                         .newSingleThreadScheduledExecutor())))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();

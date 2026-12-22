@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.fuin.porelo.planner.app.answers.Board;
+import org.fuin.porelo.contracts.planner.Board;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.store.Issue;
@@ -172,7 +172,7 @@ class EventsStreamTest {
                 .startsWith("event:board\n");
         assertThat(first.data(0))
                 .as("the complete board including noStory")
-                .isEqualTo(JSON.valueToTree(board));
+                .isEqualTo(AnswerMvc.tree(board));
         assertThat(stream.send(first, board)).as("an identical answer sends nothing").isFalse();
         final CapturingEmitter reconnected = new CapturingEmitter();
         new BoardChanges().send(reconnected, board);
@@ -225,7 +225,7 @@ class EventsStreamTest {
         assertThat(delta.has("storyOrder")).as("unchanged story order omitted").isFalse();
         assertThat(apply(events.data(0), delta))
                 .as("applying the delta recovers the whole board")
-                .isEqualTo(JSON.valueToTree(after));
+                .isEqualTo(AnswerMvc.tree(after));
     }
 
     /** Story membership and order survive a patch. */
@@ -245,7 +245,7 @@ class EventsStreamTest {
                 .isEqualTo(JSON.valueToTree(List.of("ST3", "ST2")));
         assertThat(apply(events.data(0), events.data(1)))
                 .as("added and removed stories applied")
-                .isEqualTo(JSON.valueToTree(after));
+                .isEqualTo(AnswerMvc.tree(after));
         final Board reordered =
                 answer(storeBoard("third", List.of(story("ST2"), story("ST3")), List.of()));
         final CapturingEmitter order = changes(after, reordered);
@@ -254,7 +254,7 @@ class EventsStreamTest {
                 .isTrue();
         assertThat(apply(order.data(0), order.data(1)))
                 .as("the order-only delta applied")
-                .isEqualTo(JSON.valueToTree(reordered));
+                .isEqualTo(AnswerMvc.tree(reordered));
     }
 
     /** Unassigned issue membership and content survive patches. */
@@ -270,7 +270,7 @@ class EventsStreamTest {
                 .isEqualTo("AA1");
         assertThat(apply(left.data(0), left.data(1)))
                 .as("the issue leaving its story applied")
-                .isEqualTo(JSON.valueToTree(unassigned));
+                .isEqualTo(AnswerMvc.tree(unassigned));
         final Board moved =
                 answer(
                         storeBoard(
@@ -283,7 +283,7 @@ class EventsStreamTest {
                 .isEqualTo(1);
         assertThat(apply(changed.data(0), changed.data(1)))
                 .as("the unassigned move applied")
-                .isEqualTo(JSON.valueToTree(moved));
+                .isEqualTo(AnswerMvc.tree(moved));
         final Board reordered =
                 answer(
                         storeBoard(
@@ -299,14 +299,14 @@ class EventsStreamTest {
                 .isEqualTo(JSON.valueToTree(List.of("AB1", "AA1")));
         assertThat(apply(order.data(0), order.data(1)))
                 .as("unassigned order-only delta applied")
-                .isEqualTo(JSON.valueToTree(reordered));
+                .isEqualTo(AnswerMvc.tree(reordered));
         final CapturingEmitter joined = changes(unassigned, assigned);
         assertThat(joined.data(1).path("removedIssues"))
                 .as("the issue leaving no story")
                 .isEqualTo(JSON.valueToTree(List.of("AA1")));
         assertThat(apply(joined.data(0), joined.data(1)))
                 .as("the issue joining its story applied")
-                .isEqualTo(JSON.valueToTree(assigned));
+                .isEqualTo(AnswerMvc.tree(assigned));
     }
 
     /** The board includes the existing unassigned issue answer. */
@@ -351,18 +351,18 @@ class EventsStreamTest {
         // Harm: a window keeps showing a failed look the tracker has since answered, since a
         // change can say a member's new value but never that the member went away.
         final Board confirmed = answer(storeBoard("same", List.of(story("ST1")), List.of()));
-        final ObjectNode failedTree = JSON.valueToTree(confirmed);
+        final ObjectNode failedTree = (ObjectNode) AnswerMvc.tree(confirmed);
         failedTree.put("confirmedAt", "2026-12-09T09:00:00Z");
         failedTree.set(
                 "lookFailure",
-                JSON.valueToTree(
+                AnswerMvc.tree(
                         SerializationCheck.sample(
-                                org.fuin.porelo.planner.app.answers.LookFailure.class)));
-        final Board failed = JSON.treeToValue(failedTree, Board.class);
+                                org.fuin.porelo.contracts.planner.LookFailure.class)));
+        final Board failed = board(failedTree);
         final ObjectNode answeredTree = failedTree.deepCopy();
         answeredTree.remove("lookFailure");
         answeredTree.put("confirmedAt", "2026-12-09T09:05:00Z");
-        final Board answered = JSON.treeToValue(answeredTree, Board.class);
+        final Board answered = board(answeredTree);
         final CapturingEmitter events = new CapturingEmitter();
         final BoardChanges stream = new BoardChanges();
         stream.send(events, confirmed);
@@ -375,19 +375,19 @@ class EventsStreamTest {
                 .startsWith("event:change\n");
         assertThat(apply(events.data(0), events.data(1)))
                 .as("the failed look applied")
-                .isEqualTo(JSON.valueToTree(failed));
+                .isEqualTo(AnswerMvc.tree(failed));
         assertThat(events.frames.get(2))
                 .as("the look that answered clears the failure by a whole board")
                 .startsWith("event:board\n");
         assertThat(events.data(2))
                 .as("the whole board without the failure")
-                .isEqualTo(JSON.valueToTree(answered));
+                .isEqualTo(AnswerMvc.tree(answered));
         assertThat(events.data(3).path("after").asLong())
                 .as("a change after a whole board follows its frame 0")
                 .isZero();
         assertThat(apply(events.data(2), events.data(3)))
                 .as("the next failure applied over the whole board")
-                .isEqualTo(JSON.valueToTree(failed));
+                .isEqualTo(AnswerMvc.tree(failed));
     }
 
     // Harm: the time of the last look moves on with every look, so a frame made for a changed run
@@ -395,19 +395,15 @@ class EventsStreamTest {
     @Test
     void aLaterConfirmationAloneSendsNoEventAndComesWithTheNextChange() throws IOException {
         final Board before = answer(storeBoard("same", List.of(story("ST1")), List.of()));
-        final ObjectNode later = JSON.valueToTree(before);
+        final ObjectNode later = (ObjectNode) AnswerMvc.tree(before);
         later.put("confirmedAt", "2026-12-09T09:05:00Z");
         final ObjectNode faulty = later.deepCopy();
         faulty.withArray("faults").add("A file names no item");
         final CapturingEmitter events = new CapturingEmitter();
         final BoardChanges stream = new BoardChanges();
         stream.send(events, before);
-        assertThat(stream.send(events, JSON.treeToValue(later, Board.class)))
-                .as("the later confirmation sent")
-                .isFalse();
-        assertThat(stream.send(events, JSON.treeToValue(faulty, Board.class)))
-                .as("the next change sent")
-                .isTrue();
+        assertThat(stream.send(events, board(later))).as("the later confirmation sent").isFalse();
+        assertThat(stream.send(events, board(faulty))).as("the next change sent").isTrue();
         assertThat(events.data(1).path("confirmedAt").asString())
                 .as("the time the next change carries")
                 .isEqualTo("2026-12-09T09:05:00Z");
@@ -418,9 +414,9 @@ class EventsStreamTest {
     void aChangeBesideTheItemsKeepsTheRevisionAndCountsOnlySentFrames() throws IOException {
         // Harm: a same-revision change is dropped or suppressed frames break the client's sequence.
         final Board before = answer(storeBoard("same", List.of(story("ST1")), List.of()));
-        final ObjectNode changed = JSON.valueToTree(before);
+        final ObjectNode changed = (ObjectNode) AnswerMvc.tree(before);
         changed.withArray("faults").add("A file names no item");
-        final Board after = JSON.treeToValue(changed, Board.class);
+        final Board after = board(changed);
         final CapturingEmitter events = new CapturingEmitter();
         final BoardChanges stream = new BoardChanges();
         stream.send(events, before);
@@ -445,7 +441,7 @@ class EventsStreamTest {
         }
         assertThat(apply(events.data(0), events.data(1)))
                 .as("same-revision update applied")
-                .isEqualTo(JSON.valueToTree(after));
+                .isEqualTo(AnswerMvc.tree(after));
     }
 
     /** A change that arrives as a background read fails is sent, and the failure is told too. */
@@ -512,6 +508,7 @@ class EventsStreamTest {
                                             changes,
                                             Duration.ofHours(1),
                                             new TaskHelds()))
+                            .setMessageConverters(AnswerMvc.converters())
                             .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             GivenInTests.give(projects, "alpha", SOURCE);
@@ -821,6 +818,7 @@ class EventsStreamTest {
                 MockMvcBuilders.standaloneSetup(
                                 new BoardController(projects.tracker(), changes),
                                 new EventsController(projects, changes, keepAlive, new TaskHelds()))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -867,7 +865,7 @@ class EventsStreamTest {
             assertThat(events.data(1).path("after").asLong()).as("the last sent frame").isZero();
             assertThat(apply(events.data(0), events.data(1)))
                     .as("all skipped changes recovered")
-                    .isEqualTo(JSON.valueToTree(answer(current.get())));
+                    .isEqualTo(AnswerMvc.tree(answer(current.get())));
         }
     }
 
@@ -910,7 +908,7 @@ class EventsStreamTest {
                 .isEqualTo(2);
         assertThat(apply(appeared.data(0), appeared.data(1)))
                 .as("duplicates appearing applied")
-                .isEqualTo(JSON.valueToTree(second));
+                .isEqualTo(AnswerMvc.tree(second));
         final Board third =
                 answer(
                         storeBoard(
@@ -920,11 +918,11 @@ class EventsStreamTest {
         final CapturingEmitter order = changes(second, third);
         assertThat(apply(order.data(0), order.data(1)))
                 .as("duplicate rows reordered without loss")
-                .isEqualTo(JSON.valueToTree(third));
+                .isEqualTo(AnswerMvc.tree(third));
         final CapturingEmitter cleared = changes(third, first);
         assertThat(apply(cleared.data(0), cleared.data(1)))
                 .as("a collision clearing keeps its remaining row")
-                .isEqualTo(JSON.valueToTree(first));
+                .isEqualTo(AnswerMvc.tree(first));
     }
 
     /** Whole replacement members distinguish clearing from retaining. */
@@ -932,7 +930,7 @@ class EventsStreamTest {
     void topLevelChangesIncludeEmptyListsAndFalseAndOmitUnchangedMembers() throws IOException {
         // Harm: cleared warnings, pending saves or work counts stay visible because absence means
         // retain.
-        final ObjectNode full = JSON.valueToTree(SerializationCheck.sample(Board.class));
+        final ObjectNode full = (ObjectNode) AnswerMvc.tree(SerializationCheck.sample(Board.class));
         final ObjectNode cleared = full.deepCopy();
         cleared.put("revision", "next");
         for (final String field :
@@ -949,8 +947,8 @@ class EventsStreamTest {
         }
         cleared.put("reasons", false);
         ((ObjectNode) cleared.get("tracker")).put("kind", "local");
-        final Board before = JSON.treeToValue(full, Board.class);
-        final Board after = JSON.treeToValue(cleared, Board.class);
+        final Board before = board(full);
+        final Board after = board(cleared);
         final CapturingEmitter events = changes(before, after);
         for (final String field :
                 List.of(
@@ -968,7 +966,7 @@ class EventsStreamTest {
         assertThat(events.data(1).path("reasons").asBoolean()).as("false replaces true").isFalse();
         assertThat(apply(events.data(0), events.data(1)))
                 .as("all top-level replacements applied")
-                .isEqualTo(JSON.readTree(JSON.writeValueAsString(after)));
+                .isEqualTo(AnswerMvc.tree(after));
     }
 
     private static org.fuin.porelo.planner.store.Board storeBoard(
@@ -1117,7 +1115,7 @@ class EventsStreamTest {
                 wire.append(
                         item.getData() instanceof String text
                                 ? text
-                                : JSON.writeValueAsString(item.getData()));
+                                : AnswerJson.write(item.getData()));
             }
             frames.add(wire.toString());
         }
@@ -1156,6 +1154,7 @@ class EventsStreamTest {
                                 new BoardController(projects.tracker(), changes),
                                 new EventsController(
                                         projects, changes, Duration.ofSeconds(2), new TaskHelds()))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", project.source());
@@ -1212,5 +1211,10 @@ class EventsStreamTest {
                     .isTrue();
             Thread.sleep(50);
         }
+    }
+
+    /** A board of an answer's JSON, read as the contract reads it. */
+    private static Board board(final JsonNode tree) {
+        return Board.read(org.fuin.porelo.contracts.base.Json.parse(tree.toString())).orThrow();
     }
 }

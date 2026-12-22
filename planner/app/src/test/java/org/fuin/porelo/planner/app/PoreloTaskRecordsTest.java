@@ -39,7 +39,7 @@ class PoreloTaskRecordsTest {
 
     private static final String SECRET = "curl -H 'Authorization: token ghp_SECRET123'";
 
-    private final FakePorelo porelo = new FakePorelo();
+    private final FakePorelo porelo = new FakePorelo(true);
 
     // Harm: the planner reads the reports of a task another caller started, or misses its own
     // discussion's task because the key Start was given is not read.
@@ -392,7 +392,7 @@ class PoreloTaskRecordsTest {
         record.set(name, JSON.readTree(member.substring(member.indexOf('=') + 1)));
         answer(JSON.createArrayNode().add(record));
 
-        assertThat(refusal()).contains("field " + name);
+        assertThat(refusal()).containsAnyOf("field " + name, "records[0]." + name);
     }
 
     // Prevents the planner from misreading what a real daemon writes for the parts of a start: the
@@ -428,7 +428,7 @@ class PoreloTaskRecordsTest {
         record.remove(member);
         answer(JSON.createArrayNode().add(record));
 
-        assertThat(refusal()).as("the missing part is named").contains("field " + member);
+        assertThat(refusal()).as("the missing part is named").contains("records[0]." + member);
     }
 
     // Prevents a velocity from counting tasks Porelo never answered.
@@ -500,7 +500,7 @@ class PoreloTaskRecordsTest {
 
         assertThat(refusal())
                 .as("the field named")
-                .contains("field agentEnded.unpushed is missing");
+                .contains("records[0].agentEnded.unpushed", "MISSING");
     }
 
     // Prevents a project name from being read by Porelo as an option.
@@ -510,6 +510,11 @@ class PoreloTaskRecordsTest {
                 .as("a dash-led project")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(porelo.asked).as("nothing asked").isEmpty();
+    }
+
+    /** The place the answer's reader names: a parameter's own members are told as the map. */
+    private static String told(final String path) {
+        return path.startsWith("parameters.") ? "parameters" : path;
     }
 
     static Stream<String> fields() {
@@ -548,8 +553,9 @@ class PoreloTaskRecordsTest {
 
         assertThat(refusal())
                 .as("the record and the field named")
-                .contains("record 0")
-                .contains("field " + path + " is missing");
+                .containsAnyOf(
+                        "record 0 (task t-1) field " + path + " is missing",
+                        "place=records[0]." + told(path) + ", kind=MISSING");
     }
 
     static Stream<Arguments> mistyped() {
@@ -640,8 +646,9 @@ class PoreloTaskRecordsTest {
 
         assertThat(refusal())
                 .as("the record, its task and the field named")
-                .contains("task".equals(path) ? "record 0 " : "record 0 (task t-1)")
-                .contains("field " + path + " ");
+                .containsAnyOf(
+                        "record 0 (task t-1) field " + path + " ",
+                        "records[0]." + told(path) + ",");
     }
 
     // Prevents another project's tasks from being counted as this project's work.
@@ -903,7 +910,7 @@ class PoreloTaskRecordsTest {
                                     case "Records" ->
                                             call.parameters().containsKey("from") ? second : first;
                                     default ->
-                                            Integer.valueOf(5).equals(call.parameters().get("from"))
+                                            Long.valueOf(5).equals(call.parameters().get("from"))
                                                     ? "{\"toolCalls\":[" + CALL + "],\"next\":6}"
                                                     : "{\"toolCalls\":[" + CALL + "]}";
                                 }));
@@ -974,7 +981,7 @@ class PoreloTaskRecordsTest {
 
         assertThat(refusal())
                 .as("the unknown identity field is named")
-                .contains("record 0 field " + field + " is no string");
+                .contains("records[0]." + field + ",");
         assertThat(porelo.asked)
                 .as("no RecordCalls is sent with an unknown identity")
                 .extracting(FakePorelo.Asked::method)
@@ -1015,7 +1022,7 @@ class PoreloTaskRecordsTest {
                                 "project", "porelo-planner",
                                 "task", "t-1",
                                 "startedAt", "2026-11-02T10:00:00Z",
-                                "from", 5));
+                                "from", 5L));
     }
 
     /** Refuses an invalid named cursor before forwarding it as Records.from. */
@@ -1053,9 +1060,7 @@ class PoreloTaskRecordsTest {
                                             ? "{\"records\":[]}"
                                             : page(one, next.toString())));
 
-            assertThat(refusal())
-                    .as("the malformed cursor is named")
-                    .contains("field next is no RecordsFrom cursor");
+            assertThat(refusal()).as("the malformed cursor is named").contains("place=next");
             assertThat(porelo.asked).as("no request forwards a malformed cursor").hasSize(1);
         }
     }
@@ -1078,7 +1083,7 @@ class PoreloTaskRecordsTest {
                 "updatedAt",
                 "2026-11-02T12:00:01Z",
                 "from",
-                from);
+                (long) from);
     }
 
     // Prevents calls of two states of one record from being joined.
@@ -1148,9 +1153,9 @@ class PoreloTaskRecordsTest {
     void anAnswerWithoutItsListOrARefusalIsNeverReadAsNoRecords() {
         for (final String text : List.of("{}", "{\"records\":null}", "{\"records\":{}}")) {
             porelo.answer(text);
-            assertThat(refusal()).as("the answer %s", text).contains("no list records");
+            assertThat(refusal()).as("the answer %s", text).contains("place=records");
         }
-        porelo.refuse("org.varlink.service.InvalidParameter", Map.of("parameter", "since"));
+        porelo.refuse("InvalidParameter", Map.of("parameter", "since"));
         assertThat(refusal()).as("a refusal").contains("refused Records");
     }
 

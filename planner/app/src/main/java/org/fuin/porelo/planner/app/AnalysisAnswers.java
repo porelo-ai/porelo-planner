@@ -1,6 +1,18 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
+import org.fuin.porelo.contracts.planner.Analysis;
+import org.fuin.porelo.contracts.planner.AnalysisAgent;
+import org.fuin.porelo.contracts.planner.AnalysisBetween;
+import org.fuin.porelo.contracts.planner.AnalysisChange;
+import org.fuin.porelo.contracts.planner.AnalysisChoice;
+import org.fuin.porelo.contracts.planner.AnalysisMade;
+import org.fuin.porelo.contracts.planner.AnalysisPoint;
+import org.fuin.porelo.contracts.planner.AnalysisQuestion;
+import org.fuin.porelo.contracts.planner.AnalysisQuestionAnswer;
+import org.fuin.porelo.contracts.planner.AnalysisRelease;
+import org.fuin.porelo.contracts.planner.AnalysisStarted;
+import org.fuin.porelo.contracts.planner.AnalysisTask;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.AnalysisView;
 import org.fuin.porelo.planner.analysis.Event;
@@ -9,18 +21,6 @@ import org.fuin.porelo.planner.analysis.QuestionAnswer;
 import org.fuin.porelo.planner.analysis.Result;
 import org.fuin.porelo.planner.analysis.Story;
 import org.fuin.porelo.planner.analysis.Task;
-import org.fuin.porelo.planner.app.answers.Analysis;
-import org.fuin.porelo.planner.app.answers.AnalysisAgent;
-import org.fuin.porelo.planner.app.answers.AnalysisBetween;
-import org.fuin.porelo.planner.app.answers.AnalysisChangesInner;
-import org.fuin.porelo.planner.app.answers.AnalysisMade;
-import org.fuin.porelo.planner.app.answers.AnalysisPoint;
-import org.fuin.porelo.planner.app.answers.AnalysisQuestion;
-import org.fuin.porelo.planner.app.answers.AnalysisQuestionAnswer;
-import org.fuin.porelo.planner.app.answers.AnalysisQuestionChoicesInner;
-import org.fuin.porelo.planner.app.answers.AnalysisRelease;
-import org.fuin.porelo.planner.app.answers.AnalysisStarted;
-import org.fuin.porelo.planner.app.answers.AnalysisTask;
 import org.jspecify.annotations.Nullable;
 
 /** The analysis module's views as the description answers them. */
@@ -48,13 +48,12 @@ final class AnalysisAnswers {
                 view.stories().stream().map(Story::id).toList(),
                 view.chat(),
                 view.revision(),
-                Analysis.StateEnum.fromValue(view.state().name()),
+                view.state().name(),
                 stopped == null || view.state() != AnalysisView.State.STOPPED
                         ? null
-                        : Analysis.StoppedByEnum.fromValue(
-                                stopped == Event.Bound.END_TIME ? "TIME" : "USAGE"),
+                        : stopped == Event.Bound.END_TIME ? "TIME" : "USAGE",
                 view.end() == null ? null : view.end().toString(),
-                view.hours(),
+                AnswerValues.whole(view.hours()),
                 view.bound(),
                 view.usage(),
                 release,
@@ -63,7 +62,7 @@ final class AnalysisAnswers {
                 view.questions().stream().map(AnalysisAnswers::question).toList(),
                 view.between().stream().map(AnalysisAnswers::between).toList(),
                 view.changes().stream()
-                        .map(change -> new AnalysisChangesInner(change.revision(), change.line()))
+                        .map(change -> new AnalysisChange(change.revision(), change.line()))
                         .toList(),
                 view.waiting());
     }
@@ -78,23 +77,23 @@ final class AnalysisAnswers {
                 made.role(),
                 made.model(),
                 made.task(),
-                AnalysisAgent.LiveEnum.fromValue(view.live().name()),
+                view.live().name(),
                 view.results(),
                 view.resultRevision(),
                 view.refused(),
-                view.found() == null ? null : AnalysisAgent.FoundEnum.fromValue(view.found()));
+                view.found() == null ? null : view.found());
     }
 
     private static AnalysisAgent agent(final Agent agent, final @Nullable Task task) {
         return new AnalysisAgent(
                 agent.name(),
-                AnalysisAgent.KindEnum.fromValue(agent.kind().name()),
+                agent.kind().name(),
                 agent.repositories(),
                 agent.wholeProject(),
                 agent.role(),
                 agent.model(),
                 task(task),
-                AnalysisAgent.LiveEnum.WAITING,
+                AnalysisAgent.LiveWords.WAITING,
                 0,
                 0,
                 List.of(),
@@ -107,8 +106,7 @@ final class AnalysisAnswers {
 
     private static AnalysisPoint point(final AnalysisView.PointView view) {
         final Result.Point point = view.point();
-        final AnalysisPoint.StandingEnum standing =
-                AnalysisPoint.StandingEnum.fromValue(view.standing().name());
+        final String standing = view.standing().name();
         return switch (point) {
             case Result.IssueAnalysis analysis ->
                     new AnalysisPoint(
@@ -116,16 +114,16 @@ final class AnalysisAnswers {
                             point.id(),
                             view.agent(),
                             task(view.task()),
-                            AnalysisPoint.KindEnum.ISSUE,
+                            AnalysisPoint.KindWords.ISSUE,
                             standing,
                             view.reason(),
-                            view.revision(),
+                            AnswerValues.whole(view.revision()),
                             view.filed(),
                             analysis.issue(),
                             null,
                             analysis.plan(),
-                            AnalysisPoint.SizeEnum.fromValue(analysis.size()),
-                            analysis.estimate(),
+                            analysis.size(),
+                            (long) analysis.estimate(),
                             analysis.toCheck(),
                             analysis.acceptance(),
                             null,
@@ -142,10 +140,10 @@ final class AnalysisAnswers {
                             point.id(),
                             view.agent(),
                             task(view.task()),
-                            AnalysisPoint.KindEnum.FINDING,
+                            AnalysisPoint.KindWords.FINDING,
                             standing,
                             view.reason(),
-                            view.revision(),
+                            AnswerValues.whole(view.revision()),
                             view.filed(),
                             null,
                             finding.issues(),
@@ -154,7 +152,7 @@ final class AnalysisAnswers {
                             null,
                             null,
                             null,
-                            AnalysisPoint.FindingKindEnum.fromValue(finding.kind().name()),
+                            finding.kind().name(),
                             finding.blocks(),
                             finding.text(),
                             null,
@@ -168,24 +166,22 @@ final class AnalysisAnswers {
                             point.id(),
                             view.agent(),
                             task(view.task()),
-                            AnalysisPoint.KindEnum.PROPOSAL,
+                            AnalysisPoint.KindWords.PROPOSAL,
                             standing,
                             view.reason(),
-                            view.revision(),
+                            AnswerValues.whole(view.revision()),
                             view.filed(),
                             proposal.issue(),
                             null,
                             null,
-                            proposal.size() == null
-                                    ? null
-                                    : AnalysisPoint.SizeEnum.fromValue(proposal.size()),
-                            proposal.estimate(),
+                            proposal.size() == null ? null : proposal.size(),
+                            AnswerValues.whole(proposal.estimate()),
                             null,
                             null,
                             null,
                             null,
                             proposal.text(),
-                            AnalysisPoint.ProposalKindEnum.fromValue(proposal.kind().name()),
+                            proposal.kind().name(),
                             proposal.story(),
                             proposal.repository(),
                             proposal.title(),
@@ -207,13 +203,13 @@ final class AnalysisAnswers {
                 question.choices().stream()
                         .map(
                                 choice ->
-                                        new AnalysisQuestionChoicesInner(
+                                        new AnalysisChoice(
                                                 choice.id(),
                                                 choice.text(),
                                                 choice.line(),
                                                 choice.recommended()))
                         .toList(),
-                AnalysisQuestion.StandingEnum.fromValue(view.standing().name()),
+                view.standing().name(),
                 answer == null
                         ? null
                         : new AnalysisQuestionAnswer(

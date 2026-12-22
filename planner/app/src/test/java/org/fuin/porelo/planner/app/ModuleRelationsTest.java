@@ -29,8 +29,6 @@ import org.fuin.porelo.planner.core.relationsplant.PlantedUse;
 import org.fuin.porelo.planner.store.files.FilePlanStore;
 import org.fuin.porelo.planted.Unlisted;
 import org.fuin.porelo.wire.LimitFactors;
-import org.fuin.porelo.wire.varlink.VarlinkClient;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
@@ -55,13 +53,10 @@ class ModuleRelationsTest {
     /** The classes porelo-wire's package lends to the varlink transport's artifact. */
     private static final Set<String> SOCKETS = Set.of(WIRE + "SocketContext", WIRE + "LiveSocket");
 
-    /** The daemon's contract, which shares its package with the varlink transport. */
-    private static final String TASKS_CONTRACT = WIRE + "varlink.TasksContract";
-
     /**
      * What every Porelo artifact a module may declare holds. The store's interface package is named
      * exactly, since the store implementations nest in it; porelo-wire's packages are split across
-     * four artifacts, so those are told apart by class where they share a package.
+     * three artifacts, so those are told apart by class where they share a package.
      */
     private static final Map<String, Holding> HOLDS =
             Map.ofEntries(
@@ -101,16 +96,25 @@ class ModuleRelationsTest {
                                     union(ADAPTER_WORDS, SOCKETS))),
                     Map.entry(
                             "porelo-wire-varlink",
-                            new Holding(
-                                    "org.fuin.porelo.wire.varlink..",
-                                    SOCKETS,
-                                    Set.of(TASKS_CONTRACT))),
+                            new Holding("org.fuin.porelo.wire.varlink..", SOCKETS, Set.of())),
                     Map.entry(
                             "porelo-wire-adapter",
                             new Holding("org.fuin.porelo.wire.adapter..", ADAPTER_WORDS, Set.of())),
                     Map.entry(
-                            "porelo-tasks-contract",
-                            new Holding(null, Set.of(TASKS_CONTRACT), Set.of())));
+                            "porelo-contracts-base",
+                            Holding.of("org.fuin.porelo.contracts.base..")),
+                    Map.entry(
+                            "porelo-contracts-adapter",
+                            Holding.of("org.fuin.porelo.contracts.adapter..")),
+                    Map.entry(
+                            "porelo-contracts-http",
+                            Holding.of("org.fuin.porelo.contracts.http..")),
+                    Map.entry(
+                            "porelo-contracts-daemon",
+                            Holding.of("org.fuin.porelo.contracts.daemon..")),
+                    Map.entry(
+                            "porelo-contracts-planner",
+                            Holding.of("org.fuin.porelo.contracts.planner..")));
 
     /**
      * Each module with main code, by its folder, and the Porelo artifacts its main code may use.
@@ -133,9 +137,12 @@ class ModuleRelationsTest {
                                     "porelo-build-api",
                                     "porelo-issues-api",
                                     "porelo-wire",
-                                    "porelo-wire-varlink",
                                     "porelo-wire-adapter",
-                                    "porelo-tasks-contract")),
+                                    "porelo-contracts-base",
+                                    "porelo-contracts-adapter",
+                                    "porelo-contracts-http",
+                                    "porelo-contracts-daemon",
+                                    "porelo-contracts-planner")),
                     "planner/client",
                     new Module("porelo-planner-client", Set.of()),
                     "planner/core",
@@ -309,25 +316,17 @@ class ModuleRelationsTest {
     void theRuleTellsTheSplitWireArtifactsApartByClass() {
         var planted = imported(PlantedWireUse.class);
         var app = MODULES.get("planner/app");
-        var withoutContractAndProtocol =
+        var withoutProtocol =
                 new Module(
                         app.artifact(),
                         app.uses().stream()
-                                .filter(
-                                        artifact ->
-                                                !Set.of(
-                                                                "porelo-tasks-contract",
-                                                                "porelo-wire-adapter")
-                                                        .contains(artifact))
+                                .filter(artifact -> !artifact.equals("porelo-wire-adapter"))
                                 .collect(Collectors.toSet()));
 
-        assertThatThrownBy(() -> rule(withoutContractAndProtocol).check(planted))
-                .as(
-                        "the app's rule without the contract and the protocol over a class that uses both")
+        assertThatThrownBy(() -> rule(withoutProtocol).check(planted))
+                .as("the app's rule without the protocol over a class that uses it")
                 .hasMessageContaining(PlantedWireUse.class.getName())
-                .hasMessageContaining(TASKS_CONTRACT)
                 .hasMessageContaining(WIRE + "AdapterWords")
-                .hasMessageNotContaining("class object <" + VarlinkClient.class.getName() + ">")
                 .hasMessageNotContaining("class object <" + LimitFactors.class.getName() + ">");
         assertThat(rule(app).evaluate(planted).hasViolation())
                 .as("the app's rule as its pom stands over the same class")
@@ -423,11 +422,11 @@ class ModuleRelationsTest {
     private record Module(String artifact, Set<String> uses) {}
 
     /**
-     * What one artifact holds: the classes of a package pattern (none for porelo-tasks-contract),
-     * minus {@code lent}, its package's classes another artifact holds, plus {@code borrowed},
-     * classes of another package it holds; a nested class goes with its top-level class.
+     * What one artifact holds: the classes of a package pattern, minus {@code lent}, its package's
+     * classes another artifact holds, plus {@code borrowed}, classes of another package it holds; a
+     * nested class goes with its top-level class.
      */
-    private record Holding(@Nullable String packages, Set<String> borrowed, Set<String> lent) {
+    private record Holding(String packages, Set<String> borrowed, Set<String> lent) {
 
         static Holding of(String packages) {
             return new Holding(packages, Set.of(), Set.of());
@@ -435,9 +434,6 @@ class ModuleRelationsTest {
 
         DescribedPredicate<JavaClass> predicate() {
             DescribedPredicate<JavaClass> named = fullyNameIn(borrowed);
-            if (packages == null) {
-                return named;
-            }
             return resideInAPackage(packages).and(not(fullyNameIn(lent))).or(named);
         }
 

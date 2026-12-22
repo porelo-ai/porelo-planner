@@ -1,0 +1,2 @@
+title: A request body is read by the contract alone, so a member sent twice, a number sent where a text belongs or a body in another encoding than UTF-8 is refused.
+type: changed

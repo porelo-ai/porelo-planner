@@ -1,12 +1,16 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show PlanningStartTask, Story, StoryWorkOrder, StoryWorkProposal, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 class _Source extends MockPlanningSource {
   _Source() {
@@ -41,7 +45,7 @@ class _Source extends MockPlanningSource {
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
-      StoryWorkOrder.readProposal(servedProposal());
+      readProposal(servedProposal());
 
   @override
   Future<StoryWorkOrder> startStoryWork(StoryWorkRequest request) async {
@@ -69,7 +73,7 @@ class _Source extends MockPlanningSource {
             },
         ],
       };
-      return StoryWorkOrder.from(held, request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
+      return readOrder(held, request: request, proposal: readProposal(servedProposal()));
     }
     final served = answers.isEmpty
         ? servedStarts(order, states: states)
@@ -80,7 +84,7 @@ class _Source extends MockPlanningSource {
                 {'offer': task['offer'], 'key': task['offer'], ...answers[index]},
             ],
           };
-    return StoryWorkOrder.from(served, request: request, proposal: StoryWorkOrder.readProposal(servedProposal()));
+    return readOrder(served, request: request, proposal: readProposal(servedProposal()));
   }
 }
 
@@ -119,7 +123,7 @@ void main() {
     for (final change in ['source', 'project', 'story', 'board']) {
       final next = _Source();
       addTearDown(next.end);
-      final pressed = <PlanningTaskOrder>[];
+      final pressed = <PlanningStartTask>[];
       source.states = ['waiting'];
       final work = await form(press: (source, project, story, task) async => pressed.add(task));
       source.orderGate = Completer<void>();
@@ -130,7 +134,7 @@ void main() {
         case 'project':
           await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
         case 'story':
-          work.story = BoardStory.from({'id': 'ST2'});
+          work.story = Story.fromJson(wholeStory({'id': 'ST2'}));
         case 'board':
           work.board = ProjectBoard(source, 'demo')..runs.planner = source;
           addTearDown(work.board.dispose);
@@ -150,7 +154,7 @@ void main() {
   // beside running tasks and the start that waits for their key is never pressed.
   for (final change in ['revision', 'generation', 'run']) {
     test('an order the planner answered stands as taken though the board changed by $change meanwhile', () async {
-      final pressed = <PlanningTaskOrder>[];
+      final pressed = <PlanningStartTask>[];
       source.states = ['waiting'];
       final work = await form(press: (source, project, story, task) async => pressed.add(task));
       source.orderGate = Completer<void>();
@@ -191,7 +195,7 @@ void main() {
   // Harm: a stop of the run while its order was out leaves a key certified, or a start pressed, for tasks the person
   // ended.
   test('an order whose run was stopped while it was out is not shown and nothing is pressed', () async {
-    final pressed = <PlanningTaskOrder>[];
+    final pressed = <PlanningStartTask>[];
     source.states = ['waiting'];
     final work = await form(press: (source, project, story, task) async => pressed.add(task));
     source.orderGate = Completer<void>();
@@ -208,7 +212,7 @@ void main() {
   // Harm: an order the planner took while the form was closing reads as failed, so the board offers a second start
   // beside running tasks, or a start that waits for the person's key is never pressed.
   test('an order taken after the form closed stands as taken and its waiting start is pressed', () async {
-    final pressed = <PlanningTaskOrder>[];
+    final pressed = <PlanningStartTask>[];
     source.states = ['waiting'];
     final work = await form(press: (source, project, story, task) async => pressed.add(task));
     source.orderGate = Completer<void>();
@@ -319,7 +323,7 @@ void main() {
   // certified for a task already started, or for one of the plan, whose plan holds its keys.
   test('only a task worked with the person that waits for its key is pressed, once', () async {
     source.states = ['waiting', 'waiting'];
-    final pressed = <PlanningTaskOrder>[];
+    final pressed = <PlanningStartTask>[];
     final work = await form(press: (source, project, story, task) async => pressed.add(task));
 
     expect(await work.start(), isTrue);
@@ -364,7 +368,7 @@ void main() {
     ),
   ]) {
     test('$name is pressed for no key', () async {
-      final pressed = <PlanningTaskOrder>[];
+      final pressed = <PlanningStartTask>[];
       source
         ..orderMode = mode
         ..answers = [answer, answer];
@@ -419,7 +423,7 @@ void main() {
     source.states = ['waiting', 'waiting'];
     final work = await form(
       press: (_, project, story, task) async {
-        pressed.add(task.offer!);
+        pressed.add(task.offer);
         await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
       },
     );

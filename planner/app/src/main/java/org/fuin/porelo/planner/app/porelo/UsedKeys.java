@@ -6,7 +6,11 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
-import java.util.Map;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.RemoveRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Task;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
@@ -48,28 +52,26 @@ final class UsedKeys {
 
     UsedKey settled(final String project, final String key, final CallerKeyUsed used) {
         try {
-            final List<Map<?, ?>> listed = listed(project);
+            final List<Task> listed = listed(project);
             final List<TaskRecord> kept = records.since(project, Instant.EPOCH);
             final TaskRecord ran =
                     kept.stream().filter(r -> key.equals(r.callerKey())).findFirst().orElse(null);
             if (ran != null) {
                 return new UsedKey.Ran(ran.task());
             }
-            final Map<?, ?> row =
+            final Task row =
                     listed.stream()
-                            .filter(task -> used.task().equals(task.get("name")))
+                            .filter(task -> used.task().equals(task.name()))
                             .findFirst()
                             .orElse(null);
-            if (row != null
-                    && key.equals(row.get("callerKey"))
-                    && Boolean.TRUE.equals(row.get("running"))) {
+            if (row != null && key.equals(row.callerKey()) && row.running()) {
                 return new UsedKey.Ran(used.task());
             }
             if (!used.ended()) {
                 // The Start that holds the key is still under way.
                 return new UsedKey.Unsettled();
             }
-            if ((row == null || "".equals(row.get("since")))
+            if ((row == null || "".equals(row.since()))
                     && clock.instant().isBefore(used.startedAt().plus(COMES_UP))) {
                 return new UsedKey.Unsettled();
             }
@@ -79,29 +81,19 @@ final class UsedKeys {
         }
     }
 
-    private List<Map<?, ?>> listed(final String project) {
-        if (!(calls.call("List", Map.of(), LIMIT).get("tasks") instanceof List<?> tasks)) {
-            throw new TaskRecords.Unanswered("porelod's List names no tasks");
-        }
-        final List<Map<?, ?>> listed = new java.util.ArrayList<>();
-        for (final Object task : tasks) {
-            if (!(task instanceof Map<?, ?> row)) {
-                throw new TaskRecords.Unanswered("porelod's List holds no task");
-            }
-            if (project.equals(row.get("project"))) {
-                listed.add(row);
-            }
-        }
-        return listed;
+    private List<Task> listed(final String project) {
+        return ListedTasks.list(calls, LIMIT).tasks().stream()
+                .filter(task -> project.equals(task.project()))
+                .toList();
     }
 
     /** What stands stopped under the name of the task the key's Start made. */
     private UsedKey left(
             final String key,
             final CallerKeyUsed used,
-            final Map<?, ?> row,
+            final Task row,
             final List<TaskRecord> kept) {
-        if (!key.equals(row.get("callerKey")) || !neverRan(used, row, kept)) {
+        if (!key.equals(row.callerKey()) || !neverRan(used, row, kept)) {
             return new UsedKey.Kept(
                     "the stopped task "
                             + used.task()
@@ -111,18 +103,17 @@ final class UsedKeys {
     }
 
     private static boolean neverRan(
-            final CallerKeyUsed used, final Map<?, ?> row, final List<TaskRecord> kept) {
-        final Instant stopped = instant(row.get("since"));
-        return Boolean.FALSE.equals(row.get("running"))
+            final CallerKeyUsed used, final Task row, final List<TaskRecord> kept) {
+        final Instant stopped = instant(row.since());
+        return !row.running()
                 && used.startedAt().isAfter(Instant.EPOCH)
                 && stopped != null
                 // The list names whole seconds.
                 && !stopped.isBefore(used.startedAt().truncatedTo(ChronoUnit.SECONDS))
-                && "".equals(row.get("lastWrote"))
-                && row.get("agentEnded") == null
-                && row.get("ended") == null
-                && row.get("landed") instanceof List<?> landed
-                && landed.isEmpty()
+                && "".equals(row.lastWrote())
+                && row.agentEnded() == null
+                && row.ended() == null
+                && row.landed().isEmpty()
                 // A task of that name that was removed before this Start keeps its record.
                 && kept.stream()
                         .filter(r -> used.task().equals(r.task()))
@@ -130,9 +121,9 @@ final class UsedKeys {
                                 r -> r.endedAt() != null && r.endedAt().isBefore(used.startedAt()));
     }
 
-    private static @Nullable Instant instant(final @Nullable Object value) {
+    private static @Nullable Instant instant(final @Nullable String value) {
         try {
-            return value instanceof String text ? Instant.parse(text) : null;
+            return value == null ? null : Instant.parse(value);
         } catch (final DateTimeParseException unreadable) {
             return null;
         }
@@ -140,19 +131,27 @@ final class UsedKeys {
 
     private UsedKey removed(final String container) {
         Ids.task(container);
-        final Map<String, Object> answer = calls.call("Remove", Map.of("task", container), LIMIT);
-        if (Boolean.TRUE.equals(answer.get("removed"))) {
+        final RemoveAnswer answer =
+                calls.call(
+                        Operation.REMOVE,
+                        LIMIT,
+                        (porelod, limits) ->
+                                new TaskControlClient(porelod)
+                                        .remove(
+                                                RemoveRequest.builder().task(container).build(),
+                                                limits));
+        if (answer.removed()) {
             return new UsedKey.Free();
         }
-        if ("STILL_RUNNING".equals(answer.get("outcome"))) {
+        if ("STILL_RUNNING".equals(answer.outcome())) {
             return new UsedKey.Unsettled();
         }
-        final String work = answer.get("work") instanceof String held ? held : "";
+        final String work = answer.work() == null ? "" : answer.work();
         return new UsedKey.Kept(
                 "Porelo did not remove the stopped task "
                         + container
                         + ": "
-                        + answer.get("outcome")
+                        + answer.outcome()
                         + (work.isEmpty() ? "" : ", it holds " + work));
     }
 }

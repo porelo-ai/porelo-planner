@@ -1,11 +1,26 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        IssueAdded,
+        IssueWorker,
+        Move,
+        Moves,
+        PlanningStartTask,
+        StartedTaskState,
+        StoryWorkOrder,
+        StoryWorkReply,
+        TaskEventKind,
+        TaskEventReply,
+        Tracker,
+        TrackerKind;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'support/fake_planning.dart';
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 
 /// A stand-in that notes the tasks a stop ends.
@@ -78,21 +93,6 @@ void main() {
     expect(story['leastPriority'], isNull);
   });
 
-  // Harm: a story whose issues were never reported reads as a known empty list.
-  test('a mock story without an issue list reads its list as unreported, never as empty', () async {
-    final source = MockPlanningSource();
-    addTearDown(source.end);
-    final data = smallBoard();
-    (data['stories'] as List).first.remove('issues');
-    source.boards['demo'] = data;
-    final list = await source.listStoryIssues('demo', 'S1');
-    expect(list.supplied, isFalse);
-    expect(list.issues, isEmpty);
-    final listed = await source.listStoryIssues('demo', 'S2');
-    expect(listed.supplied, isTrue);
-    expect(listed.issues, isNotEmpty);
-  });
-
   // Harm: an unchanged list advances the revision and emits a misleading change event.
   test('setting the same mock story list keeps the revision and emits no event', () async {
     final source = MockPlanningSource();
@@ -140,12 +140,10 @@ void main() {
     final source = MockPlanningSource();
     addTearDown(source.end);
     final detail = await source.getIssue('demo', 'B900');
-    expect(detail.whatMustBeTrue, ['The work meets the issue description.']);
-    expect(detail.subIssuesReported, isTrue);
-    expect(detail.subIssues, isEmpty);
+    expect(detail.issue.whatMustBeTrue, 'The work meets the issue description.');
+    expect(detail.issue.subIssues, isEmpty);
     final listed = (await source.watchStories('demo').first).noStory.single;
     expect(listed.id, 'B900');
-    expect(listed.whatMustBeTrue, isNull);
     final raw = mockPlanningNoStoryIssues(source.board('demo')).single;
     expect(
       raw.keys.where((key) => ['text', 'textFormat', 'whatMustBeTrue', 'subAgents', 'subIssues'].contains(key)),
@@ -174,7 +172,7 @@ void main() {
     expect(created.state, 'New');
     expect(created.size, 'M');
     expect(created.worker, IssueWorker.manual);
-    expect((await source.getIssue('demo', added.id)).whatMustBeTrue, ['It works.']);
+    expect((await source.getIssue('demo', added.id)).issue.whatMustBeTrue, 'It works.');
   });
 
   // Harm: an order whose starts Porelo holds reports running work or changes the board before a task starts.
@@ -186,7 +184,7 @@ void main() {
     source.onStarted = (project, work) => starts.add(project);
     final proposal = await source.proposeStoryWork('demo', 'ST291', 'Implementing');
     final order = await source.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: 'ST291',
         to: 'Implementing',
@@ -294,7 +292,7 @@ void main() {
     final watching = source.watchStories('demo').listen((_) {});
     addTearDown(watching.cancel);
     await pumpEventQueue();
-    final rules = source.watchRules('demo').value!.rules;
+    final rules = source.watchRules('demo').value!.rules!.rules;
 
     expect(rules.map((rule) => rule.state), [
       'In analysis',
@@ -341,14 +339,14 @@ void main() {
       ..refusedStory = 'ST291'
       ..refusalDetail = 'not now';
     final before = source.board('demo')['revision'] as String;
-    const moves = [StoryMove('ST291', 'Rejected')];
+    const moves = [Move(story: 'ST291', to: 'Rejected')];
     final preview = await source.previewMoves('demo', moves);
 
     await expectLater(
-      source.saveMoves('demo', moves, preview.targets, digest: preview.digest),
+      source.saveMoves('demo', moves, preview.targets.versions, digest: preview.digest),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'WorkNotAllowed')),
     );
-    expect(source.moveCalls.single['seen'], preview.targets);
+    expect(source.moveCalls.single['seen'], preview.targets.versions);
     expect(source.board('demo')['revision'], before);
   });
 
@@ -361,21 +359,24 @@ void main() {
       ...servedWork(),
       'tasks': [servedRunTask(task: 'build'), servedRunTask(task: 'done', active: false)],
     };
-    const moves = [StoryMove('ST291', 'Rejected')];
+    const moves = [Move(story: 'ST291', to: 'Rejected')];
     final preview = await source.previewMoves('demo', moves);
-    final batch = MoveBatch(moves, preview.targets, digest: preview.digest, confirm: true);
+    final batch = Moves(moves: moves, seen: preview.targets.versions, digest: preview.digest, confirm: true);
 
     final over = (await source.movesOverWork('demo', moves)).single;
     expect((over.story, over.to, over.run), ('ST291', 'Rejected', servedWork()['run']));
     expect(over.tasks, ['build'], reason: 'only what works now');
     final issue = (story['issues'] as List).first['id'] as String;
-    expect((await source.movesOverWork('demo', [IssueMove(issue, 'Rejected')])).single.to, '');
+    expect((await source.movesOverWork('demo', [Move(issue: issue, to: 'Rejected')])).single.to, '');
 
-    Future<StoryWorkStatus> stop(List<String> tasks, [MoveBatch? move]) =>
+    Future<StoryWorkReply> stop(List<String> tasks, [Moves? move]) =>
         source.stopStoryWork('demo', 'ST291', run: over.run, tasks: tasks, offers: const [], move: move ?? batch);
     Matcher refused(String name) => throwsA(isA<PlanningRefusal>().having((error) => error.name, 'name', name));
     await expectLater(stop(['other']), refused('RunChanged'));
-    await expectLater(stop(['build'], MoveBatch(moves, preview.targets, digest: 'f' * 64)), refused('PreviewChanged'));
+    await expectLater(
+      stop(['build'], Moves(moves: moves, seen: preview.targets.versions, digest: 'f' * 64)),
+      refused('PreviewChanged'),
+    );
     source.refusedStory = 'ST291';
     await expectLater(stop(['build']), refused('WorkNotAllowed'));
     source.refusedStory = null;
@@ -385,7 +386,7 @@ void main() {
     await stop(['build']);
     expect(source.endedTasks, ['demo ST291 build container-build']);
     expect(await source.movesOverWork('demo', moves), isEmpty);
-    await source.saveMoves('demo', moves, batch.seen, digest: batch.digest, confirm: true);
+    await source.saveMoves('demo', moves, batch.seen, digest: batch.digest!, confirm: true);
     expect(mockPlanningStory(source.board('demo'), 'ST291')!['state'], 'Rejected', reason: 'the same batch is saved');
   });
 
@@ -396,14 +397,14 @@ void main() {
     final before = source.board('demo')['revision'] as String;
 
     await expectLater(
-      source.previewMoves('demo', const [StoryMove('ST295', 'Review')]),
+      source.previewMoves('demo', const [Move(story: 'ST295', to: 'Review')]),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'MoveNotAllowed')),
     );
     expect(source.board('demo')['revision'], before, reason: 'the refused move wrote nothing');
 
-    const moves = [StoryMove('ST295', 'Rejected')];
+    const moves = [Move(story: 'ST295', to: 'Rejected')];
     final preview = await source.previewMoves('demo', moves);
-    await source.saveMoves('demo', moves, preview.targets, digest: preview.digest);
+    await source.saveMoves('demo', moves, preview.targets.versions, digest: preview.digest);
     final story = mockPlanningStory(source.board('demo'), 'ST295')!;
     expect(story['state'], 'Rejected', reason: 'the story is closed');
     expect([for (final issue in story['issues'] as List) issue['state']], everyElement('Rejected'));
@@ -431,7 +432,7 @@ void main() {
     );
 
     final order = await source.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: story['id'] as String,
         to: working['name'] as String,
@@ -449,7 +450,7 @@ void main() {
       for (final task in (told.last.$2['tasks'] as List).cast<Map<String, dynamic>>()) task['containerId'],
     ];
     expect([for (final start in order.starts) start.container], containers);
-    expect(order.starts.every((start) => start.state == PlanningStartState.started), isTrue);
+    expect(order.starts.every((start) => start.state == StartedTaskState.started), isTrue);
     expect(source.work.calls.where((call) => call.$1 == 'StartStoryWork'), hasLength(1));
   });
 
@@ -459,9 +460,9 @@ void main() {
     ({
       MockPlanningSource source,
       Map<String, dynamic> story,
-      PlanningTaskOrder offer,
-      Future<TaskEventResolution> Function(String offer, String name) refuse,
-      Future<PlanningTaskOrder> Function() orderAgain,
+      PlanningStartTask offer,
+      Future<TaskEventReply> Function(String offer, String name) refuse,
+      Future<PlanningStartTask> Function() orderAgain,
     })
   >
   ordered() async {
@@ -481,7 +482,7 @@ void main() {
       (state) => state['kind'] == 'WORKING',
     );
     Future<StoryWorkOrder> order(Map<String, dynamic> board) => source.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: story['id'] as String,
         to: working['name'] as String,
@@ -499,11 +500,11 @@ void main() {
       refuse: (String offer, String name) => source.taskEvent(
         'demo',
         'task',
-        PlanningTaskEvent.refused,
+        TaskEventKind.refused,
         offer: offer,
         container: '',
         machine: 'Machine',
-        refusal: PlanningStartRefusal(name: name, parameters: const {}, detail: 'Porelo refused.'),
+        refusal: taskRefusal(name: name, parameters: const {}, detail: 'Porelo refused.'),
       ),
     );
   }
@@ -521,7 +522,7 @@ void main() {
   };
 
   /// The issue's reason and whether it asks the person, as the answer gives them.
-  (String, bool?) reasonIn(TaskEventResolution answer, String issue) {
+  (String, bool?) reasonIn(TaskEventReply answer, String issue) {
     final item = answer.work.issues.singleWhere((each) => each.issue == issue);
     return (item.reason, item.needsYou);
   }
@@ -551,7 +552,7 @@ void main() {
       expect(reasonIn(await refuse(rework, name), issue), (reason, true), reason: '$name, kept at ${kept ?? place}');
     }
     final (:source, :story, :offer, :refuse, orderAgain: _) = await ordered();
-    expect(reasonIn(await refuse(offer.offer!, 'NotTheTasksPush'), offer.issues.first), (
+    expect(reasonIn(await refuse(offer.offer, 'NotTheTasksPush'), offer.issues.first), (
       'START_REFUSED',
       true,
     ), reason: 'the same name on an offer at no kept place');
@@ -571,8 +572,8 @@ void main() {
       },
     );
     final atPull = source.work.offerRework('demo', story['id'] as String, [issue], {'ownPullRequest': true});
-    final pushed = PlanningTaskOrder.from(source.work.reworkOrder(atPush, offer.repository!));
-    final pulled = PlanningTaskOrder.from(source.work.reworkOrder(atPull, offer.repository!, task: 'demo-author-task'));
+    final pushed = readTask(source.work.reworkOrder(atPush, offer.repository!));
+    final pulled = readTask(source.work.reworkOrder(atPull, offer.repository!, task: 'demo-author-task'));
 
     expect([pushed.task, pulled.task], ['demo-author-task', 'demo-author-task']);
   });
@@ -582,7 +583,7 @@ void main() {
   test('a reading at another task\'s work and a held-back build are asked under a name of the window\'s own', () async {
     final (:source, :story, :offer, refuse: _, orderAgain: _) = await ordered();
     final issue = offer.issues.first;
-    final reading = PlanningTaskOrder.from(
+    final reading = readTask(
       source.work.offerReading(
         'demo',
         story['id'] as String,
@@ -592,9 +593,7 @@ void main() {
         role: 'screener',
       ),
     );
-    final held = PlanningTaskOrder.from(
-      source.work.offerHeldBack('demo', story['id'] as String, issue, offer.repository!),
-    );
+    final held = readTask(source.work.offerHeldBack('demo', story['id'] as String, issue, offer.repository!));
 
     expect([reading.ownTask, reading.task, reading.readLanded], [true, null, <String>[]]);
     expect(reading.rights, contains('reject'));
@@ -626,7 +625,7 @@ void main() {
         ],
       };
 
-      final answered = await refuse(offer.offer!, 'UnknownForge');
+      final answered = await refuse(offer.offer, 'UnknownForge');
 
       for (final item in items) {
         final id = item['id'] as String;
@@ -686,7 +685,7 @@ void main() {
       'issues': [for (final item in items) runIssue(item['id'] as String, 'FAILED', true)],
     };
 
-    final answered = await refuse(offer.offer!, 'UnknownForge');
+    final answered = await refuse(offer.offer, 'UnknownForge');
 
     expect(answered.work.issues.map((each) => each.startRefusal), everyElement(isNull), reason: 'nothing stands');
     final now = (source.board('demo')['stories'] as List).cast<Map<String, dynamic>>().singleWhere(
@@ -701,7 +700,7 @@ void main() {
       'issues': [for (final item in settled) runIssue(item['id'] as String, 'NONE', false)],
     };
 
-    final again = await refuse(offer.offer!, 'AdapterNotInstalled');
+    final again = await refuse(offer.offer, 'AdapterNotInstalled');
 
     expect(
       [for (final issue in offer.issues) reasonIn(again, issue)],
@@ -714,10 +713,10 @@ void main() {
   // earlier Start failed, not the one that just did, otherwise than the planner, which serves the current run's alone.
   test('a refusal of a replaced run is not served once the story is ordered again and refused anew', () async {
     final (:source, story: _, :offer, :refuse, :orderAgain) = await ordered();
-    await refuse(offer.offer!, 'UnknownForge');
+    await refuse(offer.offer, 'UnknownForge');
 
     final next = await orderAgain();
-    final answered = await refuse(next.offer!, 'AdapterNotInstalled');
+    final answered = await refuse(next.offer, 'AdapterNotInstalled');
 
     expect(
       [
@@ -735,7 +734,7 @@ void main() {
     final (:source, :story, :offer, :refuse, orderAgain: _) = await ordered();
     (source.board('demo')['stories'] as List).removeWhere((each) => (each as Map)['id'] == story['id']);
 
-    final answered = await refuse(offer.offer!, 'UnknownForge');
+    final answered = await refuse(offer.offer, 'UnknownForge');
 
     expect(answered.work.issues, isEmpty, reason: 'no issue asks');
   });
@@ -748,7 +747,7 @@ void main() {
     );
     (live['issues'] as List).removeWhere((item) => (item as Map)['id'] == offer.issues.first);
 
-    final answered = await refuse(offer.offer!, 'UnknownForge');
+    final answered = await refuse(offer.offer, 'UnknownForge');
 
     expect(
       answered.work.issues.where((each) => each.needsYou == true || each.startRefusal != null),
@@ -769,7 +768,7 @@ void main() {
       (state) => state['kind'] == 'WORKING',
     );
     final order = await source.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: story['id'] as String,
         to: working['name'] as String,
@@ -779,15 +778,15 @@ void main() {
       ),
     );
     final offer = order.tasks.first;
-    const refusal = PlanningStartRefusal(name: 'NoPullRequest', parameters: {'branch': 'x'}, detail: 'None open.');
-    Future<TaskEventResolution> refused([String name = 'NoPullRequest']) => source.taskEvent(
+    final refusal = taskRefusal(name: 'NoPullRequest', parameters: {'branch': 'x'}, detail: 'None open.');
+    Future<TaskEventReply> refused([String name = 'NoPullRequest']) => source.taskEvent(
       'demo',
       'task',
-      PlanningTaskEvent.refused,
-      offer: offer.offer!,
+      TaskEventKind.refused,
+      offer: offer.offer,
       container: '',
       machine: 'Machine',
-      refusal: PlanningStartRefusal(name: name, parameters: refusal.parameters, detail: refusal.detail),
+      refusal: taskRefusal(name: name, parameters: refusal.parameters, detail: refusal.detail),
     );
 
     final calls = source.work.calls.length;
@@ -855,9 +854,9 @@ void main() {
       };
       source.refusedDirectories['/home/mock/gone'] = 'The directory does not exist.';
 
-      final other = BoardTracker.local('/home/mock/other', source.defaultItemsDirectory);
-      expect(await source.setItemsDirectory('demo', '/home/mock/other', const {}), other);
-      expect((await source.planningWorkflow('demo')).tracker, other);
+      final other = Tracker(kind: TrackerKind.local, items: '/home/mock/other', default_: source.defaultItemsDirectory);
+      expect((await source.setItemsDirectory('demo', '/home/mock/other', const {})).toJson(), other.toJson());
+      expect((await source.planningWorkflow('demo')).tracker?.toJson(), other.toJson());
       expect(other.awayFromDefault, isTrue);
       expect(
         (await source.setItemsDirectory('demo', null, const {})).awayFromDefault,

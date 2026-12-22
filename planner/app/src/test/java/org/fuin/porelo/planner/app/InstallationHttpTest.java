@@ -134,6 +134,7 @@ class InstallationHttpTest {
                                             throw new AssertionError(
                                                     "a refused list asks Porelo of no task");
                                         })))
+                .setMessageConverters(AnswerMvc.converters())
                 .setControllerAdvice(new Problems(projects.tracker()))
                 .addFilters(new AccessFilter(PlannerRun.random()))
                 .build();

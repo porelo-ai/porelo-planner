@@ -5,8 +5,11 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.function.BooleanSupplier;
+import org.fuin.porelo.contracts.daemon.common.StartsHold;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Deputy;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.UsageLimit;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -58,16 +61,16 @@ public final class StartsHoldsOverCalls implements StartsHolds {
 
     @Override
     public Held read() {
-        final Map<String, Object> answer;
+        final ListAnswer answer;
         try {
-            answer = calls.call("List", Map.of(), LIMIT);
+            answer = ListedTasks.list(calls, LIMIT);
         } catch (final RuntimeException unread) {
             // Anything that breaks inside the call is no answer either, so the starter asks again.
             account = UNREAD;
             return new Held.NotReadable();
         }
-        account = new Account(usage(answer.get("usageReached")), deputyLive(answer.get("deputy")));
-        return held(answer.get("startsHeld"));
+        account = new Account(usage(answer.usageReached()), deputyLive(answer.deputy()));
+        return held(answer.startsHeld());
     }
 
     @Override
@@ -88,23 +91,16 @@ public final class StartsHoldsOverCalls implements StartsHolds {
      * @param listed the answer's {@code usageReached}
      * @return what it says
      */
-    public static PlanHolds.Usage usage(final @Nullable Object listed) {
-        if (!(listed instanceof List<?> entries)) {
+    public static PlanHolds.Usage usage(final @Nullable List<UsageLimit> listed) {
+        if (listed == null) {
             return new PlanHolds.Usage.Unreadable();
         }
         final List<PlanHolds.Limit> limits = new ArrayList<>();
-        for (final Object each : entries) {
-            if (!(each instanceof Map<?, ?> entry)
-                    || !(entry.get("agent") instanceof String agent)
-                    || agent.isBlank()
-                    || !(entry.get("provider") instanceof String provider)) {
+        for (final UsageLimit each : listed) {
+            if (each.agent().isBlank()) {
                 return new PlanHolds.Usage.Unreadable();
             }
-            final @Nullable Object until = entry.get("until");
-            if (until != null && !(until instanceof String)) {
-                return new PlanHolds.Usage.Unreadable();
-            }
-            limits.add(new PlanHolds.Limit(agent, provider, until == null ? null : instant(until)));
+            limits.add(new PlanHolds.Limit(each.agent(), each.provider(), instant(each.until())));
         }
         return new PlanHolds.Usage.Read(limits);
     }
@@ -117,10 +113,8 @@ public final class StartsHoldsOverCalls implements StartsHolds {
      * @param deputy the answer's {@code deputy}
      * @return whether the deputy holds nothing back
      */
-    public static boolean deputyLive(final @Nullable Object deputy) {
-        return deputy instanceof Map<?, ?> given
-                && given.get("state") instanceof String state
-                && (state.equals("LIVE") || state.equals("NONE"));
+    public static boolean deputyLive(final @Nullable Deputy deputy) {
+        return deputy != null && (deputy.state().equals("LIVE") || deputy.state().equals("NONE"));
     }
 
     /**
@@ -130,19 +124,13 @@ public final class StartsHoldsOverCalls implements StartsHolds {
      * @param listed the answer's {@code startsHeld}
      * @return what it says
      */
-    public static Held held(final @Nullable Object listed) {
-        if (!(listed instanceof List<?> entries)) {
+    public static Held held(final @Nullable List<StartsHold> listed) {
+        if (listed == null) {
             return new Held.NotReadable();
         }
-        final List<Hold> holds = new ArrayList<>();
-        for (final Object each : entries) {
-            final @Nullable Hold hold = hold(each);
-            if (hold == null) {
-                return new Held.NotReadable();
-            }
-            holds.add(hold);
-        }
-        return holds.isEmpty() ? new Held.None() : new Held.Standing(holds);
+        return listed.isEmpty()
+                ? new Held.None()
+                : new Held.Standing(listed.stream().map(StartsHoldsOverCalls::hold).toList());
     }
 
     /**
@@ -151,35 +139,18 @@ public final class StartsHoldsOverCalls implements StartsHolds {
      * @param entry one entry of a list of holds
      * @return the hold, or null where the entry is none
      */
-    public static @Nullable Hold hold(final @Nullable Object entry) {
-        if (!(entry instanceof Map<?, ?> hold)
-                || !(hold.get("kind") instanceof String kind)
-                || !(hold.get("id") instanceof String id)) {
-            return null;
-        }
-        final List<String> reasons = new ArrayList<>();
-        final Object given = hold.get("reasons");
-        if (given instanceof List<?> listed) {
-            for (final Object reason : listed) {
-                if (!(reason instanceof String word)) {
-                    return null;
-                }
-                reasons.add(word);
-            }
-        } else if (given != null) {
-            return null;
-        }
+    public static Hold hold(final StartsHold hold) {
         return new Hold(
-                kind,
-                id,
-                instant(hold.get("since")),
-                hold.get("by") instanceof String by ? by : null,
-                reasons);
+                hold.kind(),
+                hold.id(),
+                instant(hold.since()),
+                hold.by(),
+                hold.reasons() == null ? List.of() : hold.reasons());
     }
 
-    private static @Nullable Instant instant(final @Nullable Object value) {
+    private static @Nullable Instant instant(final @Nullable String value) {
         try {
-            return Instant.parse(String.valueOf(value));
+            return value == null ? null : Instant.parse(value);
         } catch (final DateTimeParseException unread) {
             return null;
         }

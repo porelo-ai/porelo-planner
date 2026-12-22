@@ -9,8 +9,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Executors;
-import org.fuin.porelo.planner.app.answers.PlanStock;
-import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.PlanStock;
+import org.fuin.porelo.contracts.planner.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.StoryWorkProposalRequest;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
@@ -242,25 +243,24 @@ class PlanStockTest {
                 "planner/" + plan,
                 new ArrayList<>(List.of(new KeyStocks.Release(java.util.Set.of("alpha"), false))));
 
-        final org.fuin.porelo.planner.app.answers.PlanStock stock =
+        final org.fuin.porelo.contracts.planner.PlanStock stock =
                 service.getProjectWork(PROJECT).planStocks().getFirst();
 
         assertThat(stock.releaseRepositories())
                 .as("each repository of the plan once, in the order of the names")
                 .extracting(
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::repository,
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::wanted,
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::left)
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::repository,
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::wanted,
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::left)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("alpha", 1, 1),
-                        org.assertj.core.groups.Tuple.tuple("beta", 1, 0),
-                        org.assertj.core.groups.Tuple.tuple("delta", 1, 0),
-                        org.assertj.core.groups.Tuple.tuple("gamma", 1, 0));
+                        org.assertj.core.groups.Tuple.tuple("alpha", 1L, 1L),
+                        org.assertj.core.groups.Tuple.tuple("beta", 1L, 0L),
+                        org.assertj.core.groups.Tuple.tuple("delta", 1L, 0L),
+                        org.assertj.core.groups.Tuple.tuple("gamma", 1L, 0L));
         assertThat(
                         stock.releaseRepositories().stream()
-                                .mapToInt(
-                                        org.fuin.porelo.planner.app.answers.ReleaseRepository
-                                                ::wanted)
+                                .mapToLong(
+                                        org.fuin.porelo.contracts.planner.ReleaseRepository::wanted)
                                 .sum())
                 .as("the tasks wanted add up to the stock's keys wanted")
                 .isEqualTo(stock.keysWanted());
@@ -289,7 +289,7 @@ class PlanStockTest {
                 .isEqualTo("2026-12-21T18:00:00Z");
     }
 
-    private org.fuin.porelo.planner.app.answers.ProjectWorkRun runOf(final String story) {
+    private org.fuin.porelo.contracts.planner.ProjectWorkRun runOf(final String story) {
         return service.getProjectWork(PROJECT).runs().stream()
                 .filter(run -> run.story().equals(story))
                 .findFirst()
@@ -303,7 +303,7 @@ class PlanStockTest {
         final String plan = released("AA1", "BB2");
         store.holdsNone = true;
 
-        final org.fuin.porelo.planner.app.answers.PlanStock stock =
+        final org.fuin.porelo.contracts.planner.PlanStock stock =
                 service.getProjectWork(PROJECT).planStocks().getFirst();
 
         assertThat(stock.plan()).isEqualTo(plan);
@@ -410,7 +410,7 @@ class PlanStockTest {
 
         assertThat(answer.needsYou())
                 .as("no issue of the plan is an item of its own")
-                .noneMatch(need -> need.reason().getValue().equals(WorkRun.NO_CERTIFIED_KEY));
+                .noneMatch(need -> need.reason().equals(WorkRun.NO_CERTIFIED_KEY));
         assertThat(answer.planStocks())
                 .as("the plan asks once")
                 .extracting(PlanStock::plan, PlanStock::needsYou)
@@ -441,22 +441,22 @@ class PlanStockTest {
         assertThat(service.getProjectWork(PROJECT).planStocks().getFirst().releaseRepositories())
                 .as("the plan's stock names the new repository, with nothing offered there yet")
                 .extracting(
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::repository,
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::wanted)
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::repository,
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::wanted)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("alpha", 1),
-                        org.assertj.core.groups.Tuple.tuple("epsilon", 0));
+                        org.assertj.core.groups.Tuple.tuple("alpha", 1L),
+                        org.assertj.core.groups.Tuple.tuple("epsilon", 0L));
 
         order("ST2");
         store.add("ST2", "FF6", "zeta");
-        final org.fuin.porelo.planner.app.answers.ProjectWorkRun own =
+        final org.fuin.porelo.contracts.planner.ProjectWorkRun own =
                 service.getProjectWork(PROJECT).runs().stream()
                         .filter(run -> run.story().equals("ST2"))
                         .findFirst()
                         .orElseThrow();
         assertThat(own.releaseRepositories())
                 .as("so does the run of a Start from the board")
-                .extracting(org.fuin.porelo.planner.app.answers.ReleaseRepository::repository)
+                .extracting(org.fuin.porelo.contracts.planner.ReleaseRepository::repository)
                 .containsExactly("beta", "zeta");
         assertThat(own.wholeProject()).isFalse();
         assertThat(own.issue()).as("a Start of the story names no issue").isNull();
@@ -470,26 +470,30 @@ class PlanStockTest {
                         service.proposeStoryWork(
                                         PROJECT,
                                         "ST2",
-                                        new PlanRequests.Proposal("Building", List.of("BB2")))
+                                        new StoryWorkProposalRequest("Building", List.of("BB2")))
                                 .issue())
                 .as("the proposal of one issue")
                 .isEqualTo("BB2");
         assertThat(
                         service.proposeStoryWork(
-                                        PROJECT, "ST2", new PlanRequests.Proposal("Building", null))
+                                        PROJECT,
+                                        "ST2",
+                                        new StoryWorkProposalRequest("Building", null))
                                 .issue())
                 .as("the proposal of the story")
                 .isNull();
         assertThat(
                         service.proposeStoryWork(
-                                        PROJECT, "ST2", new PlanRequests.Proposal("Building", null))
+                                        PROJECT,
+                                        "ST2",
+                                        new StoryWorkProposalRequest("Building", null))
                                 .releaseRepositories())
                 .as("the proposal names the repository of its first task, wanted once")
                 .extracting(
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::repository,
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::wanted,
-                        org.fuin.porelo.planner.app.answers.ReleaseRepository::left)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("beta", 1, null));
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::repository,
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::wanted,
+                        org.fuin.porelo.contracts.planner.ReleaseRepository::left)
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("beta", 1L, null));
 
         order("ST2", "Building", List.of("BB2"));
 
@@ -921,8 +925,7 @@ class PlanStockTest {
                 .singleElement()
                 .satisfies(
                         reason -> {
-                            assertThat(reason.code().getValue())
-                                    .isEqualTo("CONVERSATION_UNREACHABLE");
+                            assertThat(reason.code()).isEqualTo("CONVERSATION_UNREACHABLE");
                             assertThat(reason.text())
                                     .contains("plan-" + plan, "plan-" + other)
                                     .contains("The homeserver does not answer.");
@@ -1022,8 +1025,7 @@ class PlanStockTest {
 
         assertThat(service.getProjectWork(PROJECT).planHeld())
                 .singleElement()
-                .satisfies(
-                        reason -> assertThat(reason.code().getValue()).isEqualTo("VAULT_LOCKED"));
+                .satisfies(reason -> assertThat(reason.code()).isEqualTo("VAULT_LOCKED"));
 
         porelo.locked = false;
         starter.pass(PROJECT);
@@ -1057,9 +1059,7 @@ class PlanStockTest {
                 .as("the reason stays")
                 .singleElement()
                 .satisfies(
-                        reason ->
-                                assertThat(reason.code().getValue())
-                                        .isEqualTo("CONVERSATION_UNREACHABLE"));
+                        reason -> assertThat(reason.code()).isEqualTo("CONVERSATION_UNREACHABLE"));
 
         installation = Installation.Fact.ready();
         porelo.unreachable = null;
@@ -1112,7 +1112,7 @@ class PlanStockTest {
     }
 
     /** How many items the list of every plan counts for the plan. */
-    private int planListed(final String plan) {
+    private long planListed(final String plan) {
         return new PlanListService(projects, (project, since) -> tasks.since(project, since))
                 .list().plans().stream()
                         .filter(each -> each.id().equals(plan))
@@ -1243,7 +1243,6 @@ class PlanStockTest {
                                         to,
                                         "UNATTENDED",
                                         Basis.of(store.board()),
-                                        null,
                                         null,
                                         1,
                                         null,

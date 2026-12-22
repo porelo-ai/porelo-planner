@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show IssueWorkReply, StoryWorkOrder, StoryWorkProposal, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 import 'support/fake_planning.dart';
 import 'support/served_story_work.dart';
@@ -13,7 +16,7 @@ class _Delayed extends MockPlanningSource {
   _Delayed();
   final proposal = Completer<StoryWorkProposal>();
   final ordered = Completer<void>();
-  var findings = Completer<PlanningIssueDetail>();
+  var findings = Completer<IssueWorkReply>();
   bool delayProposal = true;
   int storyStarts = 0;
   @override
@@ -27,7 +30,7 @@ class _Delayed extends MockPlanningSource {
   }
 
   @override
-  Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) => findings.future;
+  Future<IssueWorkReply> getPlanningIssue(String project, String issue) => findings.future;
 }
 
 void main() {
@@ -43,7 +46,8 @@ void main() {
     final before = notifications;
     work.dispose();
     backend.proposal.complete(
-      StoryWorkProposal.from({
+      StoryWorkProposal.fromJson({
+        ...servedProposal(),
         'modes': ['UNATTENDED'],
         'readingRounds': 3,
       }),
@@ -91,21 +95,19 @@ void main() {
     final story = board.stories.firstWhere((story) => story.id == 'ST292');
     final reading = ReadingDecision(PlanningAttention(board, story, issue: raisedOf(board, story.issues.first)));
     final loading = reading.load();
-    backend.findings.complete(PlanningIssueDetail.from({'work': servedReadingWork()..['findings'] = 'wrong'}));
+    backend.findings.complete(readIssueReply({'work': servedReadingWork()..remove('findings')}));
     await loading;
     expect(reading.canResolve, isFalse);
     expect(reading.problem, isNotNull);
     reading.dispose();
-    backend.findings = Completer<PlanningIssueDetail>();
+    backend.findings = Completer<IssueWorkReply>();
     final late = ReadingDecision(PlanningAttention(board, story, issue: raisedOf(board, story.issues.first)));
     var notifications = 0;
     late.addListener(() => notifications++);
     final pending = late.load();
     final before = notifications;
     late.dispose();
-    backend.findings.complete(
-      PlanningIssueDetail.from({'work': servedReadingWork()..['findings'] = <Map<String, dynamic>>[]}),
-    );
+    backend.findings.complete(readIssueReply({'work': servedReadingWork()..['findings'] = <Map<String, dynamic>>[]}));
     await pending;
     expect(late.detail, isNull);
     expect(notifications, before);

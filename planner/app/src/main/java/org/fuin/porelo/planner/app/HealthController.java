@@ -1,6 +1,6 @@
 package org.fuin.porelo.planner.app;
 
-import org.fuin.porelo.planner.app.answers.Health;
+import org.fuin.porelo.contracts.planner.Health;
 import org.jspecify.annotations.Nullable;
 import org.springframework.aot.hint.RuntimeHints;
 import org.springframework.aot.hint.RuntimeHintsRegistrar;
@@ -72,7 +72,7 @@ public class HealthController {
     public Health health() {
         final java.nio.file.Path path = log.path();
         return new Health(
-                Health.StatusEnum.UP,
+                "UP",
                 build.version(),
                 build.commit(),
                 watch.answers(),

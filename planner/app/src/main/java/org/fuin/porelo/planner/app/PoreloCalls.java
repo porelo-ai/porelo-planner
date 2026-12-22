@@ -3,73 +3,120 @@ package org.fuin.porelo.planner.app;
 import java.time.Duration;
 import java.util.Map;
 import java.util.function.Predicate;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.CallFailedException;
+import org.fuin.porelo.contracts.http.ContractException;
+import org.fuin.porelo.contracts.http.ContractOperation;
+import org.fuin.porelo.contracts.http.HttpClient;
+import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.jspecify.annotations.Nullable;
 
-/** The calls to porelod the planner makes. */
+/** The calls to porelod the planner makes, each through the generated client of its part. */
 public interface PoreloCalls {
 
     /**
-     * Calls a method once.
+     * One call of a generated client.
      *
-     * @param method the method's name within Porelo's interface
-     * @param parameters the parameters
+     * @param <A> its answer
+     */
+    @FunctionalInterface
+    interface Ask<A extends WireRecord> {
+
+        /**
+         * Makes the call.
+         *
+         * @param porelod the connection to porelod
+         * @param limits how long it may take
+         * @return the answer
+         * @throws CallFailedException when no whole answer came
+         */
+        A of(HttpClient porelod, Limits limits) throws CallFailedException;
+    }
+
+    /**
+     * One call of a generated client that is answered more than once.
+     *
+     * @param <A> each answer
+     */
+    @FunctionalInterface
+    interface Follow<A extends WireRecord> {
+
+        /**
+         * Makes the call.
+         *
+         * @param porelod the connection to porelod
+         * @param limits how long it may take
+         * @param more takes each answer others follow; {@code false} stops
+         * @return the last answer, or null when the reader stopped
+         * @throws CallFailedException when the answers broke off
+         */
+        @Nullable A of(HttpClient porelod, Limits limits, Predicate<HttpClient.Answered<A>> more)
+                throws CallFailedException;
+    }
+
+    /**
+     * Calls porelod once.
+     *
+     * @param <A> the answer
+     * @param operation the call, for what is said of it
      * @param limit how long the answer may take, before the factor {@code services}
-     * @return the answer's members
+     * @param ask makes the call
+     * @return the answer
      * @throws Refusal when porelod answers with an error
      * @throws TaskRecords.Unanswered when it does not answer
      */
-    Map<String, Object> call(String method, Map<String, Object> parameters, Duration limit);
+    <A extends WireRecord> A call(ContractOperation operation, Duration limit, Ask<A> ask);
 
     /**
-     * Follows a method's replies until the daemon ends them or the reader stops; waits as long as
-     * it takes for each.
+     * Follows a call's answers until the daemon ends them or the reader stops; waits as long as it
+     * takes for each.
      *
-     * @param method the method's name within Porelo's interface
-     * @param parameters the parameters
-     * @param reply takes each reply; {@code false} stops
+     * @param <A> each answer
+     * @param operation the call, for what is said of it
+     * @param follow makes the call
+     * @param reply takes each answer, the last too; {@code false} stops
      * @throws Refusal when porelod answers with an error
      * @throws TaskRecords.Unanswered when the connection breaks
      */
-    void follow(
-            String method, Map<String, Object> parameters, Predicate<Map<String, Object>> reply);
+    <A extends WireRecord> void follow(
+            ContractOperation operation, Follow<A> follow, Predicate<A> reply);
 
     /** An error porelod answered a call with. */
     final class Refusal extends TaskRecords.Unanswered {
 
         private static final long serialVersionUID = 1L;
 
-        private final String error;
-
-        private final transient Map<String, Object> parameters;
+        private final transient ContractException answer;
 
         /**
-         * @param method the method called
-         * @param error the error's name, without Porelo's interface
-         * @param parameters its parameters, for fixed names alone
-         * @param cause the wire's exception
+         * @param operation the call
+         * @param answer the error porelod answered
          */
-        public Refusal(
-                final String method,
-                final String error,
-                final Map<String, Object> parameters,
-                final Throwable cause) {
-            super("porelod refused " + method + " (" + error + ")", cause);
-            this.error = error;
-            this.parameters = parameters;
+        public Refusal(final ContractOperation operation, final ContractException answer) {
+            super("porelod refused " + operation.call() + " (" + answer.error() + ")", answer);
+            this.answer = answer;
+        }
+
+        /**
+         * @return the error itself, of the contract's own type where it names one
+         */
+        public ContractException answer() {
+            return answer;
         }
 
         /**
          * @return the error's name
          */
         public String error() {
-            return error;
+            return answer.error();
         }
 
         /**
          * @return its parameters
          */
         public Map<String, Object> parameters() {
-            return parameters;
+            return answer.parameters();
         }
     }
 }

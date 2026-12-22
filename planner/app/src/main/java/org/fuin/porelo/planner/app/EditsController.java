@@ -4,8 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
-import org.fuin.porelo.planner.app.answers.EditSaved;
-import org.fuin.porelo.planner.app.answers.StoryAdded;
+import org.fuin.porelo.contracts.planner.EditSaved;
+import org.fuin.porelo.contracts.planner.StoryAdded;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
@@ -18,11 +18,11 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Serves the edits a person, or an agent acting for them, keeps the board with as {@code
- * openapi/planner.yaml} describes them: a story made with its issues, an issue's fields, a story's
- * issues, an issue's blockers, a story's or an issue's title and text, and a comment. Each checks
- * the request, reads it into its record, calls {@link BoardService} once and answers what it
- * answered; the core's and the store's refusals are answered by {@link Problems}.
+ * Serves the edits a person, or an agent acting for them, keeps the board with as the contract
+ * describes them: a story made with its issues, an issue's fields, a story's issues, an issue's
+ * blockers, a story's or an issue's title and text, and a comment. Each checks the request, reads
+ * it into its record, calls {@link BoardService} once and answers what it answered; the core's and
+ * the store's refusals are answered by {@link Problems}.
  */
 @RestController
 public class EditsController {

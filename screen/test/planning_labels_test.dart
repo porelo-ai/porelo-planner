@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, Story;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -9,6 +10,7 @@ import 'support/http_sources.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 Map<String, dynamic> _issue(String id, List<String> labels) => {
   'id': id,
@@ -350,15 +352,15 @@ void main() {
   // Harm: the labels the person reads differ from those the planner reported, a label of the person's own lost on the
   // way, so a choice of topic labels is made over labels the item does not carry.
   test('an issue and a story read the labels the planner reports, and none when it reports none', () {
-    final issue = BoardIssue.from(_issue('PL1', ['documentation', 'needs-design']));
+    final issue = Issue.fromJson(wholeIssue(_issue('PL1', ['documentation', 'needs-design'])));
     expect(issue.labels, ['documentation', 'needs-design'], reason: 'every label, the person\'s own among them');
-    expect(BoardIssue.withState(issue, 'Finished').labels, issue.labels, reason: 'a move keeps them');
-    final story = BoardStory.from(_board()['stories'][0] as Map<String, dynamic>);
+    expect(issue.withState('Finished').labels, issue.labels, reason: 'a move keeps them');
+    final story = Story.fromJson(wholeStory(_board()['stories'][0] as Map<String, dynamic>));
     expect(story.labels, ['usability']);
     expect(story.issues.single.labels, ['documentation', 'needs-design'], reason: 'its issues\' own');
-    expect(BoardStory.withMoves(story, const {}, 'Finished').labels, ['usability'], reason: 'a move keeps them');
-    expect(BoardIssue.from({'id': 'PL2'}).labels, isEmpty, reason: 'none reported reads as none');
-    expect(BoardStory.from({'id': 'ST2'}).labels, isEmpty, reason: 'none reported reads as none');
+    expect(story.withMoves(const {}, 'Finished').labels, ['usability'], reason: 'a move keeps them');
+    expect(Issue.fromJson(wholeIssue({'id': 'PL2'})).labels, isEmpty, reason: 'none reported reads as none');
+    expect(Story.fromJson(wholeStory({'id': 'ST2'})).labels, isEmpty, reason: 'none reported reads as none');
   });
 
   // Harm: a label of the person's own hidden on the board or the page, so the person sets topic labels without seeing

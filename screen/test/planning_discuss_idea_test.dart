@@ -2,11 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show IdeaDiscussionStarted, PlanningStartTask, StartedTask, StartedTaskState, StartedTaskWaitsOn;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
 /// The stand-in planner, holding its discussion answer until a test lets it go.
@@ -18,14 +21,14 @@ class _Source extends MockPlanningSource {
   Map<String, dynamic>? start;
 
   /// The start the planner answers, built by hand, for one the planner's own words never make.
-  PlanningStartedTask Function(String offer)? built;
+  StartedTask Function(String offer)? built;
 
   /// The agent and model each discussion was asked with.
   final asked = <(String?, String?)>[];
-  final answered = <PlanningTaskOrder>[];
+  final answered = <PlanningStartTask>[];
 
   @override
-  Future<PlanningDiscussion> discussIdea(
+  Future<IdeaDiscussionStarted> discussIdea(
     String project,
     String idea, {
     String? agent,
@@ -37,15 +40,15 @@ class _Source extends MockPlanningSource {
     if (refusal case final refusal?) throw refusal;
     if (gate case final gate?) await gate.future;
     answered.add(order.task);
-    final offer = order.task.offer!;
-    if (built case final build?) return PlanningDiscussion(order.task, build(offer));
+    final offer = order.task.offer;
+    if (built case final build?) return IdeaDiscussionStarted(task: order.task, start: build(offer));
     return start == null
         ? order
-        : PlanningDiscussion(order.task, PlanningStartedTask.from({...start!, 'offer': offer, 'key': offer}));
+        : IdeaDiscussionStarted(task: order.task, start: readStart({...start!, 'offer': offer, 'key': offer}));
   }
 }
 
-typedef _Press = ({PlannerSource source, String project, String story, PlanningTaskOrder task});
+typedef _Press = ({PlannerSource source, String project, String story, PlanningStartTask task});
 
 /// What the window's discussion form answers, and what it was asked for.
 class _Form {
@@ -219,12 +222,13 @@ void main() {
   // Harm: a key is certified for a start that is not waiting for one, because it names a wait it does not have.
   test('a start that is not waiting is pressed for no key whatever wait it names', () async {
     final source = _Source()
-      ..built = ((offer) => PlanningStartedTask(
+      ..built = ((offer) => StartedTask(
         offer: offer,
-        state: PlanningStartState.started,
+        key: offer,
+        state: StartedTaskState.started,
         container: 'c',
         machine: 'm',
-        waitsOn: PlanningStartWait.noCertifiedKey,
+        waitsOn: StartedTaskWaitsOn.noCertifiedKey,
       ));
     final board = ProjectBoard(source, 'demo')..runs.planner = source;
     addTearDown(board.dispose);

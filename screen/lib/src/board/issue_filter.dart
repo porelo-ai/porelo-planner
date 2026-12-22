@@ -1,3 +1,5 @@
+import 'package:porelo_contracts_planner/planner.dart' show Issue;
+
 import 'board_models.dart';
 
 /// The orders a story's issue list can be sorted in, as the menu names them.
@@ -55,7 +57,7 @@ class BoardIssueFilter {
   /// The issues of [issues] the search lets through, in the chosen order; an unreported or unknown value stands after
   /// the reported ones either way, issues of an equal key keep their given order, and [issues] itself is never
   /// changed. [states] is the board's state order.
-  List<BoardIssue> shown(List<BoardIssue> issues, List<String> states) {
+  List<Issue> shown(List<Issue> issues, List<String> states) {
     final query = searchOpen ? search.trim().toLowerCase() : '';
     final found = [
       for (final (index, issue) in issues.indexed)
@@ -70,16 +72,16 @@ class BoardIssueFilter {
     return [for (final (_, issue) in found) issue];
   }
 
-  static String _words(BoardIssue issue) =>
-      [issue.id, issue.title, issue.repository, issue.state, issue.size].join(' ').toLowerCase();
+  static String _words(Issue issue) =>
+      [issue.id, issue.title, issue.repository, issue.state, issue.sizeName].join(' ').toLowerCase();
 
   /// 0 for a reported value the sort knows, 1 for one it does not know, 2 for none reported.
-  int _tier(BoardIssue issue, List<String> states) {
+  int _tier(Issue issue, List<String> states) {
     final (value, known) = switch (sort) {
       BoardIssueSort.identifier => (issue.id, _trailingNumber.hasMatch(issue.id)),
       BoardIssueSort.title => (issue.title, true),
       BoardIssueSort.repository => (issue.repository, true),
-      BoardIssueSort.size => (issue.size, _sizes.contains(issue.size)),
+      BoardIssueSort.size => (issue.sizeName, _sizes.contains(issue.sizeName)),
       BoardIssueSort.state => (issue.state, states.contains(issue.state)),
     };
     return value.isEmpty
@@ -89,11 +91,11 @@ class BoardIssueFilter {
         : 1;
   }
 
-  int _compare(BoardIssue a, BoardIssue b, List<String> states) => switch (sort) {
+  int _compare(Issue a, Issue b, List<String> states) => switch (sort) {
     BoardIssueSort.identifier => byIdentifier(a.id, b.id),
     BoardIssueSort.title => a.title.toLowerCase().compareTo(b.title.toLowerCase()),
     BoardIssueSort.repository => a.repository.toLowerCase().compareTo(b.repository.toLowerCase()),
-    BoardIssueSort.size => _byRank(_sizes, a.size, b.size),
+    BoardIssueSort.size => _byRank(_sizes, a.sizeName, b.sizeName),
     BoardIssueSort.state => _byRank(states, a.state, b.state),
   };
 

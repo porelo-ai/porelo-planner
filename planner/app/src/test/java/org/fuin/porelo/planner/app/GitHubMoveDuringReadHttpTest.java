@@ -111,6 +111,7 @@ class GitHubMoveDuringReadHttpTest {
                                         // The outbox's queues, as the planner writes a tracked
                                         // board's saves.
                                         new StoreConfiguration().commandQueues(projects.tracker())))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, StandInBoard.PROJECT, SOURCE);

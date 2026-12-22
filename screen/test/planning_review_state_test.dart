@@ -2,9 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/porelo_workflow.dart';
+import 'support/whole_answers.dart';
 
 void main() {
-  final snapshot = BoardSnapshot.from(
+  final snapshot = boardRead(
     poreloBoard([
       {
         'id': 'SA',
@@ -54,9 +55,9 @@ void main() {
           },
         },
     ];
-    expect(planningStoryReviewState(BoardSnapshot.from(board)), 'Finishing');
+    expect(planningStoryReviewState(boardRead(board)), 'Finishing');
     board['work'] = <Object>[];
-    expect(planningStoryReviewState(BoardSnapshot.from(board)), 'Finishing', reason: 'without a rule too');
+    expect(planningStoryReviewState(boardRead(board)), 'Finishing', reason: 'without a rule too');
   });
 
   // Harm: the Review filter keeps a story whose analysis waits for the person's next step.

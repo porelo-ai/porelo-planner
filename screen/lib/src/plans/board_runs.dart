@@ -1,8 +1,23 @@
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Issue,
+        IssueWork,
+        Move,
+        Moves,
+        PassOver,
+        PlanWork,
+        PlanWorkIssue,
+        RunAtWork,
+        StartedTask,
+        StartedTaskWaitsOn,
+        Story,
+        StoryWorkReply,
+        TaskEnded,
+        WorkRules;
 
 import '../board/board_models.dart';
 import '../board/board_work.dart';
-import '../board/move_models.dart';
 import '../board/planning_board.dart';
 import '../shared/client.dart';
 import '../shared/reading.dart';
@@ -43,11 +58,11 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   PlannerSource? _bound;
   String _boundProject = '';
   ValueListenable<WorkRead?>? _told;
-  ValueListenable<WorkRules?>? _ruled;
+  ValueListenable<WorkRulesRead?>? _ruled;
   BoardSnapshot? _snapshot;
 
   /// What a stop or a start answered for a story, shown until the planner tells the runs again.
-  final Map<String, StoryWorkStatus> _answered = {};
+  final Map<String, StoryWorkReply> _answered = {};
 
   /// Per story, why its order's start waits for something the person does in Porelo, until the story is at work or
   /// the person starts anew.
@@ -83,11 +98,11 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   void leave() => planner = NoPlanner();
 
   @override
-  Future<List<RunAtWork>> over(List<BoardMove> moves) async =>
+  Future<List<RunAtWork>> over(List<Move> moves) async =>
       planner is NoPlanner ? const [] : await planner.movesOverWork(project, moves);
 
   @override
-  Future<void> stopFor(List<RunAtWork> runs, MoveBatch batch, void Function(String story) stopped) async {
+  Future<void> stopFor(List<RunAtWork> runs, Moves batch, void Function(String story) stopped) async {
     // The board may go to another project meanwhile; what the person confirmed is stopped where it was asked about.
     final (source, name) = (planner, project);
     for (final run in runs) {
@@ -139,10 +154,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   String? get unavailable => read?.unavailable;
 
   /// The project's work rules as the planner answered them last; null while they are not known.
-  WorkRules? get rules => _rulesTold?.unread == null ? _rulesTold : null;
+  WorkRules? get rules => _rulesTold?.rules;
 
   /// What the planner's last answer of the work rules was, a failed read among them.
-  WorkRules? get _rulesTold => identical(_bound, planner) && _boundProject == project ? _ruled?.value : null;
+  WorkRulesRead? get _rulesTold => identical(_bound, planner) && _boundProject == project ? _ruled?.value : null;
 
   /// What the planner could not read beside the board, in words for the person, each by the key its line carries.
   Map<String, String> get problems => {
@@ -158,7 +173,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   bool get joined => known && board.snapshot != null && read!.revision == board.snapshot!.revision;
 
   /// What the runs know of [issue]; one they do not name has no work.
-  IssueWork issueWork(String issue) => read?.of(issue) ?? IssueWork(issue);
+  IssueWork issueWork(String issue) => read?.of(issue) ?? noWorkOf(issue);
 
   void _bind() {
     _told?.removeListener(_workTold);
@@ -194,7 +209,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   void _observe() {
-    for (final MapEntry(:key, :value) in (read?.stories ?? const <String, StoryRun>{}).entries) {
+    for (final MapEntry(:key, :value) in (read?.stories ?? const <String, PlanWork>{}).entries) {
       runOf(key).observe(value);
     }
   }
@@ -221,7 +236,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   Map<(String, String), _StoryStart> _startsOn(PlannerSource source) => _storyStarts[source] ??= {};
 
   /// Prevents separate forms from requesting concurrent orders for the same story.
-  Object? beginStoryStart(BoardStory story, {PlanningPassOver? passOver}) {
+  Object? beginStoryStart(Story story, {PassOver? passOver}) {
     if (startUnavailable(story, passOver: passOver) != null) return null;
     final token = _StoryStart();
     startWaits.remove(story.id);
@@ -247,7 +262,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// Whether the window marked seen every row of [story] that needs a person, its run's end among them, so its card
   /// no longer says so.
-  bool attentionSeen(BoardStory story) {
+  bool attentionSeen(Story story) {
     final seen = rowSeen;
     if (seen == null) return false;
     final rows = storyAttention(story);
@@ -261,7 +276,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     return run;
   }
 
-  void _acknowledgeStoryStart(BoardStory story) {
+  void _acknowledgeStoryStart(Story story) {
     final key = (project, story.id);
     final starts = _startsOn(planner);
     final start = starts[key];
@@ -276,31 +291,31 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// The work a stop or a start just answered, otherwise the run the planner told last.
-  StoryRun? workOf(BoardStory story) => switch (_answered[story.id]) {
+  PlanWork? workOf(Story story) => switch (_answered[story.id]) {
     final answered? => answered.work,
     null => read?.stories[story.id],
   };
 
   /// Task outcomes are authoritative only after a complete work read.
-  WorkEnded? endedOf(BoardStory story) => workOf(story)?.ended;
+  TaskEnded? endedOf(Story story) => workOf(story)?.ended;
 
   /// Whether an ended outcome is current enough to resolve a retained attention row.
-  bool endedCurrent(BoardStory story) => joined || _answered.containsKey(story.id);
+  bool endedCurrent(Story story) => joined || _answered.containsKey(story.id);
 
   /// Why a story cannot start, preserving unknown work as unknown; a row's [passOver] lets its own reason through.
   String? startUnavailable(
-    BoardStory story, {
+    Story story, {
     Object? ownStart,
     List<PlanningTaskStarted> ownTasks = const [],
-    PlanningPassOver? passOver,
+    PassOver? passOver,
   }) => startHold(story, ownStart: ownStart, ownTasks: ownTasks, passOver: passOver)?.words;
 
   /// Why a story cannot start, with the run's attention when that is what holds it.
   PlanningStartHold? startHold(
-    BoardStory story, {
+    Story story, {
     Object? ownStart,
     List<PlanningTaskStarted> ownTasks = const [],
-    PlanningPassOver? passOver,
+    PassOver? passOver,
   }) {
     return switch (_startUnavailable(story, ownStart: ownStart, ownTasks: ownTasks, passOver: passOver)) {
       final PlanningRunAttention attention => PlanningStartHold(attention.words, attention: attention),
@@ -310,30 +325,31 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// What in the story's run needs a person: its end and each issue with its reason, or null when nothing does.
-  PlanningRunAttention? runAttention(BoardStory story) {
+  PlanningRunAttention? runAttention(Story story) {
     final work = workOf(story);
-    final reported = <String, RunIssue>{for (final issue in work?.issues ?? <RunIssue>[]) issue.issue: issue};
+    final reported = <String, PlanWorkIssue>{for (final issue in work?.issues ?? <PlanWorkIssue>[]) issue.issue: issue};
     final issues = [for (final id in _raised(story, work)) _issueAttention(id, reported[id], issueWork(id))];
     if (work?.ended == null && issues.isEmpty) return null;
     return PlanningRunAttention(ended: work?.ended != null, issues: issues);
   }
 
-  static PlanningIssueAttention _issueAttention(String id, RunIssue? work, IssueWork issue) => PlanningIssueAttention(
-    id,
-    reason: work?.reason ?? '',
-    readingStopped: work?.readingStopped == true || issue.readingStopped,
-    needsYou: work?.needsYou == true || issue.needsYou,
-  );
+  static PlanningIssueAttention _issueAttention(String id, PlanWorkIssue? work, IssueWork issue) =>
+      PlanningIssueAttention(
+        id,
+        reason: work?.reason ?? '',
+        readingStopped: work?.readingStopped == true || issue.readingStopped,
+        needsYou: work?.needsYou == true || issue.needsYou,
+      );
 
   /// Whether [passOver] names the run shown and exactly the reason that holds the start: its issue's, with no other
   /// issue raised for another reason and no task at work; the versions the start sends bind it to the issue shown.
-  bool _passes(BoardStory story, PlanningRunAttention attention, PlanningPassOver? passOver) {
+  bool _passes(Story story, PlanningRunAttention attention, PassOver? passOver) {
     final work = workOf(story);
     if (passOver == null ||
         work == null ||
         work.atWork == true ||
         work.run != passOver.run ||
-        !PlanningPassOver.reasons.contains(passOver.reason)) {
+        !passOverReasons.contains(passOver.reason)) {
       return false;
     }
     return attention.issues.any((issue) => issue.issue == passOver.issue && issue.reason == passOver.reason) &&
@@ -341,7 +357,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// Why a run cannot be stopped now, or null when it can: one at work, ended with reasons or halted can.
-  String? stopUnavailable(BoardStory story) {
+  String? stopUnavailable(Story story) {
     if (board.unavailableActions['StopStoryWork'] case final reason?) return reason;
     // Unlike a move, kept on a live watch: a stop ends the tasks of the run shown, which a board whose watch opens
     // anew may show at work after it ended or another started.
@@ -358,10 +374,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// A reason in words, or the run's attention when that is what holds the start.
   Object? _startUnavailable(
-    BoardStory story, {
+    Story story, {
     Object? ownStart,
     List<PlanningTaskStarted> ownTasks = const [],
-    PlanningPassOver? passOver,
+    PassOver? passOver,
   }) {
     final reported = board.stories.where((each) => each.id == story.id).firstOrNull;
     if (reported == null) return 'the story is no longer reported';
@@ -405,17 +421,14 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// Says on the board what the starts of [story]'s order wait for in Porelo; a wait
   /// for the person's key is not said, for the window presses that.
-  void noteStartWaits(String story, Iterable<PlanningStartedTask> starts) {
+  void noteStartWaits(String story, Iterable<StartedTask> starts) {
     if (_disposed) return;
-    final waits = {
-      for (final start in starts)
-        if (start.state == PlanningStartState.waiting) ?start.waitsOn,
-    };
+    final waits = {for (final start in starts) ?start.waiting};
     final words = [
-      if (waits.contains(PlanningStartWait.vaultLocked)) 'the Porelo-Vault is locked. Unlock it in Porelo',
-      if (waits.contains(PlanningStartWait.startsHeld))
+      if (waits.contains(StartedTaskWaitsOn.vaultLocked)) 'the Porelo-Vault is locked. Unlock it in Porelo',
+      if (waits.contains(StartedTaskWaitsOn.startsHeld))
         'Porelo holds the starts on this machine. Lift the hold in Porelo',
-      if (waits.contains(PlanningStartWait.conversationUnreachable))
+      if (waits.contains(StartedTaskWaitsOn.conversationUnreachable))
         'the plan\'s chat cannot be reached. The planner tries again by itself',
     ];
     if (words.isEmpty) return;
@@ -437,11 +450,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   /// start, or null where the person turned the form away or the planner did not take it.
   ///
   /// The task belongs to no story: no run is started or told of it.
-  Future<PlanningStartedTask?> discussIdea(
-    String idea, {
-    PlanningChooseDiscussion? choose,
-    PlanningPress? press,
-  }) async {
+  Future<StartedTask?> discussIdea(String idea, {PlanningChooseDiscussion? choose, PlanningPress? press}) async {
     if (_disposed || discussing) return null;
     final source = planner;
     final name = project;
@@ -537,7 +546,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// Applies a run reply immediately, until the planner tells the runs again.
-  void applyWork(String story, StoryWorkStatus status) {
+  void applyWork(String story, StoryWorkReply status) {
     if (_disposed) return;
     _answered[story] = status;
     _changed();
@@ -547,7 +556,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   /// with a task at work or not ended. Runs not known count as one, so no move goes beside a run the screen cannot
   /// see; the planner's refusal is the last word on offers the screen does not show.
   @override
-  bool holds(BoardIssue issue) {
+  bool holds(Issue issue) {
     if (planner is NoPlanner) return false;
     return !known ||
         issueWork(issue.id).atWork ||
@@ -558,7 +567,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         );
   }
 
-  static bool _working(StoryRun? work) =>
+  static bool _working(PlanWork? work) =>
       work != null && (work.atWork != false || work.tasks.any((task) => task.ended == null));
 
   /// Stories with reported active tasks; lost working records keep the count unknown.
@@ -571,8 +580,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     }
     for (final story in board.stories) {
       final work = workOf(story);
-      if (work == null && board.state(story.state)?.kind == 'WORKING' && !board.workedByHand(story) ||
-          work != null && (!work.tasksReported || work.tasks.any((task) => task.atWork == null))) {
+      if (work == null && board.state(story.state)?.kind == 'WORKING' && !board.workedByHand(story)) {
         return null;
       }
     }
@@ -580,7 +588,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// The rows of [story] that need a person: the run's end, then each issue.
-  List<PlanningAttention> storyAttention(BoardStory story) => [
+  List<PlanningAttention> storyAttention(Story story) => [
     if (endedOf(story) case final ended?) PlanningAttention(board, story, ended: ended),
     for (final issue in attentionIssues(story))
       PlanningAttention(
@@ -593,7 +601,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   ];
 
   /// Every durable issue reason remains visible, including successful readers whose findings could not save.
-  List<AttentionIssue> attentionIssues(BoardStory story) {
+  List<AttentionIssue> attentionIssues(Story story) {
     final work = workOf(story);
     return [
       for (final id in _raised(story, work))
@@ -606,12 +614,12 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     ];
   }
 
-  Set<String> _raised(BoardStory story, StoryRun? work) => {
+  Set<String> _raised(Story story, PlanWork? work) => {
     for (final issue in story.issues)
       if (issueWork(issue.id) case IssueWork(:final needsYou, :final readingStopped)
           when (needsYou || readingStopped) && !_planAsks(work, issue.id))
         issue.id,
-    for (final issue in work?.issues ?? const <RunIssue>[])
+    for (final issue in work?.issues ?? const <PlanWorkIssue>[])
       if ((planReasonNeedsAttention(issue.reason) || issue.needsYou == true || issue.readingStopped == true) &&
           !_planAsks(work, issue.issue))
         issue.issue,
@@ -619,7 +627,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// Whether [issue] of [work] waits for a key of a running plan's stock: its plan asks the person once, for all of
   /// them, in a row of its own.
-  bool _planAsks(StoryRun? work, String issue) {
+  bool _planAsks(PlanWork? work, String issue) {
     final run = work?.run;
     final reason = work?.issues.where((each) => each.issue == issue).firstOrNull?.reason;
     if (run == null || reason != 'NO_CERTIFIED_KEY' && reason != 'NOT_RELEASED') return false;
@@ -627,7 +635,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   }
 
   /// Pairs the issue with its latest raw task result, even when finished is true.
-  WorkEnded? issueEnd(BoardStory story, String issue) =>
+  TaskEnded? issueEnd(Story story, String issue) =>
       workOf(story)?.tasks.reversed
           .where((task) => task.issues.contains(issue) && task.ended != null)
           .firstOrNull

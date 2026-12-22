@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraftIssue, PlanSummary, PlansList;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
 import 'package:porelo_planning/src/plans/plans_page.dart';
@@ -30,6 +30,11 @@ Map<String, dynamic> _running() => {
   'needsYou': 0,
   'lanes': <Object>[],
 };
+
+/// [json] as the machine's plans are read, each checked for what the page cannot show.
+PlanSummary _read(Map<String, dynamic> json) => (PlansList.fromJson({
+  'plans': [json],
+})..check()).plans.single;
 
 /// The page's plans with the members [left] names left out of the plan [id].
 void Function(MockPlanningSource) _without(String id, List<String> left) => (source) {
@@ -170,11 +175,11 @@ void main() {
 
   // Harm: a plan of the planner's answer read with a figure it does not have, shown as 0.
   test('a plan whose tasks recorded no tokens has no share of its tokens, never 0', () {
-    final plan = PlanSummary.from(_running());
+    final plan = _read(_running());
     expect(plan.tokensUsed, isNull);
     expect(plan.tokensShare, isNull);
     expect(
-      () => PlanSummary.from({..._running(), 'state': 'PAUSED'}),
+      () => _read({..._running(), 'state': 'PAUSED'}),
       throwsFormatException,
       reason: 'a state the screen does not know refuses the answer',
     );
@@ -182,11 +187,11 @@ void main() {
 
   // Harm: the list is read with a member the contract does not give, or loses one it does.
   test('a plan is read as listPlans names it, its absent figures as unknown', () {
-    final plan = PlanSummary.from(_running());
+    final plan = _read(_running());
     expect(plan.built, isNull, reason: 'built absent while the planner holds no board');
     expect(plan.checks, isNull, reason: 'checks absent for a plan that is no draft');
     expect(plan.lanes, isEmpty);
-    final ended = PlanSummary.from({
+    final ended = _read({
       ..._running(),
       'state': 'ENDED',
       'ended': '2026-12-17T09:00:00Z',
@@ -196,7 +201,7 @@ void main() {
       (ended.endedReason?.code, ended.endedReason?.text),
       ('ENDED_REVIEWED', 'Every issue of the plan stands in review or is closed.'),
     );
-    final draft = PlanSummary.from({
+    final draft = _read({
       ..._running(),
       'state': 'DRAFT',
       'checks': [
@@ -204,25 +209,17 @@ void main() {
       ],
     });
     expect([for (final check in draft.checks!) check.code], ['HELD_BY_PLAN']);
-    expect(planCheckCodes, contains('HELD_BY_PLAN'));
     for (final (story, words) in [
       ({'story': 'demo#1', 'issue': 'demo#2'}, 'both'),
       ({'title': 'Neither'}, 'neither'),
     ]) {
       expect(
-        () => PlanSummary.from({
+        () => _read({
           ..._running(),
           'stories': [story],
         }),
         throwsFormatException,
         reason: 'a story item naming $words of story and issue',
-      );
-    }
-    for (final member in ['stories', 'bounds', 'needsYou', 'lanes']) {
-      expect(
-        () => PlanSummary.from({..._running()}..remove(member)),
-        throwsFormatException,
-        reason: 'a plan without its $member',
       );
     }
   });

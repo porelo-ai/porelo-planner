@@ -502,7 +502,7 @@ class BoardServiceTest {
     void aMoveIsWrittenOnceAndToldToEveryWindow() throws Exception {
         final Changes.Subscription window = changes.subscribe("alpha");
 
-        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -523,7 +523,7 @@ class BoardServiceTest {
     @Test
     void aMoveTheRulesRefuseIsAnsweredAsTheCallAloneWouldAndWritesNothing() {
         // A move to a state the workflow does not know is refused for its item, not for the batch.
-        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -610,7 +610,7 @@ class BoardServiceTest {
     void aTasksMoveIntoAClosedStateIsPersonOnlyWhileTheBatchsOtherMoveIsSaved() {
         // Harm: a task could finish or reject an issue, which is the person's to decide, or one
         // such move would stop the task's other, allowed moves.
-        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -625,7 +625,7 @@ class BoardServiceTest {
         assertThat(saved.items()).as("every move, in the order sent").hasSize(3);
         assertThat(saved.items().get(0).id()).isEqualTo("AB1");
         assertThat(saved.items().get(0).state())
-                .isEqualTo(org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.REFUSED);
+                .isEqualTo(org.fuin.porelo.contracts.planner.MoveQueued.StateWords.REFUSED);
         assertThat(saved.items().get(0).refusal())
                 .satisfies(
                         problem -> {
@@ -678,7 +678,7 @@ class BoardServiceTest {
         // or that one refused move stops the task's other, allowed moves.
         inReading();
 
-        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -703,7 +703,7 @@ class BoardServiceTest {
                 .as("the board unchanged for it")
                 .isEqualTo("Reading");
 
-        final org.fuin.porelo.planner.app.answers.MovesQueued through =
+        final org.fuin.porelo.contracts.planner.MovesQueued through =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -714,7 +714,7 @@ class BoardServiceTest {
                 .as("a move that passes a later state")
                 .isEqualTo("PersonOnly");
 
-        final org.fuin.porelo.planner.app.answers.MovesQueued window =
+        final org.fuin.porelo.contracts.planner.MovesQueued window =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -727,7 +727,7 @@ class BoardServiceTest {
     @Test
     void aTasksBatchOfClosingMovesAloneWritesNothing() {
         // Harm: a batch with nothing left to save must still answer each move, never fail whole.
-        final org.fuin.porelo.planner.app.answers.MovesQueued saved =
+        final org.fuin.porelo.contracts.planner.MovesQueued saved =
                 edits.moveIssues(
                         "alpha",
                         List.of(

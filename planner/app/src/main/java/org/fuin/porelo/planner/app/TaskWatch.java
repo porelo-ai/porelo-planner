@@ -13,6 +13,15 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.fuin.porelo.contracts.daemon.common.Landed;
+import org.fuin.porelo.contracts.daemon.common.TaskEnded;
+import org.fuin.porelo.contracts.daemon.machine.LimitsRequest;
+import org.fuin.porelo.contracts.daemon.machine.MachineClient;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Task;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.WatchRequest;
 import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
@@ -45,17 +54,6 @@ final class TaskWatch implements AutoCloseable {
 
     /** The most vanished tasks looked for at once; the fixed intervals see any other. */
     private static final int MOST_VANISHED = 200;
-
-    /** The members of a listed task whose change is one of its project. */
-    private static final List<String> SEEN =
-            List.of(
-                    "project",
-                    "recordUpdatedAt",
-                    "reports",
-                    "ended",
-                    "held",
-                    "landed",
-                    "callerKey");
 
     private final PoreloCalls calls;
 
@@ -182,19 +180,25 @@ final class TaskWatch implements AutoCloseable {
     }
 
     private void follow(final boolean[] reached) {
-        if (calls.call("Limits", Map.of(), LIMIT).get("line") instanceof String line) {
-            limitsLine.accept(line);
-        }
+        limitsLine.accept(
+                calls.call(
+                                org.fuin.porelo.contracts.daemon.machine.Operation.LIMITS,
+                                LIMIT,
+                                (porelod, limits) ->
+                                        new MachineClient(porelod)
+                                                .limits(new LimitsRequest(), limits))
+                        .line());
         final Rows rows = new Rows();
-        calls.follow(
-                "Watch",
-                Map.of(),
+        calls.<WatchAnswer>follow(
+                Operation.WATCH,
+                (porelod, limits, more) ->
+                        new TaskControlClient(porelod).watch(new WatchRequest(), limits, more),
                 reply -> {
                     if (closed) {
                         // Read just as the close came, its interrupt not seen in time.
                         return false;
                     }
-                    final Map<String, Map<String, Object>> now = rows(reply);
+                    final Map<String, Seen> now = rows(reply);
                     if (!reached[0]) {
                         reached[0] = true;
                         answers = true;
@@ -204,30 +208,37 @@ final class TaskWatch implements AutoCloseable {
                     rows.take(
                             now,
                             new Account(
-                                    StartsHoldsOverCalls.held(reply.get("startsHeld")),
-                                    StartsHoldsOverCalls.usage(reply.get("usageReached")),
-                                    StartsHoldsOverCalls.deputyLive(reply.get("deputy"))));
+                                    StartsHoldsOverCalls.held(reply.startsHeld()),
+                                    StartsHoldsOverCalls.usage(reply.usageReached()),
+                                    StartsHoldsOverCalls.deputyLive(reply.deputy())));
                     return !closed;
                 });
     }
 
-    /** What is seen of each listed task, by its name; a list in another form is no answer. */
-    private static Map<String, Map<String, Object>> rows(final Map<String, Object> reply) {
-        if (!(reply.get("tasks") instanceof List<?> tasks)) {
-            throw new TaskRecords.Unanswered("porelod's Watch names no tasks");
-        }
-        final Map<String, Map<String, Object>> rows = new HashMap<>();
-        for (final Object task : tasks) {
-            if (!(task instanceof Map<?, ?> row)
-                    || !(row.get("name") instanceof String name)
-                    || !(row.get("project") instanceof String)) {
-                throw new TaskRecords.Unanswered("porelod's Watch holds a task without its name");
-            }
-            final Map<String, Object> seen = new HashMap<>();
-            for (final String member : SEEN) {
-                seen.put(member, row.get(member));
-            }
-            rows.put(name, seen);
+    /** What is compared of a listed task: a change of any other member tells nothing new. */
+    private record Seen(
+            String project,
+            @Nullable String recordUpdatedAt,
+            long reports,
+            @Nullable TaskEnded ended,
+            @Nullable Long held,
+            List<Landed> landed,
+            String callerKey) {}
+
+    /** What is seen of each listed task, by its name. */
+    private static Map<String, Seen> rows(final WatchAnswer reply) {
+        final Map<String, Seen> rows = new HashMap<>();
+        for (final Task task : reply.tasks()) {
+            rows.put(
+                    task.name(),
+                    new Seen(
+                            task.project(),
+                            task.recordUpdatedAt(),
+                            task.reports(),
+                            task.ended(),
+                            task.held(),
+                            task.landed(),
+                            task.callerKey()));
         }
         return rows;
     }
@@ -247,12 +258,12 @@ final class TaskWatch implements AutoCloseable {
     /** The rows of one connection. */
     private final class Rows {
 
-        private @Nullable Map<String, Map<String, Object>> last;
+        private @Nullable Map<String, Seen> last;
 
         private @Nullable Account lastAccount;
 
-        void take(final Map<String, Map<String, Object>> now, final Account account) {
-            final Map<String, Map<String, Object>> before = last;
+        void take(final Map<String, Seen> now, final Account account) {
+            final Map<String, Seen> before = last;
             final @Nullable Account accountBefore = lastAccount;
             last = now;
             lastAccount = account;
@@ -262,41 +273,34 @@ final class TaskWatch implements AutoCloseable {
             // so each one looks again; its next pass reads them afresh from porelod's list.
             if (before == null || !account.equals(accountBefore)) {
                 projects.addAll(followed.get());
-                now.values().forEach(row -> projects.add(project(row)));
+                now.values().forEach(row -> projects.add(row.project()));
             }
             if (before != null) {
                 now.forEach(
                         (name, row) -> {
                             if (!row.equals(before.get(name))) {
-                                projects.add(project(row));
+                                projects.add(row.project());
                             }
                         });
                 before.forEach(
                         (name, row) -> {
                             if (!now.containsKey(name)) {
-                                projects.add(project(row));
-                                look(name, project(row));
+                                projects.add(row.project());
+                                look(name, row.project());
                             }
                         });
             }
             projects.forEach(TaskWatch.this::tell);
         }
-
-        private static String project(final Map<String, Object> row) {
-            return String.valueOf(row.get("project"));
-        }
     }
 
-    private void keys(final Map<String, Map<String, Object>> rows, final boolean anew) {
+    private void keys(final Map<String, Seen> rows, final boolean anew) {
         final Map<String, Set<String>> keys = new HashMap<>();
         rows.values()
                 .forEach(
-                        row -> {
-                            if (row.get("callerKey") instanceof String key) {
-                                keys.computeIfAbsent(Rows.project(row), any -> new HashSet<>())
-                                        .add(key);
-                            }
-                        });
+                        row ->
+                                keys.computeIfAbsent(row.project(), any -> new HashSet<>())
+                                        .add(row.callerKey()));
         try {
             listed.accept(keys, anew);
         } catch (final RuntimeException e) {

@@ -14,7 +14,6 @@ import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.RequestAttributes;
@@ -60,57 +59,6 @@ public abstract class RefusalAnswers {
                 refusal.status(),
                 String.valueOf(refusal.getMessage()),
                 refusal.parameters());
-    }
-
-    /**
-     * Answers an unreadable body without exposing parser text or unchecked path subjects.
-     *
-     * @param unreadable what Spring could not read
-     * @param request the request, whose path names the project
-     * @return the problem
-     */
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<ProblemDetail> unreadable(
-            final HttpMessageNotReadableException unreadable, final WebRequest request) {
-        final Object variables =
-                request.getAttribute(
-                        HandlerMapping.URI_TEMPLATE_VARIABLES_ATTRIBUTE,
-                        RequestAttributes.SCOPE_REQUEST);
-        final Object project = variables instanceof Map<?, ?> map ? map.get("project") : null;
-        if (project instanceof String name) {
-            try {
-                ProjectName.checked(name);
-            } catch (final Refusal invalid) {
-                return refused(invalid);
-            }
-        }
-        final Object pattern =
-                request.getAttribute(
-                        HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
-                        RequestAttributes.SCOPE_REQUEST);
-        if ("/projects/{project}/moves".equals(pattern)
-                || "/projects/{project}/corrections".equals(pattern)
-                || "/projects/{project}/corrections/preview".equals(pattern)) {
-            // Fixed words: the parser's text would repeat whatever the body held.
-            final String reason =
-                    "/projects/{project}/moves".equals(pattern)
-                            ? "The body is no batch of moves."
-                            : "The body is no correction.";
-            final Map<String, String> fields = new java.util.LinkedHashMap<>();
-            fields.put("item", "");
-            fields.put("from", "");
-            fields.put("to", "");
-            fields.put("reason", reason);
-            return problem("MoveNotAllowed", HttpStatus.UNPROCESSABLE_CONTENT, reason, fields);
-        }
-        if ("/log/level".equals(pattern)) {
-            return problem(
-                    "InvalidLevel",
-                    HttpStatus.BAD_REQUEST,
-                    "The body is no level of ERROR, WARN, INFO and DEBUG.",
-                    Map.of());
-        }
-        return refused(WorkRefusal.invalidSettings());
     }
 
     /** Notes on the request this thread serves that a group of it is written, or may be. */
@@ -219,7 +167,7 @@ public abstract class RefusalAnswers {
         // Refused path text must not enter Spring's default instance URI.
         problem.setInstance(URI.create("/"));
         if (!WITHOUT_PARAMETERS.contains(name)) {
-            problem.setProperty("parameters", parameters);
+            problem.setProperty("parameters", AnswerJson.document(parameters));
         }
         return ResponseEntity.status(status).body(problem);
     }

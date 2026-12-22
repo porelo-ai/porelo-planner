@@ -194,6 +194,7 @@ class TaskCallerOperationsTest {
                                 new EditsController(service),
                                 new FieldsOfManyController(projects.tracker(), changes, queues),
                                 new BoardChangeController(projects.tracker(), changes, service))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

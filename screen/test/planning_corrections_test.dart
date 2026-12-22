@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Correction, CorrectionPreview, CorrectionRequest;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -40,7 +41,7 @@ Map<String, dynamic> _issue(String id, String state, {List<Object> warnings = co
 /// A source whose correction previews answer another choice than asked: Low.
 class _OtherChoice extends MockPlanningSource {
   @override
-  Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction) async {
+  Future<CorrectionPreview> previewCorrection(String project, CorrectionRequest correction) async {
     final asked = await super.previewCorrection(project, correction);
     return CorrectionPreview(
       revision: asked.revision,
@@ -48,8 +49,11 @@ class _OtherChoice extends MockPlanningSource {
       from: asked.from,
       to: 'Low',
       story: asked.story,
+      issue: asked.issue,
+      repository: asked.repository,
       warning: asked.warning,
       targets: asked.targets,
+      calls: asked.calls,
     );
   }
 }
@@ -196,7 +200,11 @@ void main() {
     expect(saved['moves'], [
       {'issue': 'I9', 'to': 'Ready'},
     ]);
-    expect(saved['seen'], asked.preview.targets, reason: 'the save sends back the versions its preview showed');
+    expect(
+      saved['seen'],
+      asked.preview.targets.versions,
+      reason: 'the save sends back the versions its preview showed',
+    );
     expect(saved['seen'], contains('I9'));
     expect(saved['digest'], asked.preview.digest, reason: 'the save is bound to the preview the person saw');
   });
@@ -283,7 +291,11 @@ void main() {
 
     final saved = backend.correctionCalls.single;
     expect(saved['correction'], {'story': 'S1', 'warning': 'NoPriority', 'choice': 'High'});
-    expect(saved['seen'], asked.preview.targets, reason: 'the save sends back the versions its preview showed');
+    expect(
+      saved['seen'],
+      asked.preview.targets.versions,
+      reason: 'the save sends back the versions its preview showed',
+    );
     expect(saved['seen'], contains('S1'));
     expect(saved['digest'], asked.preview.digest, reason: 'the save is bound to the preview the person saw');
     expect(plans.boards.selected!.stories.single.priority, 'High', reason: 'the board shows the story set right');
@@ -359,7 +371,7 @@ void main() {
       expect(find.byKey(const Key('planning-action-error')), findsOneWidget, reason: 'shown on the board');
       expect(backend.reads, greaterThan(reads), reason: 'the stream is opened anew for the board');
       expect(plans.boards.selected!.correctionQuestion, isNull, reason: 'nothing is left asked about');
-      expect(plans.boards.selected!.stories.single.priority, isNull, reason: 'the board shows nothing saved');
+      expect(plans.boards.selected!.stories.single.priority, isEmpty, reason: 'the board shows nothing saved');
     });
   }
 
@@ -530,26 +542,23 @@ void main() {
 
   // Harm: a correction the planner offers within the description's bounds is dropped by the window.
   test('a correction with valid choices is kept', () {
-    final kept = OfferedCorrection.read({
+    final kept = Correction.fromJson({
       'kind': 'Move',
-      'choices': [for (var at = 0; at < OfferedCorrection.mostChoices; at++) 'State $at'],
-    });
-    expect(kept?.choices, hasLength(OfferedCorrection.mostChoices));
-    expect(OfferedCorrection.read(_priority())?.choices, ['Highest', 'High', 'Medium', 'Low']);
+      'choices': [for (var at = 0; at < CorrectionView.mostChoices; at++) 'State $at'],
+    }).readable;
+    expect(kept?.choices, hasLength(CorrectionView.mostChoices));
+    expect(Correction.fromJson(_priority()).readable?.choices, ['Highest', 'High', 'Medium', 'Low']);
   });
 
   // Harm: an answer that names more choices than any workflow holds, or a choice that is no name, reaches a menu.
   test('a correction is read only within its bounds', () {
-    OfferedCorrection? read(Object? choices, [Object? kind = 'Move']) =>
-        OfferedCorrection.read({'kind': kind, 'choices': choices});
+    Correction? read(List<String> choices, [String kind = 'Move']) => Correction(kind: kind, choices: choices).readable;
 
     expect(read(['Ready', 'In review'])?.choices, ['Ready', 'In review']);
     expect(read(<String>[]), isNull, reason: 'no choice');
-    expect(read([for (var at = 0; at <= OfferedCorrection.mostChoices; at++) 'S$at']), isNull, reason: 'too many');
+    expect(read([for (var at = 0; at <= CorrectionView.mostChoices; at++) 'S$at']), isNull, reason: 'too many');
     expect(read(['Ready\u202e']), isNull, reason: 'no name');
     expect(read(['x' * 65]), isNull, reason: 'too long');
     expect(read(['Ready'], 'move'), isNull, reason: 'no kind');
-    expect(read('Ready'), isNull, reason: 'no list');
-    expect(OfferedCorrection.read(null), isNull);
   });
 }

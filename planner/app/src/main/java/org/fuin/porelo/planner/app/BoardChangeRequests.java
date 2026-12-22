@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -8,25 +7,28 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.planner.BoardChange;
+import org.fuin.porelo.contracts.planner.ItemUpdate;
+import org.fuin.porelo.contracts.planner.ItemUpdateParts;
+import org.fuin.porelo.contracts.planner.Priority;
+import org.fuin.porelo.contracts.planner.TextParts;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.JsonNode;
 
 /**
- * Reads a board change as {@code openapi/planner.yaml} describes it, strictly: a member it does not
- * take, a bound broken, a key named twice or the same as an id of the board, or an issue changed
- * twice refuses the whole body as {@code EditNotAllowed} before anything is judged or written.
+ * Reads a board change as the contract describes it, strictly: a member it does not take, a bound
+ * broken, a key named twice or the same as an id of the board, or an issue changed twice refuses
+ * the whole body as {@code EditNotAllowed} before anything is judged or written.
  */
 final class BoardChangeRequests {
 
@@ -42,36 +44,6 @@ final class BoardChangeRequests {
 
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{1,64}");
 
-    private static final Set<String> CHANGE_MEMBERS = Set.of("creates", "updates", "confirm");
-
-    private static final Set<String> NEW_MEMBERS =
-            Set.of(
-                    "key",
-                    "repository",
-                    "title",
-                    "parts",
-                    "size",
-                    "estimateMinutes",
-                    "state",
-                    "priority",
-                    "worker",
-                    "story",
-                    "blockedBy");
-
-    private static final Set<String> UPDATE_MEMBERS =
-            Set.of(
-                    "issue",
-                    "title",
-                    "parts",
-                    "size",
-                    "estimateMinutes",
-                    "through",
-                    "state",
-                    "priority",
-                    "worker",
-                    "story",
-                    "blockedBy");
-
     private BoardChangeRequests() {}
 
     /**
@@ -82,10 +54,7 @@ final class BoardChangeRequests {
      * @param confirm true when the caller confirmed the lines that name who asked for them, null
      *     when it did not
      */
-    record Change(
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<NewItem> creates,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<Update> updates,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean confirm) {}
+    record Change(List<NewItem> creates, List<Update> updates, @Nullable Boolean confirm) {}
 
     /**
      * One new issue.
@@ -107,13 +76,13 @@ final class BoardChangeRequests {
             String repository,
             String title,
             Map<TextEdit.Part, String> parts,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String size,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Integer estimateMinutes,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String state,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String priority,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Worker worker,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String story,
-            @JsonInclude(JsonInclude.Include.NON_NULL) List<String> blockedBy) {}
+            @Nullable String size,
+            @Nullable Integer estimateMinutes,
+            @Nullable String state,
+            @Nullable String priority,
+            @Nullable Worker worker,
+            @Nullable String story,
+            List<String> blockedBy) {}
 
     /**
      * A size an update names: a size, or null to remove it.
@@ -139,16 +108,16 @@ final class BoardChangeRequests {
      */
     record Update(
             String issue,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String title,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable TextEdit parts,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Size size,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Estimate estimateMinutes,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> through,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String state,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String priority,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Worker worker,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable String story,
-            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable List<String> blockedBy) {}
+            @Nullable String title,
+            @Nullable TextEdit parts,
+            @Nullable Size size,
+            @Nullable Estimate estimateMinutes,
+            @Nullable List<String> through,
+            @Nullable String state,
+            @Nullable String priority,
+            @Nullable Worker worker,
+            @Nullable String story,
+            @Nullable List<String> blockedBy) {}
 
     /**
      * An estimate an update names: minutes within the bounds setIssueFields takes, or null to clear
@@ -169,20 +138,22 @@ final class BoardChangeRequests {
      *     changing an issue twice
      */
     static Change change(final HttpServletRequest request, final Supplier<Board> board) {
-        final JsonNode body;
+        final SentBody.Draft<BoardChange.Draft> body;
         try {
-            body = RequestBodies.read(request, AccessFilter.MOST_LARGE_BODY);
+            body = SentBody.of(request, AccessFilter.MOST_LARGE_BODY).as(BoardChange::readDraft);
         } catch (final WorkRefusal invalid) {
             throw refused("", "The body is not one JSON object of its size.");
         }
-        members(body, CHANGE_MEMBERS);
+        known(body, "");
         final List<NewItem> creates = new ArrayList<>();
-        for (final JsonNode item : list(body, "creates", MOST_ITEMS)) {
-            creates.add(newItem(item));
+        for (final org.fuin.porelo.contracts.planner.NewItem.@Nullable Draft item :
+                list(body, "creates", "creates", body.read().creates(), MOST_ITEMS)) {
+            creates.add(newItem(body, "creates[" + creates.size() + "]", item));
         }
         final List<Update> updates = new ArrayList<>();
-        for (final JsonNode item : list(body, "updates", MOST_ITEMS)) {
-            updates.add(update(item));
+        for (final ItemUpdate.@Nullable Draft item :
+                list(body, "updates", "updates", body.read().updates(), MOST_ITEMS)) {
+            updates.add(update(body, "updates[" + updates.size() + "]", item));
         }
         if (creates.isEmpty() && updates.isEmpty()) {
             throw refused("", "The body names no new and no changed issue.");
@@ -209,37 +180,47 @@ final class BoardChangeRequests {
                 }
             }
         }
-        final JsonNode confirm = body.get("confirm");
-        if (confirm != null && !confirm.isBoolean()) {
+        final Boolean confirm = body.read().confirm();
+        if (body.holds("confirm") && confirm == null) {
             throw refused("confirm", "The member confirm must be a boolean.");
         }
         return new Change(
                 List.copyOf(creates),
                 List.copyOf(updates),
-                confirm != null && confirm.asBoolean() ? Boolean.TRUE : null);
+                Boolean.TRUE.equals(confirm) ? Boolean.TRUE : null);
     }
 
-    private static NewItem newItem(final JsonNode item) {
-        object(item);
-        members(item, NEW_MEMBERS);
-        final String key = required(item, "key");
+    private static NewItem newItem(
+            final SentBody.Draft<?> body,
+            final String at,
+            final org.fuin.porelo.contracts.planner.NewItem.@Nullable Draft item) {
+        if (item == null) {
+            throw noObject();
+        }
+        known(body, at);
+        final String key = required(body, at, "key", item.key());
         if (!KEY.matcher(key).matches()) {
             throw refused("key", "A key is 1 to 64 letters, digits, '_' or '-'.");
         }
-        final String repository = required(item, "repository");
-        final String title = title(required(item, "title"));
-        final JsonNode parts = item.get("parts");
-        if (parts == null) {
+        final String repository = required(body, at, "repository", item.repository());
+        final String title = title(required(body, at, "title", item.title()));
+        if (body.missing(at + ".parts")) {
             throw refused("parts", "A new issue names its parts.");
         }
+        final TextParts.Draft parts = item.parts();
         final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
         final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
-        parts(parts, written, removed);
+        parts(
+                body,
+                at + ".parts",
+                part -> parts == null ? null : newPart(parts, part),
+                written,
+                removed);
         if (!removed.isEmpty() || !written.containsKey(TextEdit.Part.WHAT_MUST_BE_TRUE)) {
             throw refused("parts", "A new issue's parts are texts, What must be true among them.");
         }
-        final @Nullable String size = optional(item, "size");
-        if (size != null && !Fields.SIZES.contains(size)) {
+        final org.fuin.porelo.contracts.planner.Size size = item.size();
+        if (body.noSuchWord(at + ".size")) {
             throw refused("size", "The size must be XS, S, M, L or XL.");
         }
         return new NewItem(
@@ -247,153 +228,189 @@ final class BoardChangeRequests {
                 repository,
                 title,
                 Map.copyOf(written),
-                size,
-                newEstimate(item),
-                state(optional(item, "state")),
-                priority(optional(item, "priority")),
-                worker(optional(item, "worker")),
-                reference(optional(item, "story"), "story"),
-                references(item));
+                optional(body, at, "size", size == null ? null : size.text()),
+                newEstimate(body, at, item.estimateMinutes()),
+                state(optional(body, at, "state", item.state())),
+                priority(body, at, item.priority()),
+                worker(body, at, item.worker()),
+                reference(optional(body, at, "story", item.story()), "story"),
+                references(body, at, item.blockedBy()));
     }
 
-    private static Update update(final JsonNode item) {
-        object(item);
-        members(item, UPDATE_MEMBERS);
+    private static Update update(
+            final SentBody.Draft<?> body, final String at, final ItemUpdate.@Nullable Draft item) {
+        if (item == null) {
+            throw noObject();
+        }
+        known(body, at);
         final String issue;
         try {
-            issue = Ids.issue(required(item, "issue"));
+            issue = Ids.issue(required(body, at, "issue", item.issue()));
         } catch (final IllegalArgumentException invalid) {
             throw refused("issue", "The issue must be an issue's id.");
         }
-        final @Nullable String title = optional(item, "title");
+        final @Nullable String title = optional(body, at, "title", item.title());
         @Nullable TextEdit parts = null;
-        if (item.has("parts")) {
+        if (body.holds(at + ".parts")) {
+            final ItemUpdateParts.Draft sent = item.parts();
             final Map<TextEdit.Part, String> written = new EnumMap<>(TextEdit.Part.class);
             final Set<TextEdit.Part> removed = EnumSet.noneOf(TextEdit.Part.class);
-            parts(item.get("parts"), written, removed);
+            parts(
+                    body,
+                    at + ".parts",
+                    part -> sent == null ? null : changedPart(sent, part),
+                    written,
+                    removed);
             parts = new TextEdit(TextEdit.Kind.ISSUE, null, written, removed);
         }
         @Nullable Size size = null;
-        if (item.has("size")) {
-            final JsonNode value = item.get("size");
-            if (value.isNull()) {
-                size = new Size(null);
-            } else if (value.isString() && Fields.SIZES.contains(value.asString())) {
-                size = new Size(value.asString());
-            } else {
+        if (body.holds(at + ".size")) {
+            final String value = EditRequests.value(item.size());
+            if (body.wrong(at + ".size") || value != null && !Fields.SIZES.contains(value)) {
                 throw refused("size", "The size must be XS, S, M, L, XL or null.");
             }
+            size = new Size(value);
         }
         @Nullable List<String> through = null;
-        if (item.has("through")) {
-            final @Nullable List<String> passed = EditRequests.through(item.get("through"));
-            if (passed == null || !item.has("state")) {
+        if (body.holds(at + ".through")) {
+            through = EditRequests.through(item.through());
+            if (through == null || !body.holds(at + ".state")) {
                 throw refused(
                         "through",
                         "The states passed must be a list of at most "
                                 + EditRequests.MOST_THROUGH
                                 + " states' names, beside the state the issue moves to.");
             }
-            through = passed;
         }
         return new Update(
                 issue,
                 title == null ? null : title(title),
                 parts,
                 size,
-                estimate(item),
+                estimate(body, at, EditRequests.value(item.estimateMinutes())),
                 through,
-                state(optional(item, "state")),
-                priority(optional(item, "priority")),
-                worker(optional(item, "worker")),
-                reference(optional(item, "story"), "story"),
-                item.has("blockedBy") ? references(item) : null);
+                state(optional(body, at, "state", item.state())),
+                priority(body, at, item.priority()),
+                worker(body, at, item.worker()),
+                reference(optional(body, at, "story", item.story()), "story"),
+                body.holds(at + ".blockedBy") ? references(body, at, item.blockedBy()) : null);
+    }
+
+    private static @Nullable String newPart(final TextParts.Draft parts, final TextEdit.Part part) {
+        return switch (part) {
+            case COVERS -> parts.covers();
+            case WHY_THIS_SIZE -> parts.whyThisSize();
+            case WHAT_MUST_BE_TRUE -> parts.whatMustBeTrue();
+            case PLAN -> parts.plan();
+            case ACCEPTANCE -> parts.acceptance();
+            case OPEN_QUESTIONS -> parts.openQuestions();
+            case TO_BE_CHECKED -> parts.toBeChecked();
+            case FINDINGS -> parts.findings();
+            case GAIN, TEST -> null;
+        };
+    }
+
+    private static @Nullable String changedPart(
+            final ItemUpdateParts.Draft parts, final TextEdit.Part part) {
+        return switch (part) {
+            case COVERS -> parts.covers();
+            case WHY_THIS_SIZE -> EditRequests.value(parts.whyThisSize());
+            case WHAT_MUST_BE_TRUE -> parts.whatMustBeTrue();
+            case PLAN -> EditRequests.value(parts.plan());
+            case ACCEPTANCE -> EditRequests.value(parts.acceptance());
+            case OPEN_QUESTIONS -> EditRequests.value(parts.openQuestions());
+            case TO_BE_CHECKED -> EditRequests.value(parts.toBeChecked());
+            case FINDINGS -> EditRequests.value(parts.findings());
+            case GAIN, TEST -> null;
+        };
     }
 
     /** A new issue's estimate: minutes within the bounds an update takes, or none. */
-    private static @Nullable Integer newEstimate(final JsonNode item) {
-        final @Nullable Estimate asked = estimate(item);
-        if (asked == null || asked.minutes() == null) {
-            if (asked != null) {
-                throw refused(
-                        "estimateMinutes",
-                        "The estimate must be a whole number of 1 to "
-                                + Fields.MOST_ESTIMATE
-                                + " minutes.");
-            }
-            return null;
+    private static @Nullable Integer newEstimate(
+            final SentBody.Draft<?> body, final String at, final @Nullable Long minutes) {
+        final @Nullable Estimate asked = estimate(body, at, minutes);
+        if (asked != null && asked.minutes() == null) {
+            throw refused(
+                    "estimateMinutes",
+                    "The estimate must be a whole number of 1 to "
+                            + Fields.MOST_ESTIMATE
+                            + " minutes.");
         }
-        return asked.minutes();
+        return asked == null ? null : asked.minutes();
     }
 
-    private static @Nullable Estimate estimate(final JsonNode item) {
-        if (!item.has("estimateMinutes")) {
+    private static @Nullable Estimate estimate(
+            final SentBody.Draft<?> body, final String at, final @Nullable Long minutes) {
+        if (!body.holds(at + ".estimateMinutes")) {
             return null;
         }
-        final JsonNode value = item.get("estimateMinutes");
-        if (value.isNull()) {
-            return new Estimate(null);
-        }
-        final OptionalInt minutes = WholeNumbers.intValue(value);
-        if (minutes.isEmpty()
-                || minutes.getAsInt() < 1
-                || minutes.getAsInt() > Fields.MOST_ESTIMATE) {
+        if (body.wrong(at + ".estimateMinutes")
+                || minutes != null && (minutes < 1 || minutes > Fields.MOST_ESTIMATE)) {
             throw refused(
                     "estimateMinutes",
                     "The estimate must be a whole number of 1 to "
                             + Fields.MOST_ESTIMATE
                             + " minutes, or null.");
         }
-        return new Estimate(minutes.getAsInt());
+        return new Estimate(minutes == null ? null : minutes.intValue());
     }
 
+    /** Takes the parts in the order sent, so the first one refused is the first one sent. */
     private static void parts(
-            final JsonNode parts,
+            final SentBody.Draft<?> body,
+            final String at,
+            final Function<TextEdit.Part, @Nullable String> texts,
             final Map<TextEdit.Part, String> written,
             final Set<TextEdit.Part> removed) {
-        if (!parts.isObject()) {
+        if (body.isNull(at) || body.wrong(at)) {
             throw refused("parts", "The parts must be one JSON object.");
         }
-        for (final String name : parts.propertyNames()) {
+        for (final String name : body.names(at)) {
             final TextEdit.Part part = EditRequests.ISSUE_PARTS.get(name);
             if (part == null) {
                 // The unknown member's name is the caller's, so it is not repeated.
                 throw refused("parts", "The parts hold a member they do not take.");
             }
-            final JsonNode value = parts.get(name);
-            if (value.isNull()) {
-                if (!part.removable()) {
-                    throw refused(name, "The member " + name + " is never removed.");
-                }
-                removed.add(part);
-            } else if (value.isString()) {
-                written.put(part, value.asString());
-            } else {
+            final String text = texts.apply(part);
+            if (text != null) {
+                written.put(part, text);
+            } else if (!body.isNull(at + "." + name)) {
                 throw refused(name, "The member " + name + " must be a text or null.");
+            } else if (!part.removable()) {
+                throw refused(name, "The member " + name + " is never removed.");
+            } else {
+                removed.add(part);
             }
         }
     }
 
-    private static List<JsonNode> list(final JsonNode body, final String name, final int most) {
-        final JsonNode list = body.get(name);
-        if (list == null) {
+    private static <T> List<@Nullable T> list(
+            final SentBody.Draft<?> body,
+            final String place,
+            final String name,
+            final @Nullable List<@Nullable T> sent,
+            final int most) {
+        if (!body.holds(place)) {
             return List.of();
         }
-        if (!list.isArray() || list.size() > most) {
+        if (sent == null || sent.size() > most) {
             throw refused(name, "The member " + name + " must be a list of at most " + most + ".");
         }
-        final List<JsonNode> items = new ArrayList<>();
-        list.forEach(items::add);
-        return items;
+        return sent;
     }
 
-    private static List<String> references(final JsonNode item) {
+    private static List<String> references(
+            final SentBody.Draft<?> body,
+            final String at,
+            final @Nullable List<@Nullable String> sent) {
         final List<String> references = new ArrayList<>();
-        for (final JsonNode reference : list(item, "blockedBy", MOST_BLOCKERS)) {
-            if (!reference.isString()) {
+        for (final @Nullable String reference :
+                list(body, at + ".blockedBy", "blockedBy", sent, MOST_BLOCKERS)) {
+            if (reference == null) {
                 throw refused("blockedBy", "Each blocker must be an id or a key.");
             }
-            references.add(reference(reference.asString(), "blockedBy"));
+            reference(reference, "blockedBy");
+            references.add(reference);
         }
         return List.copyOf(references);
     }
@@ -419,57 +436,57 @@ final class BoardChangeRequests {
         return state;
     }
 
-    private static @Nullable String priority(final @Nullable String priority) {
-        if (priority != null && !Story.PRIORITIES.contains(priority)) {
+    private static @Nullable String priority(
+            final SentBody.Draft<?> body, final String at, final @Nullable Priority priority) {
+        if (body.noSuchWord(at + ".priority")) {
             throw refused("priority", "The priority must be Highest to Lowest.");
         }
-        return priority;
+        return optional(body, at, "priority", priority == null ? null : priority.text());
     }
 
-    private static @Nullable Worker worker(final @Nullable String worker) {
-        if (worker == null) {
-            return null;
+    private static @Nullable Worker worker(
+            final SentBody.Draft<?> body,
+            final String at,
+            final org.fuin.porelo.contracts.planner.@Nullable Worker worker) {
+        if (body.noSuchWord(at + ".worker")) {
+            throw refused("worker", "The worker must be AGENT or MANUAL.");
         }
-        for (final Worker known : Worker.values()) {
-            if (known.name().equals(worker)) {
-                return known;
-            }
-        }
-        throw refused("worker", "The worker must be AGENT or MANUAL.");
+        optional(body, at, "worker", worker == null ? null : worker.text());
+        return worker == null ? null : TrackerRequests.worker(worker);
     }
 
-    private static void object(final JsonNode item) {
-        if (!item.isObject()) {
-            throw refused("", "Each item must be one JSON object.");
-        }
+    private static RuntimeException noObject() {
+        return refused("", "Each item must be one JSON object.");
     }
 
-    private static void members(final JsonNode body, final Set<String> known) {
-        for (final String name : body.propertyNames()) {
-            if (!known.contains(name)) {
-                // The unknown member's name is the caller's, so it is not repeated.
-                throw refused("", "The body holds a member it does not take.");
-            }
+    private static void known(final SentBody.Draft<?> body, final String at) {
+        if (body.unknown(at)) {
+            // The unknown member's name is the caller's, so it is not repeated.
+            throw refused("", "The body holds a member it does not take.");
         }
     }
 
-    private static String required(final JsonNode item, final String name) {
-        final @Nullable String value = optional(item, name);
+    private static String required(
+            final SentBody.Draft<?> body,
+            final String at,
+            final String name,
+            final @Nullable String read) {
+        final @Nullable String value = optional(body, at, name, read);
         if (value == null) {
             throw refused(name, "The item names no " + name + ".");
         }
         return value;
     }
 
-    private static @Nullable String optional(final JsonNode item, final String name) {
-        final JsonNode value = item.get(name);
-        if (value == null) {
-            return null;
-        }
-        if (!value.isString()) {
+    private static @Nullable String optional(
+            final SentBody.Draft<?> body,
+            final String at,
+            final String name,
+            final @Nullable String read) {
+        if (read == null && body.holds(at + "." + name)) {
             throw refused(name, "The member " + name + " must be a text.");
         }
-        return value.asString();
+        return read;
     }
 
     private static RuntimeException refused(final String field, final String reason) {

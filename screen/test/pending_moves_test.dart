@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Move, SaveQueued;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -15,7 +16,7 @@ class _HeldSource extends FakePlanningSource {
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,

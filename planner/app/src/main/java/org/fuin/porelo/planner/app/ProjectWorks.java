@@ -6,17 +6,17 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Collectors;
-import org.fuin.porelo.planner.app.answers.HeldGroup;
-import org.fuin.porelo.planner.app.answers.PlanBoundReached;
-import org.fuin.porelo.planner.app.answers.PlanHeldReason;
-import org.fuin.porelo.planner.app.answers.PlanOverBound;
-import org.fuin.porelo.planner.app.answers.PlanStock;
-import org.fuin.porelo.planner.app.answers.PlanningStartTask;
-import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
-import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
-import org.fuin.porelo.planner.app.answers.ProjectWorkRun;
-import org.fuin.porelo.planner.app.answers.ProjectWorkTask;
-import org.fuin.porelo.planner.app.answers.ReleaseRepository;
+import org.fuin.porelo.contracts.planner.HeldGroup;
+import org.fuin.porelo.contracts.planner.PlanBoundReached;
+import org.fuin.porelo.contracts.planner.PlanHeldReason;
+import org.fuin.porelo.contracts.planner.PlanOverBound;
+import org.fuin.porelo.contracts.planner.PlanStock;
+import org.fuin.porelo.contracts.planner.PlanningStartTask;
+import org.fuin.porelo.contracts.planner.ProjectWorkNeed;
+import org.fuin.porelo.contracts.planner.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.ProjectWorkRun;
+import org.fuin.porelo.contracts.planner.ProjectWorkTask;
+import org.fuin.porelo.contracts.planner.ReleaseRepository;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
@@ -72,7 +72,7 @@ final class ProjectWorks {
             final PlacedOffers.@Nullable Decision placed,
             final @Nullable WorkFacts facts,
             final @Nullable String plan,
-            final org.fuin.porelo.planner.app.answers.@Nullable Installation installation) {
+            final org.fuin.porelo.contracts.planner.@Nullable Installation installation) {
         final List<ProjectWorkRun> runs = new ArrayList<>();
         final List<ProjectWorkNeed> needs = new ArrayList<>();
         // The keys each running plan still wants, summed over its runs, and what its release names.
@@ -90,21 +90,14 @@ final class ProjectWorks {
                             final @Nullable String ofPlan = over ? null : run.plan();
                             if (ofPlan != null
                                     && asking.stream()
-                                            .anyMatch(
-                                                    need ->
-                                                            WorkRun.forKey(
-                                                                    need.reason().getValue()))) {
+                                            .anyMatch(need -> WorkRun.forKey(need.reason()))) {
                                 plansAsking.add(ofPlan);
                             }
                             needs.addAll(
                                     ofPlan == null
                                             ? asking
                                             : asking.stream()
-                                                    .filter(
-                                                            need ->
-                                                                    !WorkRun.forKey(
-                                                                            need.reason()
-                                                                                    .getValue()))
+                                                    .filter(need -> !WorkRun.forKey(need.reason()))
                                                     .toList());
                             final List<ProjectWorkTask> tasks = tasks(board, run, asking, held);
                             final int wanted = over ? 0 : wanting(run, board, work);
@@ -229,8 +222,8 @@ final class ProjectWorks {
      * The keys left in a stock; absent where Porelo did not say, never read as none, and where the
      * stock was not asked, as for a run that is over, whose stock is ended.
      */
-    private static @Nullable Integer count(final KeyStocks.@Nullable StockLeft stock) {
-        return stock instanceof KeyStocks.StockLeft.Count count ? count.keys() : null;
+    private static @Nullable Long count(final KeyStocks.@Nullable StockLeft stock) {
+        return stock instanceof KeyStocks.StockLeft.Count count ? Long.valueOf(count.keys()) : null;
     }
 
     /**
@@ -251,8 +244,10 @@ final class ProjectWorks {
                                                 repository,
                                                 wanted,
                                                 stock instanceof KeyStocks.StockLeft.Count count
-                                                        ? count.fitting(
-                                                                new ReleaseNeed(repository, false))
+                                                        ? Long.valueOf(
+                                                                count.fitting(
+                                                                        new ReleaseNeed(
+                                                                                repository, false)))
                                                         : null)));
         return answer;
     }
@@ -312,8 +307,7 @@ final class ProjectWorks {
                                 new ProjectWorkNeed(
                                         entry.getKey(),
                                         run.story(),
-                                        ProjectWorkNeed.ReasonEnum.fromValue(
-                                                entry.getValue().reason()),
+                                        entry.getValue().reason(),
                                         askedSince(run, entry.getKey())))
                 .toList();
     }
@@ -369,7 +363,7 @@ final class ProjectWorks {
                             offer.arguments().place() == null
                                     ? null
                                     : WorkAnswers.place(offer.arguments().place()),
-                            held.of(offer.task())));
+                            AnswerValues.whole(held.of(offer.task()))));
         }
         return tasks;
     }

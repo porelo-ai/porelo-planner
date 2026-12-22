@@ -23,6 +23,9 @@ final class AgentOperations {
     /** The description itself, which a task reads to make its tools. */
     private static final String DESCRIPTION = "GET /openapi";
 
+    /** The member that says whether an agent may call an operation as a tool. */
+    private static final String MARKER = "x-mcp";
+
     /** The path parameter that names the project a task's certificate is held to. */
     private static final String PROJECT = "{project}";
 
@@ -50,7 +53,9 @@ final class AgentOperations {
      */
     static AgentOperations described() {
         try (InputStream in =
-                AgentOperations.class.getClassLoader().getResourceAsStream(Description.RESOURCE)) {
+                AgentOperations.class
+                        .getClassLoader()
+                        .getResourceAsStream(DescriptionController.RESOURCE)) {
             if (in == null) {
                 throw new IllegalStateException(
                         "The planner's description is missing, so no task can be let through");
@@ -76,7 +81,7 @@ final class AgentOperations {
             final Iterator<Map.Entry<String, JsonNode>> items = path.getValue().fields();
             while (items.hasNext()) {
                 final Map.Entry<String, JsonNode> item = items.next();
-                final JsonNode marker = item.getValue().get(Description.MARKER);
+                final JsonNode marker = item.getValue().get(MARKER);
                 // Only the boolean true opens an operation; a reason or anything else closes it.
                 // An operation whose path names no project stays closed to tasks: a task's
                 // certificate is held to its project, which such a path never names, so it would

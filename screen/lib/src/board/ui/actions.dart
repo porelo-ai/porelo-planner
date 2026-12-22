@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, Story;
 
 import '../../shared/hooks.dart';
 import '../board_models.dart';
@@ -103,7 +104,7 @@ BoardAction _movePlanningIssueAction(
 
 /// Sets a story's priority at once, saved as a move is; the story's current priority, and one below its open issues,
 /// is listed but cannot be chosen.
-BoardAction setPriorityAction(ProjectBoard board, BoardStory story, String priority) => BoardAction(
+BoardAction setPriorityAction(ProjectBoard board, Story story, String priority) => BoardAction(
   id: 'planning-priority ${story.id} $priority',
   label: 'Priority $priority',
   group: 'Priority',
@@ -124,7 +125,7 @@ BoardAction readAnewAction(ProjectBoard board, String id) => BoardAction(
 
 /// Sets an issue's priority at once; a priority above its story's raises the story, as the planner answers. The
 /// issue's current priority is listed but cannot be chosen.
-BoardAction setIssuePriorityAction(ProjectBoard board, BoardIssue issue, String priority) => BoardAction(
+BoardAction setIssuePriorityAction(ProjectBoard board, Issue issue, String priority) => BoardAction(
   id: 'planning-issue-priority ${issue.id} $priority',
   label: 'Priority $priority',
   group: 'Priority',
@@ -133,14 +134,14 @@ BoardAction setIssuePriorityAction(ProjectBoard board, BoardIssue issue, String 
 );
 
 /// What an issue's row offers: Read anew, and its priority.
-List<BoardAction> issueRowActions(ProjectBoard board, BoardIssue issue) => [
+List<BoardAction> issueRowActions(ProjectBoard board, Issue issue) => [
   readAnewAction(board, issue.id),
   for (final priority in planningPriorities) setIssuePriorityAction(board, issue, priority),
 ];
 
 /// The menu of an issue's row, the same wherever the issue is listed: what [issueRowActions] offers of [board], read
 /// when the menu opens and again when an entry is chosen.
-Widget planningIssueMenu(ProjectBoard board, BoardIssue issue) => BoardActionMenu(
+Widget planningIssueMenu(ProjectBoard board, Issue issue) => BoardActionMenu(
   key: Key('planning-issue-menu ${issue.id}'),
   dense: true,
   tooltip: 'Change ${planningShown(issue.id, multiline: false)}',
@@ -155,7 +156,7 @@ List<BoardAction> planningActions(MachineBoards boards, PlanningHost host) => [
       openPlanningAction(boards, host, board, story.id),
       planningWebAction(
         'Open story ${story.id} in browser',
-        story.link,
+        story.address,
         host.openLink,
         onError: board.reportActionProblem,
       ),
@@ -163,7 +164,7 @@ List<BoardAction> planningActions(MachineBoards boards, PlanningHost host) => [
         openPlanningAction(boards, host, board, story.id, issue: issue.id),
         planningWebAction(
           'Open issue ${issue.id} in browser',
-          issue.link,
+          issue.address,
           host.openLink,
           onError: board.reportActionProblem,
         ),
@@ -182,7 +183,7 @@ List<BoardAction> planningActions(MachineBoards boards, PlanningHost host) => [
     for (final wait in {
       for (final story in board.stories)
         for (final issue in story.issues)
-          for (final wait in issue.waitsHolding) ?wait.reference: wait.link ?? '',
+          for (final wait in issue.waitsHolding) ?wait.referenceNamed: wait.link ?? '',
     }.entries)
       planningWebAction('Open ${wait.key} in browser', wait.value, host.openLink, onError: board.reportActionProblem),
     for (final issue in board.unlisted.take(planningUnlistedActions))

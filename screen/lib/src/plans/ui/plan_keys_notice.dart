@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanBoundReached, PlanOverBound, PlanSeen, Story;
 
 import '../board_runs.dart';
 import '../run_attention.dart';
 import '../plan_gantt.dart';
 import '../plan_keys.dart';
+import '../plan_read.dart';
 import '../planner_source.dart';
 import '../../board/planning_board.dart';
 import '../../shared/client.dart';
 import '../../shared/reading.dart';
 import '../plan_release.dart';
-import '../project_work.dart';
-import '../../board/board_models.dart';
 import '../../board/story_issue_counts.dart';
 
 /// What the screen says of the keys of one run with a stock of its own, as [PlanStockNotice] says it; nothing for a run
@@ -26,7 +26,7 @@ class PlanKeysNotice extends StatelessWidget {
   final String run;
 
   /// The story the run works.
-  final BoardStory story;
+  final Story story;
 
   @override
   Widget build(BuildContext context) {
@@ -227,7 +227,7 @@ class PlanStockNotice extends StatelessWidget {
 }
 
 /// The words for a usage bound [reached] of plan [name]: the bound and, where it is a model's, the model.
-String planBoundWords(String name, PlanBoundReachedRead reached) =>
+String planBoundWords(String name, PlanBoundReached reached) =>
     'Plan “${releaseClean(name)}” reached its bound of ${releaseTokenWords(reached.bound)} tokens'
     '${reached.model == null ? '' : ' for ${releaseClean(reached.model!)}'}, so it starts nothing more.';
 
@@ -253,7 +253,7 @@ class PlanOverBoundNotice extends StatefulWidget {
   final String name;
 
   /// The bounds the plan reached.
-  final PlanOverBoundRead over;
+  final PlanOverBound over;
 
   @override
   State<PlanOverBoundNotice> createState() => _PlanOverBoundNoticeState();
@@ -272,9 +272,14 @@ class _PlanOverBoundNoticeState extends State<PlanOverBoundNotice> {
       // The bounds dialog opens with the plan as the planner reads it now, and the change names that revision.
       final plan = await widget.source.readPlan(widget.project, plan: widget.over.plan);
       if (!mounted) return;
-      final chosen = await askPlanInputs(context, end: plan.endBound, tokens: plan.tokens);
+      final chosen = await askPlanInputs(
+        context,
+        end: plan.answer.endsAt,
+        tokens: plan.answer.bounds.tokens,
+        seen: PlanSeen(revision: plan.answer.revision),
+      );
       if (chosen == null || chosen.isEmpty || !mounted) return;
-      await widget.source.setPlanInputs(widget.project, widget.over.plan, chosen, plan.revision);
+      await widget.source.setPlanInputs(widget.project, widget.over.plan, chosen);
     } on PlanningRefusal catch (refusal) {
       if (mounted) setState(() => _said = planningShown(refusal.description, multiline: false));
     } finally {
@@ -327,7 +332,7 @@ ReleaseNeed releaseNeedOf(PlanKeys keys, PlannerSource source, String project, S
 
 /// The words for the work of [story]'s [run] after `Work on`: the issue's where the planner says the run serves one
 /// issue alone, else the story's.
-String releaseWorkOf(PlanKeys keys, PlannerSource source, String project, String run, BoardStory story) {
+String releaseWorkOf(PlanKeys keys, PlannerSource source, String project, String run, Story story) {
   final issue = keys.keysOf(source, project, run)?.issue;
   if (issue == null) return storyWorkWords(story.title);
   return issueWorkWords(issue, story.issues.where((each) => each.id == issue).firstOrNull?.title ?? '');
@@ -335,13 +340,7 @@ String releaseWorkOf(PlanKeys keys, PlannerSource source, String project, String
 
 /// The line under the story of a Needs you row whose work waits for a release, or null where the run draws on a
 /// running plan's stock, which [PlanReleaseMore] names itself.
-String releaseReasonWords(
-  ProjectBoard board,
-  String run,
-  String reason, {
-  required BoardStory story,
-  String? repository,
-}) {
+String releaseReasonWords(ProjectBoard board, String run, String reason, {required Story story, String? repository}) {
   final keys = board.runs.keys;
   final (source, project) = (board.runs.planner, board.project);
   if (keys == null) return planningReasonWords(reason);
@@ -377,7 +376,7 @@ class PlanReleaseMore extends StatelessWidget {
   final String run;
 
   /// The story the run works.
-  final BoardStory story;
+  final Story story;
 
   /// `NO_CERTIFIED_KEY` or `NOT_RELEASED`.
   final String reason;

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.KeyStocks.EndStock;
 import org.fuin.porelo.planner.core.porelo.KeyStocks.StockLeft;
@@ -113,7 +114,6 @@ class PoreloKeyStocksTest {
     // Harm: an answer that was not one read as none left.
     @Test
     void anAnswerWithoutTheListOrACallThatFailsIsNotReadable() {
-        assertThat(left(Map.of())).as("no list").isInstanceOf(StockLeft.NotReadable.class);
         assertThat(left(Map.of("left", "two")))
                 .as("a list that is none")
                 .isInstanceOf(StockLeft.NotReadable.class);
@@ -156,8 +156,7 @@ class PoreloKeyStocksTest {
         final FakeCalls refusing =
                 new FakeCalls(
                         method -> {
-                            throw new org.fuin.porelo.planner.app.PoreloCalls.Refusal(
-                                    method, "NoSuchStock", Map.of(), new RuntimeException("no"));
+                            throw ScriptedPorelo.refusal(method, "NoSuchStock", Map.of());
                         });
 
         assertThat(new PoreloKeyStocks(refusing).end("example", "planner/r1"))

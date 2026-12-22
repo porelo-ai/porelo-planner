@@ -58,7 +58,7 @@ class WorkAnswersTest {
                         Map.of(),
                         java.util.Set.of());
 
-        final org.fuin.porelo.planner.app.answers.StoryWorkOrder answer =
+        final org.fuin.porelo.contracts.planner.StoryWorkOrder answer =
                 WorkAnswers.order(
                         "ST1",
                         new org.fuin.porelo.planner.core.work.Order(
@@ -102,7 +102,7 @@ class WorkAnswersTest {
                                         List.of("Example-Org/alpha#2", "Example-Org/alpha#4"),
                                         "PHASE",
                                         List.of("build")));
-        final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
+        final List<org.fuin.porelo.contracts.planner.PlanningStartTask> starts =
                 WorkAnswers.starts(
                         List.of(
                                 new Offered("o-1", task),
@@ -111,14 +111,14 @@ class WorkAnswersTest {
                         java.util.Map.of());
         assertThat(starts)
                 .as("the tracker's parameters, or none")
-                .extracting(org.fuin.porelo.planner.app.answers.PlanningStartTask::parameters)
+                .extracting(org.fuin.porelo.contracts.planner.PlanningStartTask::parameters)
                 .containsExactly(
-                        new org.fuin.porelo.planner.app.answers.PlanningStartParameters(
-                                java.util.Set.of("Example-Org/alpha#2", "Example-Org/alpha#4"),
+                        new org.fuin.porelo.contracts.planner.PlanningStartParameters(
+                                List.of("Example-Org/alpha#2", "Example-Org/alpha#4"),
                                 List.of("build")),
                         null);
         assertThat(java.util.Objects.requireNonNull(starts.getFirst().parameters()).ISSUE())
-                .as("the issues in the task's order, which the set does not compare")
+                .as("the issues in the task's order")
                 .containsExactly("Example-Org/alpha#2", "Example-Org/alpha#4");
     }
 
@@ -154,7 +154,7 @@ class WorkAnswersTest {
                                 new org.fuin.porelo.planner.core.WorkOrder.Given(
                                         "alpha-2.md", "Text.")),
                         java.util.Map.of());
-        final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
+        final List<org.fuin.porelo.contracts.planner.PlanningStartTask> starts =
                 WorkAnswers.starts(
                         List.of(new Offered("o-1", plain), new Offered("o-2", given)),
                         java.util.Map.of(),
@@ -163,7 +163,7 @@ class WorkAnswersTest {
                 .as("an order with no file and one with a file")
                 .extracting(
                         start -> start.given() == null ? 0 : start.given().size(),
-                        org.fuin.porelo.planner.app.answers.PlanningStartTask::screenGiven)
+                        org.fuin.porelo.contracts.planner.PlanningStartTask::screenGiven)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple(0, true),
                         org.assertj.core.groups.Tuple.tuple(1, true));
@@ -183,7 +183,7 @@ class WorkAnswersTest {
                         null,
                         "AGENT",
                         "Build.");
-        final List<org.fuin.porelo.planner.app.answers.PlanningStartTask> starts =
+        final List<org.fuin.porelo.contracts.planner.PlanningStartTask> starts =
                 WorkAnswers.starts(
                         List.of(
                                 new Offered("o-1", task),
@@ -203,31 +203,28 @@ class WorkAnswersTest {
                                                         null)))),
                         java.util.Map.of(),
                         java.util.Map.of());
-        final com.fasterxml.jackson.databind.ObjectMapper json =
-                new com.fasterxml.jackson.databind.ObjectMapper();
-        assertThat(json.readTree(json.writeValueAsString(starts.get(0))).has("place"))
+        assertThat((AnswerMvc.tree(starts.get(0))).has("place"))
                 .as("no place written where the offer names none")
                 .isFalse();
-        assertThat(json.readTree(json.writeValueAsString(starts.get(1))).get("place").toString())
+        assertThat((AnswerMvc.tree(starts.get(1))).get("place").toString())
                 .as("the gate push alone, with its repository")
                 .isEqualTo("{\"gatePush\":{\"repository\":\"docs\",\"name\":\"cart\"}}");
         assertThat(starts.get(1).role().name())
                 .as("the role by its name beside the place")
                 .isEqualTo("author");
-        assertThat(json.readTree(json.writeValueAsString(starts.get(2))).get("place").toString())
+        assertThat((AnswerMvc.tree(starts.get(2))).get("place").toString())
                 .as("the pull request alone")
                 .isEqualTo("{\"pullRequest\":\"https://github.com/owner/shop/pull/7\"}");
         assertThat(
-                        json.readTree(
-                                        json.writeValueAsString(
-                                                WorkAnswers.place(
-                                                        org.fuin.porelo.planner.core.RunPlace.gate(
-                                                                null, "cart"))))
+                        (AnswerMvc.tree(
+                                        WorkAnswers.place(
+                                                org.fuin.porelo.planner.core.RunPlace.gate(
+                                                        null, "cart"))))
                                 .toString())
                 .as("a gate push of the task's own repository names none")
                 .isEqualTo("{\"gatePush\":{\"name\":\"cart\"}}");
         assertThat(
-                        json.writeValueAsString(
+                        AnswerJson.write(
                                 WorkAnswers.place(
                                         new org.fuin.porelo.planner.core.RunPlace(
                                                 null, null, true))))
@@ -593,7 +590,7 @@ class WorkAnswersTest {
                 List.of(record("task-resumed", 7)),
                 List.of(new Started("task-resumed", null, true)));
 
-        final List<org.fuin.porelo.planner.app.answers.PlanWorkTask> tasks =
+        final List<org.fuin.porelo.contracts.planner.PlanWorkTask> tasks =
                 WorkAnswers.knownWork(
                                 runOf(author, reviewer, resumed),
                                 issue -> false,
@@ -602,21 +599,21 @@ class WorkAnswersTest {
 
         assertThat(tasks)
                 .extracting(
-                        org.fuin.porelo.planner.app.answers.PlanWorkTask::task,
+                        org.fuin.porelo.contracts.planner.PlanWorkTask::task,
                         t -> t.role().name(),
-                        t -> String.valueOf(t.place()),
-                        org.fuin.porelo.planner.app.answers.PlanWorkTask::held)
+                        org.fuin.porelo.contracts.planner.PlanWorkTask::place,
+                        org.fuin.porelo.contracts.planner.PlanWorkTask::held)
                 .containsExactly(
-                        org.assertj.core.groups.Tuple.tuple("task-author", "author", "null", null),
+                        org.assertj.core.groups.Tuple.tuple("task-author", "author", null, null),
                         org.assertj.core.groups.Tuple.tuple(
                                 "task-reviewer",
                                 "reviewer",
-                                String.valueOf(WorkAnswers.place(reviewer.arguments().place())),
-                                4),
+                                WorkAnswers.place(reviewer.arguments().place()),
+                                4L),
                         org.assertj.core.groups.Tuple.tuple(
                                 "task-resumed",
                                 "author",
-                                String.valueOf(WorkAnswers.place(resumed.arguments().place())),
+                                WorkAnswers.place(resumed.arguments().place()),
                                 null));
         assertThat(tasks.get(1).place().pullRequest())
                 .as("the pull request as offered")
@@ -641,81 +638,59 @@ class WorkAnswersTest {
                 null);
     }
 
-    // Harm: a value the core can give that the answer's enum lacks fails every board read with a
-    // 500.
+    // Harm: a value the core can give that the contract does not name reaches a reader that knows
+    // no such word.
     @Test
-    void everyValueOfTheCoresEnumsIsOneTheAnswersCanWrite() {
-        for (final org.fuin.porelo.planner.core.WorkEnds.Reason reason :
-                org.fuin.porelo.planner.core.WorkEnds.Reason.values()) {
-            assertThat(
-                            org.fuin.porelo.planner.app.answers.PlanWorkIssue.ReasonEnum.fromValue(
-                                            reason.name())
-                                    .getValue())
-                    .as("the run's reason %s", reason)
-                    .isEqualTo(reason.name());
-            assertThat(
-                            org.fuin.porelo.planner.app.answers.IssueWork.AttentionEnum.fromValue(
-                                            reason.name())
-                                    .getValue())
-                    .as("the issue's attention %s", reason)
-                    .isEqualTo(reason.name());
-        }
-        // A read naming another place than the one kept stops the issue for this reason.
-        final String changed = org.fuin.porelo.planner.core.WorkRun.PLACE_CHANGED;
-        assertThat(
-                        List.of(
-                                org.fuin.porelo.planner.app.answers.PlanWorkIssue.ReasonEnum
-                                        .fromValue(changed)
-                                        .getValue(),
-                                org.fuin.porelo.planner.app.answers.IssueWork.AttentionEnum
-                                        .fromValue(changed)
-                                        .getValue()))
-                .as("a changed place, in the run's reason and the issue's attention")
-                .containsOnly(changed);
-        // A read where an issue's work waits at the gate stops it for one of these.
-        for (final String stop :
+    void everyValueOfTheCoresEnumsIsOneTheContractNames() throws Exception {
+        final List<String> reasons =
+                words(org.fuin.porelo.contracts.planner.PlanWorkIssue.ReasonWords.class);
+        final List<String> attention =
+                words(org.fuin.porelo.contracts.planner.IssueWork.AttentionWords.class);
+        final List<String> given =
+                new java.util.ArrayList<>(
+                        java.util.Arrays.stream(
+                                        org.fuin.porelo.planner.core.WorkEnds.Reason.values())
+                                .map(Enum::name)
+                                .toList());
+        // A read naming another place than the one kept stops the issue for the first of these, one
+        // where its work waits at the gate for the others.
+        given.addAll(
                 List.of(
+                        org.fuin.porelo.planner.core.WorkRun.PLACE_CHANGED,
                         org.fuin.porelo.planner.core.WorkRun.REJECTED_WITHOUT_POINTS,
                         org.fuin.porelo.planner.core.WorkRun.REVIEW_ROUNDS_USED,
                         org.fuin.porelo.planner.core.WorkRun.PLACE_UNREADABLE,
                         org.fuin.porelo.planner.core.WorkRun.PLACE_CLOSED,
-                        org.fuin.porelo.planner.core.WorkRun.MERGED_OTHER_HEAD)) {
-            assertThat(
-                            List.of(
-                                    org.fuin.porelo.planner.app.answers.PlanWorkIssue.ReasonEnum
-                                            .fromValue(stop)
-                                            .getValue(),
-                                    org.fuin.porelo.planner.app.answers.IssueWork.AttentionEnum
-                                            .fromValue(stop)
-                                            .getValue()))
-                    .as("the stop %s, in the run's reason and the issue's attention", stop)
-                    .containsOnly(stop);
-        }
-        for (final org.fuin.porelo.planner.core.WorkEnds.Severity severity :
-                org.fuin.porelo.planner.core.WorkEnds.Severity.values()) {
-            assertThat(
-                            org.fuin.porelo.planner.app.answers.Finding.SeverityEnum.fromValue(
-                                            severity.name())
-                                    .getValue())
-                    .as("the severity %s", severity)
-                    .isEqualTo(severity.name());
-        }
+                        org.fuin.porelo.planner.core.WorkRun.MERGED_OTHER_HEAD));
+        assertThat(reasons).as("the run's reasons").containsAll(given);
+        assertThat(attention).as("the issue's attention").containsAll(given);
+        assertThat(words(org.fuin.porelo.contracts.planner.Finding.SeverityWords.class))
+                .as("the severities")
+                .containsAll(
+                        java.util.Arrays.stream(
+                                        org.fuin.porelo.planner.core.WorkEnds.Severity.values())
+                                .map(Enum::name)
+                                .toList());
         for (final org.fuin.porelo.planner.core.WorkEnds.Declared declared :
                 org.fuin.porelo.planner.core.WorkEnds.Declared.values()) {
-            assertThat(
-                            org.fuin.porelo.planner.app.answers.TaskEnded.OutcomeEnum.fromValue(
-                                            declared.name())
-                                    .getValue())
+            assertThat(org.fuin.porelo.contracts.planner.TaskOutcome.of(declared.name()).text())
                     .as("the declared outcome %s", declared)
                     .isEqualTo(declared.name());
         }
         for (final Worker worker : Worker.values()) {
-            assertThat(
-                            org.fuin.porelo.planner.app.answers.Worker.fromValue(worker.name())
-                                    .getValue())
+            assertThat(org.fuin.porelo.contracts.planner.Worker.of(worker.name()).text())
                     .as("the worker %s", worker)
                     .isEqualTo(worker.name());
         }
+    }
+
+    /** The words a contract's list of words names. */
+    private static List<String> words(final Class<?> list) throws IllegalAccessException {
+        final List<String> words = new java.util.ArrayList<>();
+        for (final java.lang.reflect.Field word : list.getFields()) {
+            words.add((String) word.get(null));
+        }
+        return words;
     }
 
     private static final Issue AGENTS =
@@ -737,7 +712,7 @@ class WorkAnswersTest {
 
     private static final Snapshot NO_RUN = new Snapshot(0, Map.of());
 
-    private static org.fuin.porelo.planner.app.answers.IssueWork ofIssue(
+    private static org.fuin.porelo.contracts.planner.IssueWork ofIssue(
             final Board board, final Issue issue, final Snapshot snapshot) {
         return IssueWorks.of(board, snapshot, issue.id());
     }
@@ -745,7 +720,7 @@ class WorkAnswersTest {
     @Test
     void anAgentsIssueInAWorkingStateWithNoRunHereIsShownAndNotRaised() {
         // Work started elsewhere raised as needing the person buries the rows that really do.
-        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+        final org.fuin.porelo.contracts.planner.IssueWork answered =
                 ofIssue(board(), AGENTS, NO_RUN);
 
         assertThat(answered.needsYou())
@@ -754,16 +729,14 @@ class WorkAnswersTest {
         assertThat(answered.noRunHere())
                 .as("the board says the issue is worked outside this planner")
                 .isTrue();
-        assertThat(answered.attention().getValue())
-                .as("no reason is given for it")
-                .isEqualTo("NONE");
+        assertThat(answered.attention()).as("no reason is given for it").isEqualTo("NONE");
     }
 
     @Test
     void aPersonsIssueInAWorkingStateIsNeitherRaisedNorWorkedOutsideThePlanner() {
         // A person's own issue counted as work outside this planner would warn of work that is
         // theirs.
-        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+        final org.fuin.porelo.contracts.planner.IssueWork answered =
                 ofIssue(board(), MANUAL, NO_RUN);
 
         assertThat(answered.needsYou()).as("a person's issue is not raised").isFalse();
@@ -773,32 +746,28 @@ class WorkAnswersTest {
     @Test
     void aRaisedIssueNamesItsRunsReasonAndAnUnraisedOneNone() {
         // A raised row without its reason cannot offer the action that answers it.
-        final org.fuin.porelo.planner.app.answers.IssueWork stopped =
+        final org.fuin.porelo.contracts.planner.IssueWork stopped =
                 ofIssue(
                         board(),
                         AGENTS,
                         run(new NextStep.Progress(rounds(), List.of(), true, "STOPPED", "")));
-        final org.fuin.porelo.planner.app.answers.IssueWork quiet =
+        final org.fuin.porelo.contracts.planner.IssueWork quiet =
                 ofIssue(
                         board(),
                         AGENTS,
                         run(new NextStep.Progress(rounds(), List.of(), false, "NONE", "")));
 
         assertThat(stopped.needsYou()).as("a stopped run raises its issue").isTrue();
-        assertThat(stopped.attention().getValue())
-                .as("the raised issue names why")
-                .isEqualTo("STOPPED");
+        assertThat(stopped.attention()).as("the raised issue names why").isEqualTo("STOPPED");
         assertThat(stopped.noRunHere()).as("the issue has a run here").isFalse();
-        assertThat(quiet.attention().getValue())
-                .as("an issue not raised names no reason")
-                .isEqualTo("NONE");
+        assertThat(quiet.attention()).as("an issue not raised names no reason").isEqualTo("NONE");
     }
 
     // Harm: an issue moved by hand beside a run that ended shown as that run's work, not as work
     // started elsewhere.
     @Test
     void anIssueBesideARunThatHoldsNothingNowReadsAsWorkStartedElsewhere() {
-        final org.fuin.porelo.planner.app.answers.IssueWork answered =
+        final org.fuin.porelo.contracts.planner.IssueWork answered =
                 ofIssue(
                         board(),
                         AGENTS,
@@ -1175,7 +1144,7 @@ class WorkAnswersTest {
     }
 
     /** The served start orders of the tasks given, one offer each, in their order. */
-    private static List<com.fasterxml.jackson.databind.JsonNode> served(
+    private static List<tools.jackson.databind.JsonNode> served(
             final Map<String, org.fuin.porelo.planner.core.IssuePlace> places,
             final org.fuin.porelo.planner.core.WorkOrder.Task... tasks)
             throws Exception {
@@ -1183,11 +1152,9 @@ class WorkAnswersTest {
         for (final org.fuin.porelo.planner.core.WorkOrder.Task task : tasks) {
             offers.add(new Offered("o-" + offers.size(), task));
         }
-        final com.fasterxml.jackson.databind.ObjectMapper json =
-                new com.fasterxml.jackson.databind.ObjectMapper();
-        final List<com.fasterxml.jackson.databind.JsonNode> served = new java.util.ArrayList<>();
+        final List<tools.jackson.databind.JsonNode> served = new java.util.ArrayList<>();
         for (final var start : WorkAnswers.starts(offers, places, java.util.Map.of())) {
-            served.add(json.readTree(json.writeValueAsString(start)));
+            served.add((AnswerMvc.tree(start)));
         }
         return served;
     }
@@ -1222,15 +1189,13 @@ class WorkAnswersTest {
                         List.of(),
                         new Revision("r1"),
                         List.of());
-        final com.fasterxml.jackson.databind.ObjectMapper json =
-                new com.fasterxml.jackson.databind.ObjectMapper();
         final String tester =
                 "{\"name\":\"tester\",\"endKind\":\"REPORTS_FINDINGS\",\"workspace\":\"foreign\","
                         + "\"readLanded\":false,\"projectServices\":false,"
                         + "\"rights\":[\"openThreads\",\"report\"]}";
 
         assertThat(
-                        json.writeValueAsString(
+                        AnswerJson.write(
                                 WorkAnswers.proposal(
                                                 new org.fuin.porelo.planner.core.WorkRun.Proposed(
                                                         proposal,
@@ -1250,7 +1215,7 @@ class WorkAnswersTest {
                         "task-tester",
                         Roles.as(task(Roles.TESTER, "AGENT"), Roles.TESTER, PULL_REQUEST));
         assertThat(
-                        json.writeValueAsString(
+                        AnswerJson.write(
                                 WorkAnswers.knownWork(runOf(started), issue -> false)
                                         .tasks()
                                         .getFirst()
@@ -1280,10 +1245,10 @@ class WorkAnswersTest {
                         List.of(),
                         java.util.Map.of());
 
-        final com.fasterxml.jackson.databind.JsonNode order = served(Map.of(), stage).getFirst();
+        final tools.jackson.databind.JsonNode order = served(Map.of(), stage).getFirst();
 
         final Set<String> members = new java.util.TreeSet<>();
-        order.fieldNames().forEachRemaining(members::add);
+        members.addAll(order.propertyNames());
         assertThat(members)
                 .as("Start's members from the role, and no other")
                 .containsExactlyInAnyOrder(
@@ -1328,7 +1293,7 @@ class WorkAnswersTest {
                         List.of());
         final org.fuin.porelo.planner.core.WorkOrder.Task author = task(Roles.AUTHOR, "AGENT");
 
-        final List<com.fasterxml.jackson.databind.JsonNode> orders =
+        final List<tools.jackson.databind.JsonNode> orders =
                 served(
                         Map.of(
                                 "AA1",
@@ -1378,7 +1343,7 @@ class WorkAnswersTest {
     // person does not work with.
     @Test
     void theTerminalOpensOnTheFirstAgentTaskThatPushesWorkAlone() throws Exception {
-        final List<com.fasterxml.jackson.databind.JsonNode> orders =
+        final List<tools.jackson.databind.JsonNode> orders =
                 served(
                         Map.of(),
                         Roles.as(task(Roles.AUTHOR, "AGENT"), Roles.REVIEWER, PULL_REQUEST),

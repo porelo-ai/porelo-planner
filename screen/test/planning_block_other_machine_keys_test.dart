@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
+import 'package:porelo_contracts_planner/planner.dart' show StartedTaskState;
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
@@ -173,7 +174,7 @@ void main() {
     }
     final answer = await tester.runAsync(() => started.timeout(const Duration(seconds: 10)));
 
-    expect(answer?.state, PlanningStartState.waiting, reason: 'the planner of that machine took the discussion');
+    expect(answer?.state, StartedTaskState.waiting, reason: 'the planner of that machine took the discussion');
     expect(board.actionProblem, isNull, reason: 'nothing was refused');
     expect(stock.held('b-id', 'demo', 'planner/press/$_offer'), 1, reason: 'the key is certified on that machine');
     expect(stock.held('a-id', 'demo', 'planner/press/$_offer'), 0, reason: 'and not on this computer');

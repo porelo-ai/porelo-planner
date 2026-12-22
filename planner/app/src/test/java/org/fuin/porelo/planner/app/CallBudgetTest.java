@@ -10,8 +10,8 @@ import java.util.TreeMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ItemResult;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ItemResult;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -232,7 +232,7 @@ class CallBudgetTest {
 
     private static void callTimeSpent(final ItemResult result, final String item) {
         assertThat(result.item()).as("the item, in the order sent").isEqualTo(item);
-        assertThat(result.outcome()).as(item).isEqualTo(ItemResult.OutcomeEnum.REFUSED);
+        assertThat(result.outcome()).as(item).isEqualTo(ItemResult.OutcomeWords.REFUSED);
         assertThat(result.refusal().title()).as(item + "'s refusal").isEqualTo("CallTimeSpent");
         assertThat(result.refusal().status()).as(item + "'s status").isEqualTo(503);
         assertThat(result.refusal().detail())
@@ -243,7 +243,7 @@ class CallBudgetTest {
 
     private static void saved(final ItemResult result, final String item) {
         assertThat(result.item()).as("the item, in the order sent").isEqualTo(item);
-        assertThat(result.outcome()).as(item).isEqualTo(ItemResult.OutcomeEnum.SAVED);
+        assertThat(result.outcome()).as(item).isEqualTo(ItemResult.OutcomeWords.SAVED);
         assertThat(result.refusal()).as(item + "'s refusal").isNull();
     }
 
@@ -287,7 +287,7 @@ class CallBudgetTest {
     void aBatchOfMovesThatPassedItsFirstSaveFinishesEveryMoveAsJudged() {
         // Harm: a batch judged as one is cut after its judgment, leaving moves between their
         // stages or the rest of the batch unsaved though it was judged to stand together.
-        final org.fuin.porelo.planner.app.answers.MovesQueued answer =
+        final org.fuin.porelo.contracts.planner.MovesQueued answer =
                 edits.moveIssues(
                         "alpha",
                         List.of(
@@ -302,7 +302,7 @@ class CallBudgetTest {
         for (int at = 0; at < ISSUES.size(); at++) {
             assertThat(answer.items().get(at).id()).isEqualTo(ISSUES.get(at));
             assertThat(answer.items().get(at).state())
-                    .isEqualTo(org.fuin.porelo.planner.app.answers.MoveQueued.StateEnum.QUEUED);
+                    .isEqualTo(org.fuin.porelo.contracts.planner.MoveQueued.StateWords.QUEUED);
         }
         assertThat(written)
                 .as("every stage, then every target, though the time ran out on the way")
@@ -417,7 +417,7 @@ class CallBudgetTest {
         final ItemResult second = answer.results().get(1);
         assertThat(second.key()).as("the key sent").isEqualTo("k2");
         assertThat(second.item()).as("no id, since no issue was made").isNull();
-        assertThat(second.outcome()).isEqualTo(ItemResult.OutcomeEnum.REFUSED);
+        assertThat(second.outcome()).isEqualTo(ItemResult.OutcomeWords.REFUSED);
         assertThat(second.refusal().title()).isEqualTo("CallTimeSpent");
         assertThat(second.refusal().parameters().item())
                 .as("the refusal's item, empty for a new issue")

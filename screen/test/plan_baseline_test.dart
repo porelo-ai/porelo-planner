@@ -1,16 +1,19 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent;
 import 'package:porelo_planning/src/plans/plan_durations.dart';
 import 'package:porelo_planning/src/plans/plan_events.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 
+import 'support/whole_answers.dart';
+
 final _now = DateTime.utc(2026, 1, 1, 16);
 
 /// A plan of two stories: ST1 built 90 minutes after its baseline end, ST2 45 minutes before; ST1's issue B1 has run
 /// since 14:20, past its M's 80th percentile of 60 minutes, and ST2's B2 is still to come.
-PlanRead _plan() => PlanRead.from(_json());
+PlanRead _plan() => planRead(_json());
 
 Map<String, dynamic> _json() => {
   'id': 'P1',
@@ -60,21 +63,16 @@ Map<String, dynamic> _json() => {
   ],
 };
 
-PlanEventRead _event(
-  int revision,
-  String kind,
-  String subject,
-  String reason, [
-  Map<String, String> change = const {},
-]) => PlanEventRead.from({
-  'revision': revision,
-  'at': '2026-01-01T15:0$revision:00Z',
-  'kind': kind,
-  'maker': {'kind': 'PERSON'},
-  'reason': {'code': 'X', 'text': reason},
-  'subject': subject,
-  'change': change,
-});
+PlanEvent _event(int revision, String kind, String subject, String reason, [Map<String, String> change = const {}]) =>
+    PlanEvent.fromJson({
+      'revision': revision,
+      'at': '2026-01-01T15:0$revision:00Z',
+      'kind': kind,
+      'maker': {'kind': 'PERSON'},
+      'reason': {'code': 'X', 'text': reason},
+      'subject': subject,
+      'change': change,
+    });
 
 final _events = PlanEventList([
   _event(1, 'PLACED', 'ST1:B1', 'B1 took longer.'),
@@ -203,7 +201,7 @@ void main() {
       },
       {'story': 'ST4', 'title': 'Story four, no baseline', 'endByEstimates': '2026-01-01T19:59:00Z'},
     ];
-    final plan = PlanRead.from(json);
+    final plan = planRead(json);
     for (final width in [560.0, 1600.0]) {
       // A chart of its own at each width, its timeline hidden as at the start.
       await tester.pumpWidget(const SizedBox());
@@ -236,7 +234,12 @@ void main() {
     final json = _json();
     json['stories'] = [
       ...json['stories'] as List<dynamic>,
-      {'story': 'ST5', 'title': 'Story five, not estimated', 'endByEstimates': '2026-01-01T15:00:00Z'},
+      {
+        'story': 'ST5',
+        'title': 'Story five, not estimated',
+        'endByEstimates': '2026-01-01T15:00:00Z',
+        'baseline': {'at': '2026-01-01T12:00:00Z', 'end': '2026-01-01T14:20:00Z'},
+      },
       {
         'story': 'ST6',
         'title': 'Story six, on time',
@@ -265,7 +268,7 @@ void main() {
         'title': 'Issue five',
       },
     ];
-    final plan = PlanRead.from(json);
+    final plan = planRead(json);
     expect(plan.stories.singleWhere((story) => story.story == 'ST5').end, isNull, reason: 'no end forecast');
     // The narrowest chart: below 560 the plan is a list.
     await _pump(tester, plan: plan, width: PlanGantt.narrow);

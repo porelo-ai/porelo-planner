@@ -8,15 +8,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.planner.app.answers.PlanLane;
-import org.fuin.porelo.planner.app.answers.PlanReason;
-import org.fuin.porelo.planner.app.answers.PlanStock;
-import org.fuin.porelo.planner.app.answers.PlanSummary;
-import org.fuin.porelo.planner.app.answers.PlanSummaryBounds;
-import org.fuin.porelo.planner.app.answers.PlanSummaryStory;
-import org.fuin.porelo.planner.app.answers.PlansList;
-import org.fuin.porelo.planner.app.answers.ProjectWorkNeed;
-import org.fuin.porelo.planner.app.answers.ProjectWorkReply;
+import org.fuin.porelo.contracts.planner.PlanLane;
+import org.fuin.porelo.contracts.planner.PlanReason;
+import org.fuin.porelo.contracts.planner.PlanStock;
+import org.fuin.porelo.contracts.planner.PlanSummary;
+import org.fuin.porelo.contracts.planner.PlanSummaryBounds;
+import org.fuin.porelo.contracts.planner.PlanSummaryStory;
+import org.fuin.porelo.contracts.planner.PlansList;
+import org.fuin.porelo.contracts.planner.ProjectWorkNeed;
+import org.fuin.porelo.contracts.planner.ProjectWorkReply;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.StoryState;
 import org.fuin.porelo.planner.core.TaskRecord;
@@ -228,12 +228,12 @@ public class PlanListService {
                     new PlanSummary(
                             plan.id(),
                             plan.name(),
-                            PlanSummary.StateEnum.fromValue(plan.state().name()),
+                            plan.state().name(),
                             project,
                             plan.revision(),
                             stories(plan, board),
                             plan.scope().ids().size(),
-                            built(plan, board),
+                            AnswerValues.whole(built(plan, board)),
                             new PlanSummaryBounds(
                                     plan.bounds().end().toString(), plan.bounds().tokens()),
                             draft ? null : plan.started().toString(),
@@ -269,10 +269,13 @@ public class PlanListService {
     }
 
     /** A share as the answer writes it, to four places; none for none. */
-    private static java.math.@Nullable BigDecimal share(final @Nullable Double share) {
+    private static @Nullable Double share(final @Nullable Double share) {
         return share == null
                 ? null
-                : java.math.BigDecimal.valueOf(share).setScale(4, java.math.RoundingMode.HALF_UP);
+                : (Double)
+                        java.math.BigDecimal.valueOf(share)
+                                .setScale(4, java.math.RoundingMode.HALF_UP)
+                                .doubleValue();
     }
 
     /**

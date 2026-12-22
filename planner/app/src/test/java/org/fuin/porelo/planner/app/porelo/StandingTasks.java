@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -344,7 +345,6 @@ public final class StandingTasks {
 
     private static PoreloCalls.Refusal refusal(
             final String error, final Map<String, Object> parameters) {
-        return new PoreloCalls.Refusal(
-                "Start", error, parameters, new IllegalStateException("echo marker"));
+        return ScriptedPorelo.refusal("Start", error, parameters);
     }
 }

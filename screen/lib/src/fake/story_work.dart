@@ -2,8 +2,9 @@ import 'mock_work.dart';
 
 import 'dart:convert';
 
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask;
+
 import '../plans/run_models.dart' show planReasonNeedsAttention, planningHelper;
-import '../plans/story_work_order.dart';
 import 'planning_moves.dart';
 import 'refusal.dart';
 import 'roles.dart';
@@ -747,7 +748,7 @@ class MockStoryWork {
   bool holdStarts = false;
 
   /// Runtime activity is published only for the individual task the mock's planner actually started.
-  Map<String, dynamic> startTask(String project, String id, PlanningTaskOrder task) {
+  Map<String, dynamic> startTask(String project, String id, PlanningStartTask task) {
     final board = jsonDecode(jsonEncode(boardFor(project))) as Map<String, dynamic>;
     final story = (board['stories'] as List).cast<Map<String, dynamic>>().singleWhere((story) => story['id'] == id);
     final parameters = _orders[(project, id)]!;
@@ -759,7 +760,8 @@ class MockStoryWork {
     };
     final refusalCleared = <String>{};
     // A Start that went through after Porelo refused one clears the refusal, as the planner does.
-    if (task.offer case final offer?) {
+    {
+      final offer = task.offer;
       final earlier = _offers[offer];
       if (earlier != null) {
         _offers[offer] = (
@@ -786,7 +788,7 @@ class MockStoryWork {
     final rounds = parameters['readingRounds'] as int;
     final overrides = (parameters['issueReadingRounds'] as List).cast<Map<String, dynamic>>();
     // The offer's own number tells apart a main task and its helper of one role over the same single issue.
-    final number = int.parse((task.offer ?? '0').split('-').last, radix: 16);
+    final number = int.parse(task.offer.split('-').last, radix: 16);
     final name =
         '${id.toLowerCase()}-${task.repository}-${task.role!.name.toLowerCase()}-'
         '${task.issues.join('-').toLowerCase()}-$number';

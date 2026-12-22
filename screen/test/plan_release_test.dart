@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraft;
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/ui/plan_release_dialog.dart';
+
+import 'support/whole_answers.dart';
 
 final _end = DateTime(2026, 12, 21, 18);
 
@@ -185,22 +187,24 @@ void _repositoriesChecked() {
 
     // Harm: a draft whose repositories the planner cannot tell is released as one that reaches none.
     testWidgets('of a draft the planner cannot tell are said, and nothing is released', (tester) async {
-      final draft = PlanDraft.from({
-        'id': 'p1',
-        'revision': 2,
-        'issues': <Object>[],
-        'checks': <Object>[],
-        'modes': <Object>[],
-        'plan': {
+      final draft = PlanDraft.fromJson(
+        wholePlanDraft({
           'id': 'p1',
-          'state': 'DRAFT',
           'revision': 2,
-          'stories': <Object>[],
-          'placements': <Object>[],
-          'bounds': {'end': '2099-01-01T18:00:00Z', 'tokens': 600000000},
-        },
-        'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
-      });
+          'issues': <Object>[],
+          'checks': <Object>[],
+          'modes': <Object>[],
+          'plan': {
+            'id': 'p1',
+            'state': 'DRAFT',
+            'revision': 2,
+            'stories': <Object>[],
+            'placements': <Object>[],
+            'bounds': {'end': '2099-01-01T18:00:00Z', 'tokens': 600000000},
+          },
+          'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+        }),
+      );
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

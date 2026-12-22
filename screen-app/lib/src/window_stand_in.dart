@@ -3,6 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, TaskEnded;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -156,7 +157,7 @@ class WindowStandIn extends ChangeNotifier {
   ];
 
   /// The window's press of a start that waits for the person's key: logs it and answers as [pressAnswer] says.
-  Future<void> press(PlannerSource source, String project, String story, PlanningTaskOrder task) async {
+  Future<void> press(PlannerSource source, String project, String story, PlanningStartTask task) async {
     log.add('press', {'source': source.label, 'project': project, 'story': story, ...orderFields(task)});
     switch (pressAnswer) {
       case PressAnswer.refused:
@@ -176,20 +177,15 @@ class WindowStandIn extends ChangeNotifier {
   }
 
   /// Fires a task's event on the mock's planner, as Porelo reports it to the planner.
-  Future<void> fire(
-    StartedTask task,
-    PlanningTaskEvent event, {
-    required String machine,
-    PlanningTaskEnded? ended,
-  }) async {
+  Future<void> fire(StartedTask task, String event, {required String machine, TaskEnded? ended}) async {
     log.add('planner.taskEvent', {
       'project': task.project,
       'task': task.task,
-      'event': event.name,
+      'event': event.toLowerCase(),
       'offer': task.offer,
       'container': task.container,
       'machine': machine,
-      if (ended != null) 'ended': ended.toMap(),
+      if (ended != null) 'ended': ended.toJson(),
     });
     try {
       await fake.taskEvent(
@@ -209,7 +205,7 @@ class WindowStandIn extends ChangeNotifier {
 
 /// A planner order's fields as the window is handed them, as the log shows them: the members of the order's role,
 /// never the role.
-Map<String, Object?> orderFields(PlanningTaskOrder task) => {
+Map<String, Object?> orderFields(PlanningStartTask task) => {
   'offer': task.offer,
   'repository': task.repository,
   'issues': task.issues,
@@ -221,12 +217,12 @@ Map<String, Object?> orderFields(PlanningTaskOrder task) => {
   'rights': task.rights,
   'readLanded': task.readLanded,
   'projectServices': task.projectServices,
-  if (task.opensTerminal) 'opensTerminal': true,
-  if (task.readOnly) 'readOnly': true,
-  if (task.allRepositories) 'allRepositories': true,
-  if (task.noGate) 'noGate': true,
+  if (task.opensTerminal ?? false) 'opensTerminal': true,
+  if (task.readOnly ?? false) 'readOnly': true,
+  if (task.allRepositories ?? false) 'allRepositories': true,
+  if (task.noGate ?? false) 'noGate': true,
   if (task.task != null) 'task': task.task,
-  if (task.ownTask) 'ownTask': true,
+  if (task.ownTask ?? false) 'ownTask': true,
   if (task.place != null) 'place': task.place!.toJson(),
 };
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState;
 import 'package:porelo_planning/src/block/local_planner.dart';
 import 'package:porelo_planning/src/block/planner_project_list.dart';
 import 'package:porelo_planning/src/block/planner_service.dart';
@@ -10,14 +11,17 @@ import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/own_planner.dart';
+import 'support/read_work.dart';
 
 const _rows = [
   {'name': 'demo', 'state': 'open', 'needsYou': 2},
   {'name': 'far', 'state': 'elsewhere', 'host': 'build'},
 ];
 
-PlanningProjectEntry _entry(String name, int needsYou) =>
-    PlanningProjectEntry(name: name, state: PlanningProjectState.open, needsYou: needsYou);
+ProjectRow _entry(String name, int needsYou) => ProjectRow(name: name, state: ProjectRowState.open, needsYou: needsYou);
+
+/// What [list] holds, as the planner would write it.
+List<Object?>? _rowsOf(PlannerProjectList list) => list.value?.map((row) => row.toJson()).toList();
 
 Future<void> _until(bool Function() done, [String what = 'the condition']) async {
   for (var wait = 0; wait < 200; wait++) {
@@ -30,20 +34,14 @@ Future<void> _until(bool Function() done, [String what = 'the condition']) async
 void main() {
   // Harm: a malformed working count is shown as a real count, or a count-only list change is never published.
   test('reads optional atWork counts and publishes their changes', () async {
-    final first = PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open', 'atWork': 3});
-    final next = PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open', 'atWork': 4});
+    final first = ProjectRow.fromJson({'name': 'demo', 'state': 'open', 'atWork': 3});
+    final next = ProjectRow.fromJson({'name': 'demo', 'state': 'open', 'atWork': 4});
     expect(first.atWork, 3);
-    expect(PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open'}).atWork, isNull);
+    expect(ProjectRow.fromJson({'name': 'demo', 'state': 'open'}).atWork, isNull);
     for (final invalid in [-1, 1.5, '3']) {
-      expect(
-        () => PlanningProjectEntry.fromJson({'name': 'demo', 'state': 'open', 'atWork': invalid}),
-        throwsFormatException,
-      );
+      expect(() => readProjectRow({'name': 'demo', 'state': 'open', 'atWork': invalid}), throwsNoAnswer);
     }
-    expect(
-      () => PlanningProjectEntry.fromJson({'name': 'far', 'state': 'elsewhere', 'host': 'build', 'atWork': 1}),
-      throwsArgumentError,
-    );
+    expect(() => readProjectRow({'name': 'far', 'state': 'elsewhere', 'host': 'build', 'atWork': 1}), throwsNoAnswer);
     final list = PlannerProjectList(period: () => Duration.zero);
     addTearDown(list.dispose);
     var entry = first;
@@ -56,6 +54,30 @@ void main() {
   });
 
   group('the list of one planner', () {
+    // Harm: each read of an unchanged list redraws the header and makes every board look for its project again.
+    test('read again with the same rows tells nobody, and with another count does', () async {
+      final list = PlannerProjectList(period: () => Duration.zero);
+      addTearDown(list.dispose);
+      var count = 1;
+      var reads = 0;
+      var told = 0;
+      list.addListener(() => told++);
+      list.use(() async {
+        reads++;
+        return [readProjectRow(_entry('demo', count).toJson())];
+      });
+      await _until(() => list.value != null, 'the first list');
+      final first = told;
+      list.renew();
+      await _until(() => reads == 2, 'the second read');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(told, first, reason: 'the planner listed the same');
+      count = 2;
+      list.renew();
+      await _until(() => list.value?.single.needsYou == 2, 'the new count');
+      expect(told, first + 1, reason: 'a new count is told');
+    });
+
     // Harm: a planner not reached shows as one that lists no project, and the header says nothing is planned.
     test('is null until a planner answers, and null again when it is let go or fails', () async {
       final list = PlannerProjectList(period: () => Duration.zero);
@@ -64,7 +86,7 @@ void main() {
 
       list.use(() async => [_entry('demo', 1)]);
       await _until(() => list.value != null, 'the first list');
-      expect(list.value, [_entry('demo', 1)], reason: 'what the planner listed');
+      expect(_rowsOf(list), [_entry('demo', 1).toJson()], reason: 'what the planner listed');
 
       list.use(() async => throw StateError('the planner is gone'));
       await _until(() => list.value == null, 'the lost list');
@@ -95,12 +117,14 @@ void main() {
         list.renew();
         await _until(() => reads > before, 'the failed read');
         await Future<void>.delayed(const Duration(milliseconds: 50));
-        expect(list.value, [_entry('demo', 1)], reason: 'a failed read of the same planner keeps what was read');
+        expect(_rowsOf(list), [
+          _entry('demo', 1).toJson(),
+        ], reason: 'a failed read of the same planner keeps what was read');
 
         fail = false;
         list.renew();
         await _until(() => reads > before + 1, 'the good read after it');
-        expect(list.value, [_entry('demo', 1)], reason: 'a good read gives the list again');
+        expect(_rowsOf(list), [_entry('demo', 1).toJson()], reason: 'a good read gives the list again');
       },
     );
 
@@ -108,7 +132,7 @@ void main() {
     // project, and the list is never asked again.
     test('says it is being read while the planner answers that Porelo has not listed yet, and asks again', () async {
       var reads = 0;
-      final third = Completer<List<PlanningProjectEntry>>();
+      final third = Completer<List<ProjectRow>>();
       final list = PlannerProjectList(period: () => Duration.zero);
       addTearDown(list.dispose);
       list.use(() async {
@@ -140,7 +164,7 @@ void main() {
       await _until(() => list.value != null, 'the list once Porelo answered');
 
       expect(reads, 2, reason: 'asked again after the short wait');
-      expect(list.value, [_entry('demo', 0)], reason: 'the list Porelo gave');
+      expect(_rowsOf(list), [_entry('demo', 0).toJson()], reason: 'the list Porelo gave');
     });
 
     // Harm: an empty answer of a planner that lists nothing is taken for one not reached.
@@ -167,12 +191,12 @@ void main() {
       await _until(() => reads == 2, 'the read at the period\'s end');
       await Future<void>.delayed(const Duration(milliseconds: 150));
       expect(reads, 2, reason: 'six asks made one read');
-      expect(list.value, [_entry('demo', 2)], reason: 'the later list stands');
+      expect(_rowsOf(list), [_entry('demo', 2).toJson()], reason: 'the later list stands');
     });
 
     // Harm: the answer of a planner already let go overwrites the list of the one reached now.
     test('drops the answer of a planner it no longer reads', () async {
-      final slow = Completer<List<PlanningProjectEntry>>();
+      final slow = Completer<List<ProjectRow>>();
       final list = PlannerProjectList(period: () => Duration.zero);
       addTearDown(list.dispose);
       list.use(() => slow.future);
@@ -180,7 +204,7 @@ void main() {
       await _until(() => list.value != null, 'the new list');
       slow.complete([_entry('old', 9)]);
       await Future<void>.delayed(const Duration(milliseconds: 50));
-      expect(list.value, [_entry('new', 1)], reason: 'the old planner no longer speaks for the list');
+      expect(_rowsOf(list), [_entry('new', 1).toJson()], reason: 'the old planner no longer speaks for the list');
     });
   });
 
@@ -231,9 +255,9 @@ void main() {
       await local.reach();
       await _until(() => local.projectList.value != null, 'the list');
 
-      expect(local.projectList.value, [
-        PlanningProjectEntry(name: 'demo', state: PlanningProjectState.open, needsYou: 2),
-        PlanningProjectEntry(name: 'far', state: PlanningProjectState.elsewhere, host: 'build'),
+      expect(_rowsOf(local.projectList), [
+        {'name': 'demo', 'state': 'open', 'needsYou': 2},
+        {'name': 'far', 'state': 'elsewhere', 'host': 'build'},
       ], reason: 'the rows in the planner\'s order');
     });
 

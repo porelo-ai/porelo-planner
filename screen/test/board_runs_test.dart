@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -17,7 +18,7 @@ void main() {
     return (source, board);
   }
 
-  BoardStory startable(ProjectBoard board) =>
+  Story startable(ProjectBoard board) =>
       board.stories.firstWhere((story) => story.issues.isNotEmpty && board.runs.startUnavailable(story) == null);
 
   // Harm: before the planner told its runs, a story with a running task offers a second start.

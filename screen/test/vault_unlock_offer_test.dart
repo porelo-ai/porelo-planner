@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
+import 'support/whole_answers.dart';
 
 /// A source whose every watch the test holds and feeds.
 class _Source extends Fake implements TrackerSource, PlannerSource {
@@ -15,7 +16,7 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   final watches = <StreamController<BoardSnapshot>>[];
   int refreshes = 0;
@@ -54,7 +55,7 @@ class _Window extends Fake implements PlanningHost, PlanningVaultUnlock {
 /// A window that cannot open a vault.
 class _PlainWindow extends Fake implements PlanningHost {}
 
-BoardSnapshot _board({required bool locked}) => BoardSnapshot.from({
+BoardSnapshot _board({required bool locked}) => boardRead({
   'revision': 'r1',
   'states': [
     {'name': 'Ready', 'kind': 'WAITING'},

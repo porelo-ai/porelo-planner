@@ -11,6 +11,7 @@ import 'http_sources.dart';
 import 'package:porelo_planning/src/plans.dart';
 
 import 'served_story_work.dart';
+import 'whole_answers.dart';
 
 const sentDigest = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 
@@ -20,7 +21,7 @@ const sentSave = '11111111-1111-4111-8111-111111111111';
 /// The versions a write saw, as the window sends them back.
 const sentSeen = {'ST1': servedVersion};
 
-Map<String, dynamic> workflowAnswer(String revision) => {
+Map<String, dynamic> workflowAnswer(String revision) => wholeWorkflow({
   'revision': revision,
   'tracker': {'kind': 'github'},
   'states': [
@@ -39,7 +40,7 @@ Map<String, dynamic> workflowAnswer(String revision) => {
     },
   ],
   'faults': ['a fault'],
-};
+});
 
 /// The planner's answer of the project's work rules: one for Building with [order].
 Map<String, dynamic> workRulesAnswer({String order = 'Build it.', List<String> faults = const []}) => {
@@ -59,7 +60,7 @@ Map<String, dynamic> workRulesAnswer({String order = 'Build it.', List<String> f
   'faults': faults,
 };
 
-Map<String, dynamic> issueAnswer(String id, String state) => {
+Map<String, dynamic> issueAnswer(String id, String state) => wholeIssue({
   'id': id,
   'repository': 'repo',
   'title': 'Issue $id',
@@ -72,9 +73,9 @@ Map<String, dynamic> issueAnswer(String id, String state) => {
   'atWork': false,
   'needsYou': false,
   'readingStopped': false,
-};
+});
 
-Map<String, dynamic> storyAnswer(String id, String state) => {
+Map<String, dynamic> storyAnswer(String id, String state) => wholeStory({
   'id': id,
   'title': 'Story $id',
   'state': state,
@@ -82,7 +83,7 @@ Map<String, dynamic> storyAnswer(String id, String state) => {
   'link': null,
   'issues': [issueAnswer('PR1', state)],
   'work': null,
-};
+});
 
 Map<String, dynamic> storiesAnswer(String revision) => {
   'revision': revision,
@@ -190,21 +191,24 @@ class HttpPlanner {
     'GET /projects/demo/stories' => HttpReply(200, storiesAnswer(storiesRevision)),
     'GET /projects/demo/stories/ST1' => HttpReply(200, {
       'revision': 'r1',
-      'story': {...storyAnswer('ST1', 'Backlog'), 'description': 'The story text.'},
+      'story': wholeStoryDetail({...storyAnswer('ST1', 'Backlog'), 'description': 'The story text.'}),
     }),
-    'GET /projects/demo/stories/ST1/issues' => HttpReply(200, {
-      'revision': 'r1',
-      'issues': [issueAnswer('PR1', 'Backlog'), issueAnswer('PR2', 'Finished')],
-    }),
+    'GET /projects/demo/stories/ST1/issues' => HttpReply(
+      200,
+      wholeIssueList({
+        'revision': 'r1',
+        'issues': [issueAnswer('PR1', 'Backlog'), issueAnswer('PR2', 'Finished')],
+      }),
+    ),
     'GET /projects/demo/issues/PR1' => HttpReply(200, {
       'revision': 'r1',
-      'issue': {
+      'issue': wholeIssueDetail({
         ...issueAnswer('PR1', 'Backlog'),
         'size': 'S',
         'text': 'The issue text.',
         'subIssues': <String>[],
         'whatMustBeTrue': 'It works.',
-      },
+      }),
     }),
     _ => HttpReply(404, 'nothing here', 'text/plain'),
   };
@@ -250,7 +254,7 @@ List<int> boardEvent(
   Object? repositories = const ['porelo-project', 'porelo-other'],
   Map<String, Object?> more = const {},
 }) => utf8.encode(
-  'event:board\nid:$revision\ndata:${jsonEncode({...workflowAnswer(revision), 'stories': storiesAnswer(revision)['stories'], 'noStory': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
+  'event:board\nid:$revision\ndata:${jsonEncode({...workflowAnswer(revision), 'stories': storiesAnswer(revision)['stories'], 'noStory': const <Object?>[], 'repositoryWarnings': const <Object?>[], 'pendingSaves': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
 );
 
 /// The planner's event streams, one per connection the source opened, each fed by the test.
@@ -286,6 +290,8 @@ Map<String, Object?> boardDocument(
   'stories': stories,
   'noStory': noStory,
   'repositories': const ['porelo-project', 'porelo-other'],
+  'repositoryWarnings': const <Object?>[],
+  'pendingSaves': const <Object?>[],
 };
 
 /// What a snapshot shows of the board, as one comparable value.

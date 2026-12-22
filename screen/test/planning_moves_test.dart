@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show HeldSave, Issue, Move, MovePreview, Moves, RunAtWork, SaveQueued, StoryWorkReply;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/planning_fake.dart';
@@ -11,6 +13,9 @@ import 'package:porelo_planning/src/fake/story_state.dart';
 
 import 'support/fake_planning.dart';
 import 'support/fake_time.dart';
+import 'support/whole_answers.dart';
+import 'support/read_work.dart';
+import 'support/whole_work.dart';
 
 Map<String, dynamic> _fixture() => {
   'states': [
@@ -53,11 +58,15 @@ Map<String, dynamic> _retitled(Map<String, dynamic> data, String story, String r
 };
 
 /// [data] as the planner serves it: every story and issue with the version it stands at.
-BoardSnapshot _versioned(Map<String, dynamic> data) =>
-    BoardSnapshot.from({...data, 'stories': mockVersionedStories(data)});
+BoardSnapshot _versioned(Map<String, dynamic> data) => boardRead({...data, 'stories': mockVersionedStories(data)});
 
 /// A run that works the issue `IssueOne` now.
-const _issueOneAtWork = WorkRead(revision: 'initial', issues: {'IssueOne': IssueWork('IssueOne', atWork: true)});
+final _issueOneAtWork = WorkRead(
+  revision: 'initial',
+  issues: {
+    'IssueOne': readIssueWork({'issue': 'IssueOne', 'atWork': true}),
+  },
+);
 
 class _Backend extends Fake implements TrackerSource, PlannerSource {
   /// The runs the planner tells: none at first.
@@ -67,7 +76,7 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => runs;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   @override
   Future<List<HeldSave>> listHeldSaves(String project) async => const [];
@@ -136,7 +145,7 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   Future<BoardSnapshot> planningWorkflow(String project) async {
     workflowReads++;
     if (workflowHeld case final held?) await held.future;
-    return BoardSnapshot.from(data);
+    return boardRead(data);
   }
 
   /// What went out to the planner for a confirmed move, in order: each stop with what it named, then the save.
@@ -155,28 +164,28 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   Completer<void>? stopGate;
 
   /// The batches the stops were made for.
-  final stopsFor = <MoveBatch?>[];
+  final stopsFor = <Moves?>[];
 
   @override
-  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async {
+  Future<List<RunAtWork>> movesOverWork(String project, List<Move> moves) async {
     if (overFailure case final error?) throw error;
     return over;
   }
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(
+  Future<StoryWorkReply> stopStoryWork(
     String project,
     String story, {
     String? run,
     List<String>? tasks,
     List<String>? offers,
-    MoveBatch? move,
+    Moves? move,
   }) async {
     stopsFor.add(move);
     if (stopGate case final gate?) await gate.future;
     if (stopFailures[story] case final error?) throw error;
     sent.add('stop $story $run $tasks $offers');
-    return StoryWorkStatus.from(const {'work': null});
+    return readRunReply(const {'work': null});
   }
 
   final previewed = <Map<String, dynamic>>[];
@@ -186,33 +195,35 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   Object? previewFailure;
 
   /// The warnings of a preview by the moves it holds, in place of [warnings] when set.
-  List<Map<String, dynamic>> Function(List<BoardMove>)? warningsOf;
+  List<Map<String, dynamic>> Function(List<Move>)? warningsOf;
 
   /// Targets the next previews name beside the moved items, as a planner holding more than the board shows does.
   Map<String, String> moreTargets = const {};
 
   @override
-  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
-    previewed.add({'moves': moves.map((move) => move.toMap()).toList(), 'revision': data['revision']});
+  Future<MovePreview> previewMoves(String project, List<Move> moves) async {
+    previewed.add({'moves': moves.map((move) => move.toJson()).toList(), 'revision': data['revision']});
     if (previewFailure case final error?) throw error;
     final versions = mockItemVersions(data);
-    return MovePreview.from({
-      'revision': data['revision'],
-      'targets': [
-        for (final move in moves)
-          if (versions[move.id] case final version?) {'id': move.id, 'version': version},
-        for (final target in moreTargets.entries) {'id': target.key, 'version': target.value},
-      ],
-      'digest': FakePlanningSource.digestAt(data['revision']),
-      'issues': <Object>[],
-      'warnings': warningsOf?.call(moves) ?? warnings,
-    });
+    return MovePreview.fromJson(
+      wholeMovePreview({
+        'revision': data['revision'],
+        'targets': [
+          for (final move in moves)
+            if (versions[move.id] case final version?) {'id': move.id, 'version': version},
+          for (final target in moreTargets.entries) {'id': target.key, 'version': target.value},
+        ],
+        'digest': FakePlanningSource.digestAt(data['revision']),
+        'issues': <Object>[],
+        'warnings': warningsOf?.call(moves) ?? warnings,
+      }),
+    );
   }
 
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -220,7 +231,7 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
   }) async {
     final parameters = {
       'project': project,
-      'moves': moves.map((move) => move.toMap()).toList(),
+      'moves': moves.map((move) => move.toJson()).toList(),
       'revision': data['revision'],
     };
     calls.add(parameters);
@@ -232,7 +243,7 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
     if (gate case final waiting?) await waiting.future;
     if (landed case final partly?) data = partly;
     if (failure case final error?) throw error;
-    if (moves.any((move) => move is StoryMove && move.story == refusedStory)) {
+    if (moves.any((move) => move.story != null && move.story == refusedStory)) {
       throw mockRefusal('org.fuin.porelo.Tasks1.WorkNotAllowed', {
         'story': refusedStory,
         'detail': 'Work is still running',
@@ -244,12 +255,23 @@ class _Backend extends Fake implements TrackerSource, PlannerSource {
         for (final move in moves) {'id': move.id, 'state': 'QUEUED'},
       ],
     };
-    if (!writes) return SaveQueued.from(answer);
+    if (!writes) return SaveQueued.fromJson(wholeSaveQueued(answer));
+    // The planner's board names the save until it is written.
+    if (shows) {
+      changes.add(
+        _versioned({
+          ...data,
+          'pendingSaves': [
+            {'id': answer['save'], 'state': 'QUEUED'},
+          ],
+        }),
+      );
+    }
     // This stand-in warns only of what a test sets, so it saves as confirmed: a story that would not fit its issues is
     // the stand-in's preview's to warn of, tested on its own.
     data = applyPlanningMove(data, {...parameters, 'confirm': true});
     if (shows) changes.add(_versioned(data));
-    return SaveQueued.from(reply?.call(answer) ?? answer);
+    return SaveQueued.fromJson(wholeSaveQueued(reply?.call(answer) ?? answer));
   }
 }
 
@@ -258,7 +280,7 @@ class _SlowSource extends FakePlanningSource {
   _SlowSource() : super(smallBoard());
 
   bool _timesOut = true;
-  (String, List<BoardMove>, Map<String, String>, String)? _late;
+  (String, List<Move>, Map<String, String>, String)? _late;
 
   /// Whether a landed save's board is kept from every watch, as one not streamed yet.
   bool holding = false;
@@ -272,7 +294,7 @@ class _SlowSource extends FakePlanningSource {
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -316,7 +338,7 @@ void main() {
     disposed = false;
     backend = _Backend();
     board = ProjectBoard(backend, 'demo')..runs.planner = backend;
-    backend.changes.add(BoardSnapshot.from({...backend.data, 'stories': mockVersionedStories(backend.data)}));
+    backend.changes.add(boardRead({...backend.data, 'stories': mockVersionedStories(backend.data)}));
     await Future<void>.delayed(Duration.zero);
     backend.workflowReads = 0;
   });
@@ -556,7 +578,7 @@ void main() {
     expect(backend.confirms, [true]);
     for (final batch in backend.stopsFor) {
       expect(
-        (batch!.moves.single.toMap(), batch.seen, batch.digest, batch.confirm).toString(),
+        (batch!.moves.single.toJson(), batch.seen, batch.digest, batch.confirm).toString(),
         ({'story': 'StoryTwo', 'to': 'Rejected'}, backend.seens.single, backend.digests.single, true).toString(),
         reason: 'the stop is made for the very batch saved',
       );
@@ -821,7 +843,7 @@ void main() {
   test('a reload takes the board the stream showed last and reads none beside it', () async {
     final streamed = _fixture()..['revision'] = 'streamed';
     (streamed['stories'] as List<dynamic>).first['state'] = 'Elsewhere';
-    backend.changes.add(BoardSnapshot.from(streamed));
+    backend.changes.add(boardRead(streamed));
     await pumpEventQueue();
     await board.reload();
     expect(backend.watches, 1, reason: 'nothing was read beside the stream');
@@ -837,13 +859,13 @@ void main() {
     backend.failure = mockRefusal('org.fuin.porelo.Tasks1.ItemChanged', {'detail': 'Board changed'});
     final operation = board.move('StoryOne', 'Rejected');
     await backend.listingStarted!.future;
-    backend.changes.add(BoardSnapshot.from(_fixture()..['revision'] = 'let go'));
-    backend.listing!.complete(BoardSnapshot.from(_fixture()..['revision'] = 'read'));
+    backend.changes.add(boardRead(_fixture()..['revision'] = 'let go'));
+    backend.listing!.complete(boardRead(_fixture()..['revision'] = 'read'));
     await operation;
     expect(board.snapshot!.revision, 'read', reason: 'the stream let go of shows nothing more');
     final streamed = _fixture()..['revision'] = 'streamed';
     (streamed['stories'] as List<dynamic>).first['state'] = 'Elsewhere';
-    backend.changes.add(BoardSnapshot.from(streamed));
+    backend.changes.add(boardRead(streamed));
     await pumpEventQueue();
     expect(board.snapshot!.revision, 'streamed');
     expect(board.snapshot!.stories.first.state, 'Elsewhere');
@@ -857,7 +879,7 @@ void main() {
       backend.gate = Completer<void>();
       final operation = board.move('StoryTwo', 'Rejected');
       await pumpEventQueue();
-      backend.changes.add(BoardSnapshot.from(_fixture()..['revision'] = 'before the save'));
+      backend.changes.add(boardRead(_fixture()..['revision'] = 'before the save'));
       backend.gate!.complete();
       await operation;
       if (shown) expect(board.snapshot!.revision, isNot('before the save'));
@@ -876,7 +898,7 @@ void main() {
     backend.gate = Completer<void>();
     final operation = board.move('StoryOne', 'Rejected');
     await pumpEventQueue();
-    backend.changes.add(BoardSnapshot.from(_fixture()..['revision'] = 'before the save'));
+    backend.changes.add(boardRead(_fixture()..['revision'] = 'before the save'));
     backend.gate!.complete();
     await pumpEventQueue();
     expect(board.snapshot!.revision, 'initial');
@@ -894,10 +916,10 @@ void main() {
       ..['states'] = <Object>[]
       ..['phases'] = <Object>[];
     (earlier['stories'] as List<dynamic>).first['state'] = 'New';
-    backend.changes.add(BoardSnapshot.from(earlier));
+    backend.changes.add(boardRead(earlier));
     await Future<void>.delayed(Duration.zero);
     expect(backend.workflowReads, 1, reason: 'the earlier board reads the workflow it does not know');
-    backend.changes.add(BoardSnapshot.from(_fixture()..['revision'] = 'later'));
+    backend.changes.add(boardRead(_fixture()..['revision'] = 'later'));
     await Future<void>.delayed(Duration.zero);
     backend.workflowHeld!.complete();
     await pumpEventQueue();
@@ -918,7 +940,7 @@ void main() {
         final streamed = _fixture()..['revision'] = 'streamed';
         (streamed['stories'] as List<dynamic>).first['state'] = stands;
         // The first board of the stream opened anew after the refusal.
-        backend.listing!.complete(BoardSnapshot.from(streamed));
+        backend.listing!.complete(boardRead(streamed));
         await operation;
         expect(board.pending, isEmpty, reason: 'the move is settled either way');
         expect(board.question, isNull, reason: 'nothing is asked about a board that moved on');
@@ -948,7 +970,7 @@ void main() {
       backend.gate = Completer<void>();
       final saved = board.move('StoryOne', 'Rejected');
       await pumpEventQueue();
-      backend.changes.add(BoardSnapshot.from(broken));
+      backend.changes.add(boardRead(broken));
       backend.gate!.complete();
       await saved;
       expect(board.snapshot!.complete, isTrue);
@@ -973,7 +995,7 @@ void main() {
     await pumpEventQueue();
     final changed = _fixture()..['revision'] = 'changed';
     (changed['stories'] as List<dynamic>).first['state'] = 'Elsewhere';
-    backend.changes.add(BoardSnapshot.from(changed));
+    backend.changes.add(boardRead(changed));
     backend.gate!.complete();
     await saved;
     expect(board.snapshot!.revision, 'changed');
@@ -1004,7 +1026,7 @@ void main() {
     backend.gate!.complete();
     await saved;
     await Future<void>.delayed(Duration.zero);
-    backend.changes.add(BoardSnapshot.from(backend.data));
+    backend.changes.add(boardRead(backend.data));
     expect(board.live, isTrue);
     expect(board.stories.first.issues.first.state, 'Rejected');
     expect(
@@ -1309,11 +1331,11 @@ void main() {
       },
     ],
     'work': [
-      {
+      wholeWorkRule({
         'state': 'Building',
         'from': ['Ready'],
         'done': done,
-      },
+      }),
     ],
     'stories': [
       {
@@ -1536,7 +1558,7 @@ void main() {
     expect(story(published['demo']!, 'ST1')['state'], 'Review');
   });
 
-  BoardIssue issueOne() => board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == 'IssueOne');
+  Issue issueOne() => board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == 'IssueOne');
 
   // Harm: a person's move lost without a word, or staged from a state the issue has already left.
   test('a move chosen from a menu built before the issue moved on is refused with its new state', () async {
@@ -1544,7 +1566,7 @@ void main() {
     final moved = _fixture();
     ((moved['stories'] as List).first['issues'] as List).first['state'] = 'Rejected';
     moved['revision'] = 'moved by a task';
-    backend.changes.add(BoardSnapshot.from(moved));
+    backend.changes.add(boardRead(moved));
     await Future<void>.delayed(Duration.zero);
     await board.moveIssue('IssueOne', 'Elsewhere', reported: shown);
     expect(board.pending, isEmpty, reason: 'nothing is staged from a state the issue has left');
@@ -1580,7 +1602,7 @@ void main() {
     final moved = _fixture();
     ((moved['stories'] as List).first['issues'] as List).first['state'] = 'Rejected';
     moved['revision'] = 'moved by a task';
-    backend.changes.add(BoardSnapshot.from(moved));
+    backend.changes.add(boardRead(moved));
     await Future<void>.delayed(Duration.zero);
     await board.moveIssue('IssueOne', 'Elsewhere', reported: issueOne(), shown: 'Ready');
     expect(board.pending, isEmpty, reason: 'the menu showed Ready; the issue stands in Rejected');
@@ -1590,7 +1612,7 @@ void main() {
   // Harm: an issue worked by an agent put into a working state on a stale copy that says it is worked by hand.
   test("whether a move may enter a working state is judged on the board's issue, not the page's copy", () async {
     backend.runs.value = _issueOneAtWork;
-    final copy = BoardIssue.from({'id': 'IssueOne', 'state': 'Ready', 'worker': 'MANUAL'});
+    final copy = Issue.fromJson(wholeIssue({'id': 'IssueOne', 'state': 'Ready', 'worker': 'MANUAL'}));
     await board.moveIssue('IssueOne', 'Building', reported: copy);
     expect(board.pending, isEmpty, reason: 'on the board the issue is not worked by hand');
     expect(board.moveProblem, contains('Building'), reason: 'the person reads which destination was refused');
@@ -1603,7 +1625,7 @@ void main() {
     ((gone['stories'] as List).first['issues'] as List).removeAt(0);
     gone['revision'] = 'issue gone';
     backend.data = gone;
-    backend.changes.add(BoardSnapshot.from(gone));
+    backend.changes.add(boardRead(gone));
     await Future<void>.delayed(Duration.zero);
     await board.moveIssue('IssueOne', 'Rejected', reported: shown);
     expect(board.pending, isEmpty, reason: 'nothing is staged for an issue the board no longer holds');

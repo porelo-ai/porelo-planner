@@ -1,7 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import java.util.List;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
+import org.fuin.porelo.contracts.planner.ChangedItem;
 
 /** Answers the items a refused save names as their project holds them now. */
 @FunctionalInterface

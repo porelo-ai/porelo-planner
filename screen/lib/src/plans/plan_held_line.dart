@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show StartsHold;
 
 import '../shared/hooks.dart';
 import '../board/planning_board.dart';
@@ -44,12 +45,12 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
     setState(() => _notOpened = !opened);
   }
 
-  static String _hold(PlanStartsHold hold) {
+  static String _hold(StartsHold hold) {
     final parts = [
       hold.kind,
-      if (hold.since case final since?) 'since ${planEndWords(since.toLocal())}',
+      if (hold.sinceTime case final since?) 'since ${planEndWords(since.toLocal())}',
       if (hold.by case final by?) 'by $by',
-      if (hold.reasons.isNotEmpty) '(${hold.reasons.join(', ')})',
+      if (hold.reasons case final reasons? when reasons.isNotEmpty) '(${reasons.join(', ')})',
       if (!hold.liftable) '- only the host lifts it',
     ];
     return parts.join(' ');
@@ -65,10 +66,10 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
           ProjectWorkKnown(:final read) => read,
           _ => null,
         };
-        if (read == null || read.planHeld.isEmpty) return const SizedBox.shrink();
+        if (read == null || read.heldReasons.isEmpty) return const SizedBox.shrink();
         final host = widget.host;
-        final liftable = read.planHeld.expand((reason) => reason.holds).any((hold) => hold.liftable);
-        final locked = read.planHeld.any((reason) => reason.code == 'VAULT_LOCKED');
+        final liftable = read.heldReasons.expand((reason) => reason.holds).any((hold) => hold.liftable);
+        final locked = read.heldReasons.any((reason) => reason.code == 'VAULT_LOCKED');
         // A planner the window reaches is named by its service, never by its machine, so a host that knows the machine
         // of its board names that one.
         final machine = switch (host) {
@@ -83,9 +84,9 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
             spacing: Space.small,
             children: [
               // A plan's chat out of reach keeps only its new tasks, as its own words say.
-              if (read.planHeld.any((reason) => reason.code != 'CONVERSATION_UNREACHABLE'))
+              if (read.heldReasons.any((reason) => reason.code != 'CONVERSATION_UNREACHABLE'))
                 const Text('The plan starts nothing now:'),
-              for (final reason in read.planHeld) ...[
+              for (final reason in read.heldReasons) ...[
                 Text(reason.text, key: Key('plan-held-${reason.code}')),
                 for (final hold in reason.holds)
                   Padding(
@@ -93,9 +94,9 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
                     child: Text(_hold(hold), key: Key('plan-held-hold-${hold.id}')),
                   ),
               ],
-              if (locked && read.placedAt != null)
+              if (locked && read.placedTime != null)
                 Text(
-                  'The plan rests on the placements read at ${planEndWords(read.placedAt!.toLocal())}.',
+                  'The plan rests on the placements read at ${planEndWords(read.placedTime!.toLocal())}.',
                   key: const Key('plan-held-placed-at'),
                 ),
               if (liftable && (host is! PlanningMachinePage || widget.provider.isEmpty))

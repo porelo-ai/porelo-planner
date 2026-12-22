@@ -269,6 +269,7 @@ class HeldSavesEndpointTest {
                                 new EventsController(
                                         projects, changes, Duration.ofSeconds(1), new TaskHelds()),
                                 new HeldSavesController(projects.tracker(), changes, held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);
@@ -281,14 +282,10 @@ class HeldSavesEndpointTest {
 
     /** The held saves a frame carries, without the saves of the queue not yet ended beside them. */
     private static JsonNode held(final Changes.Frame frame) {
-        return JsonMapper.builder()
-                .build()
-                .valueToTree(
-                        frame.held().stream()
-                                .filter(
-                                        org.fuin.porelo.planner.app.answers.HeldSave.class
-                                                ::isInstance)
-                                .toList());
+        return AnswerMvc.tree(
+                frame.held().stream()
+                        .filter(org.fuin.porelo.contracts.planner.HeldSave.class::isInstance)
+                        .toList());
     }
 
     private static List<String> ids(final JsonNode held) {
@@ -450,10 +447,10 @@ class HeldSavesEndpointTest {
     /** The schemas of the description the window builds against. */
     private static com.fasterxml.jackson.databind.JsonNode description() throws Exception {
         try (java.io.InputStream in =
-                HeldSavesEndpointTest.class.getResourceAsStream("/openapi/planner.yaml")) {
-            assertThat(in).as("openapi/planner.yaml on the class path").isNotNull();
-            return new com.fasterxml.jackson.databind.ObjectMapper(
-                            new com.fasterxml.jackson.dataformat.yaml.YAMLFactory())
+                HeldSavesEndpointTest.class.getResourceAsStream(
+                        "/" + DescriptionController.RESOURCE)) {
+            assertThat(in).as("the description on the class path").isNotNull();
+            return new com.fasterxml.jackson.databind.ObjectMapper()
                     .readTree(in)
                     .path("components")
                     .path("schemas");
@@ -766,8 +763,8 @@ class HeldSavesEndpointTest {
                             assertThat(waits.id()).isEqualTo(WINDOW);
                             assertThat(waits.state())
                                     .isEqualTo(
-                                            org.fuin.porelo.planner.app.answers.PendingSave
-                                                    .StateEnum.QUEUED);
+                                            org.fuin.porelo.contracts.planner.PendingSave.StateWords
+                                                    .QUEUED);
                         });
     }
 

@@ -6,10 +6,11 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.planner.Plan;
+import org.fuin.porelo.contracts.planner.PlansList;
 import org.fuin.porelo.planner.app.FixedPlans;
 import org.fuin.porelo.planner.app.PlanChanges;
-import org.fuin.porelo.planner.app.answers.Plan;
-import org.fuin.porelo.planner.app.answers.PlansList;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ClassPathResource;
@@ -28,10 +29,10 @@ import tools.jackson.databind.node.ObjectNode;
 public class MockPlans implements FixedPlans {
 
     /** The plan of a project, its times counted from {@link #START}. */
-    static final String PLAN = "mock/plan.json";
+    public static final String PLAN = "mock/plan.json";
 
     /** The five plans of the two open projects, their times counted from {@link #START}. */
-    static final String PLANS = "mock/plans.json";
+    public static final String PLANS = "mock/plans.json";
 
     /** The start of the round, which a read moves to 90 minutes before its own time. */
     private static final Instant START = Instant.parse("2026-01-01T14:00:00Z");
@@ -89,7 +90,7 @@ public class MockPlans implements FixedPlans {
         if (!placements && tree instanceof ObjectNode plan) {
             plan.remove("placements");
         }
-        return json.treeToValue(tree, Plan.class);
+        return Plan.read(Json.parse(tree.toString())).orThrow();
     }
 
     @Override
@@ -104,7 +105,7 @@ public class MockPlans implements FixedPlans {
                 }
             }
         }
-        return json.treeToValue(tree, PlansList.class);
+        return PlansList.read(Json.parse(tree.toString())).orThrow();
     }
 
     /** Reads a file of the mock with its times moved to the read. */

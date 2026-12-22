@@ -1,9 +1,12 @@
 package org.fuin.porelo.planner.app.porelo;
 
 import java.time.Duration;
-import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.AgentsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -38,26 +41,25 @@ public final class PoreloAgents {
      * @return their names, or null when Porelo could not list its agents
      */
     public @Nullable Set<String> takingNoModel() {
-        final Map<String, Object> answer;
+        final AgentsAnswer answer;
         try {
-            answer = calls.call("Agents", Map.of(), LIMIT);
+            answer =
+                    calls.call(
+                            Operation.AGENTS,
+                            LIMIT,
+                            (porelod, limits) ->
+                                    new TaskControlClient(porelod)
+                                            .agents(new AgentsRequest(), limits));
         } catch (final RuntimeException unread) {
             LOG.warn(
                     "Porelo's agents could not be listed, so each start keeps the model ordered: {}",
                     LogText.of(unread.toString()));
             return null;
         }
-        if (!(answer.get("agents") instanceof Iterable<?> listed)) {
-            LOG.warn("Porelo answered its agents without a list, so each start keeps its model");
-            return null;
-        }
         final Set<String> none = new TreeSet<>();
-        for (final Object each : listed) {
-            if (each instanceof Map<?, ?> agent
-                    && agent.get("name") instanceof String name
-                    && (agent.get("modelFlag") == null
-                            || agent.get("modelFlag") instanceof String flag && flag.isBlank())) {
-                none.add(name);
+        for (final org.fuin.porelo.contracts.daemon.taskcontrol.Agent agent : answer.agents()) {
+            if (agent.modelFlag() == null || agent.modelFlag().isBlank()) {
+                none.add(agent.name());
             }
         }
         return Set.copyOf(none);

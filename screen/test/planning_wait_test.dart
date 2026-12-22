@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show StoryReply;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 class _SilentPlanning extends MockPlanningSource {
   final waiting = StreamController<BoardSnapshot>();
@@ -63,7 +65,7 @@ class _ReadingFirst extends MockPlanningSource {
   final watches = <StreamController<BoardSnapshot>>[];
 
   /// The whole board of [project] as the planner's stream sends it.
-  Future<BoardSnapshot> whole(String project) async => BoardSnapshot.from(planningSummary(board(project)));
+  Future<BoardSnapshot> whole(String project) async => boardRead(planningSummary(board(project)));
 
   @override
   Stream<BoardSnapshot> watchStories(String project) {
@@ -185,7 +187,7 @@ void main() {
     final client = MockPlanningClient.of(backend, projects: ['demo']);
     final plans = MachinePlans(client);
     final host = TestHost();
-    final pending = Completer<StoryDetail>();
+    final pending = Completer<StoryReply>();
     final saved = Completer<void>();
     addTearDown(() async {
       if (!saved.isCompleted) saved.complete();
@@ -246,9 +248,11 @@ void main() {
     );
 
     pending.complete(
-      StoryDetail.from({
-        'story': {...mockPlanningStory(backend.boards['demo']!, row.id)!, 'title': 'Latest standalone title'},
-      }),
+      StoryReply.fromJson(
+        wholeStoryReply({
+          'story': {...mockPlanningStory(backend.boards['demo']!, row.id)!, 'title': 'Latest standalone title'},
+        }),
+      ),
     );
     await settle(tester);
     expect(

@@ -2,12 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
+import 'support/whole_work.dart';
 
 /// A workflow whose review state is named by its work rule alone, so nothing may know it by the name Review.
 const _workflow = [
@@ -52,14 +56,14 @@ Map<String, dynamic> _board() => {
       },
   ],
   'work': [
-    {
+    wholeWorkRule({
       'state': 'Implementing',
       'from': ['Backlog'],
       'done': 'Approval',
       'per': 'ISSUE',
       'modes': <String>[],
       'order': '',
-    },
+    }),
   ],
   'faults': <Object>[],
   'repositories': ['repo'],
@@ -114,13 +118,13 @@ void main() {
   // Harm: new issues disappear from the Idea filter when New is placed as an unknown state.
   test('the New state belongs to the idea kind', () {
     expect(
-      planningStateKind(BoardState.from({'name': 'New', 'kind': 'WAITING'}), const {}),
+      planningStateKind(planner.State.fromJson(wholeState({'name': 'New', 'kind': 'WAITING'})), const {}),
       StateGroup.idea,
       reason: 'the workflow first state belongs in the Idea filter',
     );
   });
 
-  final snapshot = BoardSnapshot.from(_board());
+  final snapshot = boardRead(_board());
   final filter = WorkflowFilter(
     snapshot.states,
     planningReviewStates(snapshot),
@@ -143,13 +147,13 @@ void main() {
     expect(filter.review, {'Approval'}, reason: 'the state the workflow marks for review');
     expect(filter.storyReview, 'Approval', reason: 'the story waits there for review');
     expect(filter.matches(stories['SR']!, PlanningFilter.review), isTrue, reason: 'the story stands in Approval');
-    final unread = BoardStory.from(_story('SY', 'Approval', [], whole: false));
+    final unread = Story.fromJson(wholeStory(_story('SY', 'Approval', [], whole: false)));
     expect(filter.keeps(unread, PlanningFilter.review), isTrue, reason: 'its state alone says it waits for review');
     expect(filter.counts([unread])[PlanningFilter.review]?.stories, 1, reason: 'counted without its issues');
     expect(filter.counts([unread])[PlanningFilter.review]?.partial, isFalse, reason: 'the count is exact');
     final ruleless = WorkflowFilter(snapshot.states, const {});
     expect(ruleless.usable(PlanningFilter.review), isFalse, reason: 'a workflow without work has no review state');
-    final building = BoardStory.from(_story('SX', 'Implementing', [_issue('SX-1', 'Approval')]));
+    final building = Story.fromJson(wholeStory(_story('SX', 'Implementing', [_issue('SX-1', 'Approval')])));
     expect(
       filter.matches(building, PlanningFilter.review),
       isFalse,
@@ -180,7 +184,7 @@ void main() {
   // Harm: a state the workflow names itself read as one it is not.
   test('a state the screen cannot place is of no known kind', () {
     expect(
-      planningStateKind(BoardState.from({'name': 'Waiting on legal', 'kind': 'WAITING'}), const {}),
+      planningStateKind(planner.State.fromJson(wholeState({'name': 'Waiting on legal', 'kind': 'WAITING'})), const {}),
       StateGroup.other,
       reason: 'a state the screen cannot place gets the neutral mark',
     );
@@ -285,12 +289,12 @@ void main() {
   // screen does not know by name left out of Implementing.
   test('being built follows the working kind alone, never a state\'s name', () {
     expect(
-      planningStateKind(BoardState.from({'name': 'Rework', 'kind': 'WAITING'}), const {}),
+      planningStateKind(planner.State.fromJson(wholeState({'name': 'Rework', 'kind': 'WAITING'})), const {}),
       isNot(StateGroup.implementing),
       reason: 'a waiting state named Rework',
     );
     expect(
-      planningStateKind(BoardState.from({'name': 'Polishing', 'kind': 'WORKING'}), const {}),
+      planningStateKind(planner.State.fromJson(wholeState({'name': 'Polishing', 'kind': 'WORKING'})), const {}),
       StateGroup.implementing,
       reason: 'a working state of any name',
     );

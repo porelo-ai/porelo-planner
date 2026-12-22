@@ -1,0 +1,2 @@
+title: The planner's socket for tasks takes at most 256 connections at once, so tasks that keep theirs open cannot stop the planner from answering the person.
+type: changed

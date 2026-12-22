@@ -37,17 +37,17 @@ class PageMeasureTest {
 
     private static final DescribedPredicate<JavaMethodCall> SERIALIZES =
             DescribedPredicate.describe(
-                    "serialize with ObjectMapper.writeValueAsString(Object) outside "
+                    "serialize with AnswerJson.write or ObjectMapper.writeValueAsString"
+                            + " outside "
                             + MEASURE.getDescription(),
-                    (JavaMethodCall call) ->
-                            call.getTargetOwner().isAssignableTo(ObjectMapper.class)
-                                    && call.getName().equals("writeValueAsString")
-                                    && call.getTarget().getRawParameterTypes().size() == 1
-                                    && call.getTarget()
-                                            .getRawParameterTypes()
-                                            .getFirst()
-                                            .isEquivalentTo(Object.class)
-                                    && !MEASURE.test(call.getOrigin()));
+                    (JavaMethodCall call) -> serializes(call) && !MEASURE.test(call.getOrigin()));
+
+    private static boolean serializes(final JavaMethodCall call) {
+        return call.getTargetOwner().isEquivalentTo(AnswerJson.class)
+                        && call.getName().equals("write")
+                || call.getTargetOwner().isAssignableTo(ObjectMapper.class)
+                        && call.getName().equals("writeValueAsString");
+    }
 
     // Harm: a page measured by serializing each growing candidate costs k*k/2 serializations for k
     // items, so a long page of large items takes seconds and the window's read times out.
@@ -56,7 +56,7 @@ class PageMeasureTest {
         assertThat(PLANNER.contain(PageReads.class)).as("the page code is imported").isTrue();
         assertThat(
                         PLANNER.get(PageReads.class).getMethodCallsFromSelf().stream()
-                                .filter(call -> call.getName().equals("writeValueAsString"))
+                                .filter(PageMeasureTest::serializes)
                                 .map(call -> call.getOrigin().getName())
                                 .distinct()
                                 .sorted()

@@ -1,19 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState;
 
 import '../shared/client.dart';
 import '../shared/planning_machines.dart';
 
 /// Reads the projects a planner lists.
-typedef ReadProjects = Future<List<PlanningProjectEntry>> Function();
+typedef ReadProjects = Future<List<ProjectRow>> Function();
 
 /// The projects one planner lists, kept for the header: null while the planner has not answered, never an empty list
 /// for a planner not reached. A later read that fails leaves the last list as it was.
 ///
 /// It is read at each new planner and renewed when asked to, but never twice within one [period], however often it
 /// is asked: a read asked for earlier waits for the period's end and answers for every ask made until then.
-class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<PlanningProjectEntry>?> {
+class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<ProjectRow>?> {
   /// Takes the shortest time between two reads; [polls] reads again after each period, as for a planner that tells no
   /// changes, where otherwise only a project still opening is read again after one. A planner that answers that Porelo
   /// has not listed the projects yet is asked again after [unlisted], the period where none is given.
@@ -30,8 +31,8 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
   final bool polls;
 
   @override
-  List<PlanningProjectEntry>? get value => _value;
-  List<PlanningProjectEntry>? _value;
+  List<ProjectRow>? get value => _value;
+  List<ProjectRow>? _value;
 
   /// Why [value] is null: being read, unreadable, or no answer.
   PlanningProjectsGap get gap => _gap;
@@ -94,7 +95,7 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
     _began = DateTime.now();
     var gap = PlanningProjectsGap.noAnswer;
     read()
-        .then<List<PlanningProjectEntry>?>(
+        .then<List<ProjectRow>?>(
           (rows) => rows,
           onError: (Object error) {
             // An answer the screen cannot read is told apart from silence.
@@ -110,7 +111,7 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
           // A failed read of the same planner keeps what an earlier one gave, so its boards and their queued moves
           // stay; only a planner not read yet has no projects.
           if (rows != null || _value == null) _set(rows, gap);
-          final opening = _value?.any((row) => row.state == PlanningProjectState.opening) ?? false;
+          final opening = _value?.any((row) => row.state == ProjectRowState.opening) ?? false;
           if (_value == null && gap == PlanningProjectsGap.notRead) {
             // Porelo lists soon after the planner starts, which then reads each board: a whole period hides that read.
             _again = false;
@@ -122,11 +123,17 @@ class PlannerProjectList extends ChangeNotifier implements ValueListenable<List<
         });
   }
 
-  void _set(List<PlanningProjectEntry>? rows, PlanningProjectsGap gap) {
-    if (listEquals(_value, rows) && (rows != null || _gap == gap)) return;
+  void _set(List<ProjectRow>? rows, PlanningProjectsGap gap) {
+    if (_same(_value, rows) && (rows != null || _gap == gap)) return;
     _value = rows == null ? null : List.unmodifiable(rows);
     _gap = gap;
     notifyListeners();
+  }
+
+  /// Whether two reads listed the same rows in the same order.
+  static bool _same(List<ProjectRow>? before, List<ProjectRow>? now) {
+    if (before == null || now == null) return before == now;
+    return before.length == now.length && before.indexed.every((row) => row.$2.same(now[row.$1]));
   }
 
   @override

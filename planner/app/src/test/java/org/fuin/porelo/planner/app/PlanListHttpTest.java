@@ -189,6 +189,7 @@ class PlanListHttpTest {
                                         planChanges,
                                         Duration.ofHours(1),
                                         Duration.ofMillis(200)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();

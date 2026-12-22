@@ -1,10 +1,17 @@
 package org.fuin.porelo.planner.app.porelo;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.function.Predicate;
+import org.fuin.porelo.contracts.daemon.common.Project;
+import org.fuin.porelo.contracts.daemon.common.Repository;
+import org.fuin.porelo.contracts.daemon.projects.Operation;
+import org.fuin.porelo.contracts.daemon.projects.ProjectsClient;
+import org.fuin.porelo.contracts.daemon.projects.WatchProjectsAnswer;
+import org.fuin.porelo.contracts.daemon.projects.WatchProjectsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ProjectsRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects;
@@ -29,60 +36,57 @@ public final class ProjectsOverCalls implements PoreloProjects {
 
     @Override
     public List<PoreloProject> list() {
-        return projects(calls.call("Projects", Map.of(), LIMIT));
+        return projects(
+                calls.call(
+                                org.fuin.porelo.contracts.daemon.taskcontrol.Operation.PROJECTS,
+                                LIMIT,
+                                (porelod, limits) ->
+                                        new TaskControlClient(porelod)
+                                                .projects(new ProjectsRequest(), limits))
+                        .projects());
     }
 
     @Override
     public void watch(final Predicate<List<PoreloProject>> taker) {
-        calls.follow("WatchProjects", Map.of(), reply -> taker.test(projects(reply)));
+        calls.<WatchProjectsAnswer>follow(
+                Operation.WATCH_PROJECTS,
+                (porelod, limits, more) ->
+                        new ProjectsClient(porelod)
+                                .watchProjects(new WatchProjectsRequest(), limits, more),
+                answer -> taker.test(projects(answer.projects())));
     }
 
-    private static List<PoreloProject> projects(final Map<String, Object> reply) {
-        if (!(reply.get("projects") instanceof List<?> rows)) {
-            throw new TaskRecords.Unanswered("porelod's project list names no projects");
-        }
-        final List<PoreloProject> projects = new ArrayList<>();
-        for (final Object row : rows) {
-            projects.add(project(row));
-        }
-        return projects;
+    private static List<PoreloProject> projects(final List<Project> rows) {
+        return rows.stream().map(ProjectsOverCalls::project).toList();
     }
 
-    private static PoreloProject project(final Object row) {
-        if (!(row instanceof Map<?, ?> project)
-                || !(project.get("name") instanceof String name)
-                || name.isBlank()
-                || !(project.get("hostedHere") instanceof Boolean hostedHere)) {
-            // Without hostedHere the planner would have to guess whether it plans the project.
+    private static PoreloProject project(final Project project) {
+        if (project.name().isBlank()) {
             throw new TaskRecords.Unanswered(
-                    "porelod's project list holds a project without its name or hostedHere");
+                    "porelod's project list holds a project without its name");
         }
-        return new PoreloProject(name, host(project.get("host")), hostedHere, own(project));
+        return new PoreloProject(
+                project.name(), host(project.host()), project.hostedHere(), own(project));
     }
 
     /** Absent is not known, empty is none: never the same. */
-    private static Host host(final @Nullable Object host) {
+    private static Host host(final @Nullable String host) {
         return switch (host) {
             case null -> new Host.Unknown();
             case String named when named.isEmpty() -> new Host.None();
             case String named when named.isBlank() ->
                     throw new TaskRecords.Unanswered("porelod gives a blank host");
             case String named -> new Host.Named(named);
-            default -> throw new TaskRecords.Unanswered("porelod gives a host that is no name");
         };
     }
 
     /** The upstream of the repository marked own; blank where Porelo names none. */
-    private static String own(final Map<?, ?> project) {
-        if (project.get("repositories") instanceof List<?> repositories) {
-            for (final Object each : repositories) {
-                if (each instanceof Map<?, ?> repository
-                        && Boolean.TRUE.equals(repository.get("own"))
-                        && repository.get("upstream") instanceof String upstream) {
-                    return upstream;
-                }
-            }
-        }
-        return "";
+    private static String own(final Project project) {
+        return project.repositories().stream()
+                .filter(Repository::own)
+                .map(Repository::upstream)
+                .filter(Objects::nonNull)
+                .findFirst()
+                .orElse("");
     }
 }

@@ -230,6 +230,7 @@ final class TrackerAlone {
         try {
             served.add(
                     MockMvcBuilders.standaloneSetup(controller.call())
+                            .setMessageConverters(AnswerMvc.converters())
                             .setControllerAdvice(new Problems(projects))
                             .build());
         } catch (final Exception | LinkageError failed) {

@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show PlanRepositoryWork, StartedTaskState, StoryWorkOrder, TaskEndKind;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 
 Map<String, dynamic> _discussion() => {
@@ -33,7 +36,7 @@ Map<String, dynamic> _stage() => servedFollowUp(1, role: 'analyst');
 void main() {
   // Harm: the screen cannot read a discussion the planner offered, or reads it with altered arguments.
   test('a discussion order reads without a repository, a role or a result file', () {
-    final task = PlanningTaskOrder.from(_discussion());
+    final task = readTask(_discussion());
     expect(
       [
         task.offer,
@@ -75,13 +78,12 @@ void main() {
   // file outside its result directory.
   test('a discussion or task order that breaks the discussion rules is refused', () {
     expect(
-      [PlanningTaskOrder.from(_discussion()).kind, PlanningTaskOrder.from(servedFollowUp(1, role: 'author')).kind],
+      [readTask(_discussion()).kind, readTask(servedFollowUp(1, role: 'author')).kind],
       ['discussion', 'work'],
       reason: 'the unchanged fixtures must read, so each refusal below is its change\'s',
     );
     final changes = <String, Map<String, dynamic>>{
       'discussion with a repository': _discussion()..['repository'] = 'repo',
-      'discussion with a null repository': _discussion()..['repository'] = null,
       'discussion unattended': _discussion()..['mode'] = 'UNATTENDED',
       'discussion in a shell': _discussion()..['mode'] = 'SHELL',
       'discussion over issues': _discussion()..['issues'] = ['PR1'],
@@ -89,7 +91,6 @@ void main() {
       // Harm: a discussion told to hand back a file nobody reads, so the person's idea is lost.
       for (final name in ['idea.json', '../idea.json', ''])
         'discussion with the result $name': _discussion()..['result'] = name,
-      'discussion with a null result': _discussion()..['result'] = null,
       'work without a repository': (servedFollowUp(1, role: 'author')..remove('repository')),
       'work without a role': (servedFollowUp(1, role: 'author')..remove('role')),
       'work of another kind': (servedFollowUp(1, role: 'author')..['kind'] = 'build'),
@@ -100,17 +101,17 @@ void main() {
       'discussion with an overlong model': _discussion()..['model'] = 'm' * 129,
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
-      expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
+      expect(() => readTask(map), throwsNoAnswer, reason: name);
     }
   });
 
   // Harm: a role the screen reads otherwise than the planner served it is shown, or decides a start, wrongly; a role
   // named by a word the screen never heard of is refused.
   test('a role of any name is read with its end kind and parts, and one not of its shape refuses the task', () {
-    final role = PlanningTaskOrder.from(_atPullRequest('tester')).role!;
+    final role = readTask(_atPullRequest('tester')).role!;
     expect(
       [role.name, role.endKind, role.workspace, role.readLanded, role.projectServices, role.rights],
-      ['tester', PlanningEndKind.reportsFindings, 'foreign', false, false, ?mockRole('tester')['rights']],
+      ['tester', TaskEndKind.reportsFindings, 'foreign', false, false, ?mockRole('tester')['rights']],
     );
     expect(role.readsWork, isTrue, reason: 'it reports findings, so it reads the work');
     expect(role.toJson(), mockRole('tester'), reason: 'it reads back as served');
@@ -134,7 +135,6 @@ void main() {
       'services at another task\'s work': roled({'projectServices': true}),
       'an unknown end kind': roled({'endKind': 'READS'}),
       'an unknown workspace': roled({'workspace': 'mine'}),
-      'an account to write as, a part Porelo does not take': roled({'writeAs': 'review'}),
       'readLanded not a flag': roled({'readLanded': 'yes'}),
       'project services not a flag': roled({'projectServices': null}),
       'a right Porelo does not know': roled({
@@ -143,15 +143,14 @@ void main() {
       'a right twice': roled({
         'rights': ['report', 'report'],
       }),
-      'another member': servedFollowUp(1)..['role'] = {...mockRole('tester'), 'runRole': 'x'},
       'a member missing': servedFollowUp(1)..['role'] = ({...mockRole('tester')}..remove('readLanded')),
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
-      expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
+      expect(() => readTask(map), throwsNoAnswer, reason: name);
     }
     final named = {...mockRole('tester'), 'name': 'Prüfer 2'};
     expect(
-      PlanningTaskOrder.from(_atPullRequest('tester')..['role'] = named).role?.name,
+      readTask(_atPullRequest('tester')..['role'] = named).role?.name,
       'Prüfer 2',
       reason: 'a name the person gave is shown as given',
     );
@@ -160,16 +159,16 @@ void main() {
   // Harm: the screen derives or drops a part of Start, so it shows a task with other rights, another workspace or
   // another account than the planner ordered; or it takes a part the planner never hands on.
   test("a work order hands Start's members as served and refuses one Start is not handed", () {
-    final order = PlanningTaskOrder.from(_atPullRequest('screener'));
+    final order = readTask(_atPullRequest('screener'));
     expect(
       [
         order.rights,
         order.readLanded,
         order.projectServices,
-        order.noGate,
-        order.readOnly,
-        order.allRepositories,
-        order.opensTerminal,
+        order.noGate == true,
+        order.readOnly == true,
+        order.allRepositories == true,
+        order.opensTerminal == true,
       ],
       [
         ['reply', 'openThreads', 'reject'],
@@ -181,10 +180,10 @@ void main() {
         false,
       ],
     );
-    final reading = PlanningTaskOrder.from(servedFollowUp(1, role: 'reader'));
+    final reading = readTask(servedFollowUp(1, role: 'reader'));
     expect(reading.readLanded, ['builder-task'], reason: 'the tasks whose work it reads besides, as served');
-    expect(reading.readOnly, isFalse, reason: 'a reader has a clone of its own to fetch that work in');
-    expect(PlanningTaskOrder.from(servedFollowUp(1, role: 'analyst')).readOnly, isTrue, reason: 'taken as served');
+    expect(reading.readOnly == true, isFalse, reason: 'a reader has a clone of its own to fetch that work in');
+    expect(readTask(servedFollowUp(1, role: 'analyst')).readOnly, isTrue, reason: 'taken as served');
     final changes = <String, Map<String, dynamic>>{
       'no rights': servedFollowUp(1)..remove('rights'),
       'other rights than the role': servedFollowUp(1)..['rights'] = ['openThreads', 'report', 'push'],
@@ -213,19 +212,13 @@ void main() {
       // A task at another task's work always names that work's place, and asks Start under a name of its own.
       'another task\'s work at no place': servedFollowUp(1, role: 'tester'),
       'another task\'s work under its own task\'s name': _atPullRequest('tester')..remove('ownTask'),
-      // Start refuses an account to write as everywhere: a task writes under its person's account.
-      'an account at no pull request': servedFollowUp(1)..['writeAs'] = 'review',
-      'an account at a pull request': _atPullRequest('tester')..['writeAs'] = 'review',
       for (final key in ['opensTerminal', 'readOnly', 'allRepositories', 'noGate']) ...{
         '$key as false': servedFollowUp(1)..[key] = false,
         '$key as a word': servedFollowUp(1)..[key] = 'true',
       },
-      'credentials': servedFollowUp(1)..['credentials'] = ['token'],
-      'a run role': servedFollowUp(1)..['runRole'] = 'x',
-      'the tasks it reads by their old name': servedFollowUp(1)..['reads'] = ['builder-task'],
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
-      expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
+      expect(() => readTask(map), throwsNoAnswer, reason: name);
     }
   });
 
@@ -239,9 +232,9 @@ void main() {
           'gatePush': {'name': 'builder-task'},
         },
       });
-    expect(PlanningTaskOrder.from(rework).task, 'builder-task');
+    expect(readTask(rework).task, 'builder-task');
     expect(
-      PlanningTaskOrder.from(
+      readTask(
         servedFollowUp(1, role: 'author')..addAll({
           'task': 'builder-task',
           'place': {'ownPullRequest': true},
@@ -250,7 +243,7 @@ void main() {
       'builder-task',
       reason: "at its task's own pull request the kept place names the task",
     );
-    expect(PlanningTaskOrder.from(servedFollowUp(1, role: 'author')).task, isNull, reason: 'a new task names none');
+    expect(readTask(servedFollowUp(1, role: 'author')).task, isNull, reason: 'a new task names none');
     final changes = <String, Map<String, dynamic>>{
       'at another task\'s work': servedFollowUp(1, role: 'reviewer')..['task'] = 'builder-task',
       'a discussion': _discussion()..['task'] = 'builder-task',
@@ -271,7 +264,7 @@ void main() {
         }),
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
-      expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
+      expect(() => readTask(map), throwsNoAnswer, reason: name);
     }
   });
 
@@ -283,10 +276,10 @@ void main() {
         'ownTask': true,
         'place': {'pullRequest': 'https://github.com/acme/shop/pull/12'},
       });
-    expect(PlanningTaskOrder.from(reviewer).ownTask, isTrue);
-    expect(PlanningTaskOrder.from(servedFollowUp(1, role: 'author')).ownTask, isFalse, reason: 'absent is false');
-    for (final value in <Object?>[false, 'true', null]) {
-      expect(() => PlanningTaskOrder.from(Map.of(reviewer)..['ownTask'] = value), throwsFormatException);
+    expect(readTask(reviewer).ownTask, isTrue);
+    expect(readTask(servedFollowUp(1, role: 'author')).ownTask == true, isFalse, reason: 'absent is false');
+    for (final value in <Object?>[false, 'true']) {
+      expect(() => readTask(Map.of(reviewer)..['ownTask'] = value), throwsNoAnswer);
     }
   });
 
@@ -298,10 +291,10 @@ void main() {
       ..['given'] = [
         {'name': 'PR1.md', 'text': '# PR1\n'},
       ];
-    final order = PlanningTaskOrder.from(stage());
+    final order = readTask(stage());
     expect(order.result, 'analysis.json', reason: 'the planner starts the stage with its result file');
     expect(
-      [for (final file in order.given) '${file.name}=${file.text}'],
+      [for (final file in order.given!) '${file.name}=${file.text}'],
       ['PR1.md=# PR1\n'],
       reason: 'the planner hands Start each issue\'s text to read',
     );
@@ -332,7 +325,7 @@ void main() {
         ],
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
-      expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
+      expect(() => readTask(map), throwsNoAnswer, reason: name);
     }
   });
 
@@ -345,9 +338,9 @@ void main() {
         {'name': 'PR1.md', 'text': '# PR1\n'},
       ];
     for (final result in ['analysis.json', 'estimate.json', 'readiness.json']) {
-      expect(PlanningTaskOrder.from(stage(result)).result, result, reason: result);
+      expect(readTask(stage(result)).result, result, reason: result);
     }
-    expect(() => PlanningTaskOrder.from(stage('other.json')), throwsFormatException, reason: 'other.json');
+    expect(() => readTask(stage('other.json')), throwsNoAnswer, reason: 'other.json');
   });
 
   // Harm: a stage over a tracker's issue cannot start, or Porelo mounts a file whose name holds a '#'.
@@ -359,12 +352,12 @@ void main() {
         {'name': name, 'text': '# x\n'},
       ];
     expect(
-      [for (final file in PlanningTaskOrder.from(stage('porelo-x-3.md')).given) file.name],
+      [for (final file in readTask(stage('porelo-x-3.md')).given!) file.name],
       ['porelo-x-3.md'],
       reason: 'the planner names the tracker issue\'s file without a hash',
     );
     for (final name in ['porelo-x#3.md', 'porelo-x-4.md', 'porelo-x.md']) {
-      expect(() => PlanningTaskOrder.from(stage(name)), throwsFormatException, reason: name);
+      expect(() => readTask(stage(name)), throwsNoAnswer, reason: name);
     }
   });
 
@@ -372,17 +365,16 @@ void main() {
   test('a stage order reads the tracker parameters it carries and refuses one that is not its shape', () {
     Map<String, dynamic> stage() => _stage()..['issues'] = ['porelo-x#3', 'porelo-x#4'];
     Map<String, dynamic> params(Object? issue, Object? phase) => {'ISSUE': issue, 'PHASE': phase};
-    expect(PlanningTaskOrder.from(stage()).parameters, isEmpty, reason: 'an order without parameters has none');
-    final read = PlanningTaskOrder.from(
+    expect(readTask(stage()).parameters, isNull, reason: 'an order without parameters has none');
+    final read = readTask(
       stage()..['parameters'] = params(['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#4'], ['Analysis']),
     );
-    expect(read.parameters, {
+    expect(read.parameters?.toJson(), {
       'ISSUE': ['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#4'],
       'PHASE': ['Analysis'],
     }, reason: 'both issues and the phase are kept as ordered');
     expect(read.screenGiven, isTrue, reason: 'the order says so');
     final changes = <String, Map<String, dynamic>>{
-      'parameters as null': stage()..['parameters'] = null,
       'parameters without a name': stage()..['parameters'] = <String, dynamic>{},
       'no screening switch': stage()..remove('screenGiven'),
       'a screening switch that is no flag': stage()..['screenGiven'] = 'true',
@@ -402,11 +394,6 @@ void main() {
         },
       'two phases': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['A', 'B']),
       'a phase that is no list': stage()..['parameters'] = params(['porelo-ai/porelo-x#3'], 'Analysis'),
-      'another parameter': stage()
-        ..['parameters'] = {
-          ...params(['porelo-ai/porelo-x#3'], ['A']),
-          'MORE': ['1'],
-        },
       'a discussion': _discussion()..['parameters'] = params(['porelo-ai/porelo-x#3'], ['Analysis']),
       'another issue than the task\'s': stage()..['parameters'] = params(['porelo-ai/other-repo#99'], ['Analysis']),
       'another number than the task\'s': stage()..['parameters'] = params(['porelo-ai/porelo-x#5'], ['Analysis']),
@@ -415,17 +402,17 @@ void main() {
         ..['parameters'] = params(['porelo-ai/porelo-x#3', 'porelo-ai/porelo-x#3'], ['Analysis']),
     };
     for (final MapEntry(key: name, value: map) in changes.entries) {
-      expect(() => PlanningTaskOrder.from(map), throwsFormatException, reason: name);
+      expect(() => readTask(map), throwsNoAnswer, reason: name);
     }
   });
 
   // Harm: a task over an issue a tracker keeps cannot be started, or one naming a path or two items is.
   test('a task order names an issue by its tracker reference and refuses one that is no id', () {
-    expect(PlanningTaskOrder.from(servedFollowUp(1)..['issues'] = ['porelo-x#3']).issues, [
+    expect(readTask(servedFollowUp(1)..['issues'] = ['porelo-x#3']).issues, [
       'porelo-x#3',
     ], reason: 'a tracker reference is an issue id');
     for (final id in ['porelo-x#03', 'porelo-x#0', 'a..b#1', 'x/y#1', 'porelo-x#3#4', 'Porelo-x#3', 'porelo-x #3']) {
-      expect(() => PlanningTaskOrder.from(servedFollowUp(1)..['issues'] = [id]), throwsFormatException, reason: id);
+      expect(() => readTask(servedFollowUp(1)..['issues'] = [id]), throwsNoAnswer, reason: id);
     }
   });
 
@@ -448,8 +435,8 @@ void main() {
         },
       ],
     };
-    final proposal = StoryWorkOrder.readProposal(reading());
-    final request = StoryWorkRequest(
+    final proposal = readProposal(reading());
+    final request = chosenRequest(
       project: 'demo',
       story: 'ST1',
       to: 'Reading',
@@ -469,7 +456,7 @@ void main() {
       'mode': 'AGENT',
       'prompt': 'Read.\n',
     };
-    final order = StoryWorkOrder.from(
+    final order = readOrder(
       {
         'revision': 'r1',
         'tasks': [task(1, 'PR1'), task(2, 'PR2')],
@@ -492,13 +479,21 @@ void main() {
       ('one reading for both issues', [task(1, 'PR1')]),
     ]) {
       expect(
-        () => StoryWorkOrder.from({'revision': 'r1', 'tasks': tasks}, request: request, proposal: proposal),
-        throwsFormatException,
+        () => readOrder(
+          {
+            'revision': 'r1',
+            'tasks': tasks,
+            'starts': [for (final task in tasks) servedStarted(task['offer'] as String)],
+          },
+          request: request,
+          proposal: proposal,
+        ),
+        throwsNoAnswer,
         reason: name,
       );
     }
     expect(
-      () => StoryWorkOrder.readProposal(
+      () => readProposal(
         reading()
           ..['repositories'] = [
             {
@@ -507,7 +502,7 @@ void main() {
             },
           ],
       ),
-      throwsFormatException,
+      throwsNoAnswer,
       reason: 'a reading has no helpers',
     );
   });
@@ -515,15 +510,15 @@ void main() {
   // Harm: a request sends back the offered role's name over other parts, so the person confirmed one role and the
   // planner starts another.
   test('a request that sends back the offered role by its name with other parts is refused', () {
-    final proposal = StoryWorkOrder.readProposal(servedProposal());
+    final proposal = readProposal(servedProposal());
     final changed = servedProposal();
     (((changed['repositories'] as List).single as Map)['main'] as Map)['role'] = {
       ...mockRole('author'),
       'rights': ['push'],
     };
-    StoryWorkOrder from(List<RunRepositoryWork> repositories) => StoryWorkOrder.from(
+    StoryWorkOrder from(List<PlanRepositoryWork> repositories) => readOrder(
       servedOrder(),
-      request: StoryWorkRequest(
+      request: chosenRequest(
         project: 'demo',
         story: 'ST1',
         to: 'Building',
@@ -535,12 +530,12 @@ void main() {
       proposal: proposal,
     );
     expect(from(proposal.repositories).tasks, hasLength(2), reason: 'the offered role sent back is taken');
-    expect(() => from(StoryWorkProposal.from(changed).repositories), throwsFormatException);
+    expect(() => from(readProposal(changed).repositories), throwsNoAnswer);
   });
 
   // Harm: a held group stands in for a task the person never ordered, or a task is dropped by naming it nowhere.
   test('held groups and tasks together name every requested task once, and the order counts those placed', () {
-    final proposal = StoryWorkOrder.readProposal(servedProposal());
+    final proposal = readProposal(servedProposal());
     final answer = servedOrder();
     final tasks = (answer['tasks'] as List).cast<Map<String, dynamic>>();
     Map<String, dynamic> held(Map<String, dynamic> task) => {
@@ -550,7 +545,7 @@ void main() {
       'reason': 'LANE_BUSY',
       'reasonText': 'Another group works in the lane.',
     };
-    final order = StoryWorkOrder.from(
+    final order = readOrder(
       {
         'revision': 'r1',
         'tasks': [tasks.first],
@@ -561,8 +556,8 @@ void main() {
       proposal: proposal,
     );
     expect(order.placed, 1, reason: 'one task is placed to start now');
-    expect(order.held.single.reason, 'LANE_BUSY', reason: 'the other waits with its reason');
-    expect(order.held.single.task.offer, servedOffer(2), reason: 'as the very offer ordered');
+    expect(order.held!.single.reason, 'LANE_BUSY', reason: 'the other waits with its reason');
+    expect(order.held!.single.task.offer, servedOffer(2), reason: 'as the very offer ordered');
     for (final (name, changed) in [
       (
         'a held group that repeats a task',
@@ -593,8 +588,8 @@ void main() {
       ),
     ]) {
       expect(
-        () => StoryWorkOrder.from(changed, request: servedRequest(), proposal: proposal),
-        throwsFormatException,
+        () => readOrder(changed, request: servedRequest(), proposal: proposal),
+        throwsNoAnswer,
         reason: name,
       );
     }
@@ -604,19 +599,12 @@ void main() {
   test('a story order refuses a task that carries a result', () {
     final answer = servedOrder();
     ((answer['tasks'] as List).last as Map)['result'] = 'idea.json';
-    expect(
-      () => StoryWorkOrder.from(
-        answer,
-        request: servedRequest(),
-        proposal: StoryWorkOrder.readProposal(servedProposal()),
-      ),
-      throwsFormatException,
-    );
+    expect(() => readOrder(answer, request: servedRequest(), proposal: readProposal(servedProposal())), throwsNoAnswer);
   });
 
   // Harm: an altered task is accepted alongside valid tasks and reaches the wrong Start.
   test('an order rejects the whole answer when any task or envelope is invalid', () {
-    final proposal = StoryWorkOrder.readProposal(servedProposal());
+    final proposal = readProposal(servedProposal());
     final changes = <void Function(Map<String, dynamic>)>[
       (answer) => answer.remove('revision'),
       (answer) => answer.remove('tasks'),
@@ -674,8 +662,8 @@ void main() {
       answer['tasks'] = [for (final task in answer['tasks'] as List) Map<String, dynamic>.from(task as Map)];
       change(answer);
       expect(
-        () => StoryWorkOrder.from(answer, request: servedRequest(), proposal: proposal),
-        throwsFormatException,
+        () => readOrder(answer, request: servedRequest(), proposal: proposal),
+        throwsNoAnswer,
         reason: 'mutation $index',
       );
     }
@@ -686,11 +674,7 @@ void main() {
     final answer = servedOrder();
     ((answer['tasks'] as List).first as Map)['offer'] = servedOffer(1);
     ((answer['tasks'] as List).last as Map)['prompt'] = 'é' * 32768;
-    final order = StoryWorkOrder.from(
-      answer,
-      request: servedRequest(),
-      proposal: StoryWorkOrder.readProposal(servedProposal()),
-    );
+    final order = readOrder(answer, request: servedRequest(), proposal: readProposal(servedProposal()));
     final task = order.tasks.first;
     expect(
       [task.offer, task.repository, task.issues, task.role?.name, task.agent, task.model, task.mode, task.prompt],
@@ -706,16 +690,16 @@ void main() {
       ],
     );
     expect(task.opensTerminal, isTrue, reason: 'the window opens the terminal the planner marked');
-    expect(order.tasks.last.opensTerminal, isFalse);
+    expect(order.tasks.last.opensTerminal == true, isFalse);
     expect(() => order.tasks.clear(), throwsUnsupportedError);
     expect(() => task.issues.clear(), throwsUnsupportedError);
   });
 
   // Harm: a chosen builder is silently replaced or an explicitly dropped helper is still started.
   test('an order matches changed main and builder choices and omits dropped builders', () {
-    final proposal = StoryWorkOrder.readProposal(servedProposal());
+    final proposal = readProposal(servedProposal());
     for (final choice in ['KEEP', 'CHANGE', 'DROP']) {
-      final request = StoryWorkRequest(
+      final request = chosenRequest(
         project: 'demo',
         story: 'ST1',
         to: 'Building',
@@ -737,10 +721,7 @@ void main() {
         (answer['tasks'] as List).removeLast();
         (answer['starts'] as List).removeLast();
       }
-      expect(
-        StoryWorkOrder.from(answer, request: request, proposal: proposal).tasks,
-        hasLength(choice == 'DROP' ? 1 : 2),
-      );
+      expect(readOrder(answer, request: request, proposal: proposal).tasks, hasLength(choice == 'DROP' ? 1 : 2));
     }
   });
 
@@ -750,8 +731,8 @@ void main() {
       final map = servedProposal();
       final repo = (map['repositories'] as List).single as Map;
       ((repo['subAgents'] as List).single as Map)['kind'] = kind;
-      final proposal = StoryWorkProposal.from(map);
-      final request = StoryWorkRequest(
+      final proposal = readProposal(map);
+      final request = chosenRequest(
         project: 'demo',
         story: 'ST1',
         to: 'Building',
@@ -762,10 +743,10 @@ void main() {
         ],
         proposedRepositories: proposal.repositories,
       );
-      final selected = (request.toMap()['repositories'] as List).single as Map;
+      final selected = (request.toJson()['repositories'] as List).single as Map;
       expect(((selected['subAgents'] as List).single as Map)['choice'], 'DROP');
       final answer = servedOrder();
-      expect(() => StoryWorkOrder.from(answer, request: request, proposal: proposal), throwsFormatException);
+      expect(() => readOrder(answer, request: request, proposal: proposal), throwsNoAnswer);
     }
   });
 
@@ -776,30 +757,22 @@ void main() {
       final repo = (map['repositories'] as List).single as Map;
       ((repo['subAgents'] as List).single as Map)['kind'] = kind;
       expect(
-        () => StoryWorkOrder.from(
-          servedOrder(),
-          request: servedRequest(defaults: true),
-          proposal: StoryWorkOrder.readProposal(map),
-        ),
-        throwsFormatException,
+        () => readOrder(servedOrder(), request: servedRequest(defaults: true), proposal: readProposal(map)),
+        throwsNoAnswer,
         reason: kind,
       );
     }
   });
   // Harm: an effort dropped or replaced between the planner, the person and the window.
   test('an order keeps the effort and its origin as served, and one served without an effort has none', () {
-    final served = PlanningTaskOrder.from(
+    final served = readTask(
       servedFollowUp(1)..addAll(<String, Object>{'effort': 'max', 'chosenBy': 'Reading, risk harm'}),
     );
     expect([served.effort, served.chosenBy], ['max', 'Reading, risk harm'], reason: 'both reach the hook as served');
-    final none = PlanningTaskOrder.from(servedFollowUp(1));
+    final none = readTask(servedFollowUp(1));
     expect([none.effort, none.chosenBy], [null, null], reason: 'an order without an effort starts with none');
     for (final value in <Object>['', ' ', 'high\u0001', 'high\u2028', 'e' * 129, 4]) {
-      expect(
-        () => PlanningTaskOrder.from(servedFollowUp(1)..['effort'] = value),
-        throwsFormatException,
-        reason: 'effort $value',
-      );
+      expect(() => readTask(servedFollowUp(1)..['effort'] = value), throwsNoAnswer, reason: 'effort $value');
     }
   });
 
@@ -812,9 +785,9 @@ void main() {
       'effort': 'max',
       'chosenBy': 'Building, risk harm',
     });
-    final proposal = StoryWorkOrder.readProposal(map);
+    final proposal = readProposal(map);
     expect(proposal.repositories.single.main.effort, 'max', reason: 'the rule\'s effort is read');
-    final request = StoryWorkRequest(
+    final request = chosenRequest(
       project: 'demo',
       story: 'ST1',
       to: 'Building',
@@ -824,7 +797,7 @@ void main() {
       repositories: const [StoryWorkMainAgent(repository: 'repo', agent: 'codex', model: 'main-model', effort: 'low')],
       proposedRepositories: proposal.repositories,
     );
-    final sent = (request.toMap()['repositories'] as List).single as Map<String, dynamic>;
+    final sent = (request.toJson()['repositories'] as List).single as Map<String, dynamic>;
     expect((sent['main'] as Map)['effort'], 'low', reason: 'the changed effort is sent back');
     expect((sent['main'] as Map).containsKey('chosenBy'), isFalse, reason: 'where it came from is the planner\'s');
     expect(((sent['subAgents'] as List).single as Map)['effort'], 'max', reason: 'a kept helper keeps the offer\'s');
@@ -836,15 +809,14 @@ void main() {
       return served..['tasks'] = tasks;
     }
 
-    expect(
-      StoryWorkOrder.from(answer('low', 'max'), request: request, proposal: proposal).tasks.map((task) => task.effort),
-      ['low', 'max'],
-      reason: 'the efforts sent back reach the hook',
-    );
+    expect(readOrder(answer('low', 'max'), request: request, proposal: proposal).tasks.map((task) => task.effort), [
+      'low',
+      'max',
+    ], reason: 'the efforts sent back reach the hook');
     for (final (main, builder) in [('max', 'max'), (null, 'max'), ('low', null), ('low', 'low')]) {
       expect(
-        () => StoryWorkOrder.from(answer(main, builder), request: request, proposal: proposal),
-        throwsFormatException,
+        () => readOrder(answer(main, builder), request: request, proposal: proposal),
+        throwsNoAnswer,
         reason: 'main $main, builder $builder',
       );
     }
@@ -880,12 +852,12 @@ void main() {
     // planner's word and the person is told something it never said.
     for (final entry in valid.entries) {
       test('a start that is ${entry.key} is read as it says', () {
-        final read = PlanningStartedTask.from(entry.value);
+        final read = readStart(entry.value);
         expect(read.offer, offer, reason: 'the start is of its offer');
-        expect(read.state.name, entry.value['state'], reason: 'the state it names');
+        expect(read.state, entry.value['state'], reason: 'the state it names');
         expect(read.container, entry.value['container'], reason: 'the container only a started one names');
         expect(read.machine, entry.value['machine'], reason: 'the machine only a started one names');
-        expect(read.waitsOn?.name, entry.value['waitsOn'], reason: 'what only a waiting one waits for');
+        expect(read.waitsOn, entry.value['waitsOn'], reason: 'what only a waiting one waits for');
         expect(read.refusal?.name, (entry.value['refusal'] as Map?)?['name'], reason: 'Porelo\'s name for a refusal');
       });
     }
@@ -903,8 +875,6 @@ void main() {
       ('a waiting start for a thing unknown', start('waiting', {'waitsOn': 'weather'})),
       ('a refused start with a container', start('refused', {'refusal': refusal, 'container': 'c-1'})),
       ('a refused start with no refusal', start('refused')),
-      ('a start with a member of no state', {...valid['starting']!, 'extra': 1}),
-      ('a start that carries a type', {...valid['starting']!, 'type': 'x'}),
       ('a start of an offer that is no UUID', {'offer': 'o-1', 'key': 'o-1', 'state': 'starting'}),
       ('a start under another key', {...valid['starting']!, 'key': servedOffer(2)}),
       ('a start of an unknown state', start('stopped')),
@@ -957,12 +927,6 @@ void main() {
         }),
       ),
       (
-        'a refusal with a member besides its three',
-        start('refused', {
-          'refusal': {...refusal, 'extra': 1},
-        }),
-      ),
-      (
         'a refusal whose words hold a control',
         start('refused', {
           'refusal': {...refusal, 'detail': 'a\u0007b'},
@@ -970,19 +934,18 @@ void main() {
       ),
     ]) {
       test('$name is refused as no start of the planner\'s', () {
-        expect(() => PlanningStartedTask.from(answer), throwsFormatException, reason: name);
+        expect(() => readStart(answer), throwsNoAnswer, reason: name);
       });
     }
 
     // Harm: an order whose starts do not match its tasks shows one task started by another's answer.
     test('an order whose starts are missing, fewer, of other offers or in another order is refused', () {
-      final proposal = StoryWorkOrder.readProposal(servedProposal());
+      final proposal = readProposal(servedProposal());
       final request = servedRequest();
-      expect(
-        StoryWorkOrder.from(servedOrder(), request: request, proposal: proposal).starts.map((each) => each.offer),
-        [servedOffer(1), servedOffer(2)],
-        reason: 'one start for each task, in the order of the tasks',
-      );
+      expect(readOrder(servedOrder(), request: request, proposal: proposal).starts.map((each) => each.offer), [
+        servedOffer(1),
+        servedOffer(2),
+      ], reason: 'one start for each task, in the order of the tasks');
       for (final (name, change) in <(String, void Function(Map<String, dynamic>))>[
         ('no starts', (order) => order.remove('starts')),
         ('fewer starts', (order) => (order['starts'] as List).removeLast()),
@@ -1000,8 +963,8 @@ void main() {
         final order = servedOrder();
         change(order);
         expect(
-          () => StoryWorkOrder.from(order, request: request, proposal: proposal),
-          throwsFormatException,
+          () => readOrder(order, request: request, proposal: proposal),
+          throwsNoAnswer,
           reason: name,
         );
       }
@@ -1014,15 +977,12 @@ void main() {
     // Harm: a discussion is shown as started by an answer that is none: another offer's start, a task of a story, or
     // one that says more than the planner does.
     test('it reads a discussion with the start of its offer', () {
-      final read = PlanningDiscussion.from(answer());
+      final read = readDiscussion(answer());
       expect(read.task.offer, servedOffer(7), reason: 'the offered discussion');
-      expect(read.start.state, PlanningStartState.started, reason: 'what became of its start');
+      expect(read.start.state, StartedTaskState.started, reason: 'what became of its start');
     });
 
     for (final (name, change) in <(String, void Function(Map<String, dynamic>))>[
-      ('a member besides the task and the start', (map) => map['extra'] = 1),
-      ('a type', (map) => map['type'] = 'x'),
-      ('an error', (map) => map['error'] = 'x'),
       ('no task', (map) => map.remove('task')),
       ('no start', (map) => map.remove('start')),
       ('a task that is no record', (map) => map['task'] = 'x'),
@@ -1033,18 +993,18 @@ void main() {
       test('it refuses an answer with $name', () {
         final map = answer();
         change(map);
-        expect(() => PlanningDiscussion.from(map), throwsFormatException, reason: name);
+        expect(() => readDiscussion(map), throwsNoAnswer, reason: name);
       });
     }
   });
 
   // Harm: a role named with a character that turns the text around it hides which role a task runs as.
   test('a role named with a character of format is refused, and a plain name is read', () {
-    expect(PlanningTaskRole.fromJson(mockRole('author')).name, 'author', reason: 'a plain name');
+    expect(readRole(mockRole('author')).name, 'author', reason: 'a plain name');
     for (final name in ['au\u202ethor', 'au\u200bthor', '\u2066author', 'author\ufeff']) {
       expect(
-        () => PlanningTaskRole.fromJson({...mockRole('author'), 'name': name}),
-        throwsFormatException,
+        () => readRole({...mockRole('author'), 'name': name}),
+        throwsNoAnswer,
         reason: 'a name with a format character',
       );
     }

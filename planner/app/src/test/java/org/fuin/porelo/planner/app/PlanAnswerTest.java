@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.PlanStory;
+import org.fuin.porelo.contracts.planner.PlanStory;
 import org.fuin.porelo.planner.core.plan.Baseline;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.Forecast;

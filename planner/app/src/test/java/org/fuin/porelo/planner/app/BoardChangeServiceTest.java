@@ -9,9 +9,9 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ItemResult;
-import org.fuin.porelo.planner.app.answers.TrackerProblem;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ItemResult;
+import org.fuin.porelo.contracts.planner.TrackerProblem;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
@@ -199,7 +199,7 @@ class BoardChangeServiceTest {
         assertThat(saved.revision()).as("the revision after the change").isEqualTo("r2");
         assertThat(saved.results().getFirst().outcome())
                 .as("the item")
-                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+                .isEqualTo(ItemResult.OutcomeWords.SAVED);
         assertThat(written).as("the one write").containsExactly("fields AB1 Low");
         assertThat(locked).as("no write holds the record's lock").containsExactly(false);
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
@@ -215,7 +215,7 @@ class BoardChangeServiceTest {
 
         assertThat(saved.results().getFirst().outcome())
                 .as("the item")
-                .isEqualTo(ItemResult.OutcomeEnum.REFUSED);
+                .isEqualTo(ItemResult.OutcomeWords.REFUSED);
         assertThat(saved.results().getFirst().refusal().title())
                 .as("its refusal")
                 .isEqualTo("EditNotAllowed");
@@ -277,7 +277,7 @@ class BoardChangeServiceTest {
         assertThat(refusal.parameters().to()).isEqualTo("Finished");
         assertThat(saved.results().get(1).outcome())
                 .as("the other item")
-                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+                .isEqualTo(ItemResult.OutcomeWords.SAVED);
         assertThat(written).as("only the other item written").containsExactly("fields AB2 Low");
     }
 
@@ -332,7 +332,7 @@ class BoardChangeServiceTest {
         assertThat(refusal.parameters().from()).as("the reading it stands in").isEqualTo("Reading");
         assertThat(saved.results().get(1).outcome())
                 .as("the other item")
-                .isEqualTo(ItemResult.OutcomeEnum.SAVED);
+                .isEqualTo(ItemResult.OutcomeWords.SAVED);
         assertThat(written).as("only the other item written").containsExactly("fields AB2 Low");
         assertThat(current.issue("AB1").orElseThrow().state())
                 .as("the board unchanged for it")

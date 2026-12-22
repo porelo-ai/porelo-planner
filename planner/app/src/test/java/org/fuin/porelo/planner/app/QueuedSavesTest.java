@@ -297,18 +297,18 @@ class QueuedSavesTest {
                 List.of("g1/c"),
                 Map.of(),
                 new CommandOutbox.Left("g1", "r1", Map.of("AA1", "left-by-g1")));
-        // Each takes near 100 KiB, so together they pass the file's bound several times.
+        // Each takes near 400 KiB, so together they pass the file's bound of 16 MiB.
         final List<String> many =
-                java.util.stream.IntStream.range(0, 4000)
+                java.util.stream.IntStream.range(0, 16_000)
                         .mapToObj(each -> "a-repository-of-a-name#" + (100000 + each))
                         .toList();
 
-        for (int each = 0; each < 600; each++) {
+        for (int each = 0; each < 45; each++) {
             outbox.keep("x" + each, "", "r" + each, many, Map.of());
         }
 
         assertThat(outbox.saved("x0")).as("an ended save made room").isEmpty();
-        assertThat(outbox.saved("x599")).as("the newest end").isPresent();
+        assertThat(outbox.saved("x44")).as("the newest end").isPresent();
         assertThat(outbox.saved("g1")).as("what the waiting save stands on").isPresent();
         assertThat(outbox.waiting()).as("never one that waits").containsExactly("g2");
         assertThat(outbox.rebase("g2")).as("put on what the first one left").isTrue();

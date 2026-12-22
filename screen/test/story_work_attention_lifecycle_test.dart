@@ -3,10 +3,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWorkReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 import 'support/fake_planning.dart';
 import 'support/served_story_work.dart';
@@ -38,9 +40,9 @@ PlanningAttention _row(ProjectBoard board) =>
 
 class _ReadingBackend extends MockPlanningSource {
   _ReadingBackend();
-  Completer<PlanningIssueDetail>? heldFindings;
+  Completer<IssueWorkReply>? heldFindings;
   @override
-  Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) =>
+  Future<IssueWorkReply> getPlanningIssue(String project, String issue) =>
       heldFindings?.future ?? super.getPlanningIssue(project, issue);
 }
 
@@ -174,7 +176,7 @@ void main() {
     await settle(tester);
     expect(find.text('Blocking: Keep the key inside.'), findsOneWidget);
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('reading-resolve item REWORK'))).onPressed, isNull);
-    backend.heldFindings = Completer<PlanningIssueDetail>();
+    backend.heldFindings = Completer<IssueWorkReply>();
     await tester.tap(find.byKey(const Key('reading-refresh item')));
     await tester.pump();
     expect(find.text('Blocking: Keep the key inside.'), findsOneWidget);
@@ -185,10 +187,10 @@ void main() {
     expect(find.text('Blocking: Keep the key inside.'), findsOneWidget);
     expect(find.text('The findings cannot be refreshed.'), findsOneWidget);
     expect(find.text('The board changed or is no longer live.'), findsOneWidget);
-    backend.heldFindings = Completer<PlanningIssueDetail>();
+    backend.heldFindings = Completer<IssueWorkReply>();
     await tester.tap(find.byKey(const Key('reading-refresh item')));
     await tester.pump();
-    backend.heldFindings!.complete(PlanningIssueDetail.from({'work': servedReadingWork()..['findings'] = 'wrong'}));
+    backend.heldFindings!.complete(readIssueReply({'work': servedReadingWork()..remove('findings')}));
     await settle(tester);
     expect(find.text('Blocking: Keep the key inside.'), findsOneWidget);
     expect(find.byKey(const Key('reading-error item')), findsOneWidget);

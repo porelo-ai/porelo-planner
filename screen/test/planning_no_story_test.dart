@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWorker, Move, MovePreview, SaveQueued;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 import 'support/fake_time.dart';
+import 'support/whole_answers.dart';
 
 Map<String, dynamic> _looseIssue() {
   final issue = <String, dynamic>{
@@ -80,17 +82,19 @@ class _Source extends MockPlanningSource {
   }
 
   @override
-  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) {
+  Future<MovePreview> previewMoves(String project, List<Move> moves) {
     previews++;
     if (b902TimesOut && moves.any((move) => move.id == 'B902')) {
       return Future.value(
-        MovePreview.from({
-          'revision': board(project)['revision'],
-          'digest': FakePlanningSource.digestAt(board(project)['revision']),
-          'issues': <Object>[],
-          'stories': <Object>[],
-          'warnings': <Object>[],
-        }),
+        MovePreview.fromJson(
+          wholeMovePreview({
+            'revision': board(project)['revision'],
+            'digest': FakePlanningSource.digestAt(board(project)['revision']),
+            'issues': <Object>[],
+            'stories': <Object>[],
+            'warnings': <Object>[],
+          }),
+        ),
       );
     }
     return super.previewMoves(project, moves);
@@ -99,7 +103,7 @@ class _Source extends MockPlanningSource {
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -676,18 +680,5 @@ void main() {
     expect(board.noStoryIn('Backlog'), isEmpty, reason: 'issues without a story have no priority');
     board.filter(PriorityLimit.all);
     expect(board.noStoryIn('Backlog').map((issue) => issue.id), ['B900']);
-  });
-
-  // Harm: writing a partial story list silently removes issues that were not reported.
-  test('an incomplete story cannot take an issue through a whole list save', () async {
-    final (source, board) = await _opened();
-    final data = source.board('demo');
-    ((data['stories'] as List).first as Map<String, dynamic>).remove('issues');
-    source.push('demo', {...data, 'revision': 'r2'});
-    await _turn();
-    await board.hangIssue('B900', 'S1');
-    expect(source.lists, isEmpty, reason: 'unreported issues cannot be preserved by this edit');
-    expect(board.moveProblem, isNotNull);
-    expect(board.noStory.map((issue) => issue.id), ['B900']);
   });
 }

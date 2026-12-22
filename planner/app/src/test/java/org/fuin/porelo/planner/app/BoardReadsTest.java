@@ -164,6 +164,7 @@ class BoardReadsTest {
                                                 projects.tracker(),
                                                 Duration.ofHours(1),
                                                 Executors.newSingleThreadScheduledExecutor())))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
@@ -358,12 +359,12 @@ class BoardReadsTest {
                                 .toList())
                 .as("the facts of the run beside the issue")
                 .isEmpty();
-        final org.fuin.porelo.planner.app.answers.IssueWork work =
+        final org.fuin.porelo.contracts.planner.IssueWork work =
                 IssueWorks.of(supplied, projects.work("alpha").snapshot(), "porelo-store#2");
         assertThat(work.rounds()).as("the run's reading rounds of the issue").isEqualTo(2);
         assertThat(work.needsYou()).as("the recorded need for the person").isTrue();
         assertThat(work.readingStopped()).as("the stopped reading").isTrue();
-        assertThat(work.attention().getValue()).as("the recorded reason").isEqualTo("STOPPED");
+        assertThat(work.attention()).as("the recorded reason").isEqualTo("STOPPED");
         assertThat(java.util.Objects.requireNonNull(work.findings()).getFirst().text())
                 .as("the finding")
                 .isEqualTo("The issue needs a repair.");

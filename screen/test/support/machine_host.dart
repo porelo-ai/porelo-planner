@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow;
 import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'story_work_support.dart';
@@ -16,7 +17,7 @@ class MachineHost extends TestHost implements PlanningMachineProjects {
   final List<BlockMachine> machines;
 
   @override
-  List<PlanningProjectEntry>? projects;
+  List<ProjectRow>? projects;
 
   @override
   Listenable get changes => this;
@@ -34,7 +35,7 @@ class MachineHost extends TestHost implements PlanningMachineProjects {
   void goTo(BlockMachine machine, String project) => led.add((machine, project));
 
   /// Changes what the planner lists, as its change stream does.
-  void list(List<PlanningProjectEntry>? now) {
+  void list(List<ProjectRow>? now) {
     projects = now;
     notifyListeners();
   }

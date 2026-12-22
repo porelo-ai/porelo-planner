@@ -4,12 +4,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
-import org.fuin.porelo.planner.app.answers.CorrectionPreview;
-import org.fuin.porelo.planner.app.answers.CorrectionSaved;
-import org.fuin.porelo.planner.app.answers.PrioritySaved;
-import org.fuin.porelo.planner.app.answers.TrackerProblem;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ChangedItem;
+import org.fuin.porelo.contracts.planner.CorrectionPreview;
+import org.fuin.porelo.contracts.planner.CorrectionSaved;
+import org.fuin.porelo.contracts.planner.PrioritySaved;
+import org.fuin.porelo.contracts.planner.TrackerProblem;
 import org.fuin.porelo.planner.core.Corrections;
 import org.fuin.porelo.planner.core.MoveIssues;
 import org.fuin.porelo.planner.core.Moves;
@@ -469,7 +469,7 @@ public class BoardService {
      * @param moves the checked moves, in order
      * @return the preview with its digest
      */
-    public org.fuin.porelo.planner.app.answers.MovePreview previewMoves(
+    public org.fuin.porelo.contracts.planner.MovePreview previewMoves(
             final String name, final List<Moves.Move> moves) {
         return this.moves.previewMoves(name, moves);
     }
@@ -486,7 +486,7 @@ public class BoardService {
      * @param confirm whether the person confirmed the preview's warnings
      * @return the save queued and the issues it moves
      */
-    public org.fuin.porelo.planner.app.answers.SaveQueued saveMoves(
+    public org.fuin.porelo.contracts.planner.SaveQueued saveMoves(
             final String name,
             final List<Moves.Move> moves,
             final Basis basis,
@@ -551,7 +551,7 @@ public class BoardService {
      * @param caller who asks: a task, or the window
      * @return the save queued, if any, and what became of each move
      */
-    public org.fuin.porelo.planner.app.answers.MovesQueued moveIssues(
+    public org.fuin.porelo.contracts.planner.MovesQueued moveIssues(
             final String name, final List<MoveIssues.Ask> asks, final Caller caller) {
         return moves.moveIssues(name, asks, caller);
     }

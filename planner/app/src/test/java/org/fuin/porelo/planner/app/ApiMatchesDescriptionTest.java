@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.InputStream;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
@@ -19,14 +18,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 import org.fuin.porelo.planner.app.mock.MockController;
 import org.fuin.porelo.planner.core.NewIdeas;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Event;
-import org.fuin.porelo.planner.core.work.PassOver;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -41,336 +38,279 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-/** The window builds against openapi/planner.yaml; the planner must serve exactly what it says. */
+/** The window builds against the contract; the planner must serve exactly what it says. */
 class ApiMatchesDescriptionTest {
 
     /** The package the answer records are generated into from the description. */
-    private static final String GENERATED = "org.fuin.porelo.planner.app.answers";
+    private static final String GENERATED = "org.fuin.porelo.contracts.planner";
 
     /** Each schema's record: an answer's generated one, a body's read by hand. */
     private static final Map<String, Class<?>> SCHEMAS =
             Map.ofEntries(
-                    Map.entry("Health", org.fuin.porelo.planner.app.answers.Health.class),
-                    Map.entry("Analysis", org.fuin.porelo.planner.app.answers.Analysis.class),
-                    Map.entry(
-                            "AnalysisMade", org.fuin.porelo.planner.app.answers.AnalysisMade.class),
+                    Map.entry("Health", org.fuin.porelo.contracts.planner.Health.class),
+                    Map.entry("Analysis", org.fuin.porelo.contracts.planner.Analysis.class),
+                    Map.entry("AnalysisMade", org.fuin.porelo.contracts.planner.AnalysisMade.class),
                     Map.entry(
                             "AnalysisStarted",
-                            org.fuin.porelo.planner.app.answers.AnalysisStarted.class),
+                            org.fuin.porelo.contracts.planner.AnalysisStarted.class),
                     Map.entry(
-                            "AnalysisAgent",
-                            org.fuin.porelo.planner.app.answers.AnalysisAgent.class),
+                            "AnalysisAgent", org.fuin.porelo.contracts.planner.AnalysisAgent.class),
                     Map.entry(
                             "AnalysisRelease",
-                            org.fuin.porelo.planner.app.answers.AnalysisRelease.class),
+                            org.fuin.porelo.contracts.planner.AnalysisRelease.class),
                     Map.entry(
-                            "AnalysisPoint",
-                            org.fuin.porelo.planner.app.answers.AnalysisPoint.class),
+                            "AnalysisPoint", org.fuin.porelo.contracts.planner.AnalysisPoint.class),
                     Map.entry(
                             "AnalysisQuestion",
-                            org.fuin.porelo.planner.app.answers.AnalysisQuestion.class),
+                            org.fuin.porelo.contracts.planner.AnalysisQuestion.class),
                     Map.entry(
                             "AnalysisBetween",
-                            org.fuin.porelo.planner.app.answers.AnalysisBetween.class),
-                    Map.entry(
-                            "AnalysisTask", org.fuin.porelo.planner.app.answers.AnalysisTask.class),
+                            org.fuin.porelo.contracts.planner.AnalysisBetween.class),
+                    Map.entry("AnalysisTask", org.fuin.porelo.contracts.planner.AnalysisTask.class),
                     Map.entry(
                             "AnalysisQuestionAnswer",
-                            org.fuin.porelo.planner.app.answers.AnalysisQuestionAnswer.class),
+                            org.fuin.porelo.contracts.planner.AnalysisQuestionAnswer.class),
+                    Map.entry(
+                            "AnalysisChange",
+                            org.fuin.porelo.contracts.planner.AnalysisChange.class),
+                    Map.entry(
+                            "AnalysisChoice",
+                            org.fuin.porelo.contracts.planner.AnalysisChoice.class),
                     Map.entry(
                             "AnalysisProblem",
-                            org.fuin.porelo.planner.app.answers.AnalysisProblem.class),
+                            org.fuin.porelo.contracts.planner.AnalysisProblem.class),
                     Map.entry(
                             "AnalysisProblemParameters",
-                            org.fuin.porelo.planner.app.answers.AnalysisProblemParameters.class),
-                    Map.entry("Plan", org.fuin.porelo.planner.app.answers.Plan.class),
+                            org.fuin.porelo.contracts.planner.AnalysisProblemParameters.class),
+                    Map.entry("Plan", org.fuin.porelo.contracts.planner.Plan.class),
                     Map.entry(
                             "PlanCalibration",
-                            org.fuin.porelo.planner.app.answers.PlanCalibration.class),
-                    Map.entry("PlanList", org.fuin.porelo.planner.app.answers.PlanList.class),
-                    Map.entry("PlanListed", org.fuin.porelo.planner.app.answers.PlanListed.class),
-                    Map.entry("PlanDraft", org.fuin.porelo.planner.app.answers.PlanDraft.class),
+                            org.fuin.porelo.contracts.planner.PlanCalibration.class),
+                    Map.entry("PlanList", org.fuin.porelo.contracts.planner.PlanList.class),
+                    Map.entry("PlanListed", org.fuin.porelo.contracts.planner.PlanListed.class),
+                    Map.entry("PlanDraft", org.fuin.porelo.contracts.planner.PlanDraft.class),
                     Map.entry(
                             "PlanDraftModes",
-                            org.fuin.porelo.planner.app.answers.PlanDraftModes.class),
+                            org.fuin.porelo.contracts.planner.PlanDraftModes.class),
                     Map.entry(
                             "PlanDraftIssue",
-                            org.fuin.porelo.planner.app.answers.PlanDraftIssue.class),
+                            org.fuin.porelo.contracts.planner.PlanDraftIssue.class),
                     Map.entry(
                             "PlanDraftCheck",
-                            org.fuin.porelo.planner.app.answers.PlanDraftCheck.class),
+                            org.fuin.porelo.contracts.planner.PlanDraftCheck.class),
                     Map.entry(
                             "PlanDraftRelease",
-                            org.fuin.porelo.planner.app.answers.PlanDraftRelease.class),
-                    Map.entry(
-                            "PlanReleased", org.fuin.porelo.planner.app.answers.PlanReleased.class),
-                    Map.entry("PlanOrder", org.fuin.porelo.planner.app.answers.PlanOrder.class),
-                    Map.entry("PlanBounds", org.fuin.porelo.planner.app.answers.PlanBounds.class),
+                            org.fuin.porelo.contracts.planner.PlanDraftRelease.class),
+                    Map.entry("PlanReleased", org.fuin.porelo.contracts.planner.PlanReleased.class),
+                    Map.entry("PlanOrder", org.fuin.porelo.contracts.planner.PlanOrder.class),
+                    Map.entry("PlanBounds", org.fuin.porelo.contracts.planner.PlanBounds.class),
                     Map.entry(
                             "PlanStoryBound",
-                            org.fuin.porelo.planner.app.answers.PlanStoryBound.class),
-                    Map.entry("PlanStory", org.fuin.porelo.planner.app.answers.PlanStory.class),
+                            org.fuin.porelo.contracts.planner.PlanStoryBound.class),
+                    Map.entry("PlanStory", org.fuin.porelo.contracts.planner.PlanStory.class),
+                    Map.entry("PlanBaseline", org.fuin.porelo.contracts.planner.PlanBaseline.class),
+                    Map.entry("PlanReason", org.fuin.porelo.contracts.planner.PlanReason.class),
                     Map.entry(
-                            "PlanBaseline", org.fuin.porelo.planner.app.answers.PlanBaseline.class),
-                    Map.entry("PlanReason", org.fuin.porelo.planner.app.answers.PlanReason.class),
-                    Map.entry(
-                            "PlanPlacement",
-                            org.fuin.porelo.planner.app.answers.PlanPlacement.class),
+                            "PlanPlacement", org.fuin.porelo.contracts.planner.PlanPlacement.class),
                     Map.entry(
                             "PlanPlacements",
-                            org.fuin.porelo.planner.app.answers.PlanPlacements.class),
-                    Map.entry("PlanLane", org.fuin.porelo.planner.app.answers.PlanLane.class),
-                    Map.entry("PlansList", org.fuin.porelo.planner.app.answers.PlansList.class),
-                    Map.entry("PlanSummary", org.fuin.porelo.planner.app.answers.PlanSummary.class),
+                            org.fuin.porelo.contracts.planner.PlanPlacements.class),
+                    Map.entry("PlanLane", org.fuin.porelo.contracts.planner.PlanLane.class),
+                    Map.entry("PlansList", org.fuin.porelo.contracts.planner.PlansList.class),
+                    Map.entry("PlanSummary", org.fuin.porelo.contracts.planner.PlanSummary.class),
                     Map.entry(
                             "PlanSummaryStory",
-                            org.fuin.porelo.planner.app.answers.PlanSummaryStory.class),
+                            org.fuin.porelo.contracts.planner.PlanSummaryStory.class),
                     Map.entry(
                             "PlanSummaryBounds",
-                            org.fuin.porelo.planner.app.answers.PlanSummaryBounds.class),
-                    Map.entry("PlanPreview", org.fuin.porelo.planner.app.answers.PlanPreview.class),
-                    Map.entry("PlanMove", org.fuin.porelo.planner.app.answers.PlanMove.class),
-                    Map.entry("PlanSpot", org.fuin.porelo.planner.app.answers.PlanSpot.class),
-                    Map.entry("PlanEvents", org.fuin.porelo.planner.app.answers.PlanEvents.class),
-                    Map.entry("PlanEvent", org.fuin.porelo.planner.app.answers.PlanEvent.class),
-                    Map.entry("PlanMaker", org.fuin.porelo.planner.app.answers.PlanMaker.class),
-                    Map.entry("Workflow", org.fuin.porelo.planner.app.answers.Workflow.class),
-                    Map.entry("Tracker", org.fuin.porelo.planner.app.answers.Tracker.class),
-                    Map.entry("LookFailure", org.fuin.porelo.planner.app.answers.LookFailure.class),
+                            org.fuin.porelo.contracts.planner.PlanSummaryBounds.class),
+                    Map.entry("PlanPreview", org.fuin.porelo.contracts.planner.PlanPreview.class),
+                    Map.entry("PlanMove", org.fuin.porelo.contracts.planner.PlanMove.class),
+                    Map.entry("PlanSpot", org.fuin.porelo.contracts.planner.PlanSpot.class),
+                    Map.entry("PlanEvents", org.fuin.porelo.contracts.planner.PlanEvents.class),
+                    Map.entry("PlanEvent", org.fuin.porelo.contracts.planner.PlanEvent.class),
+                    Map.entry("PlanMaker", org.fuin.porelo.contracts.planner.PlanMaker.class),
+                    Map.entry("Workflow", org.fuin.porelo.contracts.planner.Workflow.class),
+                    Map.entry("Tracker", org.fuin.porelo.contracts.planner.Tracker.class),
+                    Map.entry("LookFailure", org.fuin.porelo.contracts.planner.LookFailure.class),
+                    Map.entry("Installation", org.fuin.porelo.contracts.planner.Installation.class),
+                    Map.entry("State", org.fuin.porelo.contracts.planner.State.class),
+                    Map.entry("Phase", org.fuin.porelo.contracts.planner.Phase.class),
+                    Map.entry("WorkRule", org.fuin.porelo.contracts.planner.WorkRule.class),
+                    Map.entry("WorkRules", org.fuin.porelo.contracts.planner.WorkRules.class),
+                    Map.entry("StoryList", org.fuin.porelo.contracts.planner.StoryList.class),
+                    Map.entry("StoryReply", org.fuin.porelo.contracts.planner.StoryReply.class),
+                    Map.entry("Story", org.fuin.porelo.contracts.planner.Story.class),
+                    Map.entry("StoryDetail", org.fuin.porelo.contracts.planner.StoryDetail.class),
+                    Map.entry("IssueList", org.fuin.porelo.contracts.planner.IssueList.class),
+                    Map.entry("IssueReply", org.fuin.porelo.contracts.planner.IssueReply.class),
                     Map.entry(
-                            "Installation", org.fuin.porelo.planner.app.answers.Installation.class),
+                            "ItemRefreshed", org.fuin.porelo.contracts.planner.ItemRefreshed.class),
+                    Map.entry("Issue", org.fuin.porelo.contracts.planner.Issue.class),
                     Map.entry(
-                            "ItemsDirectoryRequest", TrackerController.ItemsDirectoryRequest.class),
-                    Map.entry("State", org.fuin.porelo.planner.app.answers.State.class),
-                    Map.entry("Phase", org.fuin.porelo.planner.app.answers.Phase.class),
-                    Map.entry("WorkRule", org.fuin.porelo.planner.app.answers.WorkRule.class),
-                    Map.entry("WorkRules", org.fuin.porelo.planner.app.answers.WorkRules.class),
-                    Map.entry("StoryList", org.fuin.porelo.planner.app.answers.StoryList.class),
-                    Map.entry("StoryReply", org.fuin.porelo.planner.app.answers.StoryReply.class),
-                    Map.entry("Story", org.fuin.porelo.planner.app.answers.Story.class),
-                    Map.entry("StoryDetail", org.fuin.porelo.planner.app.answers.StoryDetail.class),
-                    Map.entry("IssueList", org.fuin.porelo.planner.app.answers.IssueList.class),
-                    Map.entry("IssueReply", org.fuin.porelo.planner.app.answers.IssueReply.class),
-                    Map.entry(
-                            "ItemRefreshed",
-                            org.fuin.porelo.planner.app.answers.ItemRefreshed.class),
-                    Map.entry("Issue", org.fuin.porelo.planner.app.answers.Issue.class),
-                    Map.entry(
-                            "FinishedStory",
-                            org.fuin.porelo.planner.app.answers.FinishedStory.class),
-                    Map.entry("Wait", org.fuin.porelo.planner.app.answers.Wait.class),
-                    Map.entry("IssueDetail", org.fuin.porelo.planner.app.answers.IssueDetail.class),
-                    Map.entry("ItemWarning", org.fuin.porelo.planner.app.answers.ItemWarning.class),
-                    Map.entry("Correction", org.fuin.porelo.planner.app.answers.Correction.class),
+                            "FinishedStory", org.fuin.porelo.contracts.planner.FinishedStory.class),
+                    Map.entry("Wait", org.fuin.porelo.contracts.planner.Wait.class),
+                    Map.entry("IssueDetail", org.fuin.porelo.contracts.planner.IssueDetail.class),
+                    Map.entry("ItemWarning", org.fuin.porelo.contracts.planner.ItemWarning.class),
+                    Map.entry("Correction", org.fuin.porelo.contracts.planner.Correction.class),
                     Map.entry(
                             "RepositoryWarning",
-                            org.fuin.porelo.planner.app.answers.RepositoryWarning.class),
-                    Map.entry("LabelCall", org.fuin.porelo.planner.app.answers.LabelCall.class),
+                            org.fuin.porelo.contracts.planner.RepositoryWarning.class),
+                    Map.entry("LabelCall", org.fuin.porelo.contracts.planner.LabelCall.class),
                     Map.entry(
                             "CorrectionPreview",
-                            org.fuin.porelo.planner.app.answers.CorrectionPreview.class),
+                            org.fuin.porelo.contracts.planner.CorrectionPreview.class),
                     Map.entry(
                             "CorrectionSaved",
-                            org.fuin.porelo.planner.app.answers.CorrectionSaved.class),
-                    Map.entry("CorrectionRequest", BoardController.CorrectionRequest.class),
-                    Map.entry("CorrectionConfirm", BoardController.CorrectionConfirm.class),
-                    Map.entry("HeldIssue", org.fuin.porelo.planner.app.answers.HeldIssue.class),
-                    Map.entry("Board", org.fuin.porelo.planner.app.answers.Board.class),
-                    Map.entry("BoardDelta", org.fuin.porelo.planner.app.answers.BoardDelta.class),
-                    Map.entry("HeldSave", org.fuin.porelo.planner.app.answers.HeldSave.class),
+                            org.fuin.porelo.contracts.planner.CorrectionSaved.class),
+                    Map.entry("HeldIssue", org.fuin.porelo.contracts.planner.HeldIssue.class),
+                    Map.entry("Board", org.fuin.porelo.contracts.planner.Board.class),
+                    Map.entry("BoardDelta", org.fuin.porelo.contracts.planner.BoardDelta.class),
+                    Map.entry("HeldSave", org.fuin.porelo.contracts.planner.HeldSave.class),
+                    Map.entry("HeldSaveList", org.fuin.porelo.contracts.planner.HeldSaveList.class),
+                    Map.entry("HeldChange", org.fuin.porelo.contracts.planner.HeldChange.class),
+                    Map.entry("HeldOutcome", org.fuin.porelo.contracts.planner.HeldOutcome.class),
+                    Map.entry("HeldTry", org.fuin.porelo.contracts.planner.HeldTry.class),
+                    Map.entry("HeldAnswer", org.fuin.porelo.contracts.planner.HeldAnswer.class),
+                    Map.entry("HeldCommand", org.fuin.porelo.contracts.planner.HeldCommand.class),
+                    Map.entry("HeldCreate", org.fuin.porelo.contracts.planner.HeldCreate.class),
+                    Map.entry("HeldStanding", org.fuin.porelo.contracts.planner.HeldStanding.class),
                     Map.entry(
-                            "HeldSaveList", org.fuin.porelo.planner.app.answers.HeldSaveList.class),
-                    Map.entry("HeldChange", org.fuin.porelo.planner.app.answers.HeldChange.class),
-                    Map.entry("HeldOutcome", org.fuin.porelo.planner.app.answers.HeldOutcome.class),
-                    Map.entry("HeldTry", org.fuin.porelo.planner.app.answers.HeldTry.class),
-                    Map.entry("HeldAnswer", org.fuin.porelo.planner.app.answers.HeldAnswer.class),
-                    Map.entry("HeldCommand", org.fuin.porelo.planner.app.answers.HeldCommand.class),
-                    Map.entry("HeldCreate", org.fuin.porelo.planner.app.answers.HeldCreate.class),
-                    Map.entry(
-                            "HeldStanding", org.fuin.porelo.planner.app.answers.HeldStanding.class),
-                    Map.entry(
-                            "UnlistedIssue",
-                            org.fuin.porelo.planner.app.answers.UnlistedIssue.class),
-                    Map.entry("RuleBreach", org.fuin.porelo.planner.app.answers.RuleBreach.class),
-                    Map.entry("Outline", org.fuin.porelo.planner.app.answers.Outline.class),
-                    Map.entry(
-                            "OutlineStory", org.fuin.porelo.planner.app.answers.OutlineStory.class),
-                    Map.entry(
-                            "OutlineIssue", org.fuin.porelo.planner.app.answers.OutlineIssue.class),
-                    Map.entry("IssueParts", org.fuin.porelo.planner.app.answers.IssueParts.class),
-                    Map.entry("TextParts", org.fuin.porelo.planner.app.answers.TextParts.class),
-                    Map.entry("Breaches", org.fuin.porelo.planner.app.answers.Breaches.class),
-                    Map.entry("QueryAnswer", org.fuin.porelo.planner.app.answers.QueryAnswer.class),
+                            "UnlistedIssue", org.fuin.porelo.contracts.planner.UnlistedIssue.class),
+                    Map.entry("RuleBreach", org.fuin.porelo.contracts.planner.RuleBreach.class),
+                    Map.entry("Outline", org.fuin.porelo.contracts.planner.Outline.class),
+                    Map.entry("OutlineStory", org.fuin.porelo.contracts.planner.OutlineStory.class),
+                    Map.entry("OutlineIssue", org.fuin.porelo.contracts.planner.OutlineIssue.class),
+                    Map.entry("IssueParts", org.fuin.porelo.contracts.planner.IssueParts.class),
+                    Map.entry("TextParts", org.fuin.porelo.contracts.planner.TextParts.class),
+                    Map.entry("Breaches", org.fuin.porelo.contracts.planner.Breaches.class),
+                    Map.entry("QueryAnswer", org.fuin.porelo.contracts.planner.QueryAnswer.class),
                     Map.entry(
                             "PlanQueryAnswer",
-                            org.fuin.porelo.planner.app.answers.PlanQueryAnswer.class),
-                    Map.entry("QueryColumn", org.fuin.porelo.planner.app.answers.QueryColumn.class),
-                    Map.entry("Breach", org.fuin.porelo.planner.app.answers.Breach.class),
-                    Map.entry(
-                            "SearchAnswer", org.fuin.porelo.planner.app.answers.SearchAnswer.class),
-                    Map.entry("SearchMatch", org.fuin.porelo.planner.app.answers.SearchMatch.class),
-                    Map.entry("BatchSaved", org.fuin.porelo.planner.app.answers.BatchSaved.class),
-                    Map.entry("ItemResult", org.fuin.porelo.planner.app.answers.ItemResult.class),
-                    Map.entry("Problem", org.fuin.porelo.planner.app.answers.Problem.class),
+                            org.fuin.porelo.contracts.planner.PlanQueryAnswer.class),
+                    Map.entry("QueryColumn", org.fuin.porelo.contracts.planner.QueryColumn.class),
+                    Map.entry("Breach", org.fuin.porelo.contracts.planner.Breach.class),
+                    Map.entry("SearchAnswer", org.fuin.porelo.contracts.planner.SearchAnswer.class),
+                    Map.entry("SearchMatch", org.fuin.porelo.contracts.planner.SearchMatch.class),
+                    Map.entry("BatchSaved", org.fuin.porelo.contracts.planner.BatchSaved.class),
+                    Map.entry("ItemResult", org.fuin.porelo.contracts.planner.ItemResult.class),
+                    Map.entry("Problem", org.fuin.porelo.contracts.planner.Problem.class),
                     Map.entry(
                             "TrackerProblem",
-                            org.fuin.porelo.planner.app.answers.TrackerProblem.class),
+                            org.fuin.porelo.contracts.planner.TrackerProblem.class),
                     Map.entry(
                             "TrackerProblemParameters",
-                            org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class),
-                    Map.entry("PlanProblem", org.fuin.porelo.planner.app.answers.PlanProblem.class),
+                            org.fuin.porelo.contracts.planner.TrackerProblemParameters.class),
+                    Map.entry("PlanProblem", org.fuin.porelo.contracts.planner.PlanProblem.class),
                     Map.entry(
                             "PlanProblemParameters",
-                            org.fuin.porelo.planner.app.answers.PlanProblemParameters.class),
-                    Map.entry("ChangedItem", org.fuin.porelo.planner.app.answers.ChangedItem.class),
-                    Map.entry("Refreshed", org.fuin.porelo.planner.app.answers.Refreshed.class),
-                    Map.entry("SaveQueued", org.fuin.porelo.planner.app.answers.SaveQueued.class),
-                    Map.entry("QueuedItem", org.fuin.porelo.planner.app.answers.QueuedItem.class),
-                    Map.entry("MovesQueued", org.fuin.porelo.planner.app.answers.MovesQueued.class),
-                    Map.entry("MoveQueued", org.fuin.porelo.planner.app.answers.MoveQueued.class),
-                    Map.entry("SaveState", org.fuin.porelo.planner.app.answers.SaveState.class),
-                    Map.entry("PendingSave", org.fuin.porelo.planner.app.answers.PendingSave.class),
+                            org.fuin.porelo.contracts.planner.PlanProblemParameters.class),
+                    Map.entry("ChangedItem", org.fuin.porelo.contracts.planner.ChangedItem.class),
+                    Map.entry("Refreshed", org.fuin.porelo.contracts.planner.Refreshed.class),
+                    Map.entry("SaveQueued", org.fuin.porelo.contracts.planner.SaveQueued.class),
+                    Map.entry("QueuedItem", org.fuin.porelo.contracts.planner.QueuedItem.class),
+                    Map.entry("MovesQueued", org.fuin.porelo.contracts.planner.MovesQueued.class),
+                    Map.entry("MoveQueued", org.fuin.porelo.contracts.planner.MoveQueued.class),
+                    Map.entry("SaveState", org.fuin.porelo.contracts.planner.SaveState.class),
+                    Map.entry("PendingSave", org.fuin.porelo.contracts.planner.PendingSave.class),
                     Map.entry(
-                            "MovesOverWork",
-                            org.fuin.porelo.planner.app.answers.MovesOverWork.class),
-                    Map.entry("RunAtWork", org.fuin.porelo.planner.app.answers.RunAtWork.class),
-                    Map.entry("MovePreview", org.fuin.porelo.planner.app.answers.MovePreview.class),
-                    Map.entry("Target", org.fuin.porelo.planner.app.answers.Target.class),
-                    Map.entry("MovedIssue", org.fuin.porelo.planner.app.answers.MovedIssue.class),
-                    Map.entry("MovedStory", org.fuin.porelo.planner.app.answers.MovedStory.class),
-                    Map.entry("MoveWarning", org.fuin.porelo.planner.app.answers.MoveWarning.class),
-                    Map.entry("IssueAdded", org.fuin.porelo.planner.app.answers.IssueAdded.class),
-                    Map.entry("StoryAdded", org.fuin.porelo.planner.app.answers.StoryAdded.class),
-                    Map.entry("EditSaved", org.fuin.porelo.planner.app.answers.EditSaved.class),
-                    Map.entry("WorkerSaved", org.fuin.porelo.planner.app.answers.WorkerSaved.class),
+                            "MovesOverWork", org.fuin.porelo.contracts.planner.MovesOverWork.class),
+                    Map.entry("RunAtWork", org.fuin.porelo.contracts.planner.RunAtWork.class),
+                    Map.entry("MovePreview", org.fuin.porelo.contracts.planner.MovePreview.class),
+                    Map.entry("Target", org.fuin.porelo.contracts.planner.Target.class),
+                    Map.entry("MovedIssue", org.fuin.porelo.contracts.planner.MovedIssue.class),
+                    Map.entry("MovedStory", org.fuin.porelo.contracts.planner.MovedStory.class),
+                    Map.entry("MoveWarning", org.fuin.porelo.contracts.planner.MoveWarning.class),
+                    Map.entry("IssueAdded", org.fuin.porelo.contracts.planner.IssueAdded.class),
+                    Map.entry("StoryAdded", org.fuin.porelo.contracts.planner.StoryAdded.class),
+                    Map.entry("EditSaved", org.fuin.porelo.contracts.planner.EditSaved.class),
+                    Map.entry("WorkerSaved", org.fuin.porelo.contracts.planner.WorkerSaved.class),
                     Map.entry(
-                            "PrioritySaved",
-                            org.fuin.porelo.planner.app.answers.PrioritySaved.class),
+                            "PrioritySaved", org.fuin.porelo.contracts.planner.PrioritySaved.class),
                     Map.entry(
                             "StoryWorkProposal",
-                            org.fuin.porelo.planner.app.answers.StoryWorkProposal.class),
+                            org.fuin.porelo.contracts.planner.StoryWorkProposal.class),
                     Map.entry(
                             "StoryWorkOrder",
-                            org.fuin.porelo.planner.app.answers.StoryWorkOrder.class),
-                    Map.entry("StartedTask", org.fuin.porelo.planner.app.answers.StartedTask.class),
-                    Map.entry("HeldGroup", org.fuin.porelo.planner.app.answers.HeldGroup.class),
+                            org.fuin.porelo.contracts.planner.StoryWorkOrder.class),
+                    Map.entry("StartedTask", org.fuin.porelo.contracts.planner.StartedTask.class),
+                    Map.entry("HeldGroup", org.fuin.porelo.contracts.planner.HeldGroup.class),
                     Map.entry(
                             "PlanHeldReason",
-                            org.fuin.porelo.planner.app.answers.PlanHeldReason.class),
-                    Map.entry("StartsHold", org.fuin.porelo.planner.app.answers.StartsHold.class),
+                            org.fuin.porelo.contracts.planner.PlanHeldReason.class),
+                    Map.entry("StartsHold", org.fuin.porelo.contracts.planner.StartsHold.class),
                     Map.entry(
-                            "PlanWorkGroup",
-                            org.fuin.porelo.planner.app.answers.PlanWorkGroup.class),
+                            "PlanWorkGroup", org.fuin.porelo.contracts.planner.PlanWorkGroup.class),
                     Map.entry(
                             "IdeaDiscussionStarted",
-                            org.fuin.porelo.planner.app.answers.IdeaDiscussionStarted.class),
+                            org.fuin.porelo.contracts.planner.IdeaDiscussionStarted.class),
                     Map.entry(
                             "PlanRepositoryWork",
-                            org.fuin.porelo.planner.app.answers.PlanRepositoryWork.class),
-                    Map.entry("PlanWorker", org.fuin.porelo.planner.app.answers.PlanWorker.class),
-                    Map.entry("TaskRole", org.fuin.porelo.planner.app.answers.TaskRole.class),
-                    Map.entry("PlanOffer", org.fuin.porelo.planner.app.answers.PlanOffer.class),
+                            org.fuin.porelo.contracts.planner.PlanRepositoryWork.class),
+                    Map.entry("PlanWorker", org.fuin.porelo.contracts.planner.PlanWorker.class),
+                    Map.entry("TaskRole", org.fuin.porelo.contracts.planner.TaskRole.class),
+                    Map.entry("PlanOffer", org.fuin.porelo.contracts.planner.PlanOffer.class),
                     Map.entry(
                             "PlanAssignment",
-                            org.fuin.porelo.planner.app.answers.PlanAssignment.class),
+                            org.fuin.porelo.contracts.planner.PlanAssignment.class),
                     Map.entry(
                             "IssueReadingRounds",
-                            org.fuin.porelo.planner.app.answers.IssueReadingRounds.class),
+                            org.fuin.porelo.contracts.planner.IssueReadingRounds.class),
                     Map.entry(
                             "PlanningStartTask",
-                            org.fuin.porelo.planner.app.answers.PlanningStartTask.class),
-                    Map.entry("GivenFile", org.fuin.porelo.planner.app.answers.GivenFile.class),
+                            org.fuin.porelo.contracts.planner.PlanningStartTask.class),
+                    Map.entry("GivenFile", org.fuin.porelo.contracts.planner.GivenFile.class),
                     Map.entry(
                             "PlanningStartParameters",
-                            org.fuin.porelo.planner.app.answers.PlanningStartParameters.class),
-                    Map.entry("RunPlace", org.fuin.porelo.planner.app.answers.RunPlace.class),
-                    Map.entry("GatePush", org.fuin.porelo.planner.app.answers.GatePush.class),
-                    Map.entry("TaskEnded", org.fuin.porelo.planner.app.answers.TaskEnded.class),
-                    Map.entry("Landing", org.fuin.porelo.planner.app.answers.Landing.class),
-                    Map.entry("TaskRefusal", org.fuin.porelo.planner.app.answers.TaskRefusal.class),
+                            org.fuin.porelo.contracts.planner.PlanningStartParameters.class),
+                    Map.entry("RunPlace", org.fuin.porelo.contracts.planner.RunPlace.class),
+                    Map.entry("GatePush", org.fuin.porelo.contracts.planner.GatePush.class),
+                    Map.entry("TaskEnded", org.fuin.porelo.contracts.planner.TaskEnded.class),
+                    Map.entry("Landing", org.fuin.porelo.contracts.planner.Landing.class),
+                    Map.entry("TaskRefusal", org.fuin.porelo.contracts.planner.TaskRefusal.class),
                     Map.entry(
                             "StoryWorkReply",
-                            org.fuin.porelo.planner.app.answers.StoryWorkReply.class),
+                            org.fuin.porelo.contracts.planner.StoryWorkReply.class),
                     Map.entry(
                             "TaskEventReply",
-                            org.fuin.porelo.planner.app.answers.TaskEventReply.class),
+                            org.fuin.porelo.contracts.planner.TaskEventReply.class),
+                    Map.entry("ReadingReply", org.fuin.porelo.contracts.planner.ReadingReply.class),
                     Map.entry(
-                            "ReadingReply", org.fuin.porelo.planner.app.answers.ReadingReply.class),
-                    Map.entry(
-                            "PlanOverBound",
-                            org.fuin.porelo.planner.app.answers.PlanOverBound.class),
+                            "PlanOverBound", org.fuin.porelo.contracts.planner.PlanOverBound.class),
                     Map.entry(
                             "PlanBoundReached",
-                            org.fuin.porelo.planner.app.answers.PlanBoundReached.class),
+                            org.fuin.porelo.contracts.planner.PlanBoundReached.class),
                     Map.entry(
                             "ProjectWorkReply",
-                            org.fuin.porelo.planner.app.answers.ProjectWorkReply.class),
-                    Map.entry("PlanStock", org.fuin.porelo.planner.app.answers.PlanStock.class),
+                            org.fuin.porelo.contracts.planner.ProjectWorkReply.class),
+                    Map.entry("PlanStock", org.fuin.porelo.contracts.planner.PlanStock.class),
                     Map.entry(
                             "ReleaseRepository",
-                            org.fuin.porelo.planner.app.answers.ReleaseRepository.class),
+                            org.fuin.porelo.contracts.planner.ReleaseRepository.class),
                     Map.entry(
                             "ProjectWorkRun",
-                            org.fuin.porelo.planner.app.answers.ProjectWorkRun.class),
+                            org.fuin.porelo.contracts.planner.ProjectWorkRun.class),
                     Map.entry(
                             "ProjectWorkTask",
-                            org.fuin.porelo.planner.app.answers.ProjectWorkTask.class),
+                            org.fuin.porelo.contracts.planner.ProjectWorkTask.class),
                     Map.entry(
                             "ProjectWorkNeed",
-                            org.fuin.porelo.planner.app.answers.ProjectWorkNeed.class),
-                    Map.entry("PlanWork", org.fuin.porelo.planner.app.answers.PlanWork.class),
-                    Map.entry("StoryWork", org.fuin.porelo.planner.app.answers.StoryWork.class),
-                    Map.entry("IssueWork", org.fuin.porelo.planner.app.answers.IssueWork.class),
+                            org.fuin.porelo.contracts.planner.ProjectWorkNeed.class),
+                    Map.entry("PlanWork", org.fuin.porelo.contracts.planner.PlanWork.class),
+                    Map.entry("StoryWork", org.fuin.porelo.contracts.planner.StoryWork.class),
+                    Map.entry("IssueWork", org.fuin.porelo.contracts.planner.IssueWork.class),
                     Map.entry(
                             "IssueWorkReply",
-                            org.fuin.porelo.planner.app.answers.IssueWorkReply.class),
-                    Map.entry("WorkFrame", org.fuin.porelo.planner.app.answers.WorkFrame.class),
+                            org.fuin.porelo.contracts.planner.IssueWorkReply.class),
+                    Map.entry("WorkFrame", org.fuin.porelo.contracts.planner.WorkFrame.class),
+                    Map.entry("PlanWorkTask", org.fuin.porelo.contracts.planner.PlanWorkTask.class),
                     Map.entry(
-                            "PlanWorkTask", org.fuin.porelo.planner.app.answers.PlanWorkTask.class),
-                    Map.entry(
-                            "PlanWorkIssue",
-                            org.fuin.porelo.planner.app.answers.PlanWorkIssue.class),
-                    Map.entry("Finding", org.fuin.porelo.planner.app.answers.Finding.class),
-                    Map.entry("ProjectRow", org.fuin.porelo.planner.app.answers.ProjectRow.class),
-                    Map.entry("Level", org.fuin.porelo.planner.app.answers.Level.class),
+                            "PlanWorkIssue", org.fuin.porelo.contracts.planner.PlanWorkIssue.class),
+                    Map.entry("Finding", org.fuin.porelo.contracts.planner.Finding.class),
+                    Map.entry("ProjectRow", org.fuin.porelo.contracts.planner.ProjectRow.class),
+                    Map.entry("Level", org.fuin.porelo.contracts.planner.Level.class),
                     Map.entry("Idea", NewIdeas.Idea.class),
-                    Map.entry("IdeaStory", NewIdeas.Story.class),
-                    Map.entry("WorkerRequest", TrackerRequests.WorkerRequest.class),
-                    Map.entry("PriorityRequest", TrackerRequests.PriorityRequest.class),
-                    Map.entry("StoryWorkProposalRequest", PlanRequests.Proposal.class),
-                    Map.entry("StoryWorkRequest", PlanRequests.Request.class),
-                    Map.entry("PassOver", PassOver.class),
-                    Map.entry("StopRequest", PlanRequests.StopRequest.class),
-                    Map.entry("TaskEventRequest", PlanRequests.TaskEventRequest.class),
-                    Map.entry("ReadingRequest", PlanRequests.ReadingRequest.class));
-
-    /** The bodies' own records of schemas an answer carries too, each read by hand. */
-    private static final Map<String, Class<?>> READ_BY_HAND =
-            Map.ofEntries(
-                    Map.entry("PlanRepositoryWork", PlanRequests.Repository.class),
-                    Map.entry("PlanWorker", PlanRequests.Main.class),
-                    Map.entry("PlanOffer", PlanRequests.Offer.class),
-                    Map.entry("PlanAssignment", PlanRequests.Assignment.class),
-                    Map.entry("IssueReadingRounds", PlanRequests.IssueLimit.class),
-                    Map.entry("TaskEnded", PlanRequests.TaskEnded.class),
-                    Map.entry("TaskRefusal", PlanRequests.TaskRefusal.class),
-                    Map.entry("Landing", NextStep.Landing.class),
-                    Map.entry("Level", LogLevelController.Chosen.class),
-                    Map.entry("StoryRequest", EditRequests.StoryRequest.class),
-                    Map.entry("StoryFromIssuesRequest", EditRequests.StoryFromIssuesRequest.class),
-                    Map.entry("StoryIssuesRequest", EditRequests.StoryIssuesRequest.class),
-                    Map.entry("BlockedByRequest", EditRequests.BlockedByRequest.class),
-                    Map.entry("StateMoves", EditRequests.StateMovesRequest.class),
-                    Map.entry("StateMove", EditRequests.StateMoveRequest.class),
-                    Map.entry("BoardChange", BoardChangeRequests.Change.class),
-                    Map.entry("NewItem", BoardChangeRequests.NewItem.class),
-                    Map.entry("ItemUpdate", BoardChangeRequests.Update.class),
-                    Map.entry("ManyFields", ManyFieldsRequests.ManyFields.class),
-                    Map.entry("IssueFieldsSet", ManyFieldsRequests.IssueFieldsSet.class),
-                    Map.entry("StoryPrioritySet", ManyFieldsRequests.StoryPrioritySet.class),
-                    Map.entry("CommentRequest", EditRequests.CommentRequest.class),
-                    Map.entry("ListIssueRequest", EditRequests.ListRequest.class),
-                    Map.entry("QueryRequest", QueryCalls.QueryRequest.class));
+                    Map.entry("IdeaStory", NewIdeas.Story.class));
 
     /** Every controller of the planner, found as Spring finds them, so none escapes the check. */
     private static Set<Class<?>> controllers() throws ClassNotFoundException {
@@ -392,9 +332,10 @@ class ApiMatchesDescriptionTest {
 
     private static java.util.regex.Pattern heldField() {
         try (InputStream in =
-                ApiMatchesDescriptionTest.class.getResourceAsStream("/openapi/planner.yaml")) {
+                ApiMatchesDescriptionTest.class.getResourceAsStream(
+                        "/" + DescriptionController.RESOURCE)) {
             return java.util.regex.Pattern.compile(
-                    new ObjectMapper(new YAMLFactory())
+                    new ObjectMapper()
                             .readTree(in)
                             .get("components")
                             .get("schemas")
@@ -419,9 +360,10 @@ class ApiMatchesDescriptionTest {
     @BeforeAll
     static void read() throws Exception {
         try (InputStream in =
-                ApiMatchesDescriptionTest.class.getResourceAsStream("/openapi/planner.yaml")) {
-            assertThat(in).as("openapi/planner.yaml on the class path").isNotNull();
-            description = new ObjectMapper(new YAMLFactory()).readTree(in);
+                ApiMatchesDescriptionTest.class.getResourceAsStream(
+                        "/" + DescriptionController.RESOURCE)) {
+            assertThat(in).as("the description on the class path").isNotNull();
+            description = new ObjectMapper().readTree(in);
         }
     }
 
@@ -444,26 +386,37 @@ class ApiMatchesDescriptionTest {
             assertThat(parameters)
                     .as("%s can request another bounded page", path)
                     .contains(
-                            "#/components/parameters/PageLimit",
-                            "#/components/parameters/PageAfter");
+                            "#/components/parameters/Parameters.PageLimit",
+                            "#/components/parameters/Parameters.PageAfter");
             if (!path.equals("search")) {
                 assertThat(parameters)
                         .as("%s exposes repeated selection filters", path)
                         .contains(
-                                "#/components/parameters/ReadState",
-                                "#/components/parameters/ReadRepository");
+                                "#/components/parameters/Parameters.ReadState",
+                                "#/components/parameters/Parameters.ReadRepository");
             }
             if (path.equals("stories") || path.equals("outline")) {
                 assertThat(parameters)
                         .as("%s selects by priority", path)
-                        .contains("#/components/parameters/ReadPriority");
+                        .contains("#/components/parameters/Parameters.ReadPriority");
             }
-            assertThat(operation.path("responses").path("422").path("$ref").asText())
+            assertThat(operation.at("/responses/422/description").asText())
                     .as("%s cannot return oversized metadata", path)
-                    .isEqualTo("#/components/responses/PageTooLarge");
-            assertThat(operation.path("responses").path("409").path("$ref").asText())
+                    .contains("PageTooLarge");
+            assertThat(operation.at("/responses/409/description").asText())
                     .as("%s describes both board changes and existing directory refusals", path)
-                    .isEqualTo("#/components/responses/PageConflict");
+                    .contains("PageChanged", "ItemsDirectoryRefused");
+            for (final String status : List.of("422", "409")) {
+                assertThat(
+                                operation
+                                        .at(
+                                                "/responses/"
+                                                        + status
+                                                        + "/content/application~1problem+json/schema/$ref")
+                                        .asText())
+                        .as("%s answers %s as the tracker's problem", path, status)
+                        .isEqualTo("#/components/schemas/TrackerProblem");
+            }
         }
         for (final String schema : List.of("StoryList", "Outline", "IssueList", "SearchAnswer")) {
             final Set<String> required = new HashSet<>();
@@ -568,12 +521,7 @@ class ApiMatchesDescriptionTest {
                 .as("the start order's members")
                 .isNotEmpty()
                 .doesNotContain("credentials", "clearance", "upstream", "runRole", "reads");
-        assertThat(order.path("additionalProperties").isBoolean())
-                .as("the start order says whether it takes other members")
-                .isTrue();
-        assertThat(order.path("additionalProperties").asBoolean())
-                .as("the start order takes no other member")
-                .isFalse();
+        assertThat(closed(order)).as("the start order takes no other member").isTrue();
     }
 
     @Test
@@ -581,12 +529,9 @@ class ApiMatchesDescriptionTest {
         // Harm: a window built against the description takes any text for an offer's id, or a
         // member the planner never answers, and binds a start to it.
         for (final String schema : List.of("StoryWorkOrder", "StartedTask", "PlanningStartTask")) {
-            assertThat(
-                            description
-                                    .at("/components/schemas/" + schema + "/additionalProperties")
-                                    .asBoolean(true))
+            assertThat(closed(description.at("/components/schemas/" + schema)))
                     .as("%s takes no other member", schema)
-                    .isFalse();
+                    .isTrue();
         }
         for (final String member :
                 List.of(
@@ -604,15 +549,14 @@ class ApiMatchesDescriptionTest {
         // Missing or unexpectedly required fields can silently change the window's decisions.
         final JsonNode schemas = description.get("components").get("schemas");
         final List<Map.Entry<String, Class<?>>> records = new ArrayList<>(SCHEMAS.entrySet());
-        records.addAll(READ_BY_HAND.entrySet());
+        // The contract's own records are made from the same file.
+        records.removeIf(entry -> entry.getValue().getPackageName().equals(GENERATED));
         for (final Map.Entry<String, Class<?>> entry : records) {
             final JsonNode schema = schemas.get(entry.getKey());
             assertThat(schema).as("schema %s in the description", entry.getKey()).isNotNull();
             final Set<String> properties = new TreeSet<>();
             final Set<String> required = new TreeSet<>();
             fields(schemas, schema, properties, required);
-            // Taken out of the body before its reader sees it.
-            properties.remove(KeyedSaves.MEMBER);
             final RecordComponent[] components = entry.getValue().getRecordComponents();
             assertThat(names(components))
                     .as("the fields of %s against its schema", entry.getValue().getSimpleName())
@@ -649,13 +593,34 @@ class ApiMatchesDescriptionTest {
         assertThat(description.at("/info/description").asText().replaceAll("\\s+", " "))
                 .as("the description's own words")
                 .contains(bounds);
-        assertThat(
-                        description
-                                .at("/components/responses/Unauthorized/description")
-                                .asText()
-                                .replaceAll("\\s+", " "))
-                .as("the refused call's answer")
-                .contains(bounds);
+        final Map<String, String> refused = new TreeMap<>();
+        description
+                .get("paths")
+                .properties()
+                .forEach(
+                        path ->
+                                path.getValue()
+                                        .properties()
+                                        .forEach(
+                                                method -> {
+                                                    if (method.getValue().has("responses")) {
+                                                        refused.put(
+                                                                method.getKey()
+                                                                        + " "
+                                                                        + path.getKey(),
+                                                                method.getValue()
+                                                                        .at(
+                                                                                "/responses/401/description")
+                                                                        .asText()
+                                                                        .replaceAll("\\s+", " "));
+                                                    }
+                                                }));
+        // The one call without a signature, which no 401 refuses.
+        assertThat(refused.remove("get /run")).as("the refused call of GET /run").isEmpty();
+        assertThat(refused)
+                .as("each operation's refused call")
+                .isNotEmpty()
+                .allSatisfy((operation, words) -> assertThat(words).contains(bounds));
         assertThat(
                         java.nio.file.Files.readString(
                                         java.nio.file.Path.of("../../doc/how-it-works.md"))
@@ -739,8 +704,9 @@ class ApiMatchesDescriptionTest {
         if (schema.has("$ref")) {
             final String ref = schema.get("$ref").asText();
             bodies(schemas, schemas.get(ref.substring(ref.lastIndexOf('/') + 1)), into);
-        } else if (schema.has("oneOf")) {
-            schema.get("oneOf").forEach(each -> bodies(schemas, each, into));
+        } else if (schema.has("oneOf") || schema.has("anyOf")) {
+            schema.path("oneOf").forEach(each -> bodies(schemas, each, into));
+            schema.path("anyOf").forEach(each -> bodies(schemas, each, into));
         } else {
             into.add(schema);
         }
@@ -792,18 +758,11 @@ class ApiMatchesDescriptionTest {
                             assertThat(parts).as("the parts of %s", schema).isNotEmpty();
                             parts.forEach(
                                     (member, part) -> {
-                                        final JsonNode type =
-                                                schemas.get(schema)
-                                                        .get("properties")
-                                                        .path(member)
-                                                        .path("type");
-                                        final Set<String> types = new TreeSet<>();
-                                        if (type.isArray()) {
-                                            type.forEach(each -> types.add(each.asText()));
-                                        } else {
-                                            types.add(type.asText());
-                                        }
-                                        assertThat(types)
+                                        assertThat(
+                                                        types(
+                                                                schemas.get(schema)
+                                                                        .get("properties")
+                                                                        .path(member)))
                                                 .as("the types %s.%s takes", schema, member)
                                                 .isEqualTo(
                                                         part.removable()
@@ -1109,13 +1068,15 @@ class ApiMatchesDescriptionTest {
         final JsonNode parameters = description.at("/components/schemas/PlanningStartParameters");
         final java.util.regex.Pattern issue =
                 java.util.regex.Pattern.compile(
-                        parameters.at("/properties/ISSUE/items/pattern").asText());
+                        followed(parameters.at("/properties/ISSUE/items"))
+                                .path("pattern")
+                                .asText());
         final java.util.regex.Pattern phase =
                 java.util.regex.Pattern.compile(
-                        parameters.at("/properties/PHASE/items/pattern").asText());
-        assertThat(parameters.at("/additionalProperties").asBoolean(true))
-                .as("a parameter beside ISSUE and PHASE is refused")
-                .isFalse();
+                        followed(parameters.at("/properties/PHASE/items"))
+                                .path("pattern")
+                                .asText());
+        assertThat(closed(parameters)).as("a parameter beside ISSUE and PHASE is refused").isTrue();
         assertThat(parameters.at("/required").toString())
                 .as("both names are always given")
                 .isEqualTo("[\"ISSUE\",\"PHASE\"]");
@@ -1226,58 +1187,14 @@ class ApiMatchesDescriptionTest {
                                             "200", "400", "401", "403", "404", "409", "422", "502",
                                             "503", "504"));
         }
-        assertThat(
-                        description
-                                .at(
-                                        "/components/schemas/PlanProblemParameters/allOf/1/properties/tasks/type")
-                                .asText())
+        final JsonNode tasks =
+                description.at("/components/schemas/PlanProblemParameters/properties/tasks");
+        assertThat(types(tasks))
                 .as("running task names are an array rather than a string")
-                .isEqualTo("array");
-        assertThat(
-                        description
-                                .at(
-                                        "/components/schemas/PlanProblemParameters/allOf/1/properties/tasks/items/type")
-                                .asText())
+                .containsExactly("array");
+        assertThat(types(tasks.path("items")))
                 .as("each running task has a string name")
-                .isEqualTo("string");
-    }
-
-    @Test
-    void everyNestedWorkFieldReadByHandMatchesItsWireType() {
-        // Flat field checks alone miss an array or nested record becoming the wrong wire shape.
-        final JsonNode schemas = description.get("components").get("schemas");
-        final Set<Class<?>> workTypes =
-                Set.of(
-                        PlanRequests.Proposal.class,
-                        PlanRequests.Request.class,
-                        PassOver.class,
-                        PlanRequests.StopRequest.class,
-                        PlanRequests.Repository.class,
-                        PlanRequests.Main.class,
-                        PlanRequests.Offer.class,
-                        PlanRequests.Assignment.class,
-                        PlanRequests.IssueLimit.class,
-                        PlanRequests.TaskEventRequest.class,
-                        PlanRequests.TaskEnded.class,
-                        PlanRequests.TaskRefusal.class,
-                        NextStep.Landing.class,
-                        PlanRequests.ReadingRequest.class);
-        final Set<Class<?>> described = new HashSet<>(SCHEMAS.values());
-        described.addAll(READ_BY_HAND.values());
-        assertThat(workTypes)
-                .as("every work body and nested record read by hand participates")
-                .hasSize(14)
-                .isSubsetOf(described);
-        for (final Class<?> type : workTypes) {
-            final JsonNode properties = schemas.get(schemaOf(type)).get("properties");
-            for (final RecordComponent component : type.getRecordComponents()) {
-                wireType(
-                        schemas,
-                        properties.get(component.getName()),
-                        component.getGenericType(),
-                        type.getSimpleName() + "." + component.getName());
-            }
-        }
+                .containsExactly("string");
     }
 
     @Test
@@ -1303,84 +1220,6 @@ class ApiMatchesDescriptionTest {
         final Set<String> required = new TreeSet<>();
         schemas.at("/StageResultIssue/required").forEach(field -> required.add(field.asText()));
         assertThat(required).as("the members every kind of result needs").isEqualTo(Set.of("id"));
-    }
-
-    private static void wireType(
-            final JsonNode schemas, final JsonNode field, final Type type, final String name) {
-        if (field.has("oneOf")) {
-            final JsonNode value =
-                    java.util.stream.StreamSupport.stream(field.get("oneOf").spliterator(), false)
-                            .filter(option -> !option.path("type").asText().equals("null"))
-                            .findFirst()
-                            .orElseThrow();
-            wireType(schemas, value, type, name);
-            return;
-        }
-        if (type instanceof ParameterizedType parameterized
-                && parameterized.getRawType() == List.class) {
-            final JsonNode list =
-                    field.has("$ref")
-                            ? schemas.get(
-                                    field.get("$ref").asText().replace("#/components/schemas/", ""))
-                            : field;
-            assertThat(list.path("type").asText()).as("%s is a list", name).isEqualTo("array");
-            wireType(
-                    schemas,
-                    list.get("items"),
-                    parameterized.getActualTypeArguments()[0],
-                    name + "[]");
-            return;
-        }
-        if (type instanceof ParameterizedType parameterized
-                && parameterized.getRawType() == Map.class) {
-            assertThat(field.path("type").asText()).as("%s is a map", name).isEqualTo("object");
-            assertThat(field.at("/additionalProperties/type").asText())
-                    .as("%s maps to strings", name)
-                    .isEqualTo("string");
-            return;
-        }
-        final Class<?> raw = (Class<?>) type;
-        if (raw == org.fuin.porelo.planner.store.Basis.class) {
-            // The versions seen travel as a map by id, which no record's members describe.
-            assertThat(field.path("$ref").asText())
-                    .as("%s refers to the versions seen", name)
-                    .isEqualTo("#/components/schemas/Seen");
-            return;
-        }
-        if (raw == org.fuin.porelo.planner.core.Role.class) {
-            // A role sent back is read by its name alone and taken from the work rules.
-            assertThat(field.at("/allOf/0/$ref").asText())
-                    .as("%s refers to the role's schema", name)
-                    .isEqualTo("#/components/schemas/TaskRole");
-            return;
-        }
-        if (raw == BoardController.MovesBody.class) {
-            // A batch of moves beside a stop is described where it stands, so its schema is named
-            // within.
-            assertThat(field.at("/allOf/0/$ref").asText())
-                    .as("%s refers to the batch's schema", name)
-                    .isEqualTo("#/components/schemas/Moves");
-            return;
-        }
-        if (raw.isRecord()) {
-            assertThat(field.path("$ref").asText())
-                    .as("%s refers to its complete nested schema", name)
-                    .isEqualTo("#/components/schemas/" + schemaOf(raw));
-            return;
-        }
-        final JsonNode resolved =
-                field.has("$ref")
-                        ? schemas.get(
-                                field.get("$ref").asText().replace("#/components/schemas/", ""))
-                        : field;
-        final JsonNode declared = resolved.path("type");
-        final String primitive = declared.isArray() ? declared.get(0).asText() : declared.asText();
-        assertThat(primitive)
-                .as("%s has the correct primitive wire type", name)
-                .isEqualTo(
-                        raw == int.class || raw == Integer.class || raw == Number.class
-                                ? "integer"
-                                : raw == boolean.class ? "boolean" : "string");
     }
 
     @Test
@@ -1430,10 +1269,7 @@ class ApiMatchesDescriptionTest {
         assertThat(schemas.at("/TaskEventRequest/properties/machine/type").asText())
                 .as("reports require a string machine name")
                 .isEqualTo("string");
-        final Set<String> types = new TreeSet<>();
-        schemas.at("/PlanWorkTask/properties/machine/type")
-                .forEach(type -> types.add(type.asText()));
-        assertThat(types)
+        assertThat(types(schemas.at("/PlanWorkTask/properties/machine")))
                 .as("a work task always answers either a machine name or null")
                 .containsExactlyInAnyOrder("string", "null");
     }
@@ -1478,21 +1314,17 @@ class ApiMatchesDescriptionTest {
         // A window built against the description would send an outcome the planner refuses, so a
         // blocked end is never told, or refuse an answer raising a reason the description lacks.
         final JsonNode schemas = description.path("components").path("schemas");
-        final Set<String> outcomes = new TreeSet<>();
-        schemas.at("/TaskEnded/properties/outcome/enum")
-                .forEach(outcome -> outcomes.add(outcome.asText()));
+        final Set<String> outcomes = taken(schemas.at("/TaskEnded/properties/outcome"));
         final Set<String> declared = new TreeSet<>();
         Arrays.stream(WorkEnds.Declared.values()).forEach(d -> declared.add(d.name()));
         assertThat(outcomes).as("the outcomes a task may declare").isEqualTo(declared);
         final Set<String> raised = new TreeSet<>();
         Arrays.stream(WorkEnds.Reason.values()).forEach(reason -> raised.add(reason.name()));
         for (final String reasons :
-                List.of(
-                        "/PlanWorkIssue/properties/reason/enum",
-                        "/IssueWork/properties/attention/enum")) {
-            final Set<String> described = new TreeSet<>();
-            schemas.at(reasons).forEach(reason -> described.add(reason.asText()));
-            assertThat(described).as("the reasons described at %s", reasons).containsAll(raised);
+                List.of("/PlanWorkIssue/properties/reason", "/IssueWork/properties/attention")) {
+            assertThat(answeredWords(schemas.at(reasons)))
+                    .as("the reasons described at %s", reasons)
+                    .containsAll(raised);
         }
     }
 
@@ -1500,13 +1332,7 @@ class ApiMatchesDescriptionTest {
     void theDescribedReasonsAStartPassesOverAreExactlyThoseThePlannerTakes() {
         // A window built against the description would offer a Start the planner refuses, or the
         // planner would start work over a reason the description keeps out, such as a block.
-        final Set<String> described = new TreeSet<>();
-        description
-                .path("components")
-                .path("schemas")
-                .at("/PassOver/properties/reason/enum")
-                .forEach(reason -> described.add(reason.asText()));
-        assertThat(described)
+        assertThat(taken(description.at("/components/schemas/PassOver/properties/reason")))
                 .as("the reasons a Start may pass over")
                 .isEqualTo(new TreeSet<>(WorkRun.PASSABLE))
                 .contains("FAILED")
@@ -1518,9 +1344,7 @@ class ApiMatchesDescriptionTest {
         // A window built against the description would send a landing the planner refuses, or
         // the planner would take one the description forbids, and no reader would ever start.
         final JsonNode schemas = description.path("components").path("schemas");
-        final Set<String> events = new TreeSet<>();
-        schemas.at("/TaskEventRequest/properties/event/enum")
-                .forEach(event -> events.add(event.asText()));
+        final Set<String> events = taken(schemas.at("/TaskEventRequest/properties/event"));
         final Set<String> taken = new TreeSet<>();
         Arrays.stream(Event.values()).forEach(event -> taken.add(event.name()));
         assertThat(events).as("the events the window may report").isEqualTo(taken);
@@ -1645,7 +1469,7 @@ class ApiMatchesDescriptionTest {
         assertThat(schemas.at("/WrittenVersions/additionalProperties/$ref").asText())
                 .as("returned versions use the version format seen takes")
                 .isEqualTo("#/components/schemas/Version");
-        assertThat(schemas.at("/ItemResult/properties/version/allOf/0/$ref").asText())
+        assertThat(schemas.at("/ItemResult/properties/version/$ref").asText())
                 .as("an item's version uses the same format")
                 .isEqualTo("#/components/schemas/Version");
     }
@@ -1658,7 +1482,7 @@ class ApiMatchesDescriptionTest {
         if (type == ResponseEntity.class || type == SseEmitter.class) {
             return "";
         }
-        return Stream.concat(SCHEMAS.entrySet().stream(), READ_BY_HAND.entrySet().stream())
+        return SCHEMAS.entrySet().stream()
                 .filter(entry -> entry.getValue().equals(type))
                 .map(Map.Entry::getKey)
                 .findFirst()
@@ -1687,6 +1511,47 @@ class ApiMatchesDescriptionTest {
         if (schema.has("required")) {
             schema.get("required").forEach(name -> required.add(name.asText()));
         }
+    }
+
+    /** The schema a reference leads to, or the schema itself where it stands inline. */
+    private static JsonNode followed(final JsonNode schema) {
+        return schema.has("$ref")
+                ? followed(description.at(schema.get("$ref").asText().substring(1)))
+                : schema;
+    }
+
+    /** The JSON types a schema allows, by its own type or by those of its choices. */
+    private static Set<String> types(final JsonNode schema) {
+        final JsonNode followed = followed(schema);
+        final Set<String> types = new TreeSet<>();
+        final JsonNode type = followed.path("type");
+        if (type.isTextual()) {
+            types.add(type.asText());
+        }
+        type.forEach(each -> types.add(each.asText()));
+        followed.path("anyOf").forEach(choice -> types.addAll(types(choice)));
+        followed.path("oneOf").forEach(choice -> types.addAll(types(choice)));
+        return types;
+    }
+
+    /** The only values a schema takes. */
+    private static Set<String> taken(final JsonNode schema) {
+        final Set<String> values = new TreeSet<>();
+        followed(schema).path("enum").forEach(value -> values.add(value.asText()));
+        return values;
+    }
+
+    /** The words an answer's member is described with, named beside its plain type. */
+    private static Set<String> answeredWords(final JsonNode schema) {
+        final Set<String> words = new TreeSet<>();
+        followed(schema).path("x-porelo-words").forEach(word -> words.add(word.asText()));
+        return words;
+    }
+
+    /** Whether a schema takes no member beside those it names. */
+    private static boolean closed(final JsonNode schema) {
+        final JsonNode others = followed(schema).path("unevaluatedProperties");
+        return others.path("not").isObject() && others.path("not").isEmpty();
     }
 
     private static Set<String> names(final RecordComponent[] components) {

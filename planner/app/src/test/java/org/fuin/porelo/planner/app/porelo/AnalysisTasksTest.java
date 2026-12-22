@@ -56,8 +56,9 @@ class AnalysisTasksTest {
     void aStartPoreloRefusedSaysPorelosOwnWordsOfTheRefusal() {
         for (final Object output :
                 List.<Object>of(
-                        List.of("Checking the agent.", "The model opus is not one claude takes."),
-                        "The model opus is not one claude takes.")) {
+                        List.of(
+                                "Checking the agent.",
+                                "The model opus is not one claude takes."))) {
             assertThatThrownBy(
                             () ->
                                     tasks(
@@ -80,7 +81,7 @@ class AnalysisTasksTest {
     // no agent of the analysis ever works.
     @Test
     void eachAgentsStartOpensItsAttendedSessionAtOnce() {
-        final Map<String, Object> asked = tasks(Map.of()).parameters(start(), "key");
+        final Map<String, Object> asked = tasks(Map.of()).request(start(), "key").toDocument();
 
         assertThat(asked)
                 .as("an agent's task whose session starts at once")

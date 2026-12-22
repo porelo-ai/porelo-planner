@@ -14,6 +14,13 @@ public final class SocketProtocol extends Http11NioProtocol {
     /** Owner-only, as every socket of the planner's. */
     static final String PERMISSIONS = "rw-------";
 
+    /**
+     * The most connections the tasks' socket has open at once. Each is one of the planner's open
+     * files and may be kept for good, so without a bound a task could leave none for the person's
+     * calls.
+     */
+    static final int TASK_CONNECTIONS = 256;
+
     /** Makes the protocol, listening nowhere until {@link #listenOn(String)}. */
     public SocketProtocol() {
         super(new SocketEndpoint());
@@ -31,6 +38,16 @@ public final class SocketProtocol extends Http11NioProtocol {
         // Spring Boot sets it by name through the connector, which the native executable cannot
         // reach; so it is set here, and the socket binds when the server starts.
         endpoint.setBindOnInit(false);
+    }
+
+    /**
+     * Keeps a caller's connection open for as long as the caller does: a server that closes it,
+     * after a number of calls or a pause, may do so as the caller writes the next, which then
+     * cannot know whether its call ran.
+     */
+    void keepConnections() {
+        setMaxKeepAliveRequests(-1);
+        setKeepAliveTimeout(-1);
     }
 
     /**

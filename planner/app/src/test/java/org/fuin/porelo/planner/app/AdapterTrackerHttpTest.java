@@ -171,6 +171,7 @@ class AdapterTrackerHttpTest {
                                 new BoardController(projects.tracker(), changes, queues),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         GivenInTests.give(projects, "alpha", SOURCE);

@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ItemResult;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ItemResult;
 import org.fuin.porelo.planner.core.FieldsOfMany;
 import org.fuin.porelo.planner.core.StoryRules;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -254,7 +254,7 @@ public class FieldsOfManyService {
         return new ItemResult(
                 item.item(),
                 null,
-                ItemResult.OutcomeEnum.valueOf(item.outcome().name()),
+                item.outcome().name(),
                 null,
                 refusal == null ? versions.get(item.item()) : null,
                 item.raised(),

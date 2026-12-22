@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkRun, ProjectWorkTask;
 
 import '../plans/board_runs.dart';
 import '../plans/planner_draft_analysis.dart';
@@ -201,13 +202,16 @@ class PlansBlock implements Block {
     return {
       if (planned case final planned?)
         BlockSlot.rowLine: (context) => Text(
-          planningShown('${planned.issues.join(', ')} of ${planned.story}, ${planned.state}', multiline: false),
+          planningShown(
+            '${planned.task.issues.join(', ')} of ${planned.run.story}, ${planned.task.state}',
+            multiline: false,
+          ),
           key: const Key('tile-works-on'),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodySmall,
         ),
-      if (planned case final planned?) BlockSlot.detailFields: (context) => TaskRoleField(planned.role),
+      if (planned case final planned?) BlockSlot.detailFields: (context) => TaskRoleField(planned.task.role),
     };
   }
 
@@ -280,7 +284,7 @@ class PlansBlock implements Block {
   /// What the planner's running work says of [task], found by the key its row says it was started by; null where the
   /// work is not known, its machine has no planner reached, or no task of the work has that key. A machine is matched
   /// to its planner by its name, which the window keeps unique.
-  ProjectWorkTask? _plannedOf(BlockTask task) {
+  ({ProjectWorkRun run, ProjectWorkTask task})? _plannedOf(BlockTask task) {
     final machine = host.machines.value.where((each) => each.id == task.machine).firstOrNull;
     if (machine == null) return null;
     final row = host.tasks(task.machine).value?.where((each) => each.task == task).firstOrNull;

@@ -2,20 +2,22 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show IdeaDiscussionStarted, Move, PlanDraftIssue, ProjectRow, ProjectRowState, SaveQueued, StartedTaskState;
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
-import 'package:porelo_planning/src/plans/plan_draft.dart';
-import 'package:porelo_planning/src/shared/planning_machines.dart';
 import 'package:porelo_planning/src/block/block_window.dart';
 
 import 'support/answering_source.dart';
 import 'support/fake_planning.dart';
 import 'support/planned_window.dart';
+import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 import 'support/both_blocks.dart';
+import 'support/whole_work.dart';
 
 /// A window that knows the block by the contract alone.
 class _Window extends StatelessWidget {
@@ -66,7 +68,7 @@ class _HeldSource extends FakePlanningSource {
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -80,7 +82,7 @@ class _HeldSource extends FakePlanningSource {
 /// A planner whose discussions are offered with a start that waits for the person's key.
 class _WaitingDiscussion extends MockPlanningSource {
   @override
-  Future<PlanningDiscussion> discussIdea(
+  Future<IdeaDiscussionStarted> discussIdea(
     String project,
     String idea, {
     String? agent,
@@ -88,10 +90,10 @@ class _WaitingDiscussion extends MockPlanningSource {
     String? requestKey,
   }) async {
     final offered = await super.discussIdea(project, idea, agent: agent, model: model, requestKey: requestKey);
-    final offer = offered.task.offer!;
-    return PlanningDiscussion(
-      offered.task,
-      PlanningStartedTask.from({'offer': offer, 'key': offer, ...waitsForKey(offer, 0)}),
+    final offer = offered.task.offer;
+    return IdeaDiscussionStarted(
+      task: offered.task,
+      start: readStart({'offer': offer, 'key': offer, ...waitsForKey(offer, 0)}),
     );
   }
 }
@@ -112,7 +114,7 @@ Map<String, dynamic> _figures({required int review}) => {
     },
   ],
   'work': [
-    {
+    wholeWorkRule({
       'state': 'Building',
       'from': ['Backlog'],
       'done': 'Review',
@@ -120,7 +122,7 @@ Map<String, dynamic> _figures({required int review}) => {
       'modes': ['UNATTENDED'],
       'order': 'Build {story}',
       'models': {'codex': 'gpt'},
-    },
+    }),
   ],
   'faults': <Object>[],
   'repositories': ['repo'],
@@ -386,7 +388,7 @@ void main() {
         connected: true,
         projects: ['second'],
         tracker: FakePlanningSource(_figures(review: 1), label: 'two'),
-        projectEntries: [PlanningProjectEntry(name: 'second', state: PlanningProjectState.open, needsYou: 1)],
+        projectEntries: [ProjectRow(name: 'second', state: ProjectRowState.open, needsYou: 1)],
       ),
     ]);
     final block = _block(host, client);
@@ -576,7 +578,7 @@ void main() {
 
     final started = await board.runs.discussIdea('An idea', press: board.runs.startHooks?.press);
 
-    expect(started?.state, PlanningStartState.waiting, reason: 'the planner waits for the key');
+    expect(started?.state, StartedTaskState.waiting, reason: 'the planner waits for the key');
     expect(stock.held(PlannedWindow.laptop, 'demo', 'planner/press/${started?.offer}'), 1, reason: 'on laptop');
     expect(board.actionProblem, isNull, reason: 'nothing was refused');
   });

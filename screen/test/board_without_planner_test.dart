@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show HeldSave, Issue, IssueList, IssueReply, Story, StoryReply;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -30,13 +31,13 @@ class _Tracker extends Fake implements TrackerSource {
   Future<List<HeldSave>> listHeldSaves(String project) async => const [];
 
   @override
-  Future<StoryDetail> getStory(String project, String story) => _pages.getStory(project, story);
+  Future<StoryReply> getStory(String project, String story) => _pages.getStory(project, story);
 
   @override
   Future<IssueList> listStoryIssues(String project, String story) => _pages.listStoryIssues(project, story);
 
   @override
-  Future<IssueDetail> getIssue(String project, String issue) => _pages.getIssue(project, issue);
+  Future<IssueReply> getIssue(String project, String issue) => _pages.getIssue(project, issue);
 }
 
 /// Fills each place with one line of its own and counts what is started.
@@ -50,30 +51,26 @@ class _Places extends NoPlaces {
   List<Widget> head(BuildContext context, BoardHead at) => [Text('head ${at.name}')];
 
   @override
-  List<BoardLine> lines(BoardStory story) => [
+  List<BoardLine> lines(Story story) => [
     BoardLine(['line of ${story.id}']),
   ];
 
   @override
-  List<BoardAction> actions(BuildContext Function() context, BoardStory story, {required VoidCallback open}) => [
+  List<BoardAction> actions(BuildContext Function() context, Story story, {required VoidCallback open}) => [
     BoardAction(id: 'filled ${story.id}', label: 'Filled action', run: () => started.add(story.id)),
   ];
 
   @override
-  List<Widget> storySections(BuildContext context, ItemDetail detail, BoardStory story) => const [
-    Text('filled section'),
-  ];
+  List<Widget> storySections(BuildContext context, ItemDetail detail, Story story) => const [Text('filled section')];
 
   @override
-  String? worker(BoardStory story, BoardIssue issue) => 'worker of ${issue.id}';
+  String? worker(Story story, Issue issue) => 'worker of ${issue.id}';
 
   @override
-  List<Widget> issueSections(BuildContext context, ItemDetail detail, BoardIssue issue) => [
-    Text('section of ${issue.id}'),
-  ];
+  List<Widget> issueSections(BuildContext context, ItemDetail detail, Issue issue) => [Text('section of ${issue.id}')];
 
   @override
-  List<Widget>? issueWork(BuildContext context, ItemDetail detail, BoardIssue issue, {required String? story}) => [
+  List<Widget>? issueWork(BuildContext context, ItemDetail detail, Issue issue, {required String? story}) => [
     Text('work of ${issue.id}'),
   ];
 }

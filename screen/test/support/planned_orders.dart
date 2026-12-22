@@ -1,8 +1,11 @@
 /// Start orders and the roles of their tasks, as a planner serves them to the tests of its starts.
 library;
 
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask;
 import 'package:porelo_planning/planning_fake.dart' show MockPlanningSource;
 import 'package:porelo_planning/src/plans.dart';
+
+import 'read_work.dart';
 
 /// A role as a project's work rules define it: its [name], how its task ends and the parts of a start.
 Map<String, dynamic> plannedRole(
@@ -73,7 +76,7 @@ Map<String, dynamic> discussionOrderOf(Map<String, dynamic> members) => <String,
 };
 
 /// A planner's order to discuss an idea: no repository, no issue, the person driving it, a result file to hand back.
-PlanningTaskOrder discussionOrder({String offer = '00000000-0000-4000-8000-00000000d15c'}) => PlanningTaskOrder.from(
+PlanningStartTask discussionOrder({String offer = '00000000-0000-4000-8000-00000000d15c'}) => readTask(
   discussionOrderOf({
     'offer': offer,
     'issues': <String>[],
@@ -85,11 +88,11 @@ PlanningTaskOrder discussionOrder({String offer = '00000000-0000-4000-8000-00000
 );
 
 /// The tasks a planner orders for ST291's analysis, each with an offer and a prompt of its own.
-Future<List<PlanningTaskOrder>> plannedOrders() async {
+Future<List<PlanningStartTask>> plannedOrders() async {
   final source = MockPlanningSource('planner');
   final proposal = await source.proposeStoryWork('demo', 'ST291', 'In analysis');
   final board = await source.watchStories('demo').first;
-  final request = StoryWorkRequest(
+  final request = chosenRequest(
     project: 'demo',
     story: 'ST291',
     to: 'In analysis',
@@ -108,7 +111,7 @@ Future<List<PlanningTaskOrder>> plannedOrders() async {
     readingRounds: proposal.readingRounds,
   );
   final served = await source.startStoryWork(request);
-  return StoryWorkOrder.from(
+  return readOrder(
     {
       'revision': served.revision,
       'tasks': [

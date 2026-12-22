@@ -1,4 +1,4 @@
-import 'plan_draft.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraft, PlanDraftCheck;
 
 /// What a draft's answer says of its analysis: the analysis's id, and which of its open checks waits for the person to
 /// accept that analysis.

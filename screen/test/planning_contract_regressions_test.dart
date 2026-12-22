@@ -75,7 +75,7 @@ void main() {
     ((story['issues'] as List)[1] as Map)['title'] = 'Updated issue';
     backend.partFailures['Story'] = mockRefusal('Unreachable', {'detail': 'Parent unavailable', 'retryAfter': 4});
     await detail.reload();
-    expect(detail.issue!.issue!.title, 'Updated issue');
+    expect(detail.issue!.issue.title, 'Updated issue');
     expect(detail.storyProblem, contains('try again in 4 s'));
   });
 

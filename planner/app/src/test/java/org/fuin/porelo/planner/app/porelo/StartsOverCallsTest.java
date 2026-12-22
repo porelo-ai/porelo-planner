@@ -9,7 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
-import org.fuin.porelo.planner.app.PoreloCalls;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
@@ -39,7 +39,7 @@ class StartsOverCallsTest {
             Map.of("step", Map.of("step", "AGENT", "state", "STARTED", "container", "repo-1"));
 
     /** Streams the scripted replies of Start, or fails as scripted. */
-    private static final class Stream implements PoreloCalls {
+    private static final class Stream extends ScriptedPorelo {
         final List<Map<String, Object>> asked = new ArrayList<>();
         List<Map<String, Object>> replies = List.of();
 
@@ -233,7 +233,7 @@ class StartsOverCallsTest {
                                     .containsEntry(
                                             "callerKey", "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11")
                                     .containsEntry("certifiedAhead", "planner/r1")
-                                    .containsEntry("minutes", 240)
+                                    .containsEntry("minutes", 240L)
                                     .containsEntry("steps", true)
                                     .containsEntry("project", "example")
                                     .containsEntry("repository", "repo")
@@ -387,7 +387,7 @@ class StartsOverCallsTest {
     void aStartNotReleasedIsReadWithItsRepositoryOrWithNoneForTheWholeProject() {
         final Stream calls = new Stream();
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "NotReleased",
                         Map.of(
@@ -396,8 +396,7 @@ class StartsOverCallsTest {
                                 "purpose",
                                 "planner/r1",
                                 "repository",
-                                "porelo-frontend"),
-                        new RuntimeException());
+                                "porelo-frontend"));
         assertThat(
                         new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                                 .start(offer("planner/r1")))
@@ -408,11 +407,10 @@ class StartsOverCallsTest {
                                         "example", "planner/r1", "porelo-frontend")));
 
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "NotReleased",
-                        Map.of("project", "example", "purpose", "planner/r1"),
-                        new RuntimeException());
+                        Map.of("project", "example", "purpose", "planner/r1"));
         assertThat(
                         new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                                 .start(offer("planner/r1")))
@@ -428,11 +426,10 @@ class StartsOverCallsTest {
     void theRefusalsThePlannerActsOnAreReadByTheirNames() {
         final Stream calls = new Stream();
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "NoCertifiedKey",
-                        Map.of("project", "example", "purpose", "planner/r1"),
-                        new RuntimeException());
+                        Map.of("project", "example", "purpose", "planner/r1"));
         assertThat(
                         new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
                                 .start(offer("planner/r1")))
@@ -441,7 +438,7 @@ class StartsOverCallsTest {
                                 new PoreloStarts.Refusal.NoCertifiedKey("example", "planner/r1")));
 
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "CallerKeyUsed",
                         Map.of(
@@ -450,15 +447,14 @@ class StartsOverCallsTest {
                                 "startedAt",
                                 "2026-12-07T10:00:00Z",
                                 "ended",
-                                false),
-                        new RuntimeException());
+                                false));
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isInstanceOf(PoreloStarts.Outcome.Refused.class)
                 .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
                 .isInstanceOf(PoreloStarts.Refusal.CallerKeyUsed.class);
 
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "StartsHeld",
                         Map.of(
@@ -470,24 +466,18 @@ class StartsOverCallsTest {
                                                 "id",
                                                 "b1",
                                                 "since",
-                                                "2026-12-07T10:00:00Z"))),
-                        new RuntimeException());
+                                                "2026-12-07T10:00:00Z"))));
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .extracting(o -> ((PoreloStarts.Outcome.Refused) o).refusal())
                 .isInstanceOf(PoreloStarts.Refusal.StartsHeld.class);
     }
 
-    // Harm: a refusal whose holds cannot be read reads as held by nothing, so nothing names the
-    // hold that keeps the start back.
+    // Harm: a refusal for holds that names none reads as held by nothing, so nothing names what
+    // keeps the start back.
     @Test
-    void aStartRefusedForHoldsNoneOfWhichCanBeReadStillNamesOneUnreadableHold() {
+    void aStartRefusedForHoldsThatNamesNoneStillShowsOneUnreadableHold() {
         final Stream calls = new Stream();
-        calls.failure =
-                new PoreloCalls.Refusal(
-                        "Start",
-                        "StartsHeld",
-                        Map.of("holds", List.of(Map.of("kind", 7), "echo marker")),
-                        new RuntimeException());
+        calls.failure = ScriptedPorelo.refusal("Start", "StartsHeld", Map.of("holds", List.of()));
 
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .extracting(
@@ -510,7 +500,7 @@ class StartsOverCallsTest {
     void aStartRefusedForAHostHoldKeepsTheHoldsKindSetterAndReasons() {
         final Stream calls = new Stream();
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "StartsHeld",
                         Map.of(
@@ -526,8 +516,7 @@ class StartsOverCallsTest {
                                                 "by",
                                                 "host:porelo-host",
                                                 "reasons",
-                                                List.of("down")))),
-                        new RuntimeException());
+                                                List.of("down")))));
 
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .extracting(
@@ -551,11 +540,10 @@ class StartsOverCallsTest {
     void anotherRefusalKeepsItsNameAndItsParametersAsText() {
         final Stream calls = new Stream();
         calls.failure =
-                new PoreloCalls.Refusal(
+                ScriptedPorelo.refusal(
                         "Start",
                         "MadeWithAnother",
-                        Map.of("task", "repo-1", "agent", "claude", "model", ""),
-                        new RuntimeException());
+                        Map.of("task", "repo-1", "agent", "claude", "model", ""));
 
         final PoreloStarts.Outcome.Refused refused =
                 (PoreloStarts.Outcome.Refused)
@@ -680,15 +668,12 @@ class StartsOverCallsTest {
     @Test
     void aLockedVaultIsReadByItsNameAndASignInStaysAnotherRefusal() {
         final Stream calls = new Stream();
-        calls.failure =
-                new PoreloCalls.Refusal("Start", "VaultLocked", Map.of(), new RuntimeException());
+        calls.failure = ScriptedPorelo.refusal("Start", "VaultLocked", Map.of());
         assertThat(new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(offer(null)))
                 .isEqualTo(
                         new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.VaultLocked()));
 
-        calls.failure =
-                new PoreloCalls.Refusal(
-                        "Start", "SignInNeeded", Map.of("agent", "claude"), new RuntimeException());
+        calls.failure = ScriptedPorelo.refusal("Start", "SignInNeeded", Map.of("agent", "claude"));
         assertThat(
                         ((PoreloStarts.Outcome.Refused)
                                         new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))

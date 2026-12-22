@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -25,8 +24,6 @@ import org.junit.jupiter.api.Test;
  * names that still do, each with its reason, and only gets shorter.
  */
 class DescriptionGroupsTest {
-
-    private static final Path DESCRIPTION = Path.of("src/main/resources/openapi/planner.yaml");
 
     private static final Path EXCEPTIONS = Path.of("src/test/resources/tracker-names.txt");
 
@@ -64,7 +61,11 @@ class DescriptionGroupsTest {
 
     @BeforeAll
     static void read() throws IOException {
-        description = new ObjectMapper(new YAMLFactory()).readTree(DESCRIPTION.toFile());
+        try (var in =
+                DescriptionGroupsTest.class.getResourceAsStream(
+                        "/" + DescriptionController.RESOURCE)) {
+            description = new ObjectMapper().readTree(in);
+        }
     }
 
     // Harm: an operation in no group, or in two, has no side a caller or a later split can rely on.

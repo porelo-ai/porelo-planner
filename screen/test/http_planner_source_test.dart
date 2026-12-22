@@ -1,13 +1,28 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Move,
+        Moves,
+        PassOver,
+        PlanDraft,
+        PlanDraftIssue,
+        PlanDraftSettle,
+        PlanInputsRequest,
+        PlanSeen,
+        PlanTokens,
+        TaskRefusal;
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/planner_draft_analysis.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/read_work.dart';
 import 'support/served_story_work.dart';
 import 'support/http_planner.dart';
+import 'support/whole_answers.dart';
+import 'support/whole_work.dart';
 
 void main() {
   test(
@@ -53,6 +68,7 @@ void main() {
     final (planner, source) = await startedSources();
     var page = 0;
     planner.routes['POST /projects/demo/query/plans'] = () => HttpReply(200, {
+      'view': 'durations',
       'columns': [
         {'name': 'repository', 'type': 'STRING', 'nullable': true},
         {'name': 'size', 'type': 'STRING', 'nullable': false},
@@ -127,7 +143,7 @@ void main() {
       [('p1', 'RUNNING', 'Round one'), ('p2', 'DRAFT', 'Plan p2')],
     );
     final running = read.plans.first;
-    expect(running.end, DateTime.utc(2026, 12, 17, 18));
+    expect(running.endsAt, DateTime.utc(2026, 12, 17, 18));
     expect(running.tokensShare, 0.25);
     expect(running.lanes.single.subAgentsMost, 2);
     final draft = read.plans.last;
@@ -148,7 +164,7 @@ void main() {
   // Harm: a draft change reaches another route than the planner's draft routes, or loses the revision seen.
   test('a draft is made, read, changed, released and deleted by its id over the draft routes', () async {
     final (planner, source) = await startedSources();
-    final draft = {
+    final draft = wholePlanDraft({
       'id': 'd1',
       'revision': 1,
       'issues': [
@@ -173,14 +189,14 @@ void main() {
       ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
       'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
-    };
+    });
     planner.routes['POST /projects/demo/plans'] = () => HttpReply(200, draft);
     planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(200, draft);
     planner.routes['PUT /projects/demo/plans/d1/draft'] = () =>
         HttpReply(200, {...draft, 'revision': 2, 'checks': <Object>[]});
     planner.routes['DELETE /projects/demo/plans/d1/draft'] = () => HttpReply(204);
     planner.routes['POST /projects/demo/plans/d1/release'] = () => HttpReply(200, {
-      'plan': {'id': 'd1', 'state': 'RUNNING', 'revision': 3, 'stories': <Object>[]},
+      'plan': wholePlan({'id': 'd1', 'state': 'RUNNING', 'revision': 3, 'stories': <Object>[]}),
       'orders': [
         {
           'run': 'ST1',
@@ -240,7 +256,7 @@ void main() {
   // Harm: the person's choice of a story's work mode is not sent, or the draft's modes are misread.
   test("a draft's work modes are read, and the modes chosen go with its issues", () async {
     final (planner, source) = await startedSources();
-    final draft = {
+    final draft = wholePlanDraft({
       'id': 'd1',
       'revision': 1,
       'issues': [
@@ -264,7 +280,7 @@ void main() {
       ],
       'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[], 'placements': <Object>[]},
       'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
-    };
+    });
     planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(200, draft);
     planner.routes['PUT /projects/demo/plans/d1/draft'] = () => HttpReply(200, {...draft, 'revision': 2});
 
@@ -308,7 +324,7 @@ void main() {
       source.planner.releasePlan('demo', 'd1', 2, end: DateTime.utc(2099), tokens: 600000000),
     );
     expect(refusal.name, 'DraftNotReady');
-    expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) (check.issue, check.kind)], [('B1', 'NO_ESTIMATE')]);
+    expect([for (final check in planChecksOf(refusal)) (check.issue, check.kind)], [('B1', 'NO_ESTIMATE')]);
   });
 
   // Harm: a release refused because the plan's analysis is not accepted names no check, so the person is not shown
@@ -332,7 +348,7 @@ void main() {
     );
     expect(refusal.name, 'DraftAnalysisNotAccepted');
     expect(
-      [for (final check in PlanDraftCheck.ofRefusal(refusal)) (check.issue, check.kind, check.names)],
+      [for (final check in planChecksOf(refusal)) (check.issue, check.kind, check.names)],
       [('B1', 'ANALYSIS_NOT_ACCEPTED', 'a1')],
     );
   });
@@ -340,27 +356,29 @@ void main() {
   // Harm: a check settled outside the planner, or one naming a way this screen does not know, refuses the whole
   // draft as a bad answer, so the person sees no draft at all.
   test('a check with no way, or only unknown ways, is read with no way', () {
-    final draft = PlanDraft.from({
-      'id': 'd1',
-      'revision': 2,
-      'issues': [
-        {'issue': 'B1', 'story': 'ST1'},
-      ],
-      'checks': [
-        {'kind': 'NO_PLAN_FIELD', 'issue': 'B1', 'names': 'Plan', 'settles': <Object?>[]},
-        {
-          'kind': 'NO_ESTIMATE',
-          'issue': 'B1',
-          'settles': ['SOME_LATER_WAY', 'LEAVE_OUT'],
-        },
-      ],
-      'modes': <Object>[],
-      'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
-      'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
-    });
+    final draft = PlanDraft.fromJson(
+      wholePlanDraft({
+        'id': 'd1',
+        'revision': 2,
+        'issues': [
+          {'issue': 'B1', 'story': 'ST1'},
+        ],
+        'checks': [
+          {'kind': 'NO_PLAN_FIELD', 'issue': 'B1', 'names': 'Plan', 'settles': <Object?>[]},
+          {
+            'kind': 'NO_ESTIMATE',
+            'issue': 'B1',
+            'settles': ['SOME_LATER_WAY', 'LEAVE_OUT'],
+          },
+        ],
+        'modes': <Object>[],
+        'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 2, 'stories': <Object>[], 'placements': <Object>[]},
+        'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
+      }),
+    );
     expect([for (final check in draft.checks) check.kind], ['NO_PLAN_FIELD', 'NO_ESTIMATE']);
-    expect(draft.checks.first.settles, isEmpty, reason: 'settled outside the planner');
-    expect(draft.checks.last.settles, [PlanDraftSettle.leaveOut], reason: 'the unknown way is passed over');
+    expect(draft.checks.first.ways, isEmpty, reason: 'settled outside the planner');
+    expect(draft.checks.last.ways, [PlanDraftSettle.leaveOut], reason: 'the unknown way is passed over');
     expect(draft.checks.first.words, contains('no text field Plan'));
     expect(draft.releasable, isFalse);
   });
@@ -384,13 +402,12 @@ void main() {
       'release': {'firstTasks': 1, 'heldBack': 0, 'laterTasks': 5, 'byPerson': <Object>[]},
     };
     const analyses = PlannerDraftAnalysis();
-    final draft = PlanDraft.from(served('a1'));
+    final draft = PlanDraft.fromJson(wholePlanDraft(served('a1')));
     expect(analyses.analysisOf(draft), 'a1');
     expect(analyses.waitsForAnalysis(draft.checks.single), isTrue);
     expect(draft.checks.single.words, "The plan's analysis is not accepted yet.");
-    expect(draft.checks.single.settles, isEmpty, reason: 'settled in the analysis');
-    expect(planCheckCodes, contains('ANALYSIS_NOT_ACCEPTED'));
-    final none = PlanDraft.from(served(null));
+    expect(draft.checks.single.ways, isEmpty, reason: 'settled in the analysis');
+    final none = PlanDraft.fromJson(wholePlanDraft(served(null)));
     expect(analyses.analysisOf(none), isNull, reason: 'a draft the rules ask no analysis of, or the mock mode');
   });
 
@@ -405,7 +422,7 @@ void main() {
       'issues': ['PR1'],
     }, reason: 'the proposal names the chosen issue');
     await source.planner.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: 'ST1',
         to: 'Building',
@@ -418,7 +435,7 @@ void main() {
     expect((jsonDecode(planner.calls.last.body) as Map)['issues'], ['PR1'], reason: 'the order names the chosen issue');
     final before = planner.calls.length;
     await source.planner.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: 'ST1',
         to: 'Building',
@@ -466,7 +483,7 @@ void main() {
     await source.planner.proposeStoryWork('demo', 'ST1', 'Building');
     final request = servedRequest();
     final order = await source.planner.startStoryWork(request);
-    expect(jsonDecode(planner.calls.last.body), request.toMap());
+    expect(jsonDecode(planner.calls.last.body), request.toJson());
     expect(planner.targets.last, 'POST /projects/demo/stories/ST1/work');
     expect(order.revision, 'r1');
     expect(order.tasks.map((task) => task.role?.name), ['author', 'author']);
@@ -507,46 +524,108 @@ void main() {
       'state': state,
       'started': '2026-01-01T09:00:00Z',
     };
-    Map<String, dynamic> plan(String id, String state) => {
-      'id': id,
-      'state': state,
-      'revision': 3,
-      'stories': <Object>[],
-      'placements': <Object>[],
-    };
+    Map<String, dynamic> plan(String id, String state) =>
+        wholePlan({'id': id, 'state': state, 'revision': 3, 'stories': <Object>[], 'placements': <Object>[]});
     planner.routes['GET /projects/demo/plans'] = () => HttpReply(200, {
       'plans': [listed('p1', 'RUNNING'), listed('p2', 'RUNNING'), listed('p3', 'ENDED')],
     });
     planner.routes['GET /projects/demo/plans/p2'] = () => HttpReply(200, plan('p2', 'RUNNING'));
-    expect((await source.planner.readPlan('demo')).id, 'p2', reason: 'the newest of the running plans');
+    expect((await source.planner.readPlan('demo')).answer.id, 'p2', reason: 'the newest of the running plans');
     expect(planner.targets.last, 'GET /projects/demo/plans/p2?placements=true', reason: 'its own path, placed');
 
     planner.routes['GET /projects/demo/plans'] = () => HttpReply(200, {
       'plans': [listed('p1', 'ENDED'), listed('p3', 'ENDED')],
     });
     planner.routes['GET /projects/demo/plans/p3'] = () => HttpReply(200, plan('p3', 'ENDED'));
-    expect((await source.planner.readPlan('demo')).id, 'p3', reason: 'while none runs, the newest');
+    expect((await source.planner.readPlan('demo')).answer.id, 'p3', reason: 'while none runs, the newest');
 
     planner.routes['GET /projects/demo/plans'] = () => HttpReply(200, {'plans': <Object>[]});
     expect((await refusalOf(source.planner.readPlan('demo'))).name, 'NoPlan', reason: 'a project without a plan');
     planner.routes['GET /projects/demo/plans'] = () => HttpReply(200, {'plans': 'none'});
     expect((await refusalOf(source.planner.readPlan('demo'))).name, 'BadAnswer', reason: 'a list that cannot be read');
+    for (final id in ['', '.', '..']) {
+      planner.routes['GET /projects/demo/plans'] = () => HttpReply(200, {
+        'plans': [listed(id, 'RUNNING')],
+      });
+      final refusal = await refusalOf(source.planner.readPlan('demo'));
+      expect(refusal.name, 'BadAnswer', reason: 'a plan listed as "$id", which no path can name');
+    }
   });
 
   // Harm: Open on an older plan draws the project's newest instead of the plan the person opened.
   test('a plan named by its id is read under its own path, without the list', () async {
     final (planner, source) = await startedSources();
-    planner.routes['GET /projects/demo/plans/p1'] = () =>
-        HttpReply(200, {'id': 'p1', 'state': 'ENDED', 'revision': 4, 'stories': <Object>[], 'placements': <Object>[]});
-    expect((await source.planner.readPlan('demo', plan: 'p1')).id, 'p1');
+    planner.routes['GET /projects/demo/plans/p1'] = () => HttpReply(
+      200,
+      wholePlan({'id': 'p1', 'state': 'ENDED', 'revision': 4, 'stories': <Object>[], 'placements': <Object>[]}),
+    );
+    expect((await source.planner.readPlan('demo', plan: 'p1')).answer.id, 'p1');
     expect(planner.targets, ['GET /projects/demo/plans/p1?placements=true'], reason: 'the list is not read');
+  });
+
+  // Harm: a time, a link or a state the screen cannot show breaks the page while it is drawn, or a draft without its
+  // placements is drawn as an empty plan.
+  test('an answer the screen cannot draw is a BadAnswer at the read', () async {
+    final (planner, source) = await startedSources();
+    Map<String, dynamic> plan(Map<String, dynamic> placed) => wholePlan({
+      'id': 'p1',
+      'state': 'RUNNING',
+      'revision': 4,
+      'stories': <Object>[],
+      'placements': [
+        {
+          'group': 'ST1:B1',
+          'lane': 'Core',
+          'kind': 'GROUP',
+          'order': 1,
+          'reason': {'code': 'LANE_FREE', 'text': 'Its lane is free.'},
+          ...placed,
+        },
+      ],
+    });
+    for (final placed in [
+      {'start': 'soon'},
+      {'link': 'file:///etc/hosts'},
+    ]) {
+      planner.routes['GET /projects/demo/plans/p1'] = () => HttpReply(200, plan(placed));
+      expect((await refusalOf(source.planner.readPlan('demo', plan: 'p1'))).name, 'BadAnswer', reason: '$placed');
+    }
+    planner.routes['GET /projects/demo/plans/d1/draft'] = () => HttpReply(
+      200,
+      wholePlanDraft({
+        'id': 'd1',
+        'revision': 1,
+        'issues': <Object>[],
+        'checks': <Object>[],
+        'modes': <Object>[],
+        'plan': {'id': 'd1', 'state': 'DRAFT', 'revision': 1, 'stories': <Object>[]},
+        'release': {'firstTasks': 0, 'heldBack': 0, 'laterTasks': 0, 'byPerson': <Object>[]},
+      }),
+    );
+    expect((await refusalOf(source.planner.readDraft('demo', 'd1'))).name, 'BadAnswer', reason: 'no placements');
+    planner.routes['GET /plans'] = () => HttpReply(200, {
+      'plans': [
+        {
+          'id': 'p1',
+          'state': 'PAUSED',
+          'project': 'demo',
+          'revision': 1,
+          'stories': <Object>[],
+          'issues': 0,
+          'bounds': wholePlanBounds(),
+          'needsYou': 0,
+          'lanes': <Object>[],
+        },
+      ],
+    });
+    expect((await refusalOf(source.planner.readPlans())).name, 'BadAnswer', reason: 'a state not known');
   });
 
   // Harm: a running plan the person ends is never ended, or ended on a revision the person did not see.
   test('a plan is ended with the revision seen, under its own path', () async {
     final (planner, source) = await startedSources();
     planner.routes['POST /projects/demo/plans/p1/end'] = () =>
-        HttpReply(200, {'id': 'p1', 'state': 'ENDED', 'revision': 5, 'stories': <Object>[]});
+        HttpReply(200, wholePlan({'id': 'p1', 'state': 'ENDED', 'revision': 5, 'stories': <Object>[]}));
     final ended = await source.planner.endPlan('demo', 'p1', 4);
     expect(planner.targets.last, 'POST /projects/demo/plans/p1/end');
     expect(jsonDecode(planner.calls.last.body), {
@@ -563,7 +642,11 @@ void main() {
     final (planner, source) = await startedSources();
     planner.routes['PATCH /projects/demo/plans/p1/inputs'] = () =>
         HttpReply(200, {'revision': 8, 'placements': <Object>[]});
-    await source.planner.setPlanInputs('demo', 'p1', const PlanInputsSet(subAgents: {'Core': 2}), 7);
+    await source.planner.setPlanInputs(
+      'demo',
+      'p1',
+      const PlanInputsRequest(subAgents: {'Core': 2}, seen: PlanSeen(revision: 7)),
+    );
     expect(planner.targets.last, 'PATCH /projects/demo/plans/p1/inputs', reason: 'the plan\'s own path');
     expect(jsonDecode(planner.calls.last.body), {
       'subAgents': {'Core': 2},
@@ -572,8 +655,12 @@ void main() {
     await source.planner.setPlanInputs(
       'demo',
       'p1',
-      PlanInputsSet(wip: 3, end: DateTime.utc(2026, 1, 2, 6), tokens: 5),
-      7,
+      PlanInputsRequest(
+        wip: 3,
+        end: planTimeText(DateTime.utc(2026, 1, 2, 6)),
+        usage: const PlanTokens(tokens: 5),
+        seen: const PlanSeen(revision: 7),
+      ),
     );
     expect(jsonDecode(planner.calls.last.body), {
       'wip': 3,
@@ -670,7 +757,7 @@ void main() {
     planner.routes['POST /projects/demo/stories/ST1/proposal'] = () => HttpReply(200, servedProposal());
     planner.routes['POST /projects/demo/stories/ST1/work'] = () => HttpReply(200, servedOrder());
     expect((await source.planner.startStoryWork(servedRequest(defaults: true))).tasks, hasLength(2));
-    expect(jsonDecode(planner.calls.last.body), servedRequest(defaults: true).toMap());
+    expect(jsonDecode(planner.calls.last.body), servedRequest(defaults: true).toJson());
   });
 
   // Harm: a rejected proposal or order is retried or treated as tasks ready to start.
@@ -703,10 +790,10 @@ void main() {
   test('run reads and stop use work envelopes and empty request bodies', () async {
     final (planner, source) = await startedSources();
     final work = servedWork()..['tasks'] = [servedRunTask()];
-    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, {'work': null});
+    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, wholeRunReply({'work': null}));
     expect((await source.planner.getStoryWork('demo', 'ST1')).work, isNull);
-    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, {'work': work});
-    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, {'work': work});
+    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, wholeRunReply({'work': work}));
+    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, wholeRunReply({'work': work}));
     final running = (await source.planner.getStoryWork('demo', 'ST1')).work!;
     expect(running.tasks.single.atWork, isTrue);
     expect(running.tasks.single.machine, 'Machine 🚀');
@@ -724,7 +811,7 @@ void main() {
   test('a run\'s save is saved again through its story\'s work, named by its id', () async {
     final (planner, source) = await startedSources();
     planner.routes['POST /projects/demo/stories/ST1/work/resave'] = () =>
-        HttpReply(200, {'work': servedWork(), 'resavable': <String>[]});
+        HttpReply(200, wholeRunReply({'work': servedWork(), 'resavable': <String>[]}));
     final answer = await source.planner.resaveWork('demo', 'ST1', sentSave);
     expect(jsonDecode(planner.calls.last.body), {'save': sentSave});
     expect(answer.work, isNotNull);
@@ -741,9 +828,10 @@ void main() {
     const run = '00000000-0000-4000-9000-000000000001';
     planner.routes['POST /projects/demo/stories/ST1/proposal'] = () => HttpReply(200, servedProposal());
     planner.routes['POST /projects/demo/stories/ST1/work'] = () => HttpReply(200, servedOrder());
-    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, {'work': servedWork()});
+    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () =>
+        HttpReply(200, wholeRunReply({'work': servedWork()}));
     await source.planner.startStoryWork(
-      StoryWorkRequest(
+      chosenRequest(
         project: 'demo',
         story: 'ST1',
         to: 'Building',
@@ -751,7 +839,7 @@ void main() {
         seen: const {'ST1': servedVersion},
         subAgents: const [],
         replaces: run,
-        passOver: const PlanningPassOver(issue: 'PR1', reason: 'STOPPED', run: run),
+        passOver: const PassOver(issue: 'PR1', reason: 'STOPPED', run: run),
       ),
     );
     final order = jsonDecode(planner.calls.last.body) as Map;
@@ -771,7 +859,7 @@ void main() {
     final (planner, source) = await startedSources();
     const run = '00000000-0000-4000-9000-000000000001';
     const offer = '00000000-0000-4000-8000-000000000002';
-    const moves = [StoryMove('ST1', 'Finished')];
+    const moves = [Move(story: 'ST1', to: 'Finished')];
     planner.routes['POST /projects/demo/work/moves'] = () => HttpReply(200, {
       'runs': [
         {
@@ -784,7 +872,8 @@ void main() {
         },
       ],
     });
-    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, {'work': servedWork()});
+    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () =>
+        HttpReply(200, wholeRunReply({'work': servedWork()}));
     planner.routes['POST /projects/demo/moves'] = () => HttpReply(202, {
       'save': sentSave,
       'items': [
@@ -807,7 +896,7 @@ void main() {
       run: over.run,
       tasks: over.tasks,
       offers: over.offers,
-      move: const MoveBatch(moves, sentSeen, digest: sentDigest, confirm: true),
+      move: const Moves(moves: moves, seen: sentSeen, digest: sentDigest, confirm: true),
     );
     final stop = jsonDecode(planner.calls.last.body) as Map<String, dynamic>;
     await source.tracker.saveMoves('demo', moves, sentSeen, digest: sentDigest, confirm: true);
@@ -845,10 +934,21 @@ void main() {
           },
         ],
       },
+      for (final blank in [
+        {'run': ' '},
+        {
+          'tasks': [''],
+        },
+      ])
+        {
+          'runs': [
+            {...good, ...blank},
+          ],
+        },
     ]) {
       planner.routes['POST /projects/demo/work/moves'] = () => HttpReply(200, answer);
       expect(
-        (await refusalOf(source.planner.movesOverWork('demo', const [StoryMove('ST1', 'Finished')]))).name,
+        (await refusalOf(source.planner.movesOverWork('demo', const [Move(story: 'ST1', to: 'Finished')]))).name,
         'BadAnswer',
         reason: '$answer',
       );
@@ -858,7 +958,7 @@ void main() {
   // Harm: a malformed work envelope is accepted as no run or as a successful cancellation.
   test('work reads and stops refuse malformed success answers', () async {
     final (planner, source) = await startedSources();
-    for (final body in <Object?>[
+    for (final body in <Map<String, dynamic>>[
       <String, dynamic>{},
       {'work': false},
       for (final field in [
@@ -882,27 +982,25 @@ void main() {
       },
       {'work': <String, dynamic>{}},
       {
-        'work': {
-          'atWork': false,
-          'tasks': [false],
-        },
+        'work': servedWork()..['tasks'] = [false],
       },
-      {'work': servedWork(), 'type': null},
-      {'work': servedWork(), 'error': null},
     ]) {
-      planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, body);
-      planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, body);
+      // Beside the run every answer names what the contract asks of it, so each is refused for its run alone.
+      final answered = {'resavable': <String>[], ...body};
+      planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, answered);
+      planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, answered);
       expect((await refusalOf(source.planner.getStoryWork('demo', 'ST1'))).name, 'BadAnswer');
       expect((await refusalOf(source.planner.stopStoryWork('demo', 'ST1'))).name, 'BadAnswer');
     }
-    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, {'work': null}, 'text/plain');
+    planner.routes['GET /projects/demo/stories/ST1/work'] = () =>
+        HttpReply(200, {'work': null, 'resavable': <String>[]}, 'text/plain');
     expect((await refusalOf(source.planner.getStoryWork('demo', 'ST1'))).name, 'BadAnswer');
   });
 
   // Harm: stopping a story with no recorded run is reported as a failed cancellation.
   test('stop accepts the planner null work answer for an unrecorded run', () async {
     final (planner, source) = await startedSources();
-    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, {'work': null});
+    planner.routes['POST /projects/demo/stories/ST1/work/stop'] = () => HttpReply(200, wholeRunReply({'work': null}));
     expect((await source.planner.stopStoryWork('demo', 'ST1')).work, isNull);
     expect(planner.calls.last.method, 'POST');
     expect(planner.calls.last.target, '/projects/demo/stories/ST1/work/stop');
@@ -915,18 +1013,16 @@ void main() {
     planner.routes['GET /projects/demo/issues/PR1/work'] = () => HttpReply(200, {'revision': 'r1', 'work': work});
     final detail = await source.planner.getPlanningIssue('demo', 'PR1');
     expect(
-      [detail.revision, detail.issue.issue, detail.issue.rounds, detail.issue.readingStopped],
+      [detail.revision, detail.work.issue, detail.work.rounds, detail.work.readingStopped],
       ['r1', 'PR1', 2, true],
     );
     expect(detail.findingsReported, isTrue);
-    expect(detail.findings.single.severity, 'BLOCKING');
+    expect(detail.work.findings!.single.severity, 'BLOCKING');
     expect(planner.calls.last.body, isEmpty);
     for (final findings in <Object?>[
       null,
-      false,
-      [false],
       [
-        {'severity': 'BLOCKING'},
+        {'number': 1, 'severity': 'BLOCKING', 'text': ''},
       ],
     ]) {
       planner.routes['GET /projects/demo/issues/PR1/work'] = () => HttpReply(200, {
@@ -947,6 +1043,17 @@ void main() {
         'revision': 'r1',
         'work': {...work}..remove('needsYou'),
       },
+      for (final findings in <Object>[
+        false,
+        [false],
+        [
+          {'severity': 'BLOCKING'},
+        ],
+      ])
+        {
+          'revision': 'r1',
+          'work': {...work, 'findings': findings},
+        },
     ]) {
       planner.routes['GET /projects/demo/issues/PR1/work'] = () => HttpReply(200, body);
       expect((await refusalOf(source.planner.getPlanningIssue('demo', 'PR1'))).name, 'BadAnswer');
@@ -1061,21 +1168,21 @@ void main() {
   // report of the offer answers 400.
   test('a start refusal is taken up to the planner\'s own bounds and refused one past them', () {
     const astral = '\u{1F600}';
-    final taken = <String, PlanningStartRefusal>{
-      'a 64-character name': PlanningStartRefusal(name: 'N' * 64),
-      'a 64-character key': PlanningStartRefusal(name: 'Refused', parameters: {'k' * 64: 'v'}),
-      'a 64-code-point key': PlanningStartRefusal(name: 'Refused', parameters: {astral * 64: 'v'}),
-      'a 1000-code-point detail': PlanningStartRefusal(name: 'Refused', detail: astral * 1000),
-      '16 parameters': PlanningStartRefusal(name: 'Refused', parameters: {for (var i = 0; i < 16; i++) 'k$i': 'v'}),
+    final taken = <String, TaskRefusal>{
+      'a 64-character name': taskRefusal(name: 'N' * 64),
+      'a 64-character key': taskRefusal(name: 'Refused', parameters: {'k' * 64: 'v'}),
+      'a 64-code-point key': taskRefusal(name: 'Refused', parameters: {astral * 64: 'v'}),
+      'a 1000-code-point detail': taskRefusal(name: 'Refused', detail: astral * 1000),
+      '16 parameters': taskRefusal(name: 'Refused', parameters: {for (var i = 0; i < 16; i++) 'k$i': 'v'}),
     };
-    final refused = <String, PlanningStartRefusal>{
-      'a 65-character name': PlanningStartRefusal(name: 'N' * 65),
-      'a 65-character key': PlanningStartRefusal(name: 'Refused', parameters: {'k' * 65: 'v'}),
-      'a 1001-code-point detail': PlanningStartRefusal(name: 'Refused', detail: astral * 1001),
-      'a delete': const PlanningStartRefusal(name: 'Refused', detail: 'a\u007fb'),
-      'a C1 control': const PlanningStartRefusal(name: 'Refused', parameters: {'k': 'a\u009fb'}),
-      'a line separator': const PlanningStartRefusal(name: 'Refused', detail: 'a b'),
-      'a non-ASCII letter in the name': const PlanningStartRefusal(name: 'Refusé'),
+    final refused = <String, TaskRefusal>{
+      'a 65-character name': taskRefusal(name: 'N' * 65),
+      'a 65-character key': taskRefusal(name: 'Refused', parameters: {'k' * 65: 'v'}),
+      'a 1001-code-point detail': taskRefusal(name: 'Refused', detail: astral * 1001),
+      'a delete': taskRefusal(name: 'Refused', detail: 'a\u007fb'),
+      'a C1 control': taskRefusal(name: 'Refused', parameters: {'k': 'a\u009fb'}),
+      'a line separator': taskRefusal(name: 'Refused', detail: 'a b'),
+      'a non-ASCII letter in the name': taskRefusal(name: 'Refusé'),
     };
     for (final MapEntry(:key, :value) in taken.entries) {
       expect(value.fitsPlanner, isTrue, reason: key);
@@ -1087,7 +1194,7 @@ void main() {
 
   // Harm: the refusal the planner answers an issue with is read away, so the screen cannot say why nothing ran.
   test('an issue the planner answers refused reads Porelo\'s name, parameters and words', () {
-    final issue = RunIssue.from({
+    final issue = readRunIssue({
       'issue': 'PR1',
       'reason': 'START_REFUSED',
       'rounds': 0,
@@ -1107,7 +1214,7 @@ void main() {
     expect(issue.startRefusal!.name, 'UnknownForge');
     expect(issue.startRefusal!.parameters, {'forge': 'example.org'});
     expect(issue.startRefusal!.detail, 'No forge there.');
-    expect(RunIssue.from({'issue': 'PR1', 'reason': 'NONE'}).startRefusal, isNull);
+    expect(readRunIssue({'issue': 'PR1', 'reason': 'NONE'}).startRefusal, isNull);
   });
 
   // Harm: a committed task report is refused because its valid run and follow-up exceed 64 KiB together.
@@ -1124,11 +1231,11 @@ void main() {
       'issue': servedReadingIssue(stopped: false),
     };
     expect(utf8.encode(jsonEncode(answer)).length, greaterThan(65536));
-    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, {'work': work});
+    planner.routes['GET /projects/demo/stories/ST1/work'] = () => HttpReply(200, wholeRunReply({'work': work}));
     planner.routes['POST /projects/demo/issues/PR1/reading'] = () => HttpReply(200, answer);
     final read = await source.planner.getStoryWork('demo', 'ST1');
     final decision = await source.planner.resolveIssueReading('demo', 'ST1', 'PR1', 2, 'ONE_MORE_ROUND', sentSeen);
-    expect(decision.work!.tasks.single.ended!.answer, read.work!.tasks.single.ended!.answer);
+    expect(decision.work.tasks.single.ended!.answer, read.work!.tasks.single.ended!.answer);
     expect(decision.tasks.single.prompt, followUp['prompt']);
   });
 

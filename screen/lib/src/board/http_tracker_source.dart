@@ -1,16 +1,48 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        CorrectionConfirm,
+        CorrectionPreview,
+        CorrectionRequest,
+        CorrectionSaved,
+        EditSaved,
+        HeldSave,
+        IssueAdded,
+        IssueFieldsRequest,
+        IssueList,
+        IssueReply,
+        IssueTextRequest,
+        IssueWorker,
+        ItemsDirectoryRequest,
+        ListIssueRequest,
+        Move,
+        MovePreview,
+        Moves,
+        MovesPreviewRequest,
+        NewIssueRequest,
+        PlannerClient,
+        PriorityRequest,
+        QueuedItemState,
+        SaveQueued,
+        SaveState,
+        StoryIssuesRequest,
+        StoryReply,
+        StoryTextRequest,
+        Tracker,
+        WorkerRequest,
+        WorkerSaved,
+        Workflow;
 
 import '../shared/client.dart';
 import '../shared/directory_path.dart';
 import '../shared/http/planner_connection.dart';
+import '../shared/http/planner_wire.dart';
 import '../shared/http/planning_json.dart';
 import 'board_json.dart';
-import '../shared/http/project_calls.dart';
 import '../shared/planning_limits.dart';
 import 'board_models.dart';
-import 'held_models.dart';
 import 'move_models.dart';
 import 'planning_watch.dart';
 import 'tracker_source.dart';
@@ -25,7 +57,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   /// Reads and writes over [connection], whose close ends the watches this source holds.
   HttpTrackerSource(this.connection) {
     _watches = PlannerWatches(
-      calls: _calls,
+      eventsOf: connection.eventsOf,
       http: connection.http,
       loadStale: connection.loadStale,
       silence: connection.silence,
@@ -45,7 +77,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   /// The way to the planner.
   final PlannerConnection connection;
 
-  ProjectCalls get _calls => connection.calls;
+  PlannerWire get _wire => connection.wire;
 
   @override
   String get label => connection.label;
@@ -85,26 +117,22 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   Future<BoardSnapshot> planningWorkflow(String project) => _workflow(project);
 
   @override
-  Future<StoryDetail> getStory(String project, String story) async {
-    final answer = await _calls.read(project, ['stories', PlanningJson.checked('story', story, PlanningJson.storyId)]);
-    final StoryDetail detail;
-    try {
-      detail = StoryDetail.from(answer);
-    } on FormatException catch (error) {
-      throw PlanningRefusal(
-        'BadAnswer',
-        const {},
-        'the planner answered a story that cannot be read: ${error.message}',
-      );
-    }
-    BoardJson.workersNamed(detail.story?.issues ?? const []);
-    return detail;
+  Future<StoryReply> getStory(String project, String story) async {
+    final reply = await _wire.ofProject(
+      project,
+      (client) => client.getStory(project, _storyId(story)),
+      revision: (answer) => answer.revision,
+    );
+    BoardJson.workersNamed(reply.story.issues);
+    return reply;
   }
 
   @override
   Future<IssueList> listStoryIssues(String project, String story) async {
-    final list = IssueList.from(
-      await _calls.read(project, ['stories', PlanningJson.checked('story', story, PlanningJson.storyId), 'issues']),
+    final list = await _wire.ofProject(
+      project,
+      (client) => client.listStoryIssues(project, _storyId(story)),
+      revision: (answer) => answer.revision,
     );
     BoardJson.workersNamed(list.issues);
     return list;
@@ -117,107 +145,71 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     List<String> issues,
     Map<String, String> seen, {
     String? requestKey,
-  }) async {
-    final answer = await _calls.write(
+  }) => _edited(
+    project,
+    (client) => client.setStoryIssues(
       project,
-      ['stories', PlanningJson.checked('story', story, PlanningJson.storyId), 'issues'],
-      {
-        'requestKey': ?requestKey,
-        'issues': [for (final issue in issues) PlanningJson.checked('issue', issue, PlanningJson.issueId)],
-        'seen': PlanningJson.seenOf(seen),
-      },
-      method: 'PUT',
-    );
-    return answer['revision'] as String;
-  }
+      _storyId(story),
+      StoryIssuesRequest(
+        requestKey: requestKey,
+        issues: issues.map(_issueId).toList(),
+        seen: PlanningJson.seenOf(seen),
+      ),
+    ),
+  );
 
   @override
-  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen, {String? requestKey}) async {
-    final answer = await _calls.write(
-      project,
-      ['items'],
-      {
-        'requestKey': ?requestKey,
-        'issue': PlanningJson.checked('issue', issue, PlanningJson.trackerId),
-        'seen': PlanningJson.seenOf(seen),
-      },
-    );
-    return answer['revision'] as String;
-  }
+  Future<String> addUnlistedIssue(String project, String issue, Map<String, String> seen, {String? requestKey}) =>
+      _edited(
+        project,
+        (client) => client.addUnlistedIssue(
+          project,
+          ListIssueRequest(
+            requestKey: requestKey,
+            issue: PlanningJson.checked('issue', issue, PlanningJson.trackerId),
+            seen: PlanningJson.seenOf(seen),
+          ),
+        ),
+      );
 
   @override
-  Future<String> resendSave(String project, String save) async {
-    final answer = await _calls.write(project, [
-      'saves',
-      PlanningJson.checked('save', save, PlanningJson.saveId),
-      'resend',
-    ], null);
-    return answer['revision'] as String;
-  }
+  Future<String> resendSave(String project, String save) =>
+      _edited(project, (client) => client.resendSave(project, PlanningJson.checked('save', save, PlanningJson.saveId)));
 
-  /// Reads `GET /projects/{project}/saves`: the held saves in the planner's line order; an answer that cannot be read
-  /// is the planner's `BadAnswer`.
   @override
   Future<List<HeldSave>> listHeldSaves(String project) async {
-    final answer = await _calls.read(project, ['saves'], revision: false);
-    try {
-      final rows = answer['saves'];
-      if (rows is! List) throw const FormatException('the answer names no list of saves');
-      final saves = <HeldSave>[];
-      for (final row in rows) {
-        if (row is! Map<String, dynamic>) throw const FormatException('a held save is no object');
-        final held = HeldSave.from(row);
-        if (held.id.isNotEmpty) saves.add(held);
-      }
-      return List.unmodifiable(saves);
-    } on FormatException catch (error) {
-      throw PlanningRefusal(
-        'BadAnswer',
-        const {},
-        'the planner answered held saves that cannot be read: ${error.message}',
-      );
-    }
-  }
-
-  /// Reads `GET /projects/{project}/saves/{save}`; an answer that is no save state is the planner's `BadAnswer`.
-  @override
-  Future<SaveState> readSave(String project, String save) async {
-    final answer = await _calls.read(project, [
-      'saves',
-      PlanningJson.checked('save', save, PlanningJson.saveName),
-    ], revision: false);
-    if (answer['id'] is! String || answer['state'] is! String) {
-      throw const PlanningRefusal('BadAnswer', {}, 'the planner answered a save state that cannot be read');
-    }
-    return SaveState.from(answer);
+    final answer = await _wire.ofProject(project, (client) => client.listHeldSaves(project));
+    // One without an id can be neither resent nor dropped.
+    return List.unmodifiable(answer.saves.where((held) => held.id.isNotEmpty));
   }
 
   @override
-  Future<void> dropSave(String project, String save) async {
-    await _calls.write(
-      project,
-      ['saves', PlanningJson.checked('save', save, PlanningJson.saveId)],
-      null,
-      method: 'DELETE',
-      answers: false,
-    );
-  }
+  Future<SaveState> readSave(String project, String save) => _wire.ofProject(
+    project,
+    (client) => client.getSave(project, PlanningJson.checked('save', save, PlanningJson.saveName)),
+  );
 
   @override
-  Future<BoardTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
+  Future<void> dropSave(String project, String save) => _wire.ofProject(
+    project,
+    (client) => client.dropSave(project, PlanningJson.checked('save', save, PlanningJson.saveId)),
+  );
+
+  @override
+  Future<Tracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async {
     if (directory != null) {
       if (planningDirectoryFault(directory) case final fault?) {
         throw PlanningRefusal('ItemsDirectoryRefused', {'project': project}, fault);
       }
     }
-    final answer = await _calls.write(
+    final answer = await _wire.ofProject(
       project,
-      ['tracker', 'items'],
-      {'directory': directory, 'seen': PlanningJson.seenOf(seen)},
-      method: 'PUT',
-      revision: false,
+      (client) => client.setItemsDirectory(
+        project,
+        ItemsDirectoryRequest(directory: directory, seen: PlanningJson.seenOf(seen)),
+      ),
     );
-    final tracker = BoardTracker.from(answer);
+    final tracker = answer.named;
     if (tracker == null) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner answered a tracker it cannot name');
     }
@@ -225,32 +217,29 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   }
 
   @override
-  Future<IssueDetail> getIssue(String project, String issue) async {
-    final detail = IssueDetail.from(
-      await _calls.read(project, ['issues', PlanningJson.checked('issue', issue, PlanningJson.issueId)]),
+  Future<IssueReply> getIssue(String project, String issue) async {
+    final reply = await _wire.ofProject(
+      project,
+      (client) => client.getIssue(project, _issueId(issue)),
+      revision: (answer) => answer.revision,
     );
-    BoardJson.workersNamed([?detail.issue]);
-    return detail;
+    BoardJson.workersNamed([reply.issue.onBoard]);
+    return reply;
   }
 
   @override
-  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
-    final answer = await _calls.write(
-      project,
-      ['moves', 'preview'],
-      {
-        'moves': [for (final move in moves) move.toMap()],
-      },
-    );
-    final preview = MovePreview.from(answer);
+  Future<MovePreview> previewMoves(String project, List<Move> moves) async {
     // A preview the window cannot read must never let a move go out unasked.
+    const unread = 'The planner did not answer a readable preview of the move.';
+    final preview = await _wire.ofProject(
+      project,
+      (client) => BoardJson.orSaid(unread, client.previewMoves(project, MovesPreviewRequest(moves: moves))),
+      revision: (answer) => answer.revision,
+    );
     if (!PlanningJson.digestHex.hasMatch(preview.digest) ||
-        planningTargets(answer['targets']) == null ||
-        preview.targets.values.any((version) => !PlanningJson.versionId.hasMatch(version)) ||
-        answer['issues'] is! List ||
-        answer['warnings'] is! List ||
-        (answer['warnings'] as List).any((warning) => warning is! Map<String, dynamic>)) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not answer a readable preview of the move.');
+        !preview.targets.sound ||
+        preview.targets.any((target) => !PlanningJson.versionId.hasMatch(target.version))) {
+      throw const PlanningRefusal('BadAnswer', {}, unread);
     }
     return preview;
   }
@@ -258,50 +247,60 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
     String? requestKey,
   }) async {
-    final answer = await _calls.write(
+    const unread = 'The planner did not confirm the queued save and its items.';
+    final queued = await _wire.ofProject(
       project,
-      ['moves'],
-      {'requestKey': ?requestKey, ...BoardJson.batch(MoveBatch(moves, seen, digest: digest, confirm: confirm))},
-      revision: false,
+      (client) => BoardJson.orSaid(
+        unread,
+        client.saveMoves(
+          project,
+          Moves(
+            requestKey: requestKey,
+            moves: moves,
+            seen: PlanningJson.seenOf(seen),
+            digest: digest,
+            confirm: confirm,
+          ),
+        ),
+      ),
     );
-    final save = answer['save'];
-    final items = answer['items'];
+    final save = queued.save;
     // A save that changes nothing names no save and every item UNCHANGED; any item QUEUED names its save.
-    if ((save != null && (save is! String || !PlanningJson.saveId.hasMatch(save))) ||
-        items is! List ||
-        items.any(
+    if ((save != null && !PlanningJson.saveId.hasMatch(save)) ||
+        queued.items.any(
           (item) =>
-              item is! Map<String, dynamic> ||
-              item['id'] is! String ||
-              !PlanningJson.issueId.hasMatch(item['id'] as String) ||
-              (item['state'] != 'QUEUED' && item['state'] != 'UNCHANGED'),
+              !PlanningJson.issueId.hasMatch(item.id) ||
+              (item.state != QueuedItemState.queued && item.state != QueuedItemState.unchanged),
         ) ||
-        (save == null && items.any((item) => (item as Map<String, dynamic>)['state'] == 'QUEUED'))) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not confirm the queued save and its items.');
+        (save == null && queued.items.any((item) => item.state == QueuedItemState.queued))) {
+      throw const PlanningRefusal('BadAnswer', {}, unread);
     }
-    return SaveQueued.from(answer);
+    return queued;
   }
 
   @override
-  Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction) async {
-    final answer = await _calls.write(project, ['corrections', 'preview'], BoardJson.correction(correction));
-    final preview = CorrectionPreview.from(answer);
+  Future<CorrectionPreview> previewCorrection(String project, CorrectionRequest correction) async {
     // A preview the window cannot read, or one of another change than asked, must never let a correction go out.
+    const unread = 'The planner did not answer a readable preview of the correction.';
+    final preview = await _wire.ofProject(
+      project,
+      (client) => BoardJson.orSaid(unread, client.previewCorrection(project, BoardJson.correction(correction))),
+      revision: (answer) => answer.revision,
+    );
     if (!PlanningJson.digestHex.hasMatch(preview.digest) ||
-        planningTargets(answer['targets']) == null ||
-        preview.targets.values.any((version) => !PlanningJson.versionId.hasMatch(version)) ||
-        answer['to'] is! String ||
-        answer['from'] is! String ||
+        !preview.targets.sound ||
+        preview.targets.any((target) => !PlanningJson.versionId.hasMatch(target.version)) ||
         // Every call a repository's correction makes is shown before the person confirms it.
-        LabelCall.readAll(answer['calls']) == null ||
+        preview.calls.length > LabelCallView.mostCalls ||
+        !preview.calls.every((call) => call.readable) ||
         !preview.answers(correction)) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not answer a readable preview of the correction.');
+      throw const PlanningRefusal('BadAnswer', {}, unread);
     }
     return preview;
   }
@@ -309,26 +308,26 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
   @override
   Future<CorrectionSaved> saveCorrection(
     String project,
-    ItemCorrection correction,
+    CorrectionRequest correction,
     Map<String, String> seen, {
     required String digest,
     String? requestKey,
-  }) async {
-    final answer = await _calls.write(
+  }) => _wire.ofProject(project, (client) {
+    final checked = BoardJson.correction(correction);
+    return client.saveCorrection(
       project,
-      ['corrections'],
-      {
-        'requestKey': ?requestKey,
-        ...BoardJson.correction(correction),
-        'seen': PlanningJson.seenOf(seen),
-        'digest': PlanningJson.checked('digest', digest, PlanningJson.digestHex),
-      },
+      CorrectionConfirm(
+        requestKey: requestKey,
+        seen: PlanningJson.seenOf(seen),
+        story: checked.story,
+        issue: checked.issue,
+        repository: checked.repository,
+        warning: checked.warning,
+        choice: checked.choice,
+        digest: PlanningJson.checked('digest', digest, PlanningJson.digestHex),
+      ),
     );
-    if ((answer['revision'] as String).trim().isEmpty) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not confirm the saved revision.');
-    }
-    return CorrectionSaved.from(answer);
-  }
+  }, revision: (answer) => answer.revision);
 
   @override
   Future<IssueAdded> createIssue(
@@ -338,31 +337,35 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     String mustBeTrue,
     String? size,
     Map<String, String> seen, {
-    IssueWorker worker = IssueWorker.agent,
+    String worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
     String? requestKey,
   }) async {
-    final answer = await _calls.write(
+    const unread = 'The planner did not confirm the new issue\'s id.';
+    final added = await _wire.ofProject(
       project,
-      ['issues'],
-      {
-        'requestKey': ?requestKey,
-        'repository': PlanningJson.checked('repository', repository, PlanningJson.projectName),
-        'title': title,
-        'mustBeTrue': mustBeTrue,
-        'size': ?size,
-        'worker': worker.wire,
-        'seen': PlanningJson.seenOf(seen),
-        'proposedBy': ?proposedBy,
-        if (confirm) 'confirm': true,
-      },
+      (client) => BoardJson.orSaid(
+        unread,
+        client.createIssue(
+          project,
+          NewIssueRequest(
+            requestKey: requestKey,
+            repository: PlanningJson.checked('repository', repository, PlanningJson.projectName),
+            title: title,
+            mustBeTrue: mustBeTrue,
+            size: size,
+            worker: worker,
+            seen: PlanningJson.seenOf(seen),
+            proposedBy: proposedBy,
+            confirm: confirm ? true : null,
+          ),
+        ),
+      ),
+      revision: (answer) => answer.revision,
     );
-    final id = answer['id'];
-    if (id is! String || !PlanningJson.issueId.hasMatch(id)) {
-      throw const PlanningRefusal('BadAnswer', {}, 'The planner did not confirm the new issue\'s id.');
-    }
-    return IssueAdded(id: id, revision: answer['revision'] as String);
+    if (!PlanningJson.issueId.hasMatch(added.id)) throw const PlanningRefusal('BadAnswer', {}, unread);
+    return added;
   }
 
   @override
@@ -376,13 +379,16 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     if (!planningPriorities.contains(priority)) {
       throw PlanningRefusal('PriorityNotAllowed', {'story': story}, 'the priority is none of $planningPriorities');
     }
-    final answer = await _calls.write(
+    final saved = await _wire.ofProject(
       project,
-      ['stories', PlanningJson.checked('story', story, PlanningJson.storyId), 'priority'],
-      {'requestKey': ?requestKey, 'priority': priority, 'seen': PlanningJson.seenOf(seen)},
-      method: 'PUT',
+      (client) => client.setPriority(
+        project,
+        _storyId(story),
+        PriorityRequest(requestKey: requestKey, priority: priority, seen: PlanningJson.seenOf(seen)),
+      ),
+      revision: (answer) => answer.revision,
     );
-    return answer['revision'] as String;
+    return saved.revision;
   }
 
   @override
@@ -396,13 +402,14 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     if (!planningPriorities.contains(priority)) {
       throw PlanningRefusal('PriorityNotAllowed', {'issue': issue}, 'the priority is none of $planningPriorities');
     }
-    final answer = await _calls.write(
+    return _edited(
       project,
-      ['issues', PlanningJson.checked('issue', issue, PlanningJson.issueId), 'fields'],
-      {'requestKey': ?requestKey, 'priority': priority, 'seen': PlanningJson.seenOf(seen)},
-      method: 'PUT',
+      (client) => client.setIssueFields(
+        project,
+        _issueId(issue),
+        IssueFieldsRequest(requestKey: requestKey, priority: priority, seen: PlanningJson.seenOf(seen)),
+      ),
     );
-    return answer['revision'] as String;
   }
 
   @override
@@ -414,9 +421,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     required bool story,
     String? requestKey,
   }) async {
-    final id = story
-        ? PlanningJson.checked('story', item, PlanningJson.storyId)
-        : PlanningJson.checked('issue', item, PlanningJson.issueId);
+    final id = story ? _storyId(item) : _issueId(item);
     final asked = <String>{};
     for (final label in labels) {
       // The planner sets only the topic labels; a name outside them or given twice is never sent.
@@ -427,61 +432,76 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
         }, 'the label is none of $planningTopicLabels, or named twice');
       }
     }
-    final answer = await _calls.write(
+    final versions = PlanningJson.seenOf(seen);
+    return _edited(
       project,
-      [story ? 'stories' : 'issues', id, 'text'],
-      {'requestKey': ?requestKey, 'labels': labels, 'seen': PlanningJson.seenOf(seen)},
-      method: 'PUT',
+      (client) => story
+          ? client.setStoryText(project, id, StoryTextRequest(requestKey: requestKey, labels: labels, seen: versions))
+          : client.setIssueText(project, id, IssueTextRequest(requestKey: requestKey, labels: labels, seen: versions)),
     );
-    return answer['revision'] as String;
   }
 
   @override
   Future<WorkerSaved> setWorker(
     String project,
     String issue,
-    IssueWorker worker,
+    String worker,
     Map<String, String> seen, {
     String? requestKey,
-  }) async {
-    final answer = await _calls.write(
+  }) => _wire.ofProject(
+    project,
+    (client) => client.setWorker(
       project,
-      ['issues', PlanningJson.checked('issue', issue, PlanningJson.issueId), 'worker'],
-      {'requestKey': ?requestKey, 'worker': worker.wire, 'seen': PlanningJson.seenOf(seen)},
-      method: 'PUT',
-    );
-    return WorkerSaved(revision: answer['revision'] as String);
-  }
+      _issueId(issue),
+      WorkerRequest(requestKey: requestKey, worker: worker, seen: PlanningJson.seenOf(seen)),
+    ),
+    revision: (answer) => answer.revision,
+  );
 
   @override
   Future<String?> refreshProject(String project) async {
-    // Its revision is checked here: null only for a tracked project that holds no board yet, whose read goes on and
-    // whose board comes on the watch.
-    final answer = await _calls.http.call('POST', _calls.uri(project, const ['refresh']), null, revision: false);
-    final revision = answer['revision'];
-    if (!answer.containsKey('revision') || revision != null && (revision is! String || revision.trim().isEmpty)) {
-      throw const PlanningRefusal('BadAnswer', {}, 'the planner\'s answer is not a JSON object with a revision');
-    }
-    return revision as String?;
+    final answer = await _wire.ofProject(
+      project,
+      (client) => client.refreshProject(project),
+      // Null only for a tracked project that holds no board yet, whose read goes on and whose board comes on the watch.
+      revision: (answer) => answer.revision ?? 'none yet',
+      wait: connection.timeout,
+    );
+    return answer.revision;
   }
 
+  /// It may read the whole project first, when no board is held yet or the project's files changed: it waits as long as
+  /// a write does.
   @override
   Future<String> refreshItem(String project, String item) async {
-    final uri = _calls.uri(project, ['items', PlanningJson.checked('item', item, PlanningJson.itemId), 'refresh']);
-    // It may read the whole project first, when no board is held yet or the project's files changed: it waits as
-    // long as a write does.
-    final answer = await _calls.http.call('POST', uri, null, wait: connection.writeTimeout);
-    return answer['revision'] as String;
+    final answer = await _wire.ofProject(
+      project,
+      (client) => client.refreshItem(project, PlanningJson.checked('item', item, PlanningJson.itemId)),
+      revision: (answer) => answer.revision,
+    );
+    return answer.revision;
   }
+
+  /// Makes a write that answers the board's revision after it.
+  Future<String> _edited(String project, Future<EditSaved> Function(PlannerClient client) make) async =>
+      (await _wire.ofProject(project, make, revision: (answer) => answer.revision)).revision;
+
+  static String _storyId(String story) => PlanningJson.checked('story', story, PlanningJson.storyId);
+
+  static String _issueId(String issue) => PlanningJson.checked('issue', issue, PlanningJson.issueId);
 
   /// The workflow alone: the window takes the board's stories from its stream and pages none.
   Future<BoardSnapshot> _workflow(String project) async {
-    Map<String, dynamic>? answer;
+    Workflow? answer;
     PlanningLoad? told;
     var movedAt = DateTime.now();
     while (answer == null) {
       try {
-        answer = await _calls.read(project, ['workflow']);
+        answer = await _wire.ofProject<Workflow>(
+          project,
+          (client) => client.getWorkflow(project),
+          revision: (answer) => answer.revision,
+        );
       } on PlanningRefusal catch (refusal) {
         if (refusal.name != 'BoardLoading') rethrow;
         // The planner reads the board whole and holds none yet: the read is shown going on, and asked again after
@@ -498,18 +518,7 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
         if (!_stillWatched(project)) rethrow;
       }
     }
-    final workflow = answer;
-    final BoardSnapshot snapshot;
-    try {
-      snapshot = BoardSnapshot.from({...workflow, 'stories': <Object>[]});
-    } on FormatException catch (error) {
-      // A task whose role cannot be read, which the contract requires, refuses the whole board.
-      throw PlanningRefusal(
-        'BadAnswer',
-        const {},
-        'the planner answered a board that cannot be read: ${error.message}',
-      );
-    }
+    final snapshot = BoardSnapshot.workflow(answer);
     if (snapshot.tracker == null) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner answered a workflow without a tracker it can name');
     }

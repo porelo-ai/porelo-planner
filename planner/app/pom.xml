@@ -93,7 +93,7 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
-        <!-- Reads the description when the planner is built, to serve it as JSON. -->
+        <!-- Reads the project's work rules. -->
         <dependency>
             <groupId>com.fasterxml.jackson.dataformat</groupId>
             <artifactId>jackson-dataformat-yaml</artifactId>
@@ -108,15 +108,30 @@
         </dependency>
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-wire-varlink</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.fuin.porelo</groupId>
             <artifactId>porelo-wire-adapter</artifactId>
         </dependency>
+        <!-- The planner's interface: its records, their readers and the description GET /openapi serves. -->
         <dependency>
             <groupId>org.fuin.porelo</groupId>
-            <artifactId>porelo-tasks-contract</artifactId>
+            <artifactId>porelo-contracts-planner</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-base</artifactId>
+        </dependency>
+        <!-- porelod's interface and the client it is called with. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-daemon</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http</artifactId>
+        </dependency>
+        <!-- The adapters' interface: porelo-issues-api calls an adapter by it, so the executable needs it. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-adapter</artifactId>
         </dependency>
         <!-- The planner's log file is set up in code, so the native image carries no logging XML. -->
         <dependency>
@@ -130,6 +145,12 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- A porelod that answers as a test tells it, over a real socket. -->
+        <dependency>
+            <groupId>org.fuin.porelo</groupId>
+            <artifactId>porelo-contracts-http-stand-in</artifactId>
             <scope>test</scope>
         </dependency>
         <!-- Checks that every save of a project reaches its store through the project's queue. -->
@@ -217,67 +238,6 @@
                     </execution>
                 </executions>
             </plugin>
-            <!-- The answer records, generated from the description so a schema's change changes them and a controller
-                 that no longer fits fails to compile; the controllers and the request bodies stay hand-written. -->
-            <plugin>
-                <groupId>org.openapitools</groupId>
-                <artifactId>openapi-generator-maven-plugin</artifactId>
-                <version>${openapi-generator.version}</version>
-                <executions>
-                    <execution>
-                        <id>answers</id>
-                        <phase>generate-sources</phase>
-                        <goals>
-                            <goal>generate</goal>
-                        </goals>
-                        <configuration>
-                            <inputSpec>${project.basedir}/src/main/resources/openapi/planner.yaml</inputSpec>
-                            <generatorName>spring</generatorName>
-                            <library>spring-boot</library>
-                            <templateResourcePath>org/fuin/porelo/forge/openapi/templates</templateResourcePath>
-                            <modelPackage>org.fuin.porelo.planner.app.answers</modelPackage>
-                            <generateApis>false</generateApis>
-                            <generateModelTests>false</generateModelTests>
-                            <generateModelDocumentation>false</generateModelDocumentation>
-                            <supportingFilesToGenerate>package-info.java</supportingFilesToGenerate>
-                            <importMappings>
-                                <importMapping>DateTimeFormat=java.time.OffsetDateTime</importMapping>
-                            </importMappings>
-                            <!-- A target's id is an issue's or a story's id, either of them a string. -->
-                            <schemaMappings>
-                                <schemaMapping>Target_id=java.lang.String</schemaMapping>
-                            </schemaMappings>
-                            <!-- A reported time and an offer stay the strings the core holds, never re-spelled or
-                                 refused while an answer is built. -->
-                            <typeMappings>
-                                <typeMapping>OffsetDateTime=String</typeMapping>
-                                <typeMapping>UUID=String</typeMapping>
-                            </typeMappings>
-                            <openapiNormalizer>REMOVE_ANYOF_ONEOF_AND_KEEP_PROPERTIES_ONLY=true</openapiNormalizer>
-                            <configOptions>
-                                <useRecords>true</useRecords>
-                                <useJspecify>true</useJspecify>
-                                <useSpringBoot4>true</useSpringBoot4>
-                                <useJakartaEe>true</useJakartaEe>
-                                <openApiNullable>false</openApiNullable>
-                                <useBeanValidation>false</useBeanValidation>
-                                <annotationLibrary>none</annotationLibrary>
-                                <documentationProvider>none</documentationProvider>
-                                <hideGenerationTimestamp>true</hideGenerationTimestamp>
-                                <!-- An optional list left out stays left out, never written as []. -->
-                                <containerDefaultToNull>true</containerDefaultToNull>
-                            </configOptions>
-                        </configuration>
-                    </execution>
-                </executions>
-                <dependencies>
-                    <dependency>
-                        <groupId>org.fuin.porelo</groupId>
-                        <artifactId>porelo-forge-client-openapi-templates</artifactId>
-                        <version>${porelo.openapi.templates.version}</version>
-                    </dependency>
-                </dependencies>
-            </plugin>
             <!-- The planner's check-serialization, in a JVM at the repository's root:
                  '-pl planner/app exec:exec@planner -Dplanner.args=...' after an install. -->
             <plugin>
@@ -285,23 +245,6 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>${exec-maven-plugin.version}</version>
                 <executions>
-                    <!-- The description as JSON beside the classes, refused when an operation lacks its agent
-                         marker, so GET /openapi serves it without reading YAML. -->
-                    <execution>
-                        <id>description</id>
-                        <phase>process-classes</phase>
-                        <goals>
-                            <goal>java</goal>
-                        </goals>
-                        <configuration>
-                            <mainClass>org.fuin.porelo.planner.app.Description</mainClass>
-                            <classpathScope>compile</classpathScope>
-                            <arguments>
-                                <argument>${project.basedir}/src/main/resources/openapi/planner.yaml</argument>
-                                <argument>${project.build.outputDirectory}/openapi/planner.json</argument>
-                            </arguments>
-                        </configuration>
-                    </execution>
                     <execution>
                         <id>planner</id>
                         <goals>

@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_planning/src/plans/plans_read.dart';
+import 'package:porelo_planning/src/plans/plans_watch.dart';
+import 'package:porelo_planning/src/shared/client.dart';
 
 import 'support/http_planner.dart';
 
@@ -100,6 +102,22 @@ void main() {
     await plans.read();
     await untilHolds(() => served.opened.length == 1, 'the stream after a read that succeeded');
     expect(served.asked, 2, reason: 'asked once more');
+  });
+
+  // Harm: the reason the planner names for the stream is lost, so nothing can tell the person what to do about it.
+  test('a refusal of the stream is passed on with the name, parameters and words the planner gave', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['GET /plans/events'] = () =>
+        HttpReply.problem('PlansNeedHomeserver', const {'project': 'demo'}, 'Plans need the homeserver.', 403);
+    final passed = <Object>[];
+    final watch = PlansWatch(source.connection, () {}, passed.add);
+    addTearDown(watch.close);
+
+    await untilHolds(() => passed.isNotEmpty, 'the refusal passed on');
+
+    final refusal = passed.single as PlanningRefusal;
+    expect((refusal.name, refusal.description), ('PlansNeedHomeserver', 'Plans need the homeserver.'));
+    expect(refusal.parameters, {'project': 'demo'});
   });
 
   // Harm: a stream stays open after the plans or the connection closed, holding a socket of the window's.

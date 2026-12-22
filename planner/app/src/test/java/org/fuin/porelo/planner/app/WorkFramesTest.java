@@ -7,11 +7,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.SortedMap;
 import java.util.TreeMap;
-import org.fuin.porelo.planner.app.answers.Installation;
-import org.fuin.porelo.planner.app.answers.IssueWork;
-import org.fuin.porelo.planner.app.answers.PlanWork;
-import org.fuin.porelo.planner.app.answers.StoryWork;
-import org.fuin.porelo.planner.app.answers.WorkFrame;
+import org.fuin.porelo.contracts.planner.Installation;
+import org.fuin.porelo.contracts.planner.IssueWork;
+import org.fuin.porelo.contracts.planner.PlanWork;
+import org.fuin.porelo.contracts.planner.StoryWork;
+import org.fuin.porelo.contracts.planner.WorkFrame;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -19,7 +19,7 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 /** What one connection is told of the runs, against what it was told before. */
 class WorkFramesTest {
 
-    private static final Installation READY = new Installation(Installation.KindEnum.READY, null);
+    private static final Installation READY = new Installation(Installation.KindWords.READY, null);
 
     private static final PlanWork RUN = (PlanWork) SerializationCheck.sample(PlanWork.class);
 
@@ -211,6 +211,14 @@ class WorkFramesTest {
 
     private static IssueWork at(final String issue, final boolean atWork) {
         return new IssueWork(
-                issue, 0, 1, atWork, false, false, false, IssueWork.AttentionEnum.NONE, List.of());
+                issue,
+                0L,
+                1L,
+                atWork,
+                false,
+                false,
+                false,
+                IssueWork.AttentionWords.NONE,
+                List.of());
     }
 }

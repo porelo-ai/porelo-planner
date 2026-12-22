@@ -1,7 +1,7 @@
 package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
+import org.fuin.porelo.contracts.planner.BatchSaved;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -9,8 +9,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Serves the call that sets the priority, size or story of many issues and the priority of many
- * stories in one save, as {@code openapi/planner.yaml} describes it: the body is read here, and
- * {@link FieldsOfManyService} judges and writes it.
+ * stories in one save, as the contract describes it: the body is read here, and {@link
+ * FieldsOfManyService} judges and writes it.
  */
 @RestController
 public class FieldsOfManyController {
@@ -65,7 +65,7 @@ public class FieldsOfManyController {
     public BatchSaved setFieldsOfMany(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final ManyFieldsRequests.ManyFields body = ManyFieldsRequests.read(request, name);
-        return service.setFieldsOfMany(name, body.issueAsks(), body.storyAsks());
+        final ManyFieldsRequests.Asks asks = ManyFieldsRequests.read(request, name);
+        return service.setFieldsOfMany(name, asks.issues(), asks.stories());
     }
 }

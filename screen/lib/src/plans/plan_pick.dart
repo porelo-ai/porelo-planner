@@ -3,9 +3,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Issue, PlanDraftIssue, Story;
 
 import '../board/board_models.dart';
-import 'plan_draft.dart';
 
 /// An issue of the board that can join a plan.
 class PlanCandidateIssue {
@@ -63,26 +63,26 @@ class PlanCandidateStory {
 /// The stories of [board] with their issues and the issues of no story, each issue the plan [held] does not hold yet;
 /// a story or the group without such an issue is left out, the group `No story` last.
 List<PlanCandidateStory> planCandidates(BoardSnapshot? board, Set<String> held) {
-  PlanCandidateIssue candidate(BoardIssue issue) => PlanCandidateIssue(
+  PlanCandidateIssue candidate(Issue issue) => PlanCandidateIssue(
     id: issue.id,
     title: issue.title,
     repository: issue.repository,
-    size: issue.size.isEmpty ? null : issue.size,
+    size: issue.sizeName.isEmpty ? null : issue.sizeName,
     priority: issue.priority,
-    link: Uri.tryParse(issue.link),
+    link: Uri.tryParse(issue.address),
   );
   final noStory = [
-    for (final issue in board?.noStory ?? const <BoardIssue>[])
+    for (final issue in board?.noStory ?? const <Issue>[])
       if (!held.contains(issue.id)) candidate(issue),
   ];
   return [
-    for (final story in board?.stories ?? const <BoardStory>[])
+    for (final story in board?.stories ?? const <Story>[])
       if ([
             for (final issue in story.issues)
               if (!held.contains(issue.id)) candidate(issue),
           ]
           case final issues when issues.isNotEmpty)
-        PlanCandidateStory(id: story.id, title: story.title, issues: issues, link: Uri.tryParse(story.link)),
+        PlanCandidateStory(id: story.id, title: story.title, issues: issues, link: Uri.tryParse(story.address)),
     if (noStory.isNotEmpty) PlanCandidateStory.noStory(noStory),
   ];
 }

@@ -4,30 +4,28 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.app.answers.Plan;
-import org.fuin.porelo.planner.app.answers.PlanBaseline;
-import org.fuin.porelo.planner.app.answers.PlanBounds;
-import org.fuin.porelo.planner.app.answers.PlanCalibration;
-import org.fuin.porelo.planner.app.answers.PlanDraft;
-import org.fuin.porelo.planner.app.answers.PlanDraftCheck;
-import org.fuin.porelo.planner.app.answers.PlanDraftCheckKind;
-import org.fuin.porelo.planner.app.answers.PlanDraftIssue;
-import org.fuin.porelo.planner.app.answers.PlanDraftSettle;
-import org.fuin.porelo.planner.app.answers.PlanEvent;
-import org.fuin.porelo.planner.app.answers.PlanEvents;
-import org.fuin.porelo.planner.app.answers.PlanList;
-import org.fuin.porelo.planner.app.answers.PlanListed;
-import org.fuin.porelo.planner.app.answers.PlanMaker;
-import org.fuin.porelo.planner.app.answers.PlanMove;
-import org.fuin.porelo.planner.app.answers.PlanOrder;
-import org.fuin.porelo.planner.app.answers.PlanPlacement;
-import org.fuin.porelo.planner.app.answers.PlanPlacements;
-import org.fuin.porelo.planner.app.answers.PlanPreview;
-import org.fuin.porelo.planner.app.answers.PlanReason;
-import org.fuin.porelo.planner.app.answers.PlanReleased;
-import org.fuin.porelo.planner.app.answers.PlanSpot;
-import org.fuin.porelo.planner.app.answers.PlanStory;
-import org.fuin.porelo.planner.app.answers.PlanStoryBound;
+import org.fuin.porelo.contracts.planner.Plan;
+import org.fuin.porelo.contracts.planner.PlanBaseline;
+import org.fuin.porelo.contracts.planner.PlanBounds;
+import org.fuin.porelo.contracts.planner.PlanCalibration;
+import org.fuin.porelo.contracts.planner.PlanDraft;
+import org.fuin.porelo.contracts.planner.PlanDraftCheck;
+import org.fuin.porelo.contracts.planner.PlanDraftIssue;
+import org.fuin.porelo.contracts.planner.PlanEvent;
+import org.fuin.porelo.contracts.planner.PlanEvents;
+import org.fuin.porelo.contracts.planner.PlanList;
+import org.fuin.porelo.contracts.planner.PlanListed;
+import org.fuin.porelo.contracts.planner.PlanMaker;
+import org.fuin.porelo.contracts.planner.PlanMove;
+import org.fuin.porelo.contracts.planner.PlanOrder;
+import org.fuin.porelo.contracts.planner.PlanPlacement;
+import org.fuin.porelo.contracts.planner.PlanPlacements;
+import org.fuin.porelo.contracts.planner.PlanPreview;
+import org.fuin.porelo.contracts.planner.PlanReason;
+import org.fuin.porelo.contracts.planner.PlanReleased;
+import org.fuin.porelo.contracts.planner.PlanSpot;
+import org.fuin.porelo.contracts.planner.PlanStory;
+import org.fuin.porelo.contracts.planner.PlanStoryBound;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -41,7 +39,6 @@ import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Lists a project's plans, and reads, ends, renames and sets the inputs of the one a path names,
@@ -58,8 +55,6 @@ public class PlanService {
 
     private final WorkProjects projects;
     private final ChangesRegistry changes;
-
-    private JsonMapper json = JsonMapper.builder().build();
 
     private @Nullable FixedPlans fixed;
 
@@ -88,17 +83,6 @@ public class PlanService {
         if (FixedPlans.answered(fixed) == null) {
             projects.installationForPlans().requirePlans(project);
         }
-    }
-
-    /**
-     * Measures a page of events with the application's HTTP mapper, so escaping counts as it is
-     * sent.
-     *
-     * @param json the mapper
-     */
-    @Autowired
-    void json(final JsonMapper json) {
-        this.json = json;
     }
 
     /**
@@ -177,7 +161,7 @@ public class PlanService {
                             new PlanListed(
                                     plan.id(),
                                     plan.name(),
-                                    PlanListed.StateEnum.fromValue(plan.state().getValue()),
+                                    plan.state(),
                                     mock.started().toString(),
                                     null)));
         }
@@ -192,7 +176,7 @@ public class PlanService {
                             new PlanListed(
                                     plan.id(),
                                     plan.name(),
-                                    PlanListed.StateEnum.fromValue(plan.state().name()),
+                                    plan.state().name(),
                                     plan.started().toString(),
                                     ended == null ? null : ended.toString()));
                 }
@@ -512,7 +496,7 @@ public class PlanService {
                     plans.page(
                             since,
                             MOST_PAGE - 1 - ENVELOPE,
-                            event -> json.writeValueAsString(event(event)).length());
+                            event -> AnswerJson.write(event(event)).length());
             return new PlanEvents(
                     page.events().stream().map(PlanService::event).toList(), page.next());
         } catch (final PlanStore.Gone gone) {
@@ -535,11 +519,8 @@ public class PlanService {
         return new PlanEvent(
                 event.revision(),
                 event.at().toString(),
-                PlanEvent.KindEnum.fromValue(event.kind().name()),
-                new PlanMaker(
-                        PlanMaker.KindEnum.fromValue(maker.kind().name()),
-                        maker.role(),
-                        maker.task()),
+                event.kind().name(),
+                new PlanMaker(maker.kind().name(), maker.role(), maker.task()),
                 reason(event.reason()),
                 event.rule(),
                 event.subject(),
@@ -729,20 +710,17 @@ public class PlanService {
                         .map(
                                 check ->
                                         new PlanDraftCheck(
-                                                PlanDraftCheckKind.fromValue(check.kind().name()),
+                                                check.kind().name(),
                                                 check.issue(),
                                                 check.names(),
                                                 check.settles().stream()
-                                                        .map(
-                                                                settle ->
-                                                                        PlanDraftSettle.fromValue(
-                                                                                settle.name()))
+                                                        .map(settle -> settle.name())
                                                         .toList()))
                         .toList(),
                 draft.release().modes().stream()
                         .map(
                                 modes ->
-                                        new org.fuin.porelo.planner.app.answers.PlanDraftModes(
+                                        new org.fuin.porelo.contracts.planner.PlanDraftModes(
                                                 modes.run(),
                                                 modes.offered(),
                                                 modes.chosen(),
@@ -753,10 +731,10 @@ public class PlanService {
     }
 
     /** What a draft's release has to name, as the description answers it. */
-    private static org.fuin.porelo.planner.app.answers.PlanDraftRelease release(
+    private static org.fuin.porelo.contracts.planner.PlanDraftRelease release(
             final PlanReleases.DraftRelease release) {
         final boolean known = release.repositories().known();
-        return new org.fuin.porelo.planner.app.answers.PlanDraftRelease(
+        return new org.fuin.porelo.contracts.planner.PlanDraftRelease(
                 release.firstTasks(),
                 release.heldBack(),
                 release.laterTasks(),
@@ -863,7 +841,7 @@ public class PlanService {
         return new Plan(
                 plan.id(),
                 plan.name(),
-                Plan.StateEnum.fromValue(plan.state().name()),
+                plan.state().name(),
                 plan.revision(),
                 new PlanBounds(
                         plan.bounds().end().toString(),
@@ -884,7 +862,7 @@ public class PlanService {
                 tokensUsed,
                 new PlanCalibration(
                         plan.calibration().factor(),
-                        PlanCalibration.SourceEnum.fromValue(plan.calibration().source().name()),
+                        plan.calibration().source().name(),
                         plan.calibration().stories(),
                         plan.calibration().plans()),
                 plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
@@ -910,13 +888,9 @@ public class PlanService {
                 placed.critical() ? Boolean.TRUE : null,
                 placed.unestimated() ? Boolean.TRUE : null,
                 issue == null ? null : issue.title(),
-                size == null || !SIZES.contains(size)
-                        ? null
-                        : PlanPlacement.SizeEnum.fromValue(size),
-                priority == null || !PRIORITIES.contains(priority)
-                        ? null
-                        : org.fuin.porelo.planner.app.answers.Priority.fromValue(priority),
-                issue == null ? null : issue.link(),
+                size == null || !SIZES.contains(size) ? null : size,
+                priority == null || !PRIORITIES.contains(priority) ? null : priority,
+                issue == null ? null : AnswerValues.text(issue.link()),
                 placed.parent(),
                 placed.step(),
                 placed.order(),
@@ -957,14 +931,15 @@ public class PlanService {
                 (forecast == null ? end : forecast.endByEstimates()).toString(),
                 p80 == null ? null : p80.toString(),
                 issue != null ? issue.title() : facts == null ? null : facts.title(),
-                issue != null ? issue.link() : facts == null ? null : facts.link(),
+                issue != null
+                        ? AnswerValues.text(issue.link())
+                        : facts == null ? null : AnswerValues.text(facts.link()),
                 planned == null ? null : planned.toString(),
                 reached == null ? null : reached.toString(),
                 planned == null || reached == null
                         ? null
                         : java.time.Duration.between(planned, reached).toMillis() / 60000.0,
-                (forecast == null ? List.<String>of() : forecast.milestones())
-                        .stream().map(PlanStory.MilestonesEnum::fromValue).toList());
+                (forecast == null ? List.<String>of() : forecast.milestones()).stream().toList());
     }
 
     private static PlanReason reason(final Reason reason) {

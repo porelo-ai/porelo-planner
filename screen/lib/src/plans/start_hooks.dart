@@ -1,9 +1,9 @@
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask;
 
 import '../board/planning_board.dart';
 import 'planner_source.dart';
-import 'story_work_order.dart';
 
 /// What the window does for a start the person pressed, once the planner's answer names its offer: it certifies the
 /// key the planner draws for that start. The planner, not the window, starts the task.
@@ -11,7 +11,7 @@ typedef PlanningPress = Future<void> Function(
   PlannerSource source,
   String project,
   String story,
-  PlanningTaskOrder task,
+  PlanningStartTask task,
 );
 
 /// The agent and model a person chose for a discussion of an idea; a model of null is the planner's work rule's.

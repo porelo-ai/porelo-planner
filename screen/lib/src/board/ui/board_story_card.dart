@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -15,7 +16,7 @@ import 'planning_issue_row.dart';
 import '../../shared/ui/style.dart';
 
 /// [story]'s card as last built, built anew only when something it shows changed.
-Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
+Widget boardCard(BuildContext context, BoardViewModel model, Story story) {
   final board = model.board;
   final inputs = <Object?>[
     board,
@@ -54,7 +55,7 @@ Widget boardCard(BuildContext context, BoardViewModel model, BoardStory story) {
 }
 
 /// What the story and its issues break of the stories' rules, so a closed card tells what its issue rows mark.
-List<String> _rules(ProjectBoard board, BoardStory story) => [
+List<String> _rules(ProjectBoard board, Story story) => [
   ...board.rulesOf(story.id),
   for (final issue in story.issues) ...board.rulesOf(issue.id),
 ];
@@ -66,7 +67,7 @@ class StoryCard extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final BoardStory story;
+  final Story story;
 
   /// The board shown.
   ProjectBoard get board => model.board;
@@ -148,40 +149,37 @@ class StoryCard extends StatelessWidget {
                   Text('Priority $priority pending', key: Key('planning-priority-pending ${story.id}')),
                 ...[
                   for (final line in model.places.lines(story)) _line(context, line),
-                  if (!story.issuesReported)
-                    const Text('Issues not reported')
-                  else
-                    TextButton(
-                      key: Key('planning-expand ${story.id}'),
-                      onPressed: story.issues.isEmpty ? null : () => board.expand(story.id),
-                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                      child: Row(
-                        key: Key('planning-issues ${story.id}'),
-                        children: [
-                          Icon(open ? Icons.expand_more : Icons.chevron_right, size: PlanningStyle.mark),
-                          Expanded(
-                            child: Text(
-                              story.issues.isEmpty
-                                  ? 'no issues yet'
-                                  : '${story.issues.length} ${story.issues.length == 1 ? 'issue' : 'issues'}'
-                                        '${story.rejectedIssues > 0 ? ' · ${story.rejectedIssues} Rejected' : ''}',
+                  TextButton(
+                    key: Key('planning-expand ${story.id}'),
+                    onPressed: story.issues.isEmpty ? null : () => board.expand(story.id),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    child: Row(
+                      key: Key('planning-issues ${story.id}'),
+                      children: [
+                        Icon(open ? Icons.expand_more : Icons.chevron_right, size: PlanningStyle.mark),
+                        Expanded(
+                          child: Text(
+                            story.issues.isEmpty
+                                ? 'no issues yet'
+                                : '${story.issues.length} ${story.issues.length == 1 ? 'issue' : 'issues'}'
+                                      '${story.rejectedIssues > 0 ? ' · ${story.rejectedIssues} Rejected' : ''}',
+                          ),
+                        ),
+                        if (story.workIssues.isNotEmpty && story.completedIssues != null) ...[
+                          SizedBox(
+                            width: PlanningStyle.progress,
+                            child: LinearProgressIndicator(
+                              value: story.completedIssues! / story.workIssues.length,
+                              semanticsLabel: 'Issues in Review or Finished',
                             ),
                           ),
-                          if (story.workIssues.isNotEmpty && story.completedIssues != null) ...[
-                            SizedBox(
-                              width: PlanningStyle.progress,
-                              child: LinearProgressIndicator(
-                                value: story.completedIssues! / story.workIssues.length,
-                                semanticsLabel: 'Issues in Review or Finished',
-                              ),
-                            ),
-                            const SizedBox(width: Space.tight),
-                            Text('${story.completedIssues}/${story.workIssues.length}'),
-                          ],
+                          const SizedBox(width: Space.tight),
+                          Text('${story.completedIssues}/${story.workIssues.length}'),
                         ],
-                      ),
+                      ],
                     ),
-                  if (story.issuesReported && story.completedIssues == null) const Text('Issue progress not reported'),
+                  ),
+                  if (story.completedIssues == null) const Text('Issue progress not reported'),
                   if (open)
                     for (final (index, issue) in story.issues.indexed)
                       Padding(
@@ -197,14 +195,14 @@ class StoryCard extends StatelessWidget {
                             rules: board.rulesOf(issue.id),
                             onOpen: () => model.settings.onIssue(story.id, issue.id),
                             menu: planningIssueMenu(board, issue),
-                            sizeBadge: sizeBadge(context, issue.size, key: 'planning-issue-size ${issue.id}'),
+                            sizeBadge: sizeBadge(context, issue.sizeName, key: 'planning-issue-size ${issue.id}'),
                             correction: planningCorrectionOffer(
                               board: board,
                               id: issue.id,
                               story: false,
                               state: issue.state,
                               warnings: issue.warnings,
-                              link: issue.link,
+                              link: issue.address,
                               openLink: model.settings.host.openLink,
                             ),
                           ),
@@ -228,7 +226,7 @@ class _StoryHeader extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final BoardStory story;
+  final Story story;
 
   /// The board shown.
   ProjectBoard get board => model.board;
@@ -243,7 +241,7 @@ class _StoryHeader extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(planningLine(story.id), style: theme.textTheme.labelMedium),
-        priorityBadge(context, story.priority ?? ''),
+        priorityBadge(context, story.priority),
         ?planningRuleMark(_rules(board, story), key: Key('planning-rule ${story.id}')),
         ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
         ?planningCorrectionOffer(
@@ -252,10 +250,10 @@ class _StoryHeader extends StatelessWidget {
           story: true,
           state: story.state,
           warnings: story.warnings,
-          link: story.link,
+          link: story.address,
           openLink: model.settings.host.openLink,
         ),
-        ?sizeBadge(context, story.size, key: 'planning-size ${story.id}'),
+        ?sizeBadge(context, story.sizeName, key: 'planning-size ${story.id}'),
       ],
     );
     final labels = planningLabelsLine(story.id, story.labels);
@@ -289,7 +287,7 @@ class StoryMenu extends StatelessWidget {
   final BoardViewModel model;
 
   /// The story the menu works on.
-  final BoardStory story;
+  final Story story;
 
   /// Whether the button takes only its icon's room, as in a folded column.
   final bool dense;
@@ -306,7 +304,7 @@ class StoryMenu extends StatelessWidget {
 
 /// The key of [story]'s issue row at [index]: by its id, and for an id the list holds twice by its repository and
 /// place too, so no two rows share a key.
-String issueKey(BoardStory story, int index) {
+String issueKey(Story story, int index) {
   final issue = story.issues[index];
   return story.issues.where((other) => other.id == issue.id).length > 1
       ? 'planning-issue ${story.id} ${issue.id} ${issue.repository} $index'

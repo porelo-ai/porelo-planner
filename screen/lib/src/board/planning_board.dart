@@ -1,6 +1,33 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        Correction,
+        CorrectionPreview,
+        CorrectionRequest,
+        CorrectionSaved,
+        HeldSave,
+        Issue,
+        IssueAdded,
+        IssueWorker,
+        ItemWarning,
+        Move,
+        MovePreview,
+        MoveWarning,
+        Moves,
+        PendingSave,
+        Phase,
+        ProjectRow,
+        RepositoryWarning,
+        RuleBreach,
+        RunAtWork,
+        SaveQueued,
+        SaveState,
+        State,
+        Story,
+        UnlistedIssue,
+        WorkerSaved;
 
 import '../shared/client.dart';
 import '../shared/http/planner_http.dart';
@@ -10,7 +37,6 @@ import 'held_models.dart';
 import 'move_models.dart';
 import '../shared/reading.dart';
 import '../shared/planning_limits.dart';
-import '../shared/planning_machines.dart';
 import '../shared/seconds.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
 import 'board_client.dart';
@@ -101,7 +127,7 @@ class PendingMove {
 
   /// The warning this move sets right as its correction offers, whose preview is always asked about; null for a move
   /// the person made on the board.
-  final BoardWarning? corrects;
+  final ItemWarning? corrects;
 
   /// Whether this destination belongs to an issue rather than a story.
   final bool isIssue;
@@ -195,7 +221,7 @@ class MoveQuestion {
   }) : reason = ValueNotifier(move.reason ?? '');
 
   /// The warning the move sets right as its correction offers, or null for a move the person made on the board.
-  final BoardWarning? corrects;
+  final ItemWarning? corrects;
 
   /// Whether the person may give a reason why the item is closed, which may stay empty.
   final bool asksReason;
@@ -210,7 +236,7 @@ class MoveQuestion {
   final String key;
 
   /// The move as it is saved.
-  final BoardMove move;
+  final Move move;
 
   /// The preview shown.
   final MovePreview preview;
@@ -241,13 +267,13 @@ class CorrectionQuestion {
   const CorrectionQuestion(this.correction, this.preview, this.warning);
 
   /// The correction as it is saved.
-  final ItemCorrection correction;
+  final CorrectionRequest correction;
 
   /// What the planner answered it would write.
   final CorrectionPreview preview;
 
   /// The warning it sets right, as the board showed it.
-  final BoardWarning warning;
+  final ItemWarning warning;
 }
 
 /// A project's board, replaced only by whole replies from its machine.
@@ -594,7 +620,7 @@ class ProjectBoard extends ChangeNotifier {
     } catch (_) {
       return;
     }
-    final note = state.note;
+    final note = state.noteTold;
     if (note == null || !_sameBoard(source, name) || _disposed) return;
     final shown = HeldNote(id, note);
     if (shown.words.trim().isEmpty) return;
@@ -1009,8 +1035,8 @@ class ProjectBoard extends ChangeNotifier {
   final Map<String, _PendingPriority> _issuePriorities = {};
 
   /// Why the planner holds back an item with [warnings], in the words of those that hold it; null when none does.
-  /// Work is held by [BoardWarning.holds]; with [change], moves and edits are, by [BoardWarning.holdsChange].
-  static String? heldBy(List<BoardWarning> warnings, {bool change = false}) {
+  /// Work is held by [ItemWarning.holds]; with [change], moves and edits are, by [ItemWarning.holdsChange].
+  static String? heldBy(List<ItemWarning> warnings, {bool change = false}) {
     final words = [
       for (final warning in warnings)
         if (change ? warning.holdsChange : warning.holds)
@@ -1020,12 +1046,12 @@ class ProjectBoard extends ChangeNotifier {
   }
 
   /// The correction [warnings] offer that the window knows, with the warning offering it; null when none does.
-  static (BoardWarning, OfferedCorrection)? offeredCorrection(List<BoardWarning> warnings, {required bool story}) {
+  static (ItemWarning, Correction)? offeredCorrection(List<ItemWarning> warnings, {required bool story}) {
     for (final warning in warnings) {
-      final correction = warning.correction;
+      final correction = warning.offered;
       if (correction == null) continue;
       // A Move sets an issue's state, a Priority a story's; any other is offered as none.
-      if (correction.kind == (story ? OfferedCorrection.priority : OfferedCorrection.move)) {
+      if (correction.kind == (story ? CorrectionKind.priority : CorrectionKind.move)) {
         return (warning, correction);
       }
     }
@@ -1223,10 +1249,10 @@ class ProjectBoard extends ChangeNotifier {
 
   /// What the columns were sorted from, and the columns; a board of hundreds of stories is sorted once per change,
   /// not once per column and frame.
-  (List<Object?>, Map<String, List<BoardStory>>)? _columns;
+  (List<Object?>, Map<String, List<Story>>)? _columns;
 
   /// What the stories outside the phases were sorted from, and the stories; sorted once per change, as [cards] are.
-  (List<Object?>, List<BoardStory>)? _unplaced;
+  (List<Object?>, List<Story>)? _unplaced;
 
   void _changed() {
     if (!_disposed) notifyListeners();
@@ -1305,7 +1331,7 @@ class MachineBoards extends ChangeNotifier {
   bool isShown(ProjectBoard board) => _watching && identical(board, _following);
 
   /// The planner's list entry of [board]'s project, from [board]'s own provider, so counts never cross machines.
-  PlanningProjectEntry? entryOf(ProjectBoard board) => client.providers
+  ProjectRow? entryOf(ProjectBoard board) => client.providers
       .where((provider) => provider.name == sourceOf(board) && provider.connected)
       .expand((provider) => provider.projectEntries)
       .where((entry) => entry.name == board.project)

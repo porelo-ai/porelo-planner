@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
-import '../board_models.dart';
 import '../../shared/reading.dart';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWorker, ItemWarning;
 
 import '../planning_board.dart';
 import 'actions.dart';
@@ -104,15 +104,15 @@ String planningLocalTime(String reported, {DateTime? now}) {
 }
 
 /// Who works an issue, in a word.
-String planningWorker(IssueWorker? worker) => switch (worker) {
+String planningWorker(String worker) => switch (worker) {
   IssueWorker.agent => 'Agent',
   IssueWorker.manual => 'Manual',
-  null => 'Not reported',
+  _ => planningShown(worker, multiline: false),
 };
 
 /// The mark of an item the store could not fully read, each warning's sentence a line of its tooltip; null when it
 /// has none.
-Widget? planningWarningMark(List<BoardWarning> warnings, {Key? key}) => warnings.isEmpty
+Widget? planningWarningMark(List<ItemWarning> warnings, {Key? key}) => warnings.isEmpty
     ? null
     : Tooltip(
         message: planningShown(

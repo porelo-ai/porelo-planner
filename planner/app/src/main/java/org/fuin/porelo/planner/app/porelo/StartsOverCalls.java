@@ -15,9 +15,21 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.fuin.porelo.contracts.daemon.common.ParameterValue;
+import org.fuin.porelo.contracts.daemon.common.StartsHold;
+import org.fuin.porelo.contracts.daemon.common.VaultLocked;
+import org.fuin.porelo.contracts.daemon.taskcontrol.CallerKeyUsed;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
+import org.fuin.porelo.contracts.daemon.taskcontrol.NoCertifiedKey;
+import org.fuin.porelo.contracts.daemon.taskcontrol.NotReleased;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartStep;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartsHeld;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.Role;
-import org.fuin.porelo.planner.core.RunPlace;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
@@ -107,31 +119,28 @@ public final class StartsOverCalls implements PoreloStarts {
         this.agents = new PoreloAgents(calls);
     }
 
-    /** The run modes Porelo's Start takes. */
-    private static final Set<String> MODES = Set.of("SHELL", "AGENT", "UNATTENDED");
-
     @Override
     public Outcome start(final Offer offer) {
-        if (!MODES.contains(offer.order().mode())) {
+        final Mode mode = Mode.of(offer.order().mode());
+        if (mode == null) {
             return new Outcome.Refused(
                     new Refusal.Other(
                             "InvalidMode",
                             List.of(new Parameter("parameter", "mode")),
                             "The run mode is none of SHELL, AGENT or UNATTENDED"));
         }
-        final Map<String, Object> parameters = parameters(offer);
         final Set<String> noModel = agents.takingNoModel();
-        if (noModel != null
-                && noModel.contains(offer.order().agent())
-                && parameters.remove("model") != null) {
+        final boolean takesModel = noModel == null || !noModel.contains(offer.order().agent());
+        if (!takesModel && offer.rerun() == null && !offer.order().model().isBlank()) {
             // Porelo refuses any model for an agent whose definition declares no model flag.
             LOG.info(
                     "Agent {} takes no model, so its start names none",
                     LogText.of(offer.order().agent()));
         }
+        final StartRequest request = request(offer, mode, takesModel);
         return offer.rerun() == null
-                ? read(offer, parameters, new Run())
-                : again(offer, parameters, new Run());
+                ? read(offer, request, new Run())
+                : again(offer, request, new Run());
     }
 
     @Override
@@ -153,14 +162,14 @@ public final class StartsOverCalls implements PoreloStarts {
      * Starts a task that stands. Porelo may refuse its run after it said that the agent started, so
      * the replies are read on beside the wait, until the records say that the offer's task runs.
      */
-    private Outcome again(final Offer offer, final Map<String, Object> parameters, final Run run) {
+    private Outcome again(final Offer offer, final StartRequest request, final Run run) {
         final CompletableFuture<Outcome> answer = new CompletableFuture<>();
         Thread.ofVirtual()
                 .name("start-read")
                 .start(
                         () -> {
                             try {
-                                answer.complete(read(offer, parameters, run));
+                                answer.complete(read(offer, request, run));
                             } catch (final Throwable failed) {
                                 answer.completeExceptionally(failed);
                             }
@@ -194,32 +203,32 @@ public final class StartsOverCalls implements PoreloStarts {
      * Sends a Start and reads its replies: for a new task until its agent started, since the run
      * goes on without its reader, else to the last one.
      */
-    private Outcome read(final Offer offer, final Map<String, Object> parameters, final Run run) {
+    private Outcome read(final Offer offer, final StartRequest request, final Run run) {
         final AtomicReference<String> container = new AtomicReference<>();
-        final AtomicReference<Object> exitCode = new AtomicReference<>();
+        final AtomicReference<Long> exitCode = new AtomicReference<>();
         final AtomicReference<String> reason = new AtomicReference<>();
         final AtomicReference<String> last = new AtomicReference<>();
         final AtomicReference<String> failed = new AtomicReference<>();
         try {
-            calls.follow(
-                    "Start",
-                    parameters,
+            calls.<StartAnswer>follow(
+                    Operation.START,
+                    (porelod, limits, more) ->
+                            new TaskControlClient(porelod).start(request, limits, more),
                     reply -> {
-                        if (reply.get("container") instanceof String name && !name.isBlank()) {
-                            container.set(name);
+                        if (reply.container() != null && !reply.container().isBlank()) {
+                            container.set(reply.container());
                         }
-                        if (reply.get("exitCode") != null) {
-                            exitCode.set(reply.get("exitCode"));
+                        if (reply.exitCode() != null) {
+                            exitCode.set(reply.exitCode());
                         }
-                        if (reply.get("reason") instanceof String word && !word.isBlank()) {
-                            reason.set(LogText.of(word));
+                        if (reply.reason() != null && !reply.reason().isBlank()) {
+                            reason.set(LogText.of(reply.reason()));
                         }
                         final String said = said(reply);
                         if (said != null) {
                             last.set(said);
                             // The failed step says why the start failed, whatever follows it.
-                            if (reply.get("step") instanceof Map<?, ?> step
-                                    && "FAILED".equals(step.get("state"))) {
+                            if (reply.step() != null && "FAILED".equals(reply.step().state())) {
                                 failed.set(said);
                             }
                         }
@@ -251,7 +260,8 @@ public final class StartsOverCalls implements PoreloStarts {
         if (container.get() != null && !refusedAgain) {
             return new Outcome.Started(container.get());
         }
-        if (exitCode.get() instanceof Number code && code.intValue() != 0) {
+        if (exitCode.get() != null && exitCode.get() != 0) {
+            final long code = exitCode.get();
             if (CHAT_TAKEN_OUT.equals(reason.get())) {
                 final String said = failed.get() != null ? failed.get() : last.get();
                 return new Outcome.Refused(
@@ -283,13 +293,14 @@ public final class StartsOverCalls implements PoreloStarts {
     }
 
     /** The container of the step that says the agent started, or null for any other reply. */
-    private static @Nullable String agentStarted(final Map<String, Object> reply) {
-        return reply.get("step") instanceof Map<?, ?> step
-                        && "AGENT".equals(step.get("step"))
-                        && "STARTED".equals(step.get("state"))
-                        && step.get("container") instanceof String name
-                        && !name.isBlank()
-                ? name
+    private static @Nullable String agentStarted(final StartAnswer reply) {
+        final StartStep step = reply.step();
+        return step != null
+                        && "AGENT".equals(step.step())
+                        && "STARTED".equals(step.state())
+                        && step.container() != null
+                        && !step.container().isBlank()
+                ? step.container()
                 : null;
     }
 
@@ -303,135 +314,95 @@ public final class StartsOverCalls implements PoreloStarts {
      * What one reply said for a person: a step's text with its cause, or a line; whole, with its
      * line breaks, as a refusal keeps Porelo's words, so a warning never pushes the reason out.
      */
-    private static @Nullable String said(final Map<String, Object> reply) {
+    private static @Nullable String said(final StartAnswer reply) {
         String words = null;
-        if (reply.get("step") instanceof Map<?, ?> step) {
-            final String text = step.get("text") instanceof String t ? t.strip() : "";
-            final String cause = step.get("cause") instanceof String c ? c.strip() : "";
+        final StartStep step = reply.step();
+        if (step != null) {
+            final String text = step.text() == null ? "" : step.text().strip();
+            final String cause = step.cause() == null ? "" : step.cause().strip();
             words = cause.isEmpty() ? text : text.isEmpty() ? cause : text + ": " + cause;
-        } else if (reply.get("line") instanceof String line) {
-            words = line.strip();
+        } else if (reply.line() != null) {
+            words = reply.line().strip();
         }
         return words == null || words.isEmpty()
                 ? null
                 : org.fuin.porelo.planner.core.work.StartRefusal.words(words);
     }
 
-    private static Map<String, Object> parameters(final Offer offer) {
+    private static StartRequest request(
+            final Offer offer, final Mode mode, final boolean takesModel) {
         final WorkOrder.Task task = offer.order();
         final Role role = task.role();
-        final Map<String, Object> p = new LinkedHashMap<>();
-        if (offer.rerun() != null) {
-            p.put("task", offer.rerun());
+        final StartRequest.Builder request =
+                StartRequest.builder()
+                        .task(offer.rerun())
+                        .project(offer.project())
+                        // A discussion works over every repository and names none.
+                        .repository(task.repository().isBlank() ? null : task.repository())
+                        .agent(task.agent())
+                        .mode(mode)
+                        .prompt(task.prompt())
+                        .minutes((long) offer.runMinutes())
+                        .callerKey(offer.callerKey())
+                        .certifiedAhead(offer.certifiedAhead())
+                        .conversation(offer.conversation())
+                        .steps(offer.more())
+                        .result(task.result())
+                        .goesOnIn(offer.goesOnIn())
+                        .place(task.place() == null ? null : DaemonWords.place(task.place()));
+        if (role != null) {
+            request.rights(DaemonWords.rights(role.rights()))
+                    .projectServices(role.projectServices());
+            if (role.workspace() == Role.Workspace.READ_ONLY
+                    || role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
+                request.readOnly(true);
+            }
+            if (role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
+                request.allRepositories(true);
+            }
+            if (role.workspace() == Role.Workspace.NONE) {
+                request.noGate(true);
+            }
         }
-        p.put("project", offer.project());
-        // A discussion works over every repository and names none.
-        if (!task.repository().isBlank()) {
-            p.put("repository", task.repository());
-        }
-        p.put("agent", task.agent());
         // A task that stands keeps its model, effort, files, values and the work it reads, and
         // Porelo refuses others. Its rights are named still: changed in the rules, they are
         // refused.
-        final boolean made = offer.rerun() != null;
-        if (!made && !task.model().isBlank()) {
-            p.put("model", task.model());
-        }
-        if (!made && task.effort() != null && !task.effort().isBlank()) {
-            p.put("effort", task.effort());
-        }
-        p.put("mode", task.mode());
-        p.put("prompt", task.prompt());
-        p.put("minutes", offer.runMinutes());
-        p.put("callerKey", offer.callerKey());
-        if (offer.certifiedAhead() != null) {
-            p.put("certifiedAhead", offer.certifiedAhead());
-        }
-        if (offer.conversation() != null) {
-            p.put("conversation", offer.conversation());
-        }
-        p.put("steps", offer.more());
-        if (role != null) {
-            p.put("rights", role.rights().stream().map(Role.Right::word).toList());
-            p.put("projectServices", role.projectServices());
-            if (role.workspace() == Role.Workspace.READ_ONLY
-                    || role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
-                p.put("readOnly", true);
+        if (offer.rerun() == null) {
+            if (takesModel && !task.model().isBlank()) {
+                request.model(task.model());
             }
-            if (role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
-                p.put("allRepositories", true);
+            if (task.effort() != null && !task.effort().isBlank()) {
+                request.effort(task.effort());
             }
-            if (role.workspace() == Role.Workspace.NONE) {
-                p.put("noGate", true);
+            request.readLanded(task.readLanded());
+            if (!task.given().isEmpty()) {
+                final Map<String, String> given = new LinkedHashMap<>();
+                task.given().forEach(file -> given.put(file.name(), file.text()));
+                request.given(given);
+            }
+            if (!task.parameters().isEmpty()) {
+                final Map<String, ParameterValue> values = new LinkedHashMap<>();
+                task.parameters()
+                        .forEach(
+                                (name, each) -> values.put(name, new ParameterValue(each, ORIGIN)));
+                request.parameters(values);
             }
         }
-        if (!made) {
-            p.put("readLanded", task.readLanded());
-        }
-        if (task.result() != null) {
-            p.put("result", task.result());
-        }
-        if (!made && !task.given().isEmpty()) {
-            final Map<String, Object> given = new LinkedHashMap<>();
-            task.given().forEach(file -> given.put(file.name(), file.text()));
-            p.put("given", given);
-        }
-        if (!made && !task.parameters().isEmpty()) {
-            final Map<String, Object> values = new LinkedHashMap<>();
-            task.parameters()
-                    .forEach(
-                            (name, each) ->
-                                    values.put(name, Map.of("values", each, "origin", ORIGIN)));
-            p.put("parameters", values);
-        }
-        if (offer.goesOnIn() != null) {
-            p.put("goesOnIn", offer.goesOnIn());
-        }
-        if (task.place() != null) {
-            p.put("place", place(task.place()));
-        }
-        return p;
-    }
-
-    private static Map<String, Object> place(final RunPlace place) {
-        final Map<String, Object> p = new LinkedHashMap<>();
-        if (place.gatePush() != null) {
-            final Map<String, Object> gate = new LinkedHashMap<>();
-            if (place.gatePush().repository() != null) {
-                gate.put("repository", place.gatePush().repository());
-            }
-            gate.put("name", place.gatePush().name());
-            p.put("gatePush", gate);
-        }
-        if (place.pullRequest() != null) {
-            p.put("pullRequest", place.pullRequest());
-        }
-        if (place.ownPullRequest() != null) {
-            p.put("ownPullRequest", place.ownPullRequest());
-        }
-        return p;
+        return request.build();
     }
 
     private static Refusal refusal(final PoreloCalls.Refusal refused) {
-        final Map<String, Object> given = refused.parameters();
-        return switch (refused.error()) {
-            case "CallerKeyUsed" ->
-                    new Refusal.CallerKeyUsed(
-                            text(given.get("task")),
-                            instant(given.get("startedAt")),
-                            Boolean.TRUE.equals(given.get("ended")));
-            case "VaultLocked" -> new Refusal.VaultLocked();
-            case "StartsHeld" -> new Refusal.StartsHeld(holds(given.get("holds")));
-            case "NoCertifiedKey" ->
-                    new Refusal.NoCertifiedKey(
-                            text(given.get("project")), text(given.get("purpose")));
-            // Absent where reading the whole project is what is not released.
-            case "NotReleased" ->
-                    new Refusal.NotReleased(
-                            text(given.get("project")),
-                            text(given.get("purpose")),
-                            given.get("repository") == null ? null : text(given.get("repository")));
+        return switch (refused.answer()) {
+            case CallerKeyUsed used ->
+                    new Refusal.CallerKeyUsed(used.task(), instant(used.startedAt()), used.ended());
+            case VaultLocked locked -> new Refusal.VaultLocked();
+            case StartsHeld held -> new Refusal.StartsHeld(holds(held.holds()));
+            case NoCertifiedKey none -> new Refusal.NoCertifiedKey(none.project(), none.purpose());
+            // The repository is absent where reading the whole project is what is not released.
+            case NotReleased none ->
+                    new Refusal.NotReleased(none.project(), none.purpose(), none.repository());
             default -> {
+                final Map<String, Object> given = refused.parameters();
                 final List<Parameter> named = new ArrayList<>();
                 given.forEach((name, value) -> named.add(new Parameter(name, text(value))));
                 yield new Refusal.Other(
@@ -444,30 +415,20 @@ public final class StartsOverCalls implements PoreloStarts {
         };
     }
 
-    private static List<StartsHolds.Hold> holds(final @Nullable Object listed) {
-        final List<StartsHolds.Hold> holds = new ArrayList<>();
-        if (listed instanceof List<?> each) {
-            for (final Object one : each) {
-                final StartsHolds.@Nullable Hold hold = StartsHoldsOverCalls.hold(one);
-                if (hold != null) {
-                    holds.add(hold);
-                }
-            }
-        }
+    private static List<StartsHolds.Hold> holds(final List<StartsHold> listed) {
         // A refusal for holds is never one for none: what cannot be read is named as such.
-        if (holds.isEmpty()) {
-            holds.add(new StartsHolds.Hold(StartsHolds.UNREADABLE, "", null, null));
-        }
-        return holds;
+        return listed.isEmpty()
+                ? List.of(new StartsHolds.Hold(StartsHolds.UNREADABLE, "", null, null))
+                : listed.stream().map(StartsHoldsOverCalls::hold).toList();
     }
 
     private static String text(final @Nullable Object value) {
         return value == null ? "" : String.valueOf(value);
     }
 
-    private static Instant instant(final @Nullable Object value) {
+    private static Instant instant(final String value) {
         try {
-            return Instant.parse(text(value));
+            return Instant.parse(value);
         } catch (final DateTimeParseException unread) {
             return Instant.EPOCH;
         }

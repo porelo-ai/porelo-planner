@@ -6,6 +6,8 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show PlanDraftCheck, PlanDraftIssue, PlanDraftSettle, PlanInputsRequest, PlanReleased, PlanSeen, PlanTokens;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
@@ -15,13 +17,14 @@ import 'package:porelo_planning/src/plans/plan_pick.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 
 import 'support/plan_support.dart';
+import 'support/whole_answers.dart';
 
 /// The planner's mock plan, over the mock board's own made-up stories and issues, as the planner serves it.
 Map<String, dynamic> mockPlanJson() =>
     jsonDecode(File('../planner/app/src/main/resources/mock/plan.json').readAsStringSync()) as Map<String, dynamic>;
 
 /// [mockPlanJson] read.
-PlanRead mockPlan() => PlanRead.from(mockPlanJson());
+PlanRead mockPlan() => planRead(mockPlanJson());
 
 final _until = DateTime.utc(2099);
 
@@ -34,14 +37,14 @@ void main() {
     test('takes the name, the lanes\' most sub-agents and an issue\'s step with its needs', () {
       // Harm: the picture shows no name, lets "+" past what the analysis allows, or draws a step as an issue.
       final plan = mockPlan();
-      expect(plan.name, 'The mock round');
-      expect(plan.subAgentsMost['Core'], 2);
-      final step = plan.placements.singleWhere((p) => p.step != null);
-      expect(step.group, 'ST291:B540:B540.1');
-      expect(step.parent, 'ST291:B540');
+      expect(plan.answer.name, 'The mock round');
+      expect(plan.answer.subAgentsMost['Core'], 2);
+      final step = plan.placements.singleWhere((p) => p.answer.step != null);
+      expect(step.answer.group, 'ST291:B540:B540.1');
+      expect(step.answer.parent, 'ST291:B540');
       expect(step.title, 'B540 · B540.1', reason: 'a step is named by its issue and itself');
       expect(
-        plan.placements.where((p) => p.needs.contains(step.group)).map((p) => p.group),
+        plan.placements.where((p) => p.needs.contains(step.answer.group)).map((p) => p.answer.group),
         containsAll(['ST291:B542', 'ST292:F444']),
       );
       expect(plan.placements.where((p) => p.critical), isNotEmpty);
@@ -86,17 +89,17 @@ void main() {
       ];
       final other = placements.firstWhere((p) => p['group'] != group && p['step'] == null && p['parent'] == null);
       other['needs'] = ['$group@FORGE_BUILD'];
-      final plan = PlanRead.from(json);
-      expect(plan.placements.map((p) => p.group), isNot(contains(startsWith('$group@'))));
+      final plan = planRead(json);
+      expect(plan.placements.map((p) => p.answer.group), isNot(contains(startsWith('$group@'))));
       expect(plan.placements, hasLength(placements.length), reason: 'every issue still one bar');
-      final bar = plan.placements.singleWhere((p) => p.group == group);
+      final bar = plan.placements.singleWhere((p) => p.answer.group == group);
       expect(bar.start, start.subtract(const Duration(minutes: 10)), reason: 'from its plan reading');
       expect(
         bar.end,
         end.add(const Duration(minutes: 15)),
         reason: 'to its forge Build, a kind not known taking no time',
       );
-      expect(plan.placements.singleWhere((p) => p.group == other['group']).needs, [
+      expect(plan.placements.singleWhere((p) => p.answer.group == other['group']).needs, [
         group,
       ], reason: 'a need of a step is a need of its issue');
     });
@@ -124,10 +127,13 @@ void main() {
         'end': at(subStart),
       },
     ];
-    final plan = PlanRead.from(json);
-    expect(plan.placements.singleWhere((p) => p.group == parent).start, DateTime.parse(issue['start'] as String));
+    final plan = planRead(json);
     expect(
-      plan.placements.singleWhere((p) => p.group == sub['group']).start,
+      plan.placements.singleWhere((p) => p.answer.group == parent).start,
+      DateTime.parse(issue['start'] as String),
+    );
+    expect(
+      plan.placements.singleWhere((p) => p.answer.group == sub['group']).start,
       subStart.subtract(const Duration(minutes: 10)),
     );
   });
@@ -136,7 +142,7 @@ void main() {
     test('refuses a stale revision and a name outside its rules, and takes one on', () async {
       // Harm: the window's tests of a rename meet another answer than the planner gives.
       final source = MockPlanningSource()..plans['any'] = mockPlanJson();
-      final seen = (await source.readPlan('any')).revision;
+      final seen = (await source.readPlan('any')).answer.revision;
       Future<String> refused(String name, int at) async {
         try {
           await source.renamePlan('any', 'mock-plan', name, at);
@@ -165,7 +171,7 @@ void main() {
       expect((renamed.name, renamed.revision), ('Named', seen + 1));
       final emoji = await source.renamePlan('any', 'mock-plan', '\u{1F600}' * 120, seen + 1);
       expect(emoji.name!.runes.length, 120, reason: '120 code points, 240 UTF-16 units, taken');
-      expect(renamed.placements, isEmpty, reason: 'answered without its placements');
+      expect(renamed.placements, isNull, reason: 'answered without its placements');
     });
   });
 
@@ -187,33 +193,46 @@ void main() {
       expect(await refusal(source.orderPlan('any', 'small', ['B900', 'B900'], 3)), 'InvalidInput');
       await source.orderPlan('any', 'small', ['ST9:A1', 'B900'], 3);
       var plan = await source.readPlan('any');
-      expect(plan.revision, 4);
-      final byGroup = {for (final placed in plan.placements) placed.group: placed};
+      expect(plan.answer.revision, 4);
+      final byGroup = {for (final placed in plan.placements) placed.answer.group: placed};
       expect(byGroup['ST9:A1']!.start!.isBefore(byGroup['B900']!.start!), isTrue, reason: 'placed in the new order');
       await source.orderPlan('any', 'small', ['B900'], 4);
       plan = await source.readPlan('any');
-      expect(plan.placements.map((placed) => placed.group), ['B900']);
+      expect(plan.placements.map((placed) => placed.answer.group), ['B900']);
       expect(plan.stories.map((end) => end.story), ['B900'], reason: 'a story without an issue left goes');
     });
 
     test('takes sub-agents, the WIP limit, the end and the usage, and refuses what the planner refuses', () async {
       // Harm: the counter or the inputs work against the mock and fail against the planner, or the other way round.
       final source = MockPlanningSource()..plans['any'] = smallPlanJson();
-      Future<String> set(PlanInputsSet inputs, int seen) => refusal(source.setPlanInputs('any', 'small', inputs, seen));
-      expect(await set(const PlanInputsSet(subAgents: {'Core': 5}), 3), 'InvalidInput', reason: 'above 4');
-      expect(await set(const PlanInputsSet(subAgents: {'Gorge': 1}), 3), 'InvalidInput', reason: 'no such lane');
-      expect(await set(const PlanInputsSet(wip: 0), 3), 'InvalidInput');
-      expect(await set(const PlanInputsSet(wip: 2), 2), 'PlanChanged');
+      Future<String> set(PlanInputsRequest inputs) => refusal(source.setPlanInputs('any', 'small', inputs));
+      expect(
+        await set(const PlanInputsRequest(subAgents: {'Core': 5}, seen: PlanSeen(revision: 3))),
+        'InvalidInput',
+        reason: 'above 4',
+      );
+      expect(
+        await set(const PlanInputsRequest(subAgents: {'Gorge': 1}, seen: PlanSeen(revision: 3))),
+        'InvalidInput',
+        reason: 'no such lane',
+      );
+      expect(await set(const PlanInputsRequest(wip: 0, seen: PlanSeen(revision: 3))), 'InvalidInput');
+      expect(await set(const PlanInputsRequest(wip: 2, seen: PlanSeen(revision: 2))), 'PlanChanged');
       final end = DateTime.utc(2026, 1, 3, 12);
       await source.setPlanInputs(
         'any',
         'small',
-        PlanInputsSet(subAgents: const {'Core': 1}, wip: 2, end: end, tokens: 5),
-        3,
+        PlanInputsRequest(
+          subAgents: const {'Core': 1},
+          wip: 2,
+          end: planTimeText(end),
+          usage: const PlanTokens(tokens: 5),
+          seen: const PlanSeen(revision: 3),
+        ),
       );
       final plan = await source.readPlan('any');
-      expect((plan.revision, plan.endBound, plan.tokens), (4, end, 5));
-      expect(plan.placements.map((placed) => placed.subLane).toSet(), {null, 'sub-agent 1'});
+      expect((plan.answer.revision, plan.answer.endsAt, plan.answer.bounds.tokens), (4, end, 5));
+      expect(plan.placements.map((placed) => placed.answer.subLane).toSet(), {null, 'sub-agent 1'});
       expect(source.planInputs.single.wip, 2);
     });
 
@@ -266,10 +285,10 @@ void main() {
       final released = await _release(source, draft.id, settled.revision);
       expect(released.plan.state, 'RUNNING');
       expect(released.plan.conversation, 'plan-${draft.id}', reason: 'a running plan names its chat');
-      expect(released.plan.placements.map((placed) => placed.group), ['ST292:F445', 'ST292:F444', 'ST296:B871']);
+      expect(released.plan.placements!.map((placed) => placed.group), ['ST292:F445', 'ST292:F444', 'ST296:B871']);
       expect([for (final order in released.orders) (order.run, order.offers.length)], [('ST292', 2), ('ST296', 1)]);
       expect(await refusal(source.readDraft('any', draft.id)), 'NoPlan', reason: 'a released draft is no draft');
-      expect((await source.readPlan('any')).revision, 3, reason: 'the running plan is left as it is');
+      expect((await source.readPlan('any')).answer.revision, 3, reason: 'the running plan is left as it is');
     });
 
     test('names an issue of no story as not ordered, and deletes a draft on the revision seen', () async {
@@ -301,7 +320,7 @@ void main() {
         'revision': 2,
         'stories': <Object>[],
         'issues': issues,
-        'bounds': <String, Object>{},
+        'bounds': wholePlanBounds(),
         'needsYou': 0,
         'lanes': <Object>[],
         'checks': ?checks,
@@ -328,14 +347,14 @@ void main() {
         fail('a draft with a check open is released');
       } on PlanningRefusal catch (refusal) {
         expect(refusal.name, 'DraftNotReady');
-        expect([for (final check in PlanDraftCheck.ofRefusal(refusal)) check.words], ['B871 has no estimate.']);
+        expect([for (final check in planChecksOf(refusal)) check.words], ['B871 has no estimate.']);
       }
       expect((await _release(source, 'ready', 2)).plan.conversation, 'plan-ready');
       final running = source.machinePlans!.singleWhere((plan) => plan['id'] == 'ready');
       expect((running['state'], running.containsKey('checks')), ('RUNNING', false), reason: 'no checks once it runs');
 
-      expect((await source.readPlan('any', plan: 'ready')).id, 'ready', reason: 'the released plan by its id');
-      expect((await source.readPlan('any')).id, 'small', reason: 'the project\'s plan when none is named');
+      expect((await source.readPlan('any', plan: 'ready')).answer.id, 'ready', reason: 'the released plan by its id');
+      expect((await source.readPlan('any')).answer.id, 'small', reason: 'the project\'s plan when none is named');
       expect(await refusal(source.readPlan('any', plan: 'gone')), 'NoPlan');
 
       expect(await refusal(source.endPlan('any', 'small', 2)), 'PlanChanged');
@@ -354,7 +373,7 @@ void main() {
       PlanRead plan, {
       double width = 390,
       Future<void> Function(List<String> issues)? onOrder,
-      Future<void> Function(PlanInputsSet inputs)? onInputs,
+      Future<void> Function(PlanInputsRequest inputs)? onInputs,
     }) async {
       tester.view.physicalSize = Size(width, 1100);
       tester.view.devicePixelRatio = 1;
@@ -389,7 +408,7 @@ void main() {
     testWidgets('an issue moved up in the list is sent as the plan\'s new order', (tester) async {
       // Harm: in a narrow window the person cannot change what comes first, though the wide chart lets them.
       final orders = <List<String>>[];
-      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      await pump(tester, planRead(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
       expect(find.byKey(const Key('plan-gantt')), findsNothing, reason: 'a list, not a chart');
       await tester.tap(find.byKey(const Key('plan-list-menu B900')));
       await tester.pumpAndSettle();
@@ -409,7 +428,7 @@ void main() {
     testWidgets('an issue moved down in the list is sent as the plan\'s new order', (tester) async {
       // Harm: an issue can be moved up but not down, so the person must move every other one past it.
       final orders = <List<String>>[];
-      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      await pump(tester, planRead(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
       await pick(tester, 'B900', 'plan-list-down');
       expect(orders, [
         ['ST9:A1', 'B900'],
@@ -435,8 +454,8 @@ void main() {
 
     testWidgets('the sub-agent count of a lane is sent from the list', (tester) async {
       // Harm: in a narrow window a lane's sub-agents cannot be changed.
-      final inputs = <PlanInputsSet>[];
-      await pump(tester, PlanRead.from(smallPlanJson(mostSubAgents: 1)), onInputs: (set) async => inputs.add(set));
+      final inputs = <PlanInputsRequest>[];
+      await pump(tester, planRead(smallPlanJson(mostSubAgents: 1)), onInputs: (set) async => inputs.add(set));
       expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '0/1');
       await tester.tap(find.byKey(const Key('plan-sub-more Core')));
       await tester.pumpAndSettle();
@@ -449,7 +468,7 @@ void main() {
       // Harm: a stale revision loses the person's move without a word.
       await pump(
         tester,
-        PlanRead.from(smallPlanJson()),
+        planRead(smallPlanJson()),
         onOrder: (issues) async => throw const PlanningRefusal('PlanChanged', {}, 'The plan changed.'),
       );
       await pick(tester, 'B900', 'plan-list-down');
@@ -466,7 +485,7 @@ void main() {
       // Harm: widening the window while a move is sent loses its refusal, or sends a second change over it.
       final answer = Completer<void>();
       Future<void> order(List<String> issues) => answer.future;
-      final plan = PlanRead.from(smallPlanJson(mostSubAgents: 1));
+      final plan = planRead(smallPlanJson(mostSubAgents: 1));
       await pump(tester, plan, onOrder: order, onInputs: (_) async {});
       await pick(tester, 'B900', 'plan-list-down');
       // While the move is sent the chart shows its progress without end, so the window is drawn once, not settled.
@@ -519,7 +538,7 @@ void main() {
         'title': 'An issue nobody estimated',
       });
       final orders = <List<String>>[];
-      await pump(tester, PlanRead.from(json), onOrder: (issues) async => orders.add(issues));
+      await pump(tester, planRead(json), onOrder: (issues) async => orders.add(issues));
       await pick(tester, 'ST9:A2', 'plan-list-up');
       await pick(tester, 'ST9:A1', 'plan-list-down');
       expect(orders, [
@@ -532,7 +551,7 @@ void main() {
       // Harm: a long title pushes the menu out of the window, so the issue cannot be moved there.
       final json = smallPlanJson();
       ((json['placements'] as List).first as Map)['title'] = 'A very long title ' * 12;
-      await pump(tester, PlanRead.from(json), onOrder: (issues) async {});
+      await pump(tester, planRead(json), onOrder: (issues) async {});
       final menu = tester.getRect(find.byKey(const Key('plan-list-menu B900')));
       expect(menu.left, greaterThanOrEqualTo(0));
       expect(menu.right, lessThanOrEqualTo(390), reason: 'inside the window');
@@ -556,14 +575,14 @@ void main() {
             'title': 'Issue $i',
           },
       ];
-      final row = planRows(PlanRead.from(json)).single;
+      final row = planRows(planRead(json)).single;
       final expected = [for (var i = 0; i < 40; i += 2) 'ST9:A$i', for (var i = 1; i < 40; i += 2) 'ST9:A$i'];
       for (var build = 0; build < 3; build++) {
-        expect([for (final placed in planListOrder(row)) placed.group], expected, reason: 'build $build');
+        expect([for (final placed in planListOrder(row)) placed.answer.group], expected, reason: 'build $build');
       }
       final reversed = PlanRow(row.lane, row.subLane, row.placements.reversed.toList(), row.repository);
       expect(
-        [for (final placed in planListOrder(reversed)) placed.group],
+        [for (final placed in planListOrder(reversed)) placed.answer.group],
         [for (var i = 38; i >= 0; i -= 2) 'ST9:A$i', for (var i = 39; i >= 1; i -= 2) 'ST9:A$i'],
         reason: 'by the start, then in the row\'s own order',
       );
@@ -572,7 +591,7 @@ void main() {
     testWidgets('an ended plan offers no change in the list', (tester) async {
       // Harm: the person changes a plan that has ended, which the planner refuses.
       final json = smallPlanJson(mostSubAgents: 1)..['state'] = 'ENDED';
-      await pump(tester, PlanRead.from(json));
+      await pump(tester, planRead(json));
       expect(find.byKey(const Key('plan-list B900')), findsOneWidget);
       expect(find.byKey(const Key('plan-list-menu B900')), findsNothing);
       expect(find.byKey(const Key('plan-sub-more Core')), findsNothing);
@@ -643,7 +662,6 @@ void main() {
         settles: [PlanDraftSettle.leaveOut],
       );
       expect(check.words, "B1's story is held by the running plan small.");
-      expect(planCheckCodes, contains('STORY_HELD'));
     });
 
     test('a check that names nothing ends its words without a blank', () {
@@ -703,7 +721,7 @@ void main() {
 
     testWidgets('drops the story picked and the tip once the plan holds that story no more', (tester) async {
       // Harm: the person picked a story, it leaves the plan, and the whole chart stays dimmed for a story it lacks.
-      await pump(tester, PlanRead.from(smallPlanJson()));
+      await pump(tester, planRead(smallPlanJson()));
       await tester.tap(find.byKey(const Key('plan-show-timeline')));
       await tester.pumpAndSettle();
       final mark = tester.getCenter(find.byKey(const Key('plan-story-mark ST9')));
@@ -717,7 +735,7 @@ void main() {
       final without = smallPlanJson();
       (without['stories'] as List).removeWhere((story) => (story as Map<String, dynamic>)['story'] == 'ST9');
       (without['placements'] as List).removeLast();
-      await pump(tester, PlanRead.from(without));
+      await pump(tester, planRead(without));
       expect(find.byKey(const Key('plan-story-clear')), findsNothing, reason: 'no story is picked');
       expect(find.byKey(const Key('plan-tip')), findsNothing, reason: 'nothing of it is pointed at');
     });
@@ -729,7 +747,7 @@ void main() {
         ..['unestimated'] = true
         ..['start'] = '2026-01-01T12:00:00Z'
         ..['end'] = '2026-01-01T12:00:00Z';
-      final plan = PlanRead.from(json);
+      final plan = planRead(json);
       final built = 'all built ${planClock(DateTime.utc(2026, 1, 1, 9))}';
       await pump(tester, plan);
       expect(find.textContaining(built), findsOneWidget, reason: 'the chart');
@@ -745,7 +763,11 @@ void main() {
       // Harm: the person's name never reaches the planner, or lands on a plan revision they never saw.
       final source = MockPlanningSource()..plans['any'] = mockPlanJson();
       final plan = await source.readPlan('any');
-      await pump(tester, plan, onRename: (name) => source.renamePlan('any', plan.id, name, plan.revision));
+      await pump(
+        tester,
+        plan,
+        onRename: (name) => source.renamePlan('any', plan.answer.id, name, plan.answer.revision),
+      );
       await tester.tap(find.byKey(const Key('plan-name-edit')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('plan-name-field')), 'The host round');
@@ -753,20 +775,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('The host round'), findsOneWidget);
       final read = await source.readPlan('any');
-      expect((read.name, read.revision), ('The host round', plan.revision + 1));
+      expect((read.answer.name, read.answer.revision), ('The host round', plan.answer.revision + 1));
     });
 
     testWidgets('shows the name of a plan read again after a rename', (tester) async {
       // Harm: after a rename the picture keeps the person's old name over a newer one read from the planner.
       final source = MockPlanningSource()..plans['any'] = mockPlanJson();
       final plan = await source.readPlan('any');
-      await pump(tester, plan, onRename: (name) => source.renamePlan('any', plan.id, name, plan.revision));
+      await pump(
+        tester,
+        plan,
+        onRename: (name) => source.renamePlan('any', plan.answer.id, name, plan.answer.revision),
+      );
       await tester.tap(find.byKey(const Key('plan-name-edit')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('plan-name-field')), 'The host round');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      await pump(tester, PlanRead.from({...mockPlanJson(), 'name': 'Named elsewhere'}));
+      await pump(tester, planRead({...mockPlanJson(), 'name': 'Named elsewhere'}));
       expect(find.text('Named elsewhere'), findsOneWidget);
       expect(find.text('The host round'), findsNothing);
     });
@@ -795,7 +821,7 @@ void main() {
       WidgetTester tester,
       PlanRead plan, {
       Future<void> Function(List<String> issues)? onOrder,
-      Future<void> Function(PlanInputsSet inputs)? onInputs,
+      Future<void> Function(PlanInputsRequest inputs)? onInputs,
       List<PlanCandidateStory> candidates = const [],
       Future<void> Function(Set<String> issues)? onAdd,
       Future<void> Function(List<String> lanes)? onAnalyze,
@@ -838,7 +864,7 @@ void main() {
     testWidgets('an issue of no story dragged past the story\'s issue is sent as the new order', (tester) async {
       // Harm: an issue of no story cannot be moved in the plan, or its move never reaches the planner.
       final orders = <List<String>>[];
-      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      await pump(tester, planRead(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
       final (bar, end) = firstBarAndEnd(tester);
       await drag(tester, bar, end);
       expect(orders, [
@@ -849,7 +875,7 @@ void main() {
     testWidgets('a story\'s issue dragged before the issue of no story is sent as the new order', (tester) async {
       // Harm: a story's issue cannot be moved ahead of an issue of no story.
       final orders = <List<String>>[];
-      final plan = PlanRead.from(smallPlanJson());
+      final plan = planRead(smallPlanJson());
       await pump(tester, plan, onOrder: (issues) async => orders.add(issues));
       final (bar, end) = firstBarAndEnd(tester);
       // The story's bar is the second hour of three; dropped on the first bar's left half it goes before it.
@@ -863,7 +889,7 @@ void main() {
     testWidgets('undo sends the order that stood before the last move', (tester) async {
       // Harm: a move cannot be taken back, or its undo leaves the plan in the moved order.
       final orders = <List<String>>[];
-      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
+      await pump(tester, planRead(smallPlanJson()), onOrder: (issues) async => orders.add(issues));
       final (bar, end) = firstBarAndEnd(tester);
       await drag(tester, bar, end);
       await tester.tap(find.byKey(const Key('plan-undo-moves')));
@@ -876,7 +902,7 @@ void main() {
       // Harm: a stale revision loses the person's move without a word.
       await pump(
         tester,
-        PlanRead.from(smallPlanJson()),
+        planRead(smallPlanJson()),
         onOrder: (issues) async => throw const PlanningRefusal('PlanChanged', {}, 'The plan changed.'),
       );
       final (bar, end) = firstBarAndEnd(tester);
@@ -888,8 +914,8 @@ void main() {
 
     testWidgets('+ sets a lane\'s sub-agents and stops at the most its agent allows', (tester) async {
       // Harm: the person sets more sub-agents than the lane's agent can use, or the count never reaches the planner.
-      final inputs = <PlanInputsSet>[];
-      await pump(tester, PlanRead.from(smallPlanJson(mostSubAgents: 1)), onInputs: (set) async => inputs.add(set));
+      final inputs = <PlanInputsRequest>[];
+      await pump(tester, planRead(smallPlanJson(mostSubAgents: 1)), onInputs: (set) async => inputs.add(set));
       expect(tester.widget<Text>(find.byKey(const Key('plan-sub-count Core'))).data, '0/1');
       await tester.tap(find.byKey(const Key('plan-sub-more Core')));
       await tester.pumpAndSettle();
@@ -901,8 +927,8 @@ void main() {
 
     testWidgets('the WIP limit, the end and the usage are sent as the person sets them', (tester) async {
       // Harm: the plan's bounds cannot be changed in its picture, or a field left alone is sent as changed.
-      final inputs = <PlanInputsSet>[];
-      await pump(tester, PlanRead.from(smallPlanJson()), onInputs: (set) async => inputs.add(set));
+      final inputs = <PlanInputsRequest>[];
+      await pump(tester, planRead(smallPlanJson()), onInputs: (set) async => inputs.add(set));
       await tester.tap(find.byKey(const Key('plan-inputs')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('plan-inputs-wip')), '0');
@@ -913,7 +939,7 @@ void main() {
       await tester.enterText(find.byKey(const Key('plan-inputs-tokens')), '2000000');
       await tester.tap(find.byKey(const Key('plan-inputs-set')));
       await tester.pumpAndSettle();
-      expect((inputs.single.wip, inputs.single.tokens, inputs.single.end), (3, 2000000, null));
+      expect((inputs.single.wip, inputs.single.usage?.tokens, inputs.single.end), (3, 2000000, null));
     });
 
     testWidgets('Analyze Plan stands beside the name with new issues, is off while it runs and goes after the answer', (
@@ -924,7 +950,7 @@ void main() {
       final lanes = <List<String>>[];
       await pump(
         tester,
-        PlanRead.from(smallPlanJson(notAnalyzed: true)),
+        planRead(smallPlanJson(notAnalyzed: true)),
         onAnalyze: (asked) {
           lanes.add(asked);
           return answer.future;
@@ -937,7 +963,7 @@ void main() {
       expect(find.byKey(const Key('plan-lane-analyzing Core')), findsOneWidget);
       expect(tester.widget<FilledButton>(find.byKey(const Key('plan-analyze'))).onPressed, isNull);
       answer.complete();
-      await pump(tester, PlanRead.from(smallPlanJson()), onAnalyze: (_) async {});
+      await pump(tester, planRead(smallPlanJson()), onAnalyze: (_) async {});
       expect(find.byKey(const Key('plan-analyze')), findsNothing);
     });
 
@@ -964,7 +990,7 @@ void main() {
 
     testWidgets('an issue of no story\'s menu offers no whole story', (tester) async {
       // Harm: the menu offers to remove a story the issue does not belong to.
-      await pump(tester, PlanRead.from(smallPlanJson()), onOrder: (issues) async {});
+      await pump(tester, planRead(smallPlanJson()), onOrder: (issues) async {});
       final (bar, _) = firstBarAndEnd(tester);
       await tester.tapAt(bar, buttons: kSecondaryMouseButton);
       await tester.pumpAndSettle();

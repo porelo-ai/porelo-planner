@@ -1,6 +1,34 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        CorrectionPreview,
+        CorrectionRequest,
+        CorrectionSaved,
+        HeldSave,
+        IdeaDiscussionStarted,
+        Issue,
+        IssueAdded,
+        IssueList,
+        IssueReply,
+        IssueWorkReply,
+        IssueWorker,
+        Move,
+        MovePreview,
+        Moves,
+        ReadingReply,
+        RunAtWork,
+        SaveQueued,
+        SaveState,
+        StoryReply,
+        StoryWorkOrder,
+        StoryWorkProposal,
+        StoryWorkReply,
+        StoryWorkRequest,
+        Tracker,
+        WorkRules,
+        WorkerSaved;
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/planning_fake.dart'
     show
@@ -14,6 +42,8 @@ import 'package:porelo_planning/planning_fake.dart'
         mockWorkOf,
         previewPlanningCorrection;
 import 'package:porelo_planning/src/plans.dart';
+
+import 'whole_answers.dart';
 
 /// A small board: one waiting, one working and one closed state, and two stories with an issue each.
 Map<String, dynamic> smallBoard({String revision = 'r1'}) => {
@@ -80,10 +110,10 @@ Map<String, dynamic> smallBoard({String revision = 'r1'}) => {
 final noRuns = ValueNotifier<WorkRead?>(const WorkRead(revision: 'initial'));
 
 /// The rules of a project that has none.
-final noRules = ValueNotifier<WorkRules?>(const WorkRules([]));
+final noRules = ValueNotifier<WorkRulesRead?>(const WorkRulesRead(WorkRules(rules: [], faults: [])));
 
 /// What needs a person of [issue] as [board]'s runs tell it.
-AttentionIssue raisedOf(ProjectBoard board, BoardIssue issue) =>
+AttentionIssue raisedOf(ProjectBoard board, Issue issue) =>
     AttentionIssue(issue.id, issue: issue, work: board.runs.issueWork(issue.id));
 
 /// A provider that answers from a board held in memory and records what it was asked to change.
@@ -101,14 +131,16 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
 
   /// Every save asked of it: the project, the moves and the board's revision when it arrived; a save that passed its
   /// check of the versions seen was made on that board.
-  final List<(String, List<BoardMove>, String)> saves = [];
+  final List<(String, List<Move>, String)> saves = [];
 
   /// The versions seen every save sent, in the order of [saves].
   final List<Map<String, String>> seens = [];
 
   final _changes = StreamController<Map<String, dynamic>>.broadcast();
 
-  BoardSnapshot _stories() => BoardSnapshot.from({
+  BoardSnapshot _stories() => boardRead({
+    'states': board['states'],
+    'phases': ?board['phases'],
     'stories': mockVersionedStories(board),
     'noStory': _noStory(board),
     'revision': board['revision'],
@@ -135,12 +167,13 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => _work;
 
   /// The work rules it answers, those of [board] until a test sets others; null for a provider that cannot read them.
-  late final rules = ValueNotifier<WorkRules?>(_rulesOf(board));
+  late final rules = ValueNotifier<WorkRulesRead?>(_rulesOf(board));
 
-  static WorkRules _rulesOf(Map<String, dynamic> board) => WorkRules(readRecords(board['work'], WorkRule.from));
+  static WorkRulesRead _rulesOf(Map<String, dynamic> board) =>
+      WorkRulesRead(WorkRules.fromJson({'rules': board['work'] ?? const <Object>[], 'faults': const <Object>[]}));
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => rules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => rules;
 
   /// Ends every watch.
   Future<void> close() => _changes.close();
@@ -163,13 +196,13 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
 
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async =>
-      BoardSnapshot.from({'states': board['states'], 'phases': board['phases']});
+      boardRead({'states': board['states'], 'phases': board['phases']});
 
   /// What every stream of the board opened while set fails with, in place of its first board.
   Object? storiesFailure;
 
   /// Every preview asked of it: the project, the moves and the board's revision when it arrived.
-  final List<(String, List<BoardMove>, String)> previews = [];
+  final List<(String, List<Move>, String)> previews = [];
 
   /// The warnings its next previews answer, as the planner words them; none by default.
   List<Map<String, dynamic>> warnings = const [];
@@ -183,14 +216,14 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
 
   /// The items [moves] change on the board held now, each with the version it stands at: a moved issue, or a moved
   /// story and every issue it holds.
-  Map<String, String> _targets(List<BoardMove> moves) {
+  Map<String, String> _targets(List<Move> moves) {
     final versions = mockItemVersions(board);
     final ids = <String>{
       for (final move in moves)
-        if (move is IssueMove)
-          move.issue
-        else if (move is StoryMove) ...[
-          move.story,
+        if (move.issue case final issue?)
+          issue
+        else ...[
+          ?move.story,
           for (final story in (board['stories'] as List).cast<Map<String, dynamic>>())
             if (story['id'] == move.story)
               for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) issue['id'] as String,
@@ -200,38 +233,40 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   }
 
   @override
-  Future<MovePreview> previewMoves(String project, List<BoardMove> moves) async {
+  Future<MovePreview> previewMoves(String project, List<Move> moves) async {
     previews.add((project, moves, board['revision'] as String));
-    return MovePreview.from({
-      'revision': board['revision'],
-      'targets': [
-        for (final target in _targets(moves).entries) {'id': target.key, 'version': target.value},
-      ],
-      'digest': digestAt(board['revision']),
-      'issues': <Object?>[],
-      'stories': <Object?>[],
-      'warnings': warnings,
-    });
+    return MovePreview.fromJson(
+      wholeMovePreview({
+        'revision': board['revision'],
+        'targets': [
+          for (final target in _targets(moves).entries) {'id': target.key, 'version': target.value},
+        ],
+        'digest': digestAt(board['revision']),
+        'issues': <Object?>[],
+        'stories': <Object?>[],
+        'warnings': warnings,
+      }),
+    );
   }
 
   /// Every correction save asked of it: the project, the correction, the versions seen and the digest.
-  final List<(String, ItemCorrection, Map<String, String>, String)> corrections = [];
+  final List<(String, CorrectionRequest, Map<String, String>, String)> corrections = [];
 
   @override
-  Future<CorrectionPreview> previewCorrection(String project, ItemCorrection correction) async =>
-      CorrectionPreview.from(previewPlanningCorrection(board, correction.toMap()));
+  Future<CorrectionPreview> previewCorrection(String project, CorrectionRequest correction) async =>
+      CorrectionPreview.fromJson(wholeCorrectionPreview(previewPlanningCorrection(board, correction.toJson())));
 
   @override
   Future<CorrectionSaved> saveCorrection(
     String project,
-    ItemCorrection correction,
+    CorrectionRequest correction,
     Map<String, String> seen, {
     required String digest,
     String? requestKey,
   }) async {
     corrections.add((project, correction, seen, digest));
-    replace(applyPlanningCorrection(board, correction.toMap(), seen, digest));
-    return CorrectionSaved.from({'revision': board['revision']});
+    replace(applyPlanningCorrection(board, correction.toJson(), seen, digest));
+    return CorrectionSaved(revision: board['revision'] as String, versions: const {});
   }
 
   /// Writes the moves at once, as a planner whose queue was empty writes them before the board is announced, and
@@ -239,7 +274,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   @override
   Future<SaveQueued> saveMoves(
     String project,
-    List<BoardMove> moves,
+    List<Move> moves,
     Map<String, String> seen, {
     required String digest,
     bool confirm = false,
@@ -257,10 +292,9 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
           ...story,
           'issues': [
             for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>())
-              if (moves.whereType<IssueMove>().where((move) => move.issue == issue['id']).firstOrNull case final move?)
+              if (moves.where((move) => move.issue == issue['id']).firstOrNull case final move?)
                 {...issue, 'state': move.to}
-              else if (moves.whereType<StoryMove>().where((move) => move.story == story['id']).firstOrNull
-                  case final move?)
+              else if (moves.where((move) => move.story == story['id']).firstOrNull case final move?)
                 {...issue, 'state': move.to}
               else
                 issue,
@@ -268,8 +302,8 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
         },
     ];
     for (final move in moves) {
-      if (move is IssueMove) moved.add(move.issue);
-      if (move is StoryMove) {
+      if (move.issue case final issue?) moved.add(issue);
+      if (move.story != null) {
         final story = stories.firstWhere((story) => story['id'] == move.story);
         moved.addAll([
           for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) issue['id'] as String,
@@ -279,12 +313,14 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     }
     final next = 'r${saves.length + 1}';
     replace({...board, 'stories': stories, 'revision': next});
-    return SaveQueued.from({
-      'save': 'save-${saves.length}',
-      'items': [
-        for (final id in {for (final move in moves) move.id, ...moved}) {'id': id, 'state': 'QUEUED'},
-      ],
-    });
+    return SaveQueued.fromJson(
+      wholeSaveQueued({
+        'save': 'save-${saves.length}',
+        'items': [
+          for (final id in {for (final move in moves) move.id, ...moved}) {'id': id, 'state': 'QUEUED'},
+        ],
+      }),
+    );
   }
 
   /// Every new issue asked of it: the project, repository, title, what must be true, size and the board's revision
@@ -292,23 +328,23 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   final List<(String, String, String, String, String?, String)> added = [];
 
   /// The worker of every new issue asked of it, in the order of [added].
-  final List<IssueWorker> addedWorkers = [];
+  final List<String> addedWorkers = [];
 
   /// Every worker change asked of it: the project, issue, worker and the board's revision when it arrived.
-  final List<(String, String, IssueWorker, String)> workers = [];
+  final List<(String, String, String, String)> workers = [];
 
   @override
   Future<WorkerSaved> setWorker(
     String project,
     String issue,
-    IssueWorker worker,
+    String worker,
     Map<String, String> seen, {
     String? requestKey,
   }) async {
     workers.add((project, issue, worker, board['revision'] as String));
-    final next = applyPlanningWorker(board, issue, worker.wire, seen);
+    final next = applyPlanningWorker(board, issue, worker, seen);
     if (next['revision'] != board['revision']) replace(next);
-    return WorkerSaved(revision: next['revision'] as String);
+    return WorkerSaved(revision: next['revision'] as String, versions: const {});
   }
 
   /// A refusal of the next new issue, set by a test.
@@ -325,7 +361,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     String mustBeTrue,
     String? size,
     Map<String, String> seen, {
-    IssueWorker worker = IssueWorker.agent,
+    String worker = IssueWorker.agent,
     String? proposedBy,
     bool confirm = false,
     String? requestKey,
@@ -337,7 +373,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     mockCheckSeen(board, seen, const []);
     final next = 'r${saves.length + added.length + 1}';
     replace({...board, 'revision': next});
-    return IssueAdded(id: 'I${added.length + 2}', revision: next);
+    return IssueAdded(id: 'I${added.length + 2}', revision: next, versions: const {});
   }
 
   /// Every priority asked of it: the project, story, priority and the board's revision when it arrived.
@@ -442,7 +478,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Never _notServed(String call) => throw PlanningUnsupported('this provider has no $call');
 
   @override
-  Future<StoryDetail> getStory(String project, String story) async => _notServed('GetStory');
+  Future<StoryReply> getStory(String project, String story) async => _notServed('GetStory');
 
   @override
   Future<IssueList> listStoryIssues(String project, String story) async => _notServed('ListStoryIssues');
@@ -461,7 +497,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
       _notServed('ListIssue');
 
   @override
-  Future<BoardTracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async =>
+  Future<Tracker> setItemsDirectory(String project, String? directory, Map<String, String> seen) async =>
       _notServed('SetItemsDirectory');
 
   @override
@@ -470,7 +506,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   /// The held saves the test's board names under `heldSaves`, as the planner's own read answers them.
   @override
   Future<List<HeldSave>> listHeldSaves(String project) async => [
-    for (final held in (board['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>()) HeldSave.from(held),
+    for (final held in (board['heldSaves'] as List? ?? const []).cast<Map<String, dynamic>>()) HeldSave.fromJson(held),
   ];
 
   @override
@@ -480,7 +516,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Future<SaveState> readSave(String project, String save) async => _notServed('GetSave');
 
   @override
-  Future<IssueDetail> getIssue(String project, String issue) async => _notServed('GetIssue');
+  Future<IssueReply> getIssue(String project, String issue) async => _notServed('GetIssue');
 
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async =>
@@ -494,7 +530,7 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   Future<String?> refreshProject(String project) async => board['revision'] as String;
 
   @override
-  Future<PlanningDiscussion> discussIdea(
+  Future<IdeaDiscussionStarted> discussIdea(
     String project,
     String idea, {
     String? agent,
@@ -503,29 +539,29 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
   }) async => _notServed('DiscussIdea');
 
   @override
-  Future<StoryWorkStatus> getStoryWork(String project, String story) async => _notServed('GetStoryWork');
+  Future<StoryWorkReply> getStoryWork(String project, String story) async => _notServed('GetStoryWork');
 
   @override
-  Future<List<RunAtWork>> movesOverWork(String project, List<BoardMove> moves) async => const [];
+  Future<List<RunAtWork>> movesOverWork(String project, List<Move> moves) async => const [];
 
   @override
-  Future<StoryWorkStatus> stopStoryWork(
+  Future<StoryWorkReply> stopStoryWork(
     String project,
     String story, {
     String? run,
     List<String>? tasks,
     List<String>? offers,
-    MoveBatch? move,
+    Moves? move,
   }) async => _notServed('StopStoryWork');
 
   @override
-  Future<StoryWorkStatus> resaveWork(String project, String story, String save) async => _notServed('ResaveWork');
+  Future<StoryWorkReply> resaveWork(String project, String story, String save) async => _notServed('ResaveWork');
 
   @override
-  Future<PlanningIssueDetail> getPlanningIssue(String project, String issue) async => _notServed('GetIssue');
+  Future<IssueWorkReply> getPlanningIssue(String project, String issue) async => _notServed('GetIssue');
 
   @override
-  Future<ReadingResolution> resolveIssueReading(
+  Future<ReadingReply> resolveIssueReading(
     String project,
     String story,
     String issue,
@@ -583,7 +619,7 @@ Map<String, String> seenOn(Map<String, dynamic> board) => mockItemVersions(board
 
 /// [board] as the planner shows it, each story and each of its issues with the version it stands at.
 BoardSnapshot versioned(Map<String, dynamic> board) =>
-    BoardSnapshot.from({...board, 'stories': mockVersionedStories(board), 'noStory': _noStory(board)});
+    boardRead({...board, 'stories': mockVersionedStories(board), 'noStory': _noStory(board)});
 
 /// The issues [board] holds in no story, each with the version it stands at, as a whole board names them.
 List<Map<String, dynamic>> _noStory(Map<String, dynamic> board) => [

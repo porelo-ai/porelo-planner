@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show HeldSave;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart' show mockVersionedStories;
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 const _status = '11111111-1111-4111-8111-111111111111';
 const _size = '22222222-2222-4222-8222-222222222222';
@@ -108,7 +110,7 @@ class _Source extends FakePlanningSource {
   final dropped = <String>[];
   final _whole = StreamController<BoardSnapshot>.broadcast();
 
-  BoardSnapshot _snapshot() => BoardSnapshot.from({...board, 'stories': mockVersionedStories(board)});
+  BoardSnapshot _snapshot() => boardRead({...board, 'stories': mockVersionedStories(board)});
 
   void _without(String save) {
     board = {
@@ -482,7 +484,10 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: BoardKeptHeldSavesView(saves: [for (final held in _held()) HeldSave.from(held)], project: 'demo'),
+            child: BoardKeptHeldSavesView(
+              saves: [for (final held in _held()) HeldSave.fromJson(held)],
+              project: 'demo',
+            ),
           ),
         ),
       ),

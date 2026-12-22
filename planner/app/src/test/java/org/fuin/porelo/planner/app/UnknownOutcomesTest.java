@@ -14,9 +14,9 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import org.fuin.porelo.planner.app.answers.HeldCommand;
-import org.fuin.porelo.planner.app.answers.HeldSave;
-import org.fuin.porelo.planner.app.answers.HeldStanding;
+import org.fuin.porelo.contracts.planner.HeldCommand;
+import org.fuin.porelo.contracts.planner.HeldSave;
+import org.fuin.porelo.contracts.planner.HeldStanding;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -1204,7 +1204,7 @@ class UnknownOutcomesTest {
 
         final HeldCommand command = only(saves, board, read);
 
-        assertThat(command.kind()).isEqualTo(HeldCommand.KindEnum.CREATE_ISSUE);
+        assertThat(command.kind()).isEqualTo(HeldCommand.KindWords.CREATE_ISSUE);
         assertThat(command.target()).isEqualTo(REPOSITORY);
         assertThat(command.creates()).isNotNull();
         assertThat(command.creates().title()).isEqualTo(TITLE);
@@ -1310,13 +1310,13 @@ class UnknownOutcomesTest {
         final HeldCommand idea = only(saves, board(), read);
         final HeldCommand made = only(stories, board(), read);
 
-        assertThat(idea.kind()).isEqualTo(HeldCommand.KindEnum.CREATE_IDEA);
+        assertThat(idea.kind()).isEqualTo(HeldCommand.KindWords.CREATE_IDEA);
         assertThat(idea.target()).isEqualTo(REPOSITORY);
         assertThat(idea.creates()).isNotNull();
         assertThat(idea.creates().title()).isEqualTo("An idea");
         assertThat(idea.creates().issues()).containsExactly("First part", "Second part");
         assertThat(idea.creates().outcomeKnown()).isFalse();
-        assertThat(made.kind()).isEqualTo(HeldCommand.KindEnum.CREATE_STORY);
+        assertThat(made.kind()).isEqualTo(HeldCommand.KindWords.CREATE_STORY);
         assertThat(made.creates()).isNotNull();
         assertThat(made.creates().title()).isEqualTo("A story");
         assertThat(made.creates().issues()).isNull();

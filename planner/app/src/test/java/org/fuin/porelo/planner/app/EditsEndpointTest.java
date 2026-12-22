@@ -282,6 +282,7 @@ class EditsEndpointTest {
                                                 CommandQueues.DIRECT,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }
@@ -317,6 +318,7 @@ class EditsEndpointTest {
                                                 projects::queue,
                                                 Problems.ITEMS,
                                                 CallBudget.DEFAULT)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
     }

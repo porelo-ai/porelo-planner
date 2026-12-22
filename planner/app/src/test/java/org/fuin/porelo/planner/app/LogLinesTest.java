@@ -117,6 +117,7 @@ class LogLinesTest {
                                         new StoreConfiguration().commandQueues(projects.tracker())),
                                 new HeldSavesController(
                                         projects.tracker(), changes, projects.tracker()::held))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .build();
         projects.put(PROJECT, "git@example.org:a/porelo-store.git", null);

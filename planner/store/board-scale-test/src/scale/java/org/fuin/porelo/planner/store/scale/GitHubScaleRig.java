@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
-import org.fuin.porelo.build.github.issues.AdapterOnFake;
+import org.fuin.porelo.build.github.tracker.AdapterOnFake;
 import org.fuin.porelo.forge.github.fake.Board;
 import org.fuin.porelo.forge.github.fake.BoardGenerator;
 import org.fuin.porelo.forge.github.fake.BoardShape;

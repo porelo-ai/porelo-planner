@@ -2,13 +2,13 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanWorkTask, RunPlace, TaskRefusal;
 
 import '../../board/ui/planning_detail_widgets.dart';
 import '../../shared/reading.dart';
 import '../../shared/task_role.dart';
 import '../../shared/ui/style.dart';
 import '../run_models.dart';
-import '../story_work_order.dart';
 
 /// A task named by this story, with the machine it runs on as reported and when it ended; one at work opens in the
 /// window, with a visible explanation when the window cannot open it, and any other is named alone.
@@ -26,7 +26,7 @@ class BoardTaskLink extends StatelessWidget {
   });
 
   /// The task as the planner served it, whose role, place and held items are shown under its name.
-  final RunTask? run;
+  final PlanWorkTask? run;
 
   /// The task's full name.
   final String name;
@@ -93,6 +93,10 @@ String _cut(String text, {int most = planningMostPlaceText, bool multiline = fal
 /// The most characters of a helper's kind the screen shows.
 const planningMostKindText = 64;
 
+/// A state, kind or standing the planner names and this screen does not know, shown as named but on one line, cleaned
+/// of what reorders or hides it and cut as a helper's kind is.
+String planningUnknownWord(String word) => _cut(word, most: planningMostKindText);
+
 /// A helper's kind as served, on one line, cleaned of what reorders or hides it and cut to the code points a kind
 /// may have, since the planner may name any word; empty, it is not reported.
 String planningKindText(String kind) {
@@ -101,25 +105,25 @@ String planningKindText(String kind) {
 }
 
 /// What a served place says, as plain text: a pull request's address is cut to a bounded length and never a link.
-String planningPlaceText(PlanningRunPlace? place) {
+String planningPlaceText(RunPlace? place) {
   String cut(String text) => _cut(text);
 
   if (place == null) return "the task's own gate push";
   if (place.pullRequest case final address?) return 'pull request ${cut(address)}';
-  if (place.ownPullRequest) return "the task's own pull request";
-  final repository = place.gateRepository;
-  return 'gate push of task ${cut(place.gatePush ?? '')}${repository == null ? '' : ' in ${cut(repository)}'}';
+  if (place.ownPullRequest == true) return "the task's own pull request";
+  final repository = place.gatePush?.repository;
+  return 'gate push of task ${cut(place.gatePush?.name ?? '')}${repository == null ? '' : ' in ${cut(repository)}'}';
 }
 
 /// A run's role with what it may do, its place and its held items, as served.
-String planningRunFacts(RunTask task) =>
+String planningRunFacts(PlanWorkTask task) =>
     '${planningRoleText(task.role, readLanded: task.readLanded)}'
-    ' · at ${task.placeUnreadable ? 'a place the screen cannot read' : planningPlaceText(task.place)}'
-    ' · held ${task.held ?? 'unknown'}';
+    ' · at ${task.placeUnreadable ? 'a place the screen cannot read' : planningPlaceText(task.placeShown)}'
+    ' · held ${task.heldCount ?? 'unknown'}';
 
 /// What Porelo refused a start with, in words: the rule and the detail a broken start rule names, and any other refusal
 /// by its name, each with Porelo's own words after it; a start the planner itself did not make is said as the planner's.
-String planningStartRefusalWords(PlanningStartRefusal refusal) {
+String planningStartRefusalWords(TaskRefusal refusal) {
   // Each part within the planner's own bounds, cleaned and cut as a place is; a value empty once cleaned is unnamed.
   String said(String key) {
     final value = _cut(refusal.parameters[key] ?? '');

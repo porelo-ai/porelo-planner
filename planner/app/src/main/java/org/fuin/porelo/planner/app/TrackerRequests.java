@@ -4,8 +4,17 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalInt;
 import java.util.Set;
+import org.fuin.porelo.contracts.planner.Idea;
+import org.fuin.porelo.contracts.planner.IdeaIssue;
+import org.fuin.porelo.contracts.planner.IdeaStory;
+import org.fuin.porelo.contracts.planner.IdeaWorker;
+import org.fuin.porelo.contracts.planner.NewIssueRequest;
+import org.fuin.porelo.contracts.planner.Priority;
+import org.fuin.porelo.contracts.planner.Size;
+import org.fuin.porelo.contracts.planner.StoryRequest;
+import org.fuin.porelo.contracts.planner.TopicLabel;
+import org.fuin.porelo.contracts.planner.Worker;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.NewIdeas;
 import org.fuin.porelo.planner.core.NewIssues;
@@ -14,13 +23,10 @@ import org.fuin.porelo.planner.core.Workers;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
-import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Version;
-import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
-import tools.jackson.databind.JsonNode;
 
 /** Reads the bodies of the tracker's operations: new issues and ideas, workers, priorities. */
 public final class TrackerRequests {
@@ -90,93 +96,79 @@ public final class TrackerRequests {
         }
     }
 
-    private static final Set<String> ISSUE_MEMBERS =
-            Set.of(
-                    "repository",
-                    "title",
-                    "mustBeTrue",
-                    "size",
-                    "worker",
-                    "seen",
-                    "proposedBy",
-                    "priority",
-                    "story",
-                    "state",
-                    "confirm",
-                    "labels",
-                    "estimateMinutes");
-
     /**
-     * Reads an idea's story object as {@link #idea(JsonNode, List)} reads it.
+     * Turns a new story as sent into the core's: a member that could not be read is absent, so the
+     * core names it by its field and nothing sent is repeated.
      *
-     * @param story the story's member, of any type
-     * @param shape takes the faults of the story's shape, each by its field
-     * @return the story, or null when the member is no object
+     * @param story the story as read, or null when it is no object
+     * @return the story, or null
      */
-    static NewIdeas.@Nullable Story story(final JsonNode story, final List<String> shape) {
-        if (!story.isObject()) {
+    static NewIdeas.@Nullable Story story(final IdeaStory.@Nullable Draft story) {
+        if (story == null) {
             return null;
         }
-        known(story, Set.of("title", "gain", "test", "priority"), "story", shape);
+        final Priority priority = story.priority();
         return new NewIdeas.Story(
-                textOrNull(story, "title"),
-                textOrNull(story, "gain"),
-                textOrNull(story, "test"),
-                textOrNull(story, "priority"));
+                story.title(),
+                story.gain(),
+                story.test(),
+                priority == null ? null : priority.text());
     }
 
     /**
-     * Reads an idea object: a member of the wrong type arrives as null or an empty text, and a
-     * member the idea format does not name as a fault of its shape, so the core names every fault
-     * by its field and nothing sent is repeated.
+     * Turns an idea as sent into the core's, as {@link #story} does; an issue that is no object
+     * keeps its place.
      *
-     * @param idea the idea object
-     * @param shape takes the faults of the idea's shape, each by its field
+     * @param body the body the idea is part of
+     * @param idea the idea as read
      * @return the idea
      */
-    static NewIdeas.Idea idea(final JsonNode idea, final List<String> shape) {
-        known(idea, Set.of("story", "issues"), "idea", shape);
-        final NewIdeas.Story readStory = story(idea.path("story"), shape);
+    static NewIdeas.Idea idea(
+            final SentBody.Draft<StoryRequest.Draft> body, final Idea.Draft idea) {
         final List<NewIdeas.@Nullable Issue> issues = new ArrayList<>();
-        final JsonNode items = idea.path("issues");
-        if (items.isArray()) {
-            for (final JsonNode item : items) {
-                if (!item.isObject()) {
+        final List<IdeaIssue.@Nullable Draft> items = idea.issues();
+        if (items != null) {
+            for (final IdeaIssue.@Nullable Draft item : items) {
+                if (item == null) {
                     issues.add(null);
                     continue;
                 }
-                known(
-                        item,
-                        Set.of("repository", "title", "mustBeTrue", "size", "worker"),
-                        "issues[" + issues.size() + "]",
-                        shape);
-                final JsonNode size = item.get("size");
+                final Size size = item.size();
+                final IdeaWorker worker = item.worker();
                 issues.add(
                         new NewIdeas.Issue(
-                                textOrNull(item, "repository"),
-                                textOrNull(item, "title"),
-                                textOrNull(item, "mustBeTrue"),
-                                size == null ? null : size.isString() ? size.asString() : "",
-                                textOrNull(item, "worker")));
+                                item.repository(),
+                                item.title(),
+                                item.mustBeTrue(),
+                                size != null
+                                        ? size.text()
+                                        // One given and not read is refused, one left out is not.
+                                        : body.holds("idea.issues[" + issues.size() + "].size")
+                                                ? ""
+                                                : null,
+                                worker == null ? null : worker.text()));
             }
         }
-        return new NewIdeas.Idea(readStory, issues);
+        return new NewIdeas.Idea(story(idea.story()), issues);
     }
 
-    // A member's name was sent, so the fault names only where it stands.
-    private static void known(
-            final JsonNode node,
-            final Set<String> names,
-            final String field,
-            final List<String> shape) {
-        if (!names.containsAll(node.propertyNames())) {
-            shape.add(field + ": It holds a member the idea format does not name.");
-        }
-    }
-
-    private static @Nullable String textOrNull(final JsonNode node, final String name) {
-        final JsonNode value = node.get(name);
-        return value != null && value.isString() ? value.asString() : null;
+    /**
+     * Names each part of a new story that holds a member the idea format does not name; the
+     * member's name was sent, so the fault names only where it stands.
+     *
+     * @param unknown the places holding such a member
+     * @param places the places looked at, in the order they are named
+     * @return the faults, each by its field
+     */
+    static List<String> shape(final Set<String> unknown, final Map<String, String> places) {
+        final List<String> shape = new ArrayList<>();
+        places.forEach(
+                (place, field) -> {
+                    if (unknown.contains(place)) {
+                        shape.add(field + ": It holds a member the idea format does not name.");
+                    }
+                });
+        return shape;
     }
 
     /**
@@ -185,9 +177,7 @@ public final class TrackerRequests {
      * @param worker who is to work it
      * @param seen the versions the person saw
      */
-    public record WorkerRequest(Worker worker, Basis seen) {}
-
-    private static final Set<String> WORKER_MEMBERS = Set.of("worker", "seen");
+    public record WorkerRequest(org.fuin.porelo.planner.store.Worker worker, Basis seen) {}
 
     /**
      * A story's new priority as the window sends it.
@@ -197,8 +187,6 @@ public final class TrackerRequests {
      */
     public record PriorityRequest(String priority, Basis seen) {}
 
-    private static final Set<String> PRIORITY_MEMBERS = Set.of("priority", "seen");
-
     /** The most versions one write's {@code seen} may name, as the description bounds it. */
     static final int MOST_SEEN = 2000;
 
@@ -207,43 +195,18 @@ public final class TrackerRequests {
             java.util.regex.Pattern.compile("[0-9a-f]{40}|[0-9a-f]{64}");
 
     /**
-     * Reads the versions a person saw: one JSON object of at most {@value #MOST_SEEN} members, each
-     * named by an issue's or a story's id and holding a version; an empty object is a write without
-     * targets.
-     *
-     * @param node the member, or null when it is missing
-     * @return the versions, or null for a member that is none or names too many
-     */
-    static @Nullable Basis seen(final @Nullable JsonNode node) {
-        if (node == null || !node.isObject() || node.size() > MOST_SEEN) {
-            return null;
-        }
-        final Map<String, Version> items = new java.util.LinkedHashMap<>();
-        for (final Map.Entry<String, JsonNode> entry : node.properties()) {
-            final JsonNode version = entry.getValue();
-            if (!itemId(entry.getKey())
-                    || !version.isString()
-                    || !VERSION.matcher(version.asString()).matches()) {
-                return null;
-            }
-            items.put(entry.getKey(), new Version(version.asString()));
-        }
-        return new Basis(items);
-    }
-
-    /**
-     * Reads the versions a person saw from a body bound as a map, of at most {@value #MOST_SEEN}
+     * Reads the versions a person saw from what was read of them, of at most {@value #MOST_SEEN}
      * entries.
      *
      * @param seen the member, or null when it is missing
      * @return the versions, or null for a member that is none or names too many
      */
-    static @Nullable Basis seen(final @Nullable Map<String, String> seen) {
+    static @Nullable Basis seen(final @Nullable Map<String, @Nullable String> seen) {
         if (seen == null || seen.size() > MOST_SEEN) {
             return null;
         }
         final Map<String, Version> items = new java.util.LinkedHashMap<>();
-        for (final Map.Entry<String, String> entry : seen.entrySet()) {
+        for (final Map.Entry<String, @Nullable String> entry : seen.entrySet()) {
             final String version = entry.getValue();
             if (!itemId(entry.getKey()) || version == null || !VERSION.matcher(version).matches()) {
                 return null;
@@ -277,82 +240,83 @@ public final class TrackerRequests {
      * @throws Moves.Refused {@code IssueNotAllowed} for a body that is no new issue
      */
     static IssueRequest issue(final HttpServletRequest request) {
-        final JsonNode body;
+        final SentBody.Draft<NewIssueRequest.Draft> body;
         try {
-            body = RequestBodies.read(request, AccessFilter.MOST_LARGE_BODY);
+            body =
+                    SentBody.of(request, AccessFilter.MOST_LARGE_BODY)
+                            .as(NewIssueRequest::readDraft);
         } catch (final WorkRefusal invalid) {
             throw NewIssues.refused("", "The body is no new issue.");
         }
-        if (!ISSUE_MEMBERS.containsAll(body.propertyNames())) {
+        if (body.unknown("")) {
             throw NewIssues.refused("", "The body is no new issue.");
         }
-        if (body.has("confirm") && !body.get("confirm").isBoolean()) {
+        final NewIssueRequest.Draft read = body.read();
+        final Boolean confirm = read.confirm();
+        if (body.holds("confirm") && confirm == null) {
             throw NewIssues.refused("confirm", "The member confirm is no boolean.");
         }
+        final Size size = read.size();
+        final Worker worker = read.worker();
+        final Priority priority = read.priority();
         return new IssueRequest(
-                member(body, "repository"),
-                member(body, "title"),
-                member(body, "mustBeTrue"),
-                member(body, "size"),
-                member(body, "worker"),
-                body.has("seen") ? seenOrIssueRefused(body) : null,
-                member(body, "proposedBy"),
-                member(body, "priority"),
-                member(body, "story"),
-                member(body, "state"),
-                body.has("confirm") && body.get("confirm").asBoolean(),
-                newLabels(body),
-                newEstimate(body));
+                text(body, "repository", read.repository()),
+                text(body, "title", read.title()),
+                text(body, "mustBeTrue", read.mustBeTrue()),
+                text(body, "size", size == null ? null : size.text()),
+                text(body, "worker", worker == null ? null : worker.text()),
+                body.holds("seen") ? seenOrIssueRefused(read.seen()) : null,
+                text(body, "proposedBy", read.proposedBy()),
+                text(body, "priority", priority == null ? null : priority.text()),
+                text(body, "story", read.story()),
+                text(body, "state", read.state()),
+                Boolean.TRUE.equals(confirm),
+                newLabels(body, read.labels()),
+                newEstimate(body, read.estimateMinutes()));
     }
 
     /**
      * A new issue's estimate: minutes within the bounds an update of its fields takes, or none when
      * left out or null.
      */
-    private static @Nullable Integer newEstimate(final JsonNode body) {
-        final JsonNode value = body.get("estimateMinutes");
-        if (value == null || value.isNull()) {
+    private static @Nullable Integer newEstimate(
+            final SentBody.Draft<NewIssueRequest.Draft> body, final @Nullable Long minutes) {
+        if (minutes == null && !body.wrong("estimateMinutes")) {
             return null;
         }
-        final OptionalInt minutes = WholeNumbers.intValue(value);
-        if (minutes.isEmpty()
-                || minutes.getAsInt() < 1
-                || minutes.getAsInt() > Fields.MOST_ESTIMATE) {
+        if (minutes == null || minutes < 1 || minutes > Fields.MOST_ESTIMATE) {
             throw NewIssues.refused(
                     "estimateMinutes",
                     "The estimate must be a whole number of 1 to "
                             + Fields.MOST_ESTIMATE
                             + " minutes, or null.");
         }
-        return minutes.getAsInt();
+        return minutes.intValue();
     }
 
     /**
-     * A new issue's topic labels: an array of the topic labels, each once; a refusal never repeats
+     * A new issue's topic labels: a list of the topic labels, each once; a refusal never repeats
      * what was sent.
      */
-    private static List<String> newLabels(final JsonNode body) {
-        if (!body.has("labels")) {
+    private static List<String> newLabels(
+            final SentBody.Draft<NewIssueRequest.Draft> body,
+            final @Nullable List<@Nullable TopicLabel> sent) {
+        if (!body.holds("labels")) {
             return List.of();
         }
-        final JsonNode value = body.get("labels");
         final List<String> labels = new ArrayList<>();
-        boolean texts = value.isArray();
-        if (texts) {
-            for (final JsonNode label : value) {
-                texts &= label.isString();
-                labels.add(label.isString() ? label.asString() : "");
-            }
+        if (sent != null) {
+            sent.forEach(label -> labels.add(label == null ? "" : label.text()));
         }
-        if (!texts || TopicLabels.refused(labels) != null) {
+        if (sent == null || TopicLabels.refused(labels) != null) {
             throw NewIssues.refused(
                     "labels", "The labels must be topic or platform labels, each named once.");
         }
         return TopicLabels.topic(labels);
     }
 
-    private static Basis seenOrIssueRefused(final JsonNode body) {
-        final Basis seen = seen(body.get("seen"));
+    private static Basis seenOrIssueRefused(final @Nullable Map<String, @Nullable String> sent) {
+        final Basis seen = seen(sent);
         if (seen == null) {
             throw NewIssues.refused(
                     "seen", "The member seen holds no versions by item id, or more than 2000.");
@@ -370,23 +334,36 @@ public final class TrackerRequests {
      * @throws Moves.Refused {@code MoveNotAllowed} for a body that is no worker change
      */
     static WorkerRequest worker(final HttpServletRequest request, final String issue) {
-        final JsonNode body;
+        final SentBody.Draft<org.fuin.porelo.contracts.planner.WorkerRequest.Draft> body;
         try {
-            body = RequestBodies.read(request);
+            body =
+                    SentBody.of(request, SentBody.MOST)
+                            .as(org.fuin.porelo.contracts.planner.WorkerRequest::readDraft);
         } catch (final WorkRefusal invalid) {
             throw Workers.refused(issue, "The body is no worker change.");
         }
-        final Basis seen = seen(body.get("seen"));
-        if (!WORKER_MEMBERS.equals(Set.copyOf(body.propertyNames())) || seen == null) {
+        final Basis seen = seen(body.read().seen());
+        if (body.missing("worker") || body.unknown("") || seen == null) {
             throw Workers.refused(issue, "The body is no worker change.");
         }
-        final JsonNode worker = body.get("worker");
-        for (final Worker known : Worker.values()) {
-            if (worker.isString() && known.name().equals(worker.asString())) {
-                return new WorkerRequest(known, seen);
-            }
+        final Worker worker = body.read().worker();
+        if (worker == null) {
+            throw Workers.refused(issue, "The worker must be AGENT or MANUAL.");
         }
-        throw Workers.refused(issue, "The worker must be AGENT or MANUAL.");
+        return new WorkerRequest(worker(worker), seen);
+    }
+
+    /**
+     * Turns the contract's worker into the store's.
+     *
+     * @param worker the worker as sent
+     * @return the worker
+     */
+    static org.fuin.porelo.planner.store.Worker worker(final Worker worker) {
+        return switch (worker) {
+            case AGENT -> org.fuin.porelo.planner.store.Worker.AGENT;
+            case MANUAL -> org.fuin.porelo.planner.store.Worker.MANUAL;
+        };
     }
 
     /**
@@ -399,22 +376,24 @@ public final class TrackerRequests {
      * @throws Refusal {@code PriorityNotAllowed} for a body that is no priority change
      */
     static PriorityRequest priority(final HttpServletRequest request, final String story) {
-        final JsonNode body;
+        final SentBody.Draft<org.fuin.porelo.contracts.planner.PriorityRequest.Draft> body;
         try {
-            body = RequestBodies.read(request);
+            body =
+                    SentBody.of(request, SentBody.MOST)
+                            .as(org.fuin.porelo.contracts.planner.PriorityRequest::readDraft);
         } catch (final WorkRefusal invalid) {
             throw priorityRefused(story, "The body is no priority change.");
         }
-        final Basis seen = seen(body.get("seen"));
-        if (!PRIORITY_MEMBERS.equals(Set.copyOf(body.propertyNames())) || seen == null) {
+        final Basis seen = seen(body.read().seen());
+        if (body.missing("priority") || body.unknown("") || seen == null) {
             throw priorityRefused(story, "The body is no priority change.");
         }
-        final JsonNode priority = body.get("priority");
-        if (!priority.isString() || !Story.PRIORITIES.contains(priority.asString())) {
+        final Priority priority = body.read().priority();
+        if (priority == null) {
             throw priorityRefused(
                     story, "The priority must be Highest, High, Medium, Low or Lowest.");
         }
-        return new PriorityRequest(priority.asString(), seen);
+        return new PriorityRequest(priority.text(), seen);
     }
 
     private static Refusal priorityRefused(final String story, final String reason) {
@@ -422,14 +401,20 @@ public final class TrackerRequests {
                 "PriorityNotAllowed", HttpStatus.BAD_REQUEST, reason, Map.of("story", story));
     }
 
-    private static @Nullable String member(final JsonNode body, final String name) {
-        if (!body.has(name)) {
-            return null;
+    /**
+     * A member that must be a text where it is given; one that is none of its member's words is an
+     * empty text, which the core refuses as such.
+     */
+    private static @Nullable String text(
+            final SentBody.Draft<NewIssueRequest.Draft> body,
+            final String name,
+            final @Nullable String read) {
+        if (read != null || !body.holds(name)) {
+            return read;
         }
-        final JsonNode value = body.get(name);
-        if (value == null || !value.isString()) {
-            throw NewIssues.refused(name, "The member " + name + " must be a text.");
+        if (body.noSuchWord(name)) {
+            return "";
         }
-        return value.asString();
+        throw NewIssues.refused(name, "The member " + name + " must be a text.");
     }
 }

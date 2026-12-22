@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWorker;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -137,7 +138,7 @@ void main() {
     expect(await board.setWorker(issue, IssueWorker.manual), isNotNull);
 
     expect(source.workers, [('demo', 'I1', IssueWorker.manual, 'r2')]);
-    expect(board.actionProblem, allOf(contains(issue.id), contains(IssueWorker.manual.wire)));
+    expect(board.actionProblem, allOf(contains(issue.id), contains(IssueWorker.manual)));
   });
 
   // Harm: the person's first priority on a story with none is lost when another change to the story left it without.

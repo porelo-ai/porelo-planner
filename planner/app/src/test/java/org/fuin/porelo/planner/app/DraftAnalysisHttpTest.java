@@ -259,6 +259,7 @@ class DraftAnalysisHttpTest {
                 MockMvcBuilders.standaloneSetup(
                                 new AnalysisController(service),
                                 new PlanController(new PlanService(projects, changes)))
+                        .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();

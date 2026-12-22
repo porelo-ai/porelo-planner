@@ -1,109 +1,43 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState;
 
-/// What a planner says of one project it lists.
-enum PlanningProjectState {
-  /// Planned here and its board is read.
-  open,
-
-  /// Planned here and its board is being read.
-  opening,
-
-  /// Planned here, but its settings or its tracker cannot be read.
-  unreadable,
-
-  /// Planned here, but the Porelo-Vault is locked, so its board cannot be read.
-  vaultLocked,
-
-  /// Planned by another host, named in [PlanningProjectEntry.host].
-  elsewhere,
-
-  /// Which host plans it is not known yet, so nobody plans it for now.
-  unknown,
-
-  /// Porelo lists it without a repository, so nobody plans it until Porelo names one.
-  noRepository;
-
-  /// The state a planner's answer names, or null for a word this screen does not know.
-  static PlanningProjectState? named(Object? word) => switch (word) {
-    'open' => open,
-    'opening' => opening,
-    'unreadable' => unreadable,
-    'vaultLocked' => vaultLocked,
-    'elsewhere' => elsewhere,
-    'unknown' => unknown,
-    'noRepository' => noRepository,
-    _ => null,
+/// One project of the list a planner answers: what the planner says of it, the counts of its work record where it
+/// knows them, and the host of a project planned elsewhere.
+extension ProjectRowView on ProjectRow {
+  /// Whether this machine's planner plans the project, so that its count and its board are this planner's.
+  bool get plannedHere => switch (state) {
+    ProjectRowState.open ||
+    ProjectRowState.opening ||
+    ProjectRowState.unreadable ||
+    ProjectRowState.vaultLocked => true,
+    _ => false,
   };
 
-  /// Whether this machine's planner plans the project, so that its count and its board are this planner's.
-  bool get plannedHere => this != elsewhere && this != unknown && this != noRepository;
-}
-
-/// One project of the list a planner answers.
-@immutable
-class PlanningProjectEntry {
-  /// Takes the entry; a project planned elsewhere carries its [host] and never a count, and a project planned here
-  /// its [needsYou] and [atWork] counts where the planner knows them.
-  PlanningProjectEntry({required this.name, required this.state, this.needsYou, this.atWork, this.host}) {
-    if (!state.plannedHere && (needsYou != null || atWork != null)) {
-      throw ArgumentError.value(state, 'state', 'A project planned elsewhere has no count of this planner');
+  /// Refuses a row this screen cannot take in: a state it does not know, a count below none or of a project planned
+  /// elsewhere, and a host where none is due or none where one is.
+  void check() {
+    if (!plannedHere &&
+        state != ProjectRowState.elsewhere &&
+        state != ProjectRowState.unknown &&
+        state != ProjectRowState.noRepository) {
+      throw const FormatException('The planner listed a project of a state this screen does not know');
     }
-    if ((state == PlanningProjectState.elsewhere) != (host != null)) {
-      throw ArgumentError.value(host, 'host', 'Only a project planned elsewhere names its host, and it must');
+    if ((needsYou ?? 0) < 0 || (atWork ?? 0) < 0) {
+      throw const FormatException('The planner listed a project with a count below none');
+    }
+    if (!plannedHere && (needsYou != null || atWork != null)) {
+      throw const FormatException('A project planned elsewhere has no count of this planner');
+    }
+    if ((state == ProjectRowState.elsewhere) != (host != null)) {
+      throw const FormatException('Only a project planned elsewhere names its host, and it must');
     }
   }
 
-  /// Reads one entry of GET /projects: `name`, `state`, `needsYou`, `atWork` and `host`.
-  factory PlanningProjectEntry.fromJson(Map<String, dynamic> json) {
-    final state = PlanningProjectState.named(json['state']);
-    final needsYou = json['needsYou'];
-    final atWork = json['atWork'];
-    final host = json['host'];
-    // A number of another kind, a negative count or a host that is no text is no answer this screen takes in.
-    if (json['name'] is! String ||
-        state == null ||
-        (needsYou != null && (needsYou is! int || needsYou < 0)) ||
-        (atWork != null && (atWork is! int || atWork < 0)) ||
-        (host != null && host is! String)) {
-      throw FormatException('The planner listed a project this screen cannot read', json);
-    }
-    return PlanningProjectEntry(
-      name: json['name'] as String,
-      state: state,
-      needsYou: needsYou as int?,
-      atWork: atWork as int?,
-      host: host as String?,
-    );
-  }
-
-  /// The project's name.
-  final String name;
-
-  /// What the planner says of it.
-  final PlanningProjectState state;
-
-  /// How many issues a run of the planner raised for the person, from its work record without a board read and
-  /// without the held saves; null where it is not known.
-  final int? needsYou;
-
-  /// How many of the planner's runs are at work in the project, from its work record; null where it is not known.
-  final int? atWork;
-
-  /// The host that plans it, as the organization's list names it, for a project planned elsewhere.
-  final String? host;
-
-  @override
-  bool operator ==(Object other) =>
-      other is PlanningProjectEntry &&
-      other.name == name &&
-      other.state == state &&
-      other.needsYou == needsYou &&
-      other.atWork == atWork &&
-      other.host == host;
-
-  @override
-  int get hashCode => Object.hash(name, state, needsYou, atWork, host);
+  /// Whether [other] says the same.
+  bool same(ProjectRow other) => jsonEncode(other) == jsonEncode(this);
 }
 
 /// Why the projects of a planner are not known.
@@ -140,7 +74,7 @@ abstract interface class PlanningMachineProjects {
   List<BlockMachine> get machines;
 
   /// What this machine's planner lists, or null while it does not answer, which is never the same as an empty list.
-  List<PlanningProjectEntry>? get projects;
+  List<ProjectRow>? get projects;
 
   /// Opens [project]'s board on [machine]'s planner.
   void goTo(BlockMachine machine, String project);

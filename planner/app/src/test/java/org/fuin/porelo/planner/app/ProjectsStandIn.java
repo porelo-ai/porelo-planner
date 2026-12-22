@@ -7,9 +7,8 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import org.fuin.porelo.wire.varlink.Allowed;
-import org.fuin.porelo.wire.varlink.TasksContract;
-import org.fuin.porelo.wire.varlink.VarlinkServer;
+import org.fuin.porelo.contracts.daemon.projects.Operation;
+import org.fuin.porelo.contracts.http.standin.HttpStandIn;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -20,11 +19,11 @@ final class ProjectsStandIn implements AutoCloseable {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private final VarlinkServer server;
+    private final HttpStandIn server;
 
     private final CountDownLatch end = new CountDownLatch(1);
 
-    private ProjectsStandIn(final VarlinkServer server) {
+    private ProjectsStandIn(final HttpStandIn server) {
         this.server = server;
     }
 
@@ -46,11 +45,9 @@ final class ProjectsStandIn implements AutoCloseable {
                     PosixFilePermissions.asFileAttribute(
                             PosixFilePermissions.fromString("rwx------")));
         }
-        final VarlinkServer server =
-                new VarlinkServer(directory.resolve("porelod.sock"), TasksContract.INTERFACE);
+        final HttpStandIn server = HttpStandIn.at(directory.resolve("porelod.sock"));
         final ProjectsStandIn standIn = new ProjectsStandIn(server);
         standIn.register(server, name, source);
-        Thread.ofPlatform().daemon().start(server);
         return standIn;
     }
 
@@ -62,13 +59,13 @@ final class ProjectsStandIn implements AutoCloseable {
      * @param source the JSON naming the project's own repository
      * @return the handle that ends the followed list
      */
-    static ProjectsStandIn on(final VarlinkServer server, final String name, final String source) {
+    static ProjectsStandIn on(final HttpStandIn server, final String name, final String source) {
         final ProjectsStandIn standIn = new ProjectsStandIn(server);
         standIn.register(server, name, source);
         return standIn;
     }
 
-    private void register(final VarlinkServer on, final String name, final String source) {
+    private void register(final HttpStandIn on, final String name, final String source) {
         final Map<String, Object> reply =
                 Map.of(
                         "projects",
@@ -91,33 +88,37 @@ final class ProjectsStandIn implements AutoCloseable {
                                                         JSON.readTree(source)
                                                                 .path("repository")
                                                                 .asString())))));
-        on.method("Projects", Allowed.OWNER, (caller, parameters, replies) -> replies.last(reply));
-        on.method(
-                "Installation",
-                Allowed.OWNER,
-                (caller, parameters, replies) ->
-                        replies.last(
-                                Map.of(
-                                        "kind",
-                                        "local",
-                                        "features",
-                                        List.of(
-                                                Map.of(
-                                                        "name",
-                                                        "matrix",
-                                                        "state",
-                                                        "installed",
-                                                        "before",
-                                                        false,
-                                                        "missing",
-                                                        List.of(),
-                                                        "holders",
-                                                        List.of())))));
-        on.method(
-                "WatchProjects",
-                Allowed.OWNER,
-                (caller, parameters, replies) -> {
-                    replies.more(reply);
+        on.on(
+                org.fuin.porelo.contracts.daemon.taskcontrol.Operation.PROJECTS,
+                (asked, answering) ->
+                        answering.document(
+                                ScriptedPorelo.whole(
+                                        org.fuin.porelo.contracts.daemon.taskcontrol.Operation
+                                                .PROJECTS,
+                                        reply)));
+        on.on(
+                org.fuin.porelo.contracts.daemon.machine.Operation.INSTALLATION,
+                (asked, answering) ->
+                        answering.document(
+                                ScriptedPorelo.whole(
+                                        org.fuin.porelo.contracts.daemon.machine.Operation
+                                                .INSTALLATION,
+                                        Map.of(
+                                                "kind",
+                                                "local",
+                                                "features",
+                                                List.of(
+                                                        Map.of(
+                                                                "name",
+                                                                "matrix",
+                                                                "state",
+                                                                "installed"))))));
+        on.on(
+                Operation.WATCH_PROJECTS,
+                (asked, answering) -> {
+                    final Map<String, Object> listed =
+                            ScriptedPorelo.whole(Operation.WATCH_PROJECTS, reply);
+                    answering.more(listed);
                     try {
                         if (!end.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
                             throw new IllegalStateException("end was not counted down within 30 s");
@@ -125,7 +126,7 @@ final class ProjectsStandIn implements AutoCloseable {
                     } catch (final InterruptedException stopped) {
                         Thread.currentThread().interrupt();
                     }
-                    replies.last(reply);
+                    answering.last(listed);
                 });
     }
 

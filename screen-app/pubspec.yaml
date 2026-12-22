@@ -13,6 +13,12 @@ dependencies:
         sdk: flutter
     porelo_planning:
         path: ../screen
+    # The commit the screen takes its contract from.
+    porelo_contracts_planner:
+        git:
+            url: https://github.com/porelo-ai/porelo-contracts.git
+            ref: 3f9bc2326f84652404ce0ef4f66fd5328d217e5c
+            path: generated/dart/porelo_contracts_planner
 
 dev_dependencies:
     flutter_test:

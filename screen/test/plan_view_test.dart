@@ -6,18 +6,18 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraftIssue;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
-import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
 import 'package:porelo_planning/src/plans/plan_list.dart';
-import 'package:porelo_planning/src/plans/plan_read.dart';
 import 'package:porelo_planning/src/plans/plan_view.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 
 import 'support/plan_support.dart';
 import 'support/story_work_support.dart';
 import 'support/both_blocks.dart';
+import 'support/whole_answers.dart';
 
 /// The planner's mock plan, over the mock board's own made-up stories and issues.
 Map<String, dynamic> _plan() =>
@@ -43,7 +43,7 @@ Future<void> _show(WidgetTester tester, ProjectBoard board, {double width = 1600
     ..physicalSize = Size(width, 1000)
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  final start = PlanRead.from(_plan()).placements.first.start!;
+  final start = planRead(_plan()).placements.first.start!;
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
@@ -138,7 +138,7 @@ void main() {
     await _show(tester, board);
     await tester.tap(find.byKey(const Key('plan-show-details')));
     await settle(tester);
-    final before = PlanRead.from(_plan());
+    final before = planRead(_plan());
     final first = ([...before.stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
     final reads = source.planReads;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
@@ -152,7 +152,7 @@ void main() {
     expect(owners.first, isNot(first));
     expect(owners[1], first);
     expect(find.byKey(const Key('plan-order-refused')), findsNothing, reason: 'the order was taken');
-    expect(source.plans['demo']!['revision'], before.revision + 1, reason: 'the plan moved one revision on');
+    expect(source.plans['demo']!['revision'], before.answer.revision + 1, reason: 'the plan moved one revision on');
     expect(source.planReads, reads + 1, reason: 'the plan the planner answers is drawn');
   });
 
@@ -164,7 +164,7 @@ void main() {
     await settle(tester);
     // Another writer moved the plan on since the view read it.
     source.plans['demo']!['revision'] = (source.plans['demo']!['revision'] as int) + 5;
-    final first = ([...PlanRead.from(_plan()).stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
+    final first = ([...planRead(_plan()).stories]..sort((a, b) => a.end!.compareTo(b.end!))).first.story;
     final reads = source.planReads;
     await tester.tap(find.byKey(Key('plan-story-down $first')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
@@ -242,7 +242,7 @@ void main() {
     expect(find.byKey(const Key('plan-ended')), findsOneWidget);
     await tester.tap(find.byKey(const Key('plan-show-details')));
     await settle(tester);
-    final last = PlanRead.from(_plan()).stories.map((s) => s.story).last;
+    final last = planRead(_plan()).stories.map((s) => s.story).last;
     expect(
       tester.widget<IconButton>(find.byKey(Key('plan-story-up $last'))).onPressed,
       isNull,
@@ -256,14 +256,14 @@ void main() {
     final plan = _plan();
     final stories = (plan['stories'] as List).cast<Map<String, dynamic>>();
     stories.first['issue'] = 'B900';
-    expect(() => PlanRead.from(plan), throwsFormatException);
+    expect(() => planRead(plan), throwsFormatException);
   });
 
   testWidgets('an issue of no story opens under no story, and its ends name it by its reference', (tester) async {
-    final read = PlanRead.from(_plan());
+    final read = planRead(_plan());
     final alone = read.stories.singleWhere((end) => end.alone);
     expect((alone.story, alone.short), ('B900', 'B900'));
-    expect(read.placements.singleWhere((placed) => placed.group == 'B900').story, 'B900', reason: 'its own key');
+    expect(read.placements.singleWhere((placed) => placed.answer.group == 'B900').story, 'B900', reason: 'its own key');
     final (_, board) = await _board(tester, plan: _plan());
     await _show(tester, board, width: 390);
     await tester.tap(find.byKey(const Key('plan-list B900')));
@@ -281,12 +281,12 @@ void main() {
     await _show(tester, board, width: 390);
     expect(find.byKey(const Key('plan-list')), findsOneWidget);
     expect(find.byKey(const Key('plan-gantt')), findsNothing);
-    for (final placed in PlanRead.from(_plan()).placements) {
-      expect(find.byKey(Key('plan-list ${placed.group}')), findsOneWidget, reason: placed.group);
+    for (final placed in planRead(_plan()).placements) {
+      expect(find.byKey(Key('plan-list ${placed.answer.group}')), findsOneWidget, reason: placed.answer.group);
     }
     // Harm: a line of the list opens nothing, though it says it opens as a bar does.
-    final step = PlanRead.from(_plan()).placements.singleWhere((p) => p.step != null);
-    await tester.tap(find.byKey(Key('plan-list ${step.group}')));
+    final step = planRead(_plan()).placements.singleWhere((p) => p.answer.step != null);
+    await tester.tap(find.byKey(Key('plan-list ${step.answer.group}')));
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await settle(tester);
     expect(find.byKey(const Key('plan-panel')), findsOneWidget);
@@ -558,8 +558,8 @@ void main() {
         (story as Map<String, dynamic>)['baseline'] = {'at': '2026-01-01T08:00:00Z', 'end': '2026-01-01T20:00:00Z'};
       }
       final a1 = (json['placements'] as List).last as Map<String, dynamic>;
-      Map<String, DateTime?> ends() => {for (final story in PlanRead.from(json).stories) story.story: story.end};
-      expect([for (final story in PlanRead.from(json).stories) ?story.baseline], isEmpty);
+      Map<String, DateTime?> ends() => {for (final story in planRead(json).stories) story.story: story.end};
+      expect([for (final story in planRead(json).stories) ?story.baseline], isEmpty);
       expect(ends()['ST9'], DateTime.utc(2026, 1, 1, 10), reason: 'A1 is estimated and has its time');
       a1['unestimated'] = true;
       expect(ends()['ST9'], isNull, reason: 'nothing of it is estimated');

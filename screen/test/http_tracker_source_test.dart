@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show CorrectionRequest, IssueWorker, Move, Tracker, TrackerKind;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/src/board.dart';
 
@@ -11,12 +12,14 @@ import 'support/http_sources.dart';
 
 import 'support/served_story_work.dart';
 import 'support/http_planner.dart';
+import 'support/whole_answers.dart';
 
 void main() {
   // Harm: the screen gives the planner a project it already lists, so a project the planner does not list is created.
   test('a read and a write go straight to the project with no PUT before them', () async {
     final (planner, source) = await startedSources();
-    planner.routes['PUT /projects/demo/stories/ST1/priority'] = () => HttpReply(200, {'revision': 'r2'});
+    planner.routes['PUT /projects/demo/stories/ST1/priority'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
     await source.tracker.planningWorkflow('demo');
     await source.tracker.setPriority('demo', 'ST1', 'High', sentSeen);
     expect(planner.targets, [
@@ -32,6 +35,20 @@ void main() {
     final refusal = await refusalOf(source.tracker.planningWorkflow('demo'));
     expect(refusal.name, 'NoSuchProject', reason: 'the planner\'s answer reaches the screen as it is');
     expect(planner.targets, ['GET /projects/demo/workflow'], reason: 'nothing tells the planner the project');
+  });
+
+  // Harm: a held save that no path can name is listed, and each resend or drop of it fails.
+  test('a held save answered without an id is left out of the list', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['GET /projects/demo/saves'] = () => HttpReply(200, {
+      'saves': [
+        for (final id in ['', '11111111-1111-4111-8111-111111111111']) wholeHeldSave({'id': id}),
+      ],
+    });
+
+    final held = await source.tracker.listHeldSaves('demo');
+
+    expect([for (final save in held) save.id], ['11111111-1111-4111-8111-111111111111']);
   });
 
   // Harm: a refresh that the planner never got, or refused, is taken for a fetch, and an old board for the current one.
@@ -109,7 +126,7 @@ void main() {
     });
     final saved = await source.tracker.saveMoves(
       'demo',
-      const [StoryMove('ST1', 'Finished'), IssueMove('PR2', 'Backlog')],
+      const [Move(story: 'ST1', to: 'Finished'), Move(issue: 'PR2', to: 'Backlog')],
       sentSeen,
       digest: sentDigest,
       confirm: true,
@@ -158,7 +175,7 @@ void main() {
       ],
     });
 
-    final preview = await source.tracker.previewMoves('demo', const [StoryMove('ST1', 'Review')]);
+    final preview = await source.tracker.previewMoves('demo', const [Move(story: 'ST1', to: 'Review')]);
 
     expect(planner.targets, ['POST /projects/demo/moves/preview']);
     expect(jsonDecode(planner.calls.last.body), {
@@ -219,7 +236,7 @@ void main() {
     ]) {
       planner.routes['POST /projects/demo/moves/preview'] = () => HttpReply(200, answer);
       expect(
-        (await refusalOf(source.tracker.previewMoves('demo', const [StoryMove('ST1', 'Review')]))).name,
+        (await refusalOf(source.tracker.previewMoves('demo', const [Move(story: 'ST1', to: 'Review')]))).name,
         'BadAnswer',
         reason: '$answer',
       );
@@ -233,7 +250,7 @@ void main() {
     planner.routes['POST /projects/demo/moves/preview'] = () =>
         HttpReply.problem('NoSuchItem', {'item': 'ST9'}, 'No story ST9.', 404);
 
-    final refusal = await refusalOf(source.tracker.previewMoves('demo', const [StoryMove('ST9', 'Review')]));
+    final refusal = await refusalOf(source.tracker.previewMoves('demo', const [Move(story: 'ST9', to: 'Review')]));
 
     expect(refusal.name, 'NoSuchItem');
     expect(planner.targets, ['POST /projects/demo/moves/preview']);
@@ -243,7 +260,8 @@ void main() {
   // written.
   test('a new issue posts exactly its members and refuses an answer without its id', () async {
     final (planner, source) = await startedSources();
-    planner.routes['POST /projects/demo/issues'] = () => HttpReply(201, {'id': 'PR3', 'revision': 'r2'});
+    planner.routes['POST /projects/demo/issues'] = () =>
+        HttpReply(201, {'id': 'PR3', 'revision': 'r2', 'versions': <String, String>{}});
     final added = await source.tracker.createIssue('demo', 'porelo-other', 'An idea', 'It holds.', null, sentSeen);
     expect(planner.targets, ['POST /projects/demo/issues']);
     expect(jsonDecode(planner.calls.last.body), {
@@ -298,7 +316,7 @@ void main() {
   // cannot read lets a correction go out unasked.
   test('a correction posts exactly its members, its save the versions and digest of its preview', () async {
     final (planner, source) = await startedSources();
-    const correction = ItemCorrection(story: 'ST1', warning: 'NoPriority', choice: 'High');
+    const correction = CorrectionRequest(story: 'ST1', warning: 'NoPriority', choice: 'High');
     final preview = {
       'revision': 'r1',
       'digest': sentDigest,
@@ -317,11 +335,17 @@ void main() {
     final previewed = await source.tracker.previewCorrection('demo', correction);
     expect(planner.targets, ['POST /projects/demo/corrections/preview']);
     expect(jsonDecode(planner.calls.last.body), {'story': 'ST1', 'warning': 'NoPriority', 'choice': 'High'});
-    expect(previewed.targets, sentSeen, reason: 'the targets the save sends back');
+    expect(previewed.targets.versions, sentSeen, reason: 'the targets the save sends back');
     expect(previewed.to, 'High');
 
-    planner.routes['POST /projects/demo/corrections'] = () => HttpReply(200, {'revision': 'r2'});
-    final saved = await source.tracker.saveCorrection('demo', correction, previewed.targets, digest: previewed.digest);
+    planner.routes['POST /projects/demo/corrections'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
+    final saved = await source.tracker.saveCorrection(
+      'demo',
+      correction,
+      previewed.targets.versions,
+      digest: previewed.digest,
+    );
     expect(planner.targets.last, 'POST /projects/demo/corrections');
     expect(jsonDecode(planner.calls.last.body), {
       'story': 'ST1',
@@ -356,7 +380,7 @@ void main() {
       (await refusalOf(
         source.tracker.previewCorrection(
           'demo',
-          const ItemCorrection(story: 'ST1', warning: 'NoPriority', choice: 'Hi\n'),
+          const CorrectionRequest(story: 'ST1', warning: 'NoPriority', choice: 'Hi\n'),
         ),
       )).name,
       'InvalidName',
@@ -371,7 +395,7 @@ void main() {
     'a repository correction posts no choice, saves with no versions and is previewed only with its calls',
     () async {
       final (planner, source) = await startedSources();
-      const correction = ItemCorrection(repository: 'porelo-host', warning: 'TopicLabels');
+      const correction = CorrectionRequest(repository: 'porelo-host', warning: 'TopicLabels');
       final preview = {
         'revision': 'r1',
         'digest': sentDigest,
@@ -398,8 +422,9 @@ void main() {
       );
       expect(previewed.targets, isEmpty);
 
-      planner.routes['POST /projects/demo/corrections'] = () => HttpReply(200, {'revision': 'r2'});
-      await source.tracker.saveCorrection('demo', correction, previewed.targets, digest: previewed.digest);
+      planner.routes['POST /projects/demo/corrections'] = () =>
+          HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
+      await source.tracker.saveCorrection('demo', correction, previewed.targets.versions, digest: previewed.digest);
       expect(jsonDecode(planner.calls.last.body), {
         'repository': 'porelo-host',
         'warning': 'TopicLabels',
@@ -440,7 +465,7 @@ void main() {
           {
             ...preview,
             'calls': [
-              for (var at = 0; at <= LabelCall.mostCalls; at++)
+              for (var at = 0; at <= LabelCallView.mostCalls; at++)
                 {'action': 'Delete', 'label': 'l$at', 'color': null, 'description': null},
             ],
           },
@@ -457,7 +482,7 @@ void main() {
         (await refusalOf(
           source.tracker.previewCorrection(
             'demo',
-            const ItemCorrection(repository: '/home/x:pw', warning: 'TopicLabels'),
+            const CorrectionRequest(repository: '/home/x:pw', warning: 'TopicLabels'),
           ),
         )).name,
         'InvalidName',
@@ -470,7 +495,8 @@ void main() {
   // Harm: an issue's priority sent with another method, path or body than the planner reads is never saved.
   test('an issue priority puts exactly its members on the issue\'s fields and reads the revision', () async {
     final (planner, source) = await startedSources();
-    planner.routes['PUT /projects/demo/issues/I1/fields'] = () => HttpReply(200, {'revision': 'r2'});
+    planner.routes['PUT /projects/demo/issues/I1/fields'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
     expect(
       await source.tracker.setIssuePriority('demo', 'I1', 'Highest', sentSeen),
       'r2',
@@ -491,7 +517,8 @@ void main() {
   // without a revision is taken as saved.
   test('a priority puts exactly its members on the story and reads the revision it answers', () async {
     final (planner, source) = await startedSources();
-    planner.routes['PUT /projects/demo/stories/ST1/priority'] = () => HttpReply(200, {'revision': 'r2'});
+    planner.routes['PUT /projects/demo/stories/ST1/priority'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
     expect(
       await source.tracker.setPriority('demo', 'ST1', 'Lowest', sentSeen),
       'r2',
@@ -518,8 +545,10 @@ void main() {
   // the planner sets for no one sent at all.
   test('labels put exactly their members on the item\'s text edit, a story\'s on the story\'s', () async {
     final (planner, source) = await startedSources();
-    planner.routes['PUT /projects/demo/issues/repo%237/text'] = () => HttpReply(200, {'revision': 'r2'});
-    planner.routes['PUT /projects/demo/stories/repo%237/text'] = () => HttpReply(200, {'revision': 'r3'});
+    planner.routes['PUT /projects/demo/issues/repo%237/text'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
+    planner.routes['PUT /projects/demo/stories/repo%237/text'] = () =>
+        HttpReply(200, {'revision': 'r3', 'versions': <String, String>{}});
     expect(
       await source.tracker.setLabels('demo', 'repo#7', ['tests'], sentSeen, story: false),
       'r2',
@@ -559,7 +588,8 @@ void main() {
   // worker while the person believes otherwise.
   test('a worker change puts exactly its members on the issue and keeps a refusal\'s words', () async {
     final (planner, source) = await startedSources();
-    planner.routes['PUT /projects/demo/issues/PR1/worker'] = () => HttpReply(200, {'revision': 'r2'});
+    planner.routes['PUT /projects/demo/issues/PR1/worker'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
     final saved = await source.tracker.setWorker('demo', 'PR1', IssueWorker.manual, sentSeen);
     expect(planner.targets, ['PUT /projects/demo/issues/PR1/worker']);
     expect(jsonDecode(planner.calls.last.body), {'worker': 'MANUAL', 'seen': sentSeen}, reason: 'only its members');
@@ -601,7 +631,12 @@ void main() {
       final before = planner.calls.where((call) => call.method == 'POST').length;
       expect(
         (await refusalOf(
-          source.tracker.saveMoves('demo', const [StoryMove('ST1', 'Finished')], sentSeen, digest: sentDigest),
+          source.tracker.saveMoves(
+            'demo',
+            const [Move(story: 'ST1', to: 'Finished')],
+            sentSeen,
+            digest: sentDigest,
+          ),
         )).name,
         name,
       );
@@ -627,7 +662,12 @@ void main() {
     };
 
     final refusal = await refusalOf(
-      source.tracker.saveMoves('demo', const [StoryMove('ST1', 'Finished')], sentSeen, digest: sentDigest),
+      source.tracker.saveMoves(
+        'demo',
+        const [Move(story: 'ST1', to: 'Finished')],
+        sentSeen,
+        digest: sentDigest,
+      ),
     );
 
     expect(refusal.name, 'PartlySaved', reason: 'the planner\'s answer, not a wait that ran out');
@@ -708,7 +748,7 @@ void main() {
     });
     final unchanged = await source.tracker.saveMoves(
       'demo',
-      const [IssueMove('PR1', 'Backlog')],
+      const [Move(issue: 'PR1', to: 'Backlog')],
       sentSeen,
       digest: sentDigest,
     );
@@ -723,7 +763,7 @@ void main() {
     });
     final mixed = await source.tracker.saveMoves(
       'demo',
-      const [IssueMove('PR1', 'Backlog'), IssueMove('PR2', 'Backlog')],
+      const [Move(issue: 'PR1', to: 'Backlog'), Move(issue: 'PR2', to: 'Backlog')],
       sentSeen,
       digest: sentDigest,
     );
@@ -755,7 +795,6 @@ void main() {
           {'id': 'PR1', 'state': 'SAVED'},
         ],
       },
-      {...problemAnswer('Busy', {}, 'No.', 409), 'save': sentSave, 'items': <Object>[]},
       // An item queued must name its save; one with no save is an answer the queue never gives.
       {
         'items': [
@@ -921,7 +960,7 @@ void main() {
     final added = storyAnswer('ST3', 'Backlog');
     final renamed = [
       ...workflowAnswer('r7')['states'] as List,
-      {'name': 'Dropped', 'kind': 'CLOSED'},
+      {'name': 'Dropped', 'kind': 'CLOSED', 'measured': false},
     ];
     streams.opened.last
       ..add(wholeEvent(boardDocument('r1', [storyAnswer('ST1', 'Backlog'), storyAnswer('ST2', 'Building')], [])))
@@ -1843,6 +1882,7 @@ void main() {
     Map<String, Object?> unlisted(String id, String kind) => {
       'unlisted': [
         {
+          'version': servedVersion,
           'id': id,
           'repository': 'porelo-project',
           'title': 'Made by hand',
@@ -1883,6 +1923,7 @@ void main() {
     final (planner, source) = await startedSources();
     final streams = HttpStreams(planner, first: false);
     Map<String, Object?> unlisted(String id) => {
+      'version': servedVersion,
       'id': id,
       'repository': 'porelo-project',
       'title': 'Made by hand',
@@ -1936,6 +1977,7 @@ void main() {
     Map<String, Object?> authored(String login, String association) => {
       'unlisted': [
         {
+          'version': servedVersion,
           'id': 'porelo-project#9',
           'repository': 'porelo-project',
           'title': 'Made by hand',
@@ -2104,7 +2146,12 @@ void main() {
     addTearDown(source.close);
 
     final refusal = await refusalOf(
-      source.tracker.saveMoves('demo', const [StoryMove('ST1', 'Finished')], sentSeen, digest: sentDigest),
+      source.tracker.saveMoves(
+        'demo',
+        const [Move(story: 'ST1', to: 'Finished')],
+        sentSeen,
+        digest: sentDigest,
+      ),
     );
     opening.complete(await Socket.connect(server.address, server.port));
     await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the late socket stayed open'));
@@ -2203,7 +2250,7 @@ void main() {
     await untilHolds(() => revisions.isNotEmpty, 'the board');
     final saved = await source.tracker.saveMoves(
       'demo',
-      const [StoryMove('ST1', 'Finished')],
+      const [Move(story: 'ST1', to: 'Finished')],
       sentSeen,
       digest: sentDigest,
     );
@@ -2222,23 +2269,23 @@ void main() {
     final carried = issueAnswer('repo#8', 'Backlog');
     planner.routes['GET /projects/demo/stories/repo%237'] = () => HttpReply(200, {
       'revision': 'r1',
-      'story': {
+      'story': wholeStoryDetail({
         ...storyAnswer('repo#7', 'Backlog'),
         'issues': [carried],
         'description': '',
-      },
+      }),
     });
     planner.routes['GET /projects/demo/issues/repo%238'] = () => HttpReply(200, {
       'revision': 'r1',
-      'issue': {...carried, 'text': '', 'subIssues': <String>[]},
+      'issue': wholeIssueDetail({...carried, 'text': '', 'subIssues': <String>[]}),
     });
 
     final story = await source.tracker.getStory('demo', 'repo#7');
     final issue = await source.tracker.getIssue('demo', 'repo#8');
 
     expect(planner.targets, containsAll(['GET /projects/demo/stories/repo%237', 'GET /projects/demo/issues/repo%238']));
-    expect(story.story?.issues.single.id, 'repo#8', reason: 'the story\'s issue under its reference');
-    expect(issue.issue?.id, 'repo#8', reason: 'the issue under its reference');
+    expect(story.story.issues.single.id, 'repo#8', reason: 'the story\'s issue under its reference');
+    expect(issue.issue.id, 'repo#8', reason: 'the issue under its reference');
     expect(
       () => source.tracker.getIssue('demo', 'repo#08'),
       throwsA(isA<PlanningRefusal>().having((refusal) => refusal.name, 'name', 'InvalidName')),
@@ -2249,7 +2296,8 @@ void main() {
   // Harm: an append writes a different story or drops the revision that protects its other issues.
   test('setting a story issue list sends the whole list and board revision to the encoded story path', () async {
     final (planner, source) = await startedSources();
-    planner.routes['PUT /projects/demo/stories/repo%237/issues'] = () => HttpReply(200, {'revision': 'r2'});
+    planner.routes['PUT /projects/demo/stories/repo%237/issues'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
     expect(await source.tracker.setStoryIssues('demo', 'repo#7', ['PR1', 'B900'], sentSeen), 'r2');
     final call = planner.calls.last;
     expect(call.method, 'PUT');
@@ -2264,7 +2312,8 @@ void main() {
   // the planner cannot add.
   test('an add of an issue made outside the project sends its reference and the revision, and no alias', () async {
     final (planner, source) = await startedSources();
-    planner.routes['POST /projects/demo/items'] = () => HttpReply(200, {'revision': 'r2'});
+    planner.routes['POST /projects/demo/items'] = () =>
+        HttpReply(200, {'revision': 'r2', 'versions': <String, String>{}});
     expect(await source.tracker.addUnlistedIssue('demo', 'porelo-lib#7', sentSeen), 'r2');
     final call = planner.calls.last;
     expect(call.method, 'POST');
@@ -2284,17 +2333,15 @@ void main() {
     final issues = await source.tracker.listStoryIssues('demo', 'ST1');
     final issue = await source.tracker.getIssue('demo', 'PR1');
 
-    expect(story.story?.description, 'The story text.');
+    expect(story.story.description, 'The story text.');
     expect(story.revision, 'r1');
-    expect(issues.reported, isTrue, reason: 'the issue list is complete');
     expect([for (final each in issues.issues) '${each.id}:${each.state}'], ['PR1:Backlog', 'PR2:Finished']);
-    expect(issue.issue?.size, 'S');
-    expect(issue.whatMustBeTrue, ['It works.'], reason: 'the criteria reach the issue view');
+    expect(issue.issue.size, 'S');
+    expect(issue.issue.whatMustBeTrue, 'It works.', reason: 'the criteria reach the issue view');
   });
 
   // Harm: an answer the contract does not allow is shown as if sound.
-  // Harm: a planner older than the screen leaves the person without a board.
-  test('an issue answered with a worker the description does not name is refused, one without any is read', () async {
+  test('an issue answered without a worker or with one the description does not name is refused', () async {
     final (planner, source) = await startedSources();
     final streams = HttpStreams(planner, first: false);
     final changes = <String, void Function(Map<String, dynamic>)>{
@@ -2321,15 +2368,16 @@ void main() {
       });
       planner.routes['GET /projects/demo/stories/ST1'] = () => HttpReply(200, {
         'revision': 'r1',
-        'story': {...story, 'description': 'The story text.'},
+        'story': {...story, 'description': 'The story text.', 'descriptionFormat': ''},
       });
       planner.routes['GET /projects/demo/stories/ST1/issues'] = () => HttpReply(200, {
         'revision': 'r1',
         'issues': [issueAnswer('PR2', 'Finished'), issue('PR1', 'Backlog')],
+        'next': null,
       });
       planner.routes['GET /projects/demo/issues/PR1'] = () => HttpReply(200, {
         'revision': 'r1',
-        'issue': {...issue('PR1', 'Backlog'), 'text': 'The issue text.', 'subIssues': <String>[]},
+        'issue': {'textFormat': '', ...issue('PR1', 'Backlog'), 'text': 'The issue text.', 'subIssues': <String>[]},
       });
       planner.routes['POST /projects/demo/issues/PR1/reading'] = () => HttpReply(200, {
         'revision': 'r2',
@@ -2338,25 +2386,23 @@ void main() {
         'tasks': <Map<String, dynamic>>[],
       });
       final absent = what == 'no worker';
-      final calls = <String, Future<IssueWorker?> Function()>{
-        'a story': () async => (await source.tracker.getStory('demo', 'ST1')).story!.issues.single.worker,
+      final calls = <String, Future<Object?> Function()>{
+        'a story': () async => (await source.tracker.getStory('demo', 'ST1')).story.issues.single.worker,
         'a story\'s issues': () async => (await source.tracker.listStoryIssues('demo', 'ST1')).issues.last.worker,
-        'an issue': () async => (await source.tracker.getIssue('demo', 'PR1')).issue!.worker,
-        'a reading choice': () async => (await source.planner.resolveIssueReading(
-          'demo',
-          'ST1',
-          'PR1',
-          2,
-          'REVIEW_ANYWAY',
-          sentSeen,
-        )).issue!.worker,
+        'an issue': () async => (await source.tracker.getIssue('demo', 'PR1')).issue.worker,
+        // The contract names the worker of an issue answered with a decision, so one without any is refused.
+        if (!absent)
+          'a reading choice': () async => (await source.planner.resolveIssueReading(
+            'demo',
+            'ST1',
+            'PR1',
+            2,
+            'REVIEW_ANYWAY',
+            sentSeen,
+          )).issue.worker,
       };
       for (final MapEntry(key: call, value: answer) in calls.entries) {
-        if (absent) {
-          expect(await answer(), isNull, reason: '$call answered with $what is read, its worker unknown');
-        } else {
-          expect((await refusalOf(answer())).name, 'BadAnswer', reason: '$call answered with $what is refused');
-        }
+        expect((await refusalOf(answer())).name, 'BadAnswer', reason: '$call answered with $what is refused');
       }
       final watched = source.tracker.watchStories('demo').first;
       await untilHolds(() => streams.opened.length == changes.keys.toList().indexOf(what) + 1, 'the stream');
@@ -2367,18 +2413,12 @@ void main() {
             'stories': [story],
             'noStory': <Object?>[],
             'repositories': ['porelo-project'],
+            'repositoryWarnings': <Object?>[],
+            'pendingSaves': <Object?>[],
           })}\n\n',
         ),
       );
-      if (absent) {
-        expect(
-          (await watched).stories.single.issues.single.worker,
-          isNull,
-          reason: 'a streamed board with $what is read, its worker unknown',
-        );
-      } else {
-        expect((await refusalOf(watched)).name, 'BadAnswer', reason: 'a streamed board with $what ends the watch');
-      }
+      expect((await refusalOf(watched)).name, 'BadAnswer', reason: 'a streamed board with $what ends the watch');
     }
   });
 
@@ -2434,7 +2474,12 @@ void main() {
     addTearDown(source.close);
 
     final refusal = await refusalOf(
-      source.tracker.saveMoves('demo', const [StoryMove('ST1', 'Finished')], sentSeen, digest: sentDigest),
+      source.tracker.saveMoves(
+        'demo',
+        const [Move(story: 'ST1', to: 'Finished')],
+        sentSeen,
+        digest: sentDigest,
+      ),
     );
 
     expect(refusal.name, 'PlannerUnreachable', reason: 'nothing was sent, so nothing can still be saving');
@@ -2606,7 +2651,11 @@ void main() {
       final kept = await source.tracker.setItemsDirectory('demo', chosen, const {});
       await source.tracker.setItemsDirectory('demo', null, const {});
 
-      expect(kept, const BoardTracker.local(chosen, standard), reason: 'the tracker the planner answered');
+      expect(
+        kept.toJson(),
+        const Tracker(kind: TrackerKind.local, items: chosen, default_: standard).toJson(),
+        reason: 'the tracker the planner answered',
+      );
       final sent = [
         for (final call in planner.calls)
           if (call.target == '/projects/demo/tracker/items') '${call.method} ${call.body}',
@@ -2712,12 +2761,18 @@ void main() {
         ...workflowAnswer(planner.workflowRevision),
         'tracker': {'kind': 'local', 'items': chosen, 'default': standard},
       });
-      expect((await source.tracker.planningWorkflow('demo')).tracker, const BoardTracker.local(chosen, standard));
+      expect(
+        (await source.tracker.planningWorkflow('demo')).tracker?.toJson(),
+        const Tracker(kind: TrackerKind.local, items: chosen, default_: standard).toJson(),
+      );
       planner.routes['GET /projects/demo/workflow'] = () => HttpReply(200, {
         ...workflowAnswer(planner.workflowRevision),
         'tracker': {'kind': 'github'},
       });
-      expect((await source.tracker.planningWorkflow('demo')).tracker, const BoardTracker.github());
+      expect(
+        (await source.tracker.planningWorkflow('demo')).tracker?.toJson(),
+        const Tracker(kind: TrackerKind.github).toJson(),
+      );
 
       final streams = HttpStreams(planner, first: false);
       final watched = source.tracker.watchStories('demo').first;
@@ -2843,7 +2898,7 @@ void main() {
         ],
       }, status: 202);
       planner.routes['PUT /projects/demo/stories/ST1/issues'] = () =>
-          saved(boardAt('r3', first: 'Finished', hung: true), const {});
+          saved(boardAt('r3', first: 'Finished', hung: true), const {'versions': <String, String>{}});
       final board = ProjectBoard(source.tracker, 'demo', readWait: readWait)..runs.planner = source.planner;
       addTearDown(board.dispose);
       await untilHolds(() => streams.opened.isNotEmpty, 'the stream');

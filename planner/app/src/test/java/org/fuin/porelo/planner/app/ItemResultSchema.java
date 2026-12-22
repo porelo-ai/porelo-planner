@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.networknt.schema.JsonSchemaFactory;
 import com.networknt.schema.SpecVersion;
 
@@ -19,8 +18,9 @@ final class ItemResultSchema {
         final ObjectMapper json = new ObjectMapper();
         final JsonNode result = json.readTree(reply).path("results").get(at);
         final ObjectNode schema = json.createObjectNode();
-        try (var in = ItemResultSchema.class.getResourceAsStream("/openapi/planner.yaml")) {
-            final JsonNode description = new ObjectMapper(new YAMLFactory()).readTree(in);
+        try (var in =
+                ItemResultSchema.class.getResourceAsStream("/" + DescriptionController.RESOURCE)) {
+            final JsonNode description = new ObjectMapper().readTree(in);
             schema.set("components", description.path("components"));
         }
         schema.put("$ref", "#/components/schemas/ItemResult");
@@ -28,7 +28,7 @@ final class ItemResultSchema {
                         JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012)
                                 .getSchema(schema)
                                 .validate(result))
-                .as("the item matches planner.yaml's ItemResult")
+                .as("the item matches the contract's ItemResult")
                 .isEmpty();
     }
 
@@ -38,16 +38,17 @@ final class ItemResultSchema {
         final JsonNode result = json.readTree(reply).path("results").get(at);
         assertThat(result.path("outcome").asText()).as("the item is refused").isEqualTo("REFUSED");
         final ObjectNode schema = json.createObjectNode();
-        try (var in = ItemResultSchema.class.getResourceAsStream("/openapi/planner.yaml")) {
+        try (var in =
+                ItemResultSchema.class.getResourceAsStream("/" + DescriptionController.RESOURCE)) {
             assertThat(in).as("the published contract is on the classpath").isNotNull();
-            final JsonNode description = new ObjectMapper(new YAMLFactory()).readTree(in);
+            final JsonNode description = new ObjectMapper().readTree(in);
             schema.set("components", description.path("components"));
         }
         schema.put("$ref", "#/components/schemas/ItemResult");
         final var validator =
                 JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(schema);
         assertThat(validator.validate(result))
-                .as("the refusal matches planner.yaml's ItemResult")
+                .as("the refusal matches the contract's ItemResult")
                 .isEmpty();
         result.at("/refusal/parameters")
                 .properties()
@@ -64,7 +65,7 @@ final class ItemResultSchema {
     }
 
     /**
-     * Checks a refused move of a queued batch against planner.yaml's MoveQueued and proves the
+     * Checks a refused move of a queued batch against the contract's MoveQueued and proves the
      * schema rejects a null string parameter.
      */
     static void matchesQueued(final String reply, final int at) throws Exception {
@@ -72,16 +73,17 @@ final class ItemResultSchema {
         final JsonNode result = json.readTree(reply).path("items").get(at);
         assertThat(result.path("state").asText()).as("the item is refused").isEqualTo("REFUSED");
         final ObjectNode schema = json.createObjectNode();
-        try (var in = ItemResultSchema.class.getResourceAsStream("/openapi/planner.yaml")) {
+        try (var in =
+                ItemResultSchema.class.getResourceAsStream("/" + DescriptionController.RESOURCE)) {
             assertThat(in).as("the published contract is on the classpath").isNotNull();
-            final JsonNode description = new ObjectMapper(new YAMLFactory()).readTree(in);
+            final JsonNode description = new ObjectMapper().readTree(in);
             schema.set("components", description.path("components"));
         }
         schema.put("$ref", "#/components/schemas/MoveQueued");
         final var validator =
                 JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012).getSchema(schema);
         assertThat(validator.validate(result))
-                .as("the refusal matches planner.yaml's MoveQueued")
+                .as("the refusal matches the contract's MoveQueued")
                 .isEmpty();
         result.at("/refusal/parameters")
                 .properties()

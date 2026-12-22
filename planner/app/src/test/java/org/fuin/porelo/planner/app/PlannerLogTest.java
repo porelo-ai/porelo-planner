@@ -52,8 +52,7 @@ class PlannerLogTest {
                                             "/health",
                                             null,
                                             null,
-                                            new org.fuin.porelo.planner.client.PlannerClient.Header(
-                                                    "Porelo-Task-Signature", sent))
+                                            new PlannerClient.Header("Porelo-Task-Signature", sent))
                                     .status())
                     .as("a task's call with a malformed signature")
                     .isEqualTo(401);

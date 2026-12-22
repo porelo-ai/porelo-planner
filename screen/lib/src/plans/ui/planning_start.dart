@@ -3,8 +3,9 @@ import '../board_runs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
-import '../../board/board_models.dart';
 import '../../board/planning_board.dart';
 import '../story_work.dart';
 import 'story_work_wizard.dart';
@@ -15,8 +16,8 @@ import '../start_hooks.dart';
 Future<void> openPlanningStart(
   BuildContext context,
   ProjectBoard board,
-  BoardStory story,
-  BoardState target, {
+  Story story,
+  planner.State target, {
   required PlanningPress? press,
   required PlanningAgents agents,
   required PlanningWizards? wizards,

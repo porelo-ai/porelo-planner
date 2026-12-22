@@ -29,6 +29,9 @@ public final class PlannerSignature {
     /** The namespace a task's SSH signature is made in. */
     public static final String NAMESPACE = "porelo-service-planner";
 
+    /** The {@code Host} every call to the planner sends and a task signs. */
+    public static final String HOST = "localhost";
+
     /** The bytes of a planner run, which {@code GET /run} answers on the tasks' socket. */
     public static final int RUN_BYTES = 32;
 
@@ -183,23 +186,22 @@ public final class PlannerSignature {
 
     /**
      * The bytes a task's key signs for a request over the tasks' socket: the seven fields of a
-     * request's form under {@value #TASK_REQUEST}, its host {@link PlannerClient#HOST}, then as the
-     * eighth the SHA-256 of the run's {@value #RUN_BYTES} bytes, so a signature made for one
-     * planner run fails at the next.
+     * request's form under {@value #TASK_REQUEST}, its host {@link #HOST}, then as the eighth the
+     * SHA-256 of the run's {@value #RUN_BYTES} bytes, so a signature made for one planner run fails
+     * at the next.
      *
      * @param request The request.
      * @param run The {@value #RUN_BYTES} bytes {@code GET /run} answered.
      * @return The bytes to sign, in the namespace {@value #NAMESPACE}.
      * @throws IllegalArgumentException When {@code run} is not {@value #RUN_BYTES} bytes, or the
-     *     request's host is not {@link PlannerClient#HOST}.
+     *     request's host is not {@link #HOST}.
      */
     public static byte[] taskRequestBytes(final Request request, final byte[] run) {
         if (run.length != RUN_BYTES) {
             throw new IllegalArgumentException("a run is " + RUN_BYTES + " bytes");
         }
-        if (!PlannerClient.HOST.equals(request.host())) {
-            throw new IllegalArgumentException(
-                    "a task signs for the host " + PlannerClient.HOST + " alone");
+        if (!HOST.equals(request.host())) {
+            throw new IllegalArgumentException("a task signs for the host " + HOST + " alone");
         }
         final ByteArrayOutputStream form = new ByteArrayOutputStream();
         form.writeBytes(form(TASK_REQUEST, request));

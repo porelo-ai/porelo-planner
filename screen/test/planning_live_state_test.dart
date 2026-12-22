@@ -2,10 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueReply, WorkRules;
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_answers.dart';
 
 import 'package:porelo_planning/src/plans.dart';
 
@@ -59,21 +61,23 @@ class _Source extends FakePlanningSource implements PlanningReconnect {
   }
 
   @override
-  Future<IssueDetail> getIssue(String project, String issue) async {
+  Future<IssueReply> getIssue(String project, String issue) async {
     issueReads.add((project, issue));
-    return IssueDetail.from({
-      'revision': 'r1',
-      'issue': {
-        'id': issue,
-        'title': 'An issue',
-        'state': 'Backlog',
-        'repository': 'repo',
-        'blockedBy': <String>[],
-        'text': 'The issue text',
-        'subIssues': issue == 'I1' ? subIssues : <String>[],
-        if (whatMustBeTrue != null) 'whatMustBeTrue': whatMustBeTrue,
-      },
-    });
+    return IssueReply.fromJson(
+      wholeIssueReply({
+        'revision': 'r1',
+        'issue': {
+          'id': issue,
+          'title': 'An issue',
+          'state': 'Backlog',
+          'repository': 'repo',
+          'blockedBy': <String>[],
+          'text': 'The issue text',
+          'subIssues': issue == 'I1' ? subIssues : <String>[],
+          if (whatMustBeTrue != null) 'whatMustBeTrue': whatMustBeTrue,
+        },
+      }),
+    );
   }
 
   @override
@@ -150,6 +154,10 @@ void main() {
     expect(board.runs.startUnavailable(board.stories.first), isNull);
     board.move('S1', 'Finished');
     expect(board.pending.keys, ['S1']);
+    // The planner's board after the save ends its wait.
+    await settle(tester);
+    source.replace({...source.board, 'revision': 'r3'});
+    await settle(tester);
   });
 
   // Harm: work is started by rules the planner has not answered, or the board is withheld for want of them.
@@ -180,12 +188,14 @@ void main() {
     const line = Key('planning-rules-faults');
     expect(find.byKey(line), findsNothing);
 
-    source.rules.value = const WorkRules([], faults: ['stories/work.yml: Reading: no such role', 'A second\u202e one']);
+    source.rules.value = const WorkRulesRead(
+      WorkRules(rules: [], faults: ['stories/work.yml: Reading: no such role', 'A second\u202e one']),
+    );
     await settle(tester);
     expect(tester.widget<Text>(find.byKey(line)).data, 'stories/work.yml: Reading: no such role\nA second one');
     expect(find.byKey(const Key('planning-card S1')), findsOneWidget, reason: 'the board stands');
 
-    source.rules.value = const WorkRules([]);
+    source.rules.value = const WorkRulesRead(WorkRules(rules: [], faults: []));
     await settle(tester);
     expect(find.byKey(line), findsNothing);
   });
@@ -248,10 +258,10 @@ void main() {
       board.dispose();
       await source.close();
     });
-    source.watches['demo']!.add(BoardSnapshot.from({'stories': smallBoard()['stories'], 'revision': 'r1'}));
+    source.watches['demo']!.add(boardRead({'stories': smallBoard()['stories'], 'revision': 'r1'}));
     await pumpEventQueue();
     await source.watches['demo']!.close();
-    workflow.complete(BoardSnapshot.from(smallBoard()));
+    workflow.complete(boardRead(smallBoard()));
     await pumpEventQueue();
     expect(board.snapshot, isNotNull);
     expect(board.live, isFalse);
@@ -313,21 +323,21 @@ void main() {
     final first = ProjectBoard(source, 'demo')..runs.planner = source;
     final second = ProjectBoard(source, 'demo')..runs.planner = source;
     for (final watch in source.opened) {
-      watch.$1.add(BoardSnapshot.from(source.board));
+      watch.$1.add(boardRead(source.board));
     }
     await pumpEventQueue();
     expect([first.live, second.live], [isTrue, isTrue], reason: 'both watches brought a board');
 
     source.reconnect(0, true);
     expect(first.catchingUp, isTrue, reason: 'the first board\'s own watch reconnects');
-    source.opened[1].$1.add(BoardSnapshot.from(smallBoard(revision: 'r2')));
+    source.opened[1].$1.add(boardRead(smallBoard(revision: 'r2')));
     await pumpEventQueue();
     expect(second.catchingUp, isFalse, reason: 'the second board\'s own watch did not reconnect');
     expect(second.live, isTrue, reason: 'the second board stays live on its own board');
     expect(first.live, isFalse, reason: 'the first board waits for its own watch\'s board');
 
     source.reconnect(0, false);
-    source.opened[0].$1.add(BoardSnapshot.from(smallBoard(revision: 'r2')));
+    source.opened[0].$1.add(boardRead(smallBoard(revision: 'r2')));
     await pumpEventQueue();
     expect(first.live, isTrue, reason: 'the first board turns live on its own watch\'s board');
     first.dispose();

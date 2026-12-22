@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkReply;
 import 'package:porelo_planning/src/plans/plan_held_line.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -16,7 +17,7 @@ class _Source extends Fake implements TrackerSource, PlannerSource {
   ValueListenable<WorkRead?> watchWork(String project) => noRuns;
 
   @override
-  ValueListenable<WorkRules?> watchRules(String project) => noRules;
+  ValueListenable<WorkRulesRead?> watchRules(String project) => noRules;
 
   @override
   Stream<BoardSnapshot> watchStories(String project) => StreamController<BoardSnapshot>().stream;
@@ -40,8 +41,8 @@ class _Window extends Fake implements PlanningHost, PlanningMachinePage {
 /// A window that opens no machine's page.
 class _PlainWindow extends Fake implements PlanningHost {}
 
-ProjectWorkRead _read(List<Map<String, dynamic>> held, {String? placedAt}) =>
-    ProjectWorkRead.from({'runs': <Object>[], 'needsYou': <Object>[], 'planHeld': held, 'placedAt': ?placedAt});
+ProjectWorkReply _read(List<Map<String, dynamic>> held, {String? placedAt}) =>
+    ProjectWorkReply.fromJson({'runs': <Object>[], 'needsYou': <Object>[], 'planHeld': held, 'placedAt': ?placedAt});
 
 Map<String, dynamic> _startsHeld(List<Map<String, dynamic>> holds) => {
   'code': 'STARTS_HELD',
@@ -67,7 +68,7 @@ const _host = {
 
 const _open = Key('plan-held-open-machine');
 
-Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost host, ProjectWorkRead read) async {
+Future<ValueNotifier<ProjectWorkState>> _show(WidgetTester tester, PlanningHost host, ProjectWorkReply read) async {
   final board = ProjectBoard(_Source(), 'demo');
   addTearDown(board.dispose);
   final work = ValueNotifier<ProjectWorkState>(ProjectWorkKnown(read));
@@ -180,32 +181,6 @@ void main() {
       find.textContaining('lists no machine workstation'),
       findsNothing,
       reason: 'no machine named by its provider',
-    );
-  });
-
-  // Harm: an answer with a held plan in another form read as no hold.
-  test('a held plan in another form is no answer, and none named is none', () {
-    expect(
-      () => ProjectWorkRead.from({'runs': <Object>[], 'needsYou': <Object>[], 'planHeld': 'held'}),
-      throwsFormatException,
-    );
-    expect(
-      () => ProjectWorkRead.from({
-        'runs': <Object>[],
-        'needsYou': <Object>[],
-        'planHeld': [
-          _startsHeld([
-            {'kind': 'emergency', 'id': 'e1'},
-          ]),
-        ],
-      }),
-      throwsFormatException,
-      reason: 'a hold that does not say whether it can be lifted',
-    );
-    expect(
-      ProjectWorkRead.from({'runs': <Object>[], 'needsYou': <Object>[]}).planHeld,
-      isEmpty,
-      reason: 'an answer that names no held plan',
     );
   });
 }

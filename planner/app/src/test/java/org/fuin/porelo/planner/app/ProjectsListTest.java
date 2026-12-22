@@ -7,7 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Executors;
-import org.fuin.porelo.planner.app.answers.ProjectRow;
+import org.fuin.porelo.contracts.planner.ProjectRow;
 import org.fuin.porelo.planner.core.porelo.FakePoreloProjects;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.Host;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects.PoreloProject;
@@ -85,21 +85,17 @@ class ProjectsListTest {
         follow.start();
         until(() -> listed(controller).size() == 3);
         // The list names a project before its first opening ended.
-        until(() -> row("here").orElseThrow().state() != ProjectRow.StateEnum.OPENING);
+        until(() -> !ProjectRow.StateWords.OPENING.equals(row("here").orElseThrow().state()));
 
         assertThat(row("here").orElseThrow().state())
                 .as("a project planned here, its vault locked in this fixture")
-                .isEqualTo(ProjectRow.StateEnum.fromValue("vaultLocked"));
+                .isEqualTo("vaultLocked");
         final ProjectRow far = row("far").orElseThrow();
-        assertThat(far.state())
-                .as("another host carries it")
-                .isEqualTo(ProjectRow.StateEnum.fromValue("elsewhere"));
+        assertThat(far.state()).as("another host carries it").isEqualTo("elsewhere");
         assertThat(far.host()).as("that host's name").isEqualTo("box");
         assertThat(far.needsYou()).as("no count elsewhere").isNull();
         final ProjectRow later = row("later").orElseThrow();
-        assertThat(later.state())
-                .as("the host is not said")
-                .isEqualTo(ProjectRow.StateEnum.fromValue("unknown"));
+        assertThat(later.state()).as("the host is not said").isEqualTo("unknown");
         assertThat(later.host()).as("no host is made up").isNull();
         assertThat(projects.known("far")).as("a project elsewhere is never opened").isFalse();
     }
@@ -151,13 +147,10 @@ class ProjectsListTest {
                         project("x", new Host.None(), false)));
         follow.start();
         until(() -> listed(controller).size() == 2);
-        until(
-                () ->
-                        row("x").orElseThrow().state()
-                                == ProjectRow.StateEnum.fromValue("vaultLocked"));
+        until(() -> "vaultLocked".equals(row("x").orElseThrow().state()));
 
         final ProjectRow none = row("default").orElseThrow();
-        assertThat(none.state().getValue())
+        assertThat(none.state())
                 .as("not planned, since it needs a repository")
                 .isEqualTo("noRepository");
         assertThat(none.needsYou()).as("no count").isNull();
@@ -178,7 +171,7 @@ class ProjectsListTest {
 
         assertThat(row("here").orElseThrow().state())
                 .as("it is now another host's")
-                .isEqualTo(ProjectRow.StateEnum.fromValue("elsewhere"));
+                .isEqualTo("elsewhere");
     }
 
     @Test

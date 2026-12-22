@@ -1,0 +1,2 @@
+title: A caller of the planner may keep its connection for any number of calls and any pause between them, so no call is lost to a connection the planner closes as the call is written.
+type: changed

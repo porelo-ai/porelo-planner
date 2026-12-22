@@ -5,13 +5,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import org.fuin.porelo.planner.app.answers.Breach;
-import org.fuin.porelo.planner.app.answers.Breaches;
-import org.fuin.porelo.planner.app.answers.IssueParts;
-import org.fuin.porelo.planner.app.answers.OutlineIssue;
-import org.fuin.porelo.planner.app.answers.OutlineStory;
-import org.fuin.porelo.planner.app.answers.SearchMatch;
-import org.fuin.porelo.planner.app.answers.TextParts;
+import org.fuin.porelo.contracts.planner.Breach;
+import org.fuin.porelo.contracts.planner.Breaches;
+import org.fuin.porelo.contracts.planner.IssueParts;
+import org.fuin.porelo.contracts.planner.OutlineIssue;
+import org.fuin.porelo.contracts.planner.OutlineStory;
+import org.fuin.porelo.contracts.planner.SearchMatch;
+import org.fuin.porelo.contracts.planner.TextParts;
 import org.fuin.porelo.planner.core.AgentReads;
 import org.fuin.porelo.planner.core.SearchIndex;
 import org.fuin.porelo.planner.core.query.Answer;
@@ -99,7 +99,7 @@ public class BoardReads {
                         .map(
                                 breach ->
                                         new Breach(
-                                                Breach.RuleEnum.fromValue(breach.rule().spelled()),
+                                                breach.rule().spelled(),
                                                 breach.story(),
                                                 breach.issues(),
                                                 breach.words()))
@@ -123,7 +123,7 @@ public class BoardReads {
                                 match ->
                                         new SearchMatch(
                                                 match.id(),
-                                                SearchMatch.KindEnum.valueOf(match.kind().name()),
+                                                match.kind().name(),
                                                 match.title(),
                                                 match.state(),
                                                 match.found()))

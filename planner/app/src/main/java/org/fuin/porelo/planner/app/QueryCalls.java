@@ -3,13 +3,12 @@ package org.fuin.porelo.planner.app;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import org.fuin.porelo.planner.app.answers.QueryColumn;
+import org.fuin.porelo.contracts.planner.QueryColumn;
+import org.fuin.porelo.contracts.planner.QueryRequest;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.Column;
 import org.jspecify.annotations.Nullable;
-import tools.jackson.databind.JsonNode;
 
 /** What the two question calls share: the body they read and the cells and columns they answer. */
 final class QueryCalls {
@@ -25,27 +24,11 @@ final class QueryCalls {
 
     private QueryCalls() {}
 
-    /**
-     * A question and, to follow an answer, the cursor.
-     *
-     * @param text the question
-     * @param after the preceding page's cursor, or null
-     */
-    record QueryRequest(
-            String text,
-            @com.fasterxml.jackson.annotation.JsonInclude(
-                            com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                    @Nullable String after) {}
-
     /** The answer's columns as the description gives them. */
     static List<QueryColumn> columns(final Answer answer) {
         final List<QueryColumn> columns = new ArrayList<>();
         for (final Column column : answer.columns()) {
-            columns.add(
-                    new QueryColumn(
-                            column.name(),
-                            QueryColumn.TypeEnum.fromValue(column.type().name()),
-                            column.nullable()));
+            columns.add(new QueryColumn(column.name(), column.type().name(), column.nullable()));
         }
         return columns;
     }
@@ -71,26 +54,17 @@ final class QueryCalls {
      * @return the question and its cursor
      */
     static QueryRequest body(final HttpServletRequest request) {
-        final JsonNode body;
+        final SentBody.Draft<QueryRequest.Draft> body;
         try {
-            body = RequestBodies.read(request, MOST_BODY);
+            body = SentBody.of(request, MOST_BODY).as(QueryRequest::readDraft);
         } catch (final WorkRefusal invalid) {
             throw WorkRefusal.invalidSettings(INVALID);
         }
-        for (final String member : body.propertyNames()) {
-            if (!Set.of("text", "after").contains(member)) {
-                throw WorkRefusal.invalidSettings(INVALID);
-            }
-        }
-        final JsonNode text = body.get("text");
-        final JsonNode after = body.get("after");
-        if (text == null
-                || !text.isString()
-                || text.asString().isEmpty()
-                || after != null && !after.isNull() && !after.isString()) {
+        final String text = body.read().text();
+        // A cursor of null asks for the first page, as one left out does.
+        if (body.unknown("") || !body.faults().isEmpty() || text == null || text.isEmpty()) {
             throw WorkRefusal.invalidSettings(INVALID);
         }
-        return new QueryRequest(
-                text.asString(), after == null || after.isNull() ? null : after.asString());
+        return new QueryRequest(text, body.read().after());
     }
 }

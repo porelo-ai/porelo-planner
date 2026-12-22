@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWorker;
 
-import '../board_models.dart';
 import '../../shared/reading.dart';
 import '../planning_board.dart';
 import 'planning_detail_widgets.dart';
@@ -31,7 +31,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
   // Only a single repository is chosen for the person: with several, an unseen default sends the issue astray.
   late String? _repository = widget.board.repositories.length == 1 ? widget.board.repositories.single : null;
   String? _size;
-  IssueWorker _worker = IssueWorker.agent;
+  String _worker = IssueWorker.agent;
   String? _problem;
   bool _sending = false;
 
@@ -151,13 +151,13 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
               ],
               onChanged: _sending ? null : (size) => setState(() => _size = size),
             ),
-            DropdownButtonFormField<IssueWorker>(
+            DropdownButtonFormField<String>(
               key: const Key('new-issue-worker'),
               initialValue: _worker,
               decoration: const InputDecoration(labelText: 'Worked by'),
               isExpanded: true,
               items: [
-                for (final worker in IssueWorker.values)
+                for (final worker in const [IssueWorker.agent, IssueWorker.manual])
                   DropdownMenuItem(value: worker, child: Text(planningWorker(worker))),
               ],
               onChanged: _sending ? null : (worker) => setState(() => _worker = worker ?? IssueWorker.agent),

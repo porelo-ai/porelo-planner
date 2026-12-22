@@ -1,0 +1,3 @@
+200
+application/json
+{"revision":"mock@1","breaches":[{"rule":"StoryPriorityBelowIssue","story":"ST193","issues":["PJ106"],"words":"ST193 has a lower priority than its open issue PJ106."}]}

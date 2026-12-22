@@ -1,0 +1,3 @@
+400
+application/problem+json
+{"detail":"The issue id is invalid.","instance":"/","status":400,"title":"InvalidName","type":"urn:porelo-planner:InvalidName","parameters":{"project":"demo"}}

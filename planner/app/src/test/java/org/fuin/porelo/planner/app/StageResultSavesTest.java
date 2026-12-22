@@ -147,8 +147,11 @@ class StageResultSavesTest {
                     .report(
                             "build",
                             PlanRequests.event(
-                                    WritePathRig.JSON.readTree(
-                                            WritePaths.event(offer, "ENDED", "Done"))));
+                                    SentBody.of(
+                                            WritePaths.event(offer, "ENDED", "Done")
+                                                    .getBytes(
+                                                            java.nio.charset.StandardCharsets
+                                                                    .UTF_8))));
             asksForAlone(rig, untold, stand);
 
             rig.tracker.unknownOutcome(words -> false);

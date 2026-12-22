@@ -2,7 +2,8 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
-import org.fuin.porelo.planner.app.answers.QueryAnswer;
+import org.fuin.porelo.contracts.planner.QueryAnswer;
+import org.fuin.porelo.contracts.planner.QueryRequest;
 import org.fuin.porelo.planner.core.query.Answer;
 import org.fuin.porelo.planner.core.query.QueryRefusal;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,7 +47,7 @@ public class TrackerQueryController {
     public QueryAnswer queryTracker(
             @PathVariable("project") final String project, final HttpServletRequest request) {
         final String name = BoardController.name(project);
-        final QueryCalls.QueryRequest body = QueryCalls.body(request);
+        final QueryRequest body = QueryCalls.body(request);
         final BoardReads.QueryRead read;
         try {
             read = reads.query(name, body.text());

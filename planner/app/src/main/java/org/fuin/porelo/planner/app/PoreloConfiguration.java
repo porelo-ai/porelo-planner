@@ -3,13 +3,14 @@ package org.fuin.porelo.planner.app;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.fuin.porelo.contracts.base.WireRecord;
+import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
@@ -65,18 +66,16 @@ public class PoreloConfiguration {
     static final PoreloCalls NONE =
             new PoreloCalls() {
                 @Override
-                public Map<String, Object> call(
-                        final String method,
-                        final Map<String, Object> parameters,
-                        final Duration limit) {
+                public <A extends WireRecord> A call(
+                        final ContractOperation operation, final Duration limit, final Ask<A> ask) {
                     throw new TaskRecords.Unanswered("The mock mode reaches no Porelo");
                 }
 
                 @Override
-                public void follow(
-                        final String method,
-                        final Map<String, Object> parameters,
-                        final Predicate<Map<String, Object>> reply) {
+                public <A extends WireRecord> void follow(
+                        final ContractOperation operation,
+                        final Follow<A> follow,
+                        final Predicate<A> reply) {
                     throw new TaskRecords.Unanswered("The mock mode reaches no Porelo");
                 }
             };
@@ -173,7 +172,7 @@ public class PoreloConfiguration {
                         new PoreloTaskLook(new PoreloTaskRecords(calls, factors)),
                         new ResultTaking(
                                 new PoreloTaskResults(calls),
-                                PlanRequests::resultFromBytes,
+                                AgentTexts::resultFromBytes,
                                 work::takeStageResult),
                         factors);
         work.owingStops(follower::changed);

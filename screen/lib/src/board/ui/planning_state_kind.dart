@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -60,7 +61,7 @@ String? planningStoryReviewState(BoardSnapshot? snapshot) =>
 
 /// What [state] means, with [review] the states that wait for the person's review; review and a closed kind go
 /// before a name, so a workflow that names its states differently is still placed where its kinds allow.
-StateGroup planningStateKind(BoardState state, Set<String> review) {
+StateGroup planningStateKind(planner.State state, Set<String> review) {
   if (review.contains(state.name)) return StateGroup.review;
   final named = _named[state.name];
   if (state.kind == 'CLOSED') return named == StateGroup.rejected ? named! : StateGroup.done;

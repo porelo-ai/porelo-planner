@@ -47,7 +47,7 @@ class ReworkAtItsPullRequestTest {
     private static final String COMMIT = "0123456789abcdef0123456789abcdef01234567";
 
     /** The Porelo of the test: the tasks it keeps, and what it says of their pull requests. */
-    private static final class Porelo implements PoreloCalls {
+    private static final class Porelo extends ScriptedPorelo {
         final List<Map<String, Object>> starts = new CopyOnWriteArrayList<>();
         final List<Map<String, Object>> asked = new CopyOnWriteArrayList<>();
 
@@ -102,11 +102,7 @@ class ReworkAtItsPullRequestTest {
                     parameters.get("place") instanceof Map<?, ?> place
                             && Boolean.TRUE.equals(place.get("ownPullRequest"));
             if (own && merged) {
-                throw new PoreloCalls.Refusal(
-                        "ReviewOpen",
-                        "NoPullRequest",
-                        Map.of(),
-                        new IllegalStateException("echo marker"));
+                throw ScriptedPorelo.refusal("ReviewOpen", "NoPullRequest", Map.of());
             }
             final Map<String, Object> answer = new TreeMap<>();
             answer.put("head", COMMIT);
@@ -440,7 +436,6 @@ class ReworkAtItsPullRequestTest {
                                         "Building",
                                         "UNATTENDED",
                                         Basis.of(store.board()),
-                                        null,
                                         null,
                                         1,
                                         null,

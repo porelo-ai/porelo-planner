@@ -5,9 +5,24 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart'
+    show
+        FindingSeverity,
+        IssueWorkReply,
+        PassOver,
+        PlanAssignment,
+        PlanOffer,
+        PlanRepositoryWork,
+        PlanningStartTask,
+        StartedTask,
+        StartedTaskState,
+        Story,
+        StoryWorkProposal,
+        StoryWorkRequest,
+        TaskEnded,
+        WorkRule;
 
 import '../shared/client.dart';
-import '../board/board_models.dart';
 import 'run_models.dart';
 import '../shared/reading.dart';
 import 'plan_keys.dart';
@@ -19,7 +34,7 @@ import 'task_runs.dart';
 import 'planner_source.dart';
 import 'start_hooks.dart';
 import '../shared/run_worker.dart';
-import 'work_rule.dart';
+import '../shared/task_role.dart';
 
 /// The planner's answer of the starts of an order keeps the tasks it started alongside the one Porelo refused.
 class StoryWorkTask {
@@ -31,17 +46,17 @@ class StoryWorkTask {
       };
 
   /// The task as the planner offered it.
-  final PlanningTaskOrder order;
+  final PlanningStartTask order;
 
   /// What became of the planner's start of it.
-  final PlanningStartedTask start;
+  final StartedTask start;
 
   /// Porelo's refusal of its start, or null.
   final Object? error;
 
   /// The task started, named by its container, or null while it is not started.
   PlanningTaskStarted? get started => switch (start) {
-    PlanningStartedTask(state: PlanningStartState.started, container: final container?) => PlanningTaskStarted(
+    StartedTask(state: StartedTaskState.started, container: final container?) => PlanningTaskStarted(
       task: container,
       container: container,
     ),
@@ -77,7 +92,7 @@ class StoryWork extends ChangeNotifier {
   ProjectBoard board;
 
   /// The story being started, as reported by this source.
-  BoardStory story;
+  Story story;
 
   /// The selected working state.
   String to;
@@ -86,7 +101,7 @@ class StoryWork extends ChangeNotifier {
   final List<String>? issues;
 
   /// The reason of one issue this start answers from its Needs you row, or null for a start from the story.
-  final PlanningPassOver? passOver;
+  final PassOver? passOver;
 
   /// Where the plan's keys are certified once the planner took the order; null where the window certifies none, and
   /// then the order asks for no end.
@@ -203,7 +218,7 @@ class StoryWork extends ChangeNotifier {
   /// Keeps the checked arguments even when only part of the order starts.
   List<StoryWorkTask> tasks = const [];
 
-  List<(PlanningTaskOrder, PlanningTaskStarted)> get startedTasks => List.unmodifiable([
+  List<(PlanningStartTask, PlanningTaskStarted)> get startedTasks => List.unmodifiable([
     for (final task in tasks)
       if (task.started case final started?) (task.order, started),
   ]);
@@ -243,14 +258,14 @@ class StoryWork extends ChangeNotifier {
   ReleaseProposal? get tasksProposed {
     final proposal = this.proposal;
     if (proposal == null) return null;
-    final most = _rounds(rounds) ?? proposal.readingRounds ?? 2;
+    final most = _rounds(rounds) ?? proposal.readingRounds;
     int roundsOf(String issue) => _rounds(issueRounds[issue] ?? '') ?? most;
     return ReleaseProposal.of(
       first: proposal.repositories.length,
-      held: proposal.held.length,
+      held: proposal.heldOnce.length,
       rounds: [
         for (final issue in proposal.issues) roundsOf(issue.id),
-        for (final held in proposal.held) roundsOf(held.issue),
+        for (final held in proposal.heldOnce) roundsOf(held.issue),
       ],
     );
   }
@@ -260,7 +275,7 @@ class StoryWork extends ChangeNotifier {
   int? get tasksMost => tasksText.trim().isEmpty ? tasksProposed?.tasks : releaseTasksFrom(tasksText);
 
   /// The one issue the work is for, where its stock serves that issue alone, as the planner says; null for a story's.
-  String? get issueAlone => proposal?.issue;
+  String? get issueAlone => proposal?.issueAlone;
 
   /// The words after `Work on`: the issue's where the work is for one issue alone, else the story's.
   String get workWords {
@@ -276,7 +291,7 @@ class StoryWork extends ChangeNotifier {
     if (end == null || tasks == null || proposal == null) return null;
     return PlanRelease(
       work: workWords,
-      repositories: proposal.releaseRepositories,
+      repositories: proposal.releaseNames,
       wholeProject: proposal.wholeProject,
       tasks: tasks,
       until: end,
@@ -290,7 +305,7 @@ class StoryWork extends ChangeNotifier {
     if (release != null || proposal == null) return null;
     return PlanRelease(
       work: workWords,
-      repositories: proposal.releaseRepositories,
+      repositories: proposal.releaseNames,
       wholeProject: proposal.wholeProject,
       tasks: tasksMost ?? 0,
       until: until ?? DateTime.fromMillisecondsSinceEpoch(0),
@@ -338,19 +353,19 @@ class StoryWork extends ChangeNotifier {
   /// Why [name] cannot work on the machine, in the window's words, or null when it can or the window cannot say. Where
   /// the planner offered agents to choose from, an agent the window does not list cannot work there either.
   String? unreadyWhy(String name) {
-    final offering = proposal?.repositories.any((repo) => repo.main.offered.isNotEmpty) ?? false;
+    final offering = proposal?.repositories.any((repo) => repo.main.offers.isNotEmpty) ?? false;
     return offering ? _unready(name) : _listed(name)?.unready;
   }
 
   /// Keeps the proposal's agent for [repo] where it can work on the machine, else preselects the first agent the rule
   /// offers that can, with its offered model, or none, and says which were passed over and why.
-  void _preselect(RunRepositoryWork repo) {
+  void _preselect(PlanRepositoryWork repo) {
     final main = repo.main;
     // An older planner offers no list, so its proposal stands as it did.
-    if (main.offered.isEmpty || _unready(main.agent) == null) return;
+    if (main.offers.isEmpty || _unready(main.agent) == null) return;
     final candidates = [
-      RunOffer.from({'agent': main.agent, 'model': main.model}),
-      ...main.offered.where((offer) => offer.agent != main.agent),
+      PlanOffer(agent: main.agent, model: main.model),
+      ...main.offers.where((offer) => offer.agent != main.agent),
     ];
     final passed = <String>[];
     for (final offer in candidates) {
@@ -375,14 +390,14 @@ class StoryWork extends ChangeNotifier {
   }
 
   /// The proposal's work in [repository], or null when it names none.
-  RunRepositoryWork? _proposed(String repository) =>
+  PlanRepositoryWork? _proposed(String repository) =>
       proposal?.repositories.where((each) => each.repository == repository).firstOrNull;
 
   /// The model the proposal offers [agent] in [repo], or empty when it offers none.
-  static String _offeredModel(RunRepositoryWork? repo, String agent) {
+  static String _offeredModel(PlanRepositoryWork? repo, String agent) {
     if (repo == null) return '';
     if (agent == repo.main.agent) return repo.main.model.trim();
-    return repo.main.offered.where((offer) => offer.agent == agent).firstOrNull?.model.trim() ?? '';
+    return repo.main.offers.where((offer) => offer.agent == agent).firstOrNull?.model.trim() ?? '';
   }
 
   /// The proposed effort for [agent]: kept where the agent lists it or its efforts are unknown, else none.
@@ -416,7 +431,7 @@ class StoryWork extends ChangeNotifier {
       final name = planningShown(repo.repository);
       final role = repo.main.role;
       // A reading has no helpers; any role the rule offers is one the planner's work rules define.
-      if (role == null || role.readsWork && repo.subAgents.isNotEmpty) {
+      if (!role.readable || role.readsWork && repo.subAgents.isNotEmpty) {
         return 'The planner proposed no main agent for $name.';
       }
       final main = repositories[repo.repository];
@@ -530,10 +545,10 @@ class StoryWork extends ChangeNotifier {
       final answer = await source.proposeStoryWork(name, id, target, issues: issues);
       if (!valid()) return;
       mode = answer.modes.where((each) => ['UNATTENDED', 'AGENT'].contains(each)).firstOrNull;
-      rounds = answer.readingRounds?.toString() ?? '';
+      rounds = '${answer.readingRounds}';
       comment = answer.comment;
       for (final override in answer.issueReadingRounds) {
-        issueRounds[override.issue] = override.rounds?.toString() ?? '';
+        issueRounds[override.issue] = '${override.rounds}';
       }
       if (answer.revision != revision) {
         problem = 'The planning revision changed. Reopen Start work.';
@@ -662,7 +677,22 @@ class StoryWork extends ChangeNotifier {
     final id = story.id;
     revision = next.snapshot?.revision ?? '';
     final reported = next.stories.where((each) => each.id == id).firstOrNull;
-    story = reported ?? BoardStory.from({'id': id});
+    story =
+        reported ??
+        Story(
+          version: '',
+          id: id,
+          title: '',
+          state: '',
+          closedAt: null,
+          priority: '',
+          leastPriority: null,
+          size: null,
+          labels: const [],
+          link: null,
+          issues: const [],
+          warnings: const [],
+        );
     final working = next.states.where((state) => state.kind == 'WORKING');
     if (!working.any((state) => state.name == to) && working.isNotEmpty) to = working.first.name;
     busy = false;
@@ -739,7 +769,7 @@ class StoryWork extends ChangeNotifier {
   }
 
   /// Selects Keep, Change or Drop; Change requires an explicitly chosen model.
-  void choose(String repository, RunAssignment sub, String choice, {String? agent, String? model, String? effort}) {
+  void choose(String repository, PlanAssignment sub, String choice, {String? agent, String? model, String? effort}) {
     if (busy || !current || !sub.isHelper) return;
     final previous = choices[(repository, sub.id)];
     final before = previous?.choice == 'CHANGE' ? previous : null;
@@ -785,37 +815,39 @@ class StoryWork extends ChangeNotifier {
       mode: mode!,
       seen: origin.seenOfStory(id, [for (final repository in proposal!.repositories) ...repository.issues]),
       // An agent that takes no model is sent the one its rule offers, which the order's checks hold to and Start drops.
-      subAgents: [
-        for (final each in choices.values)
-          each.choice == 'CHANGE' && takesNoModel(each.agent)
-              ? StoryWorkChoice(
-                  repository: each.repository,
-                  name: each.name,
-                  choice: each.choice,
-                  agent: each.agent,
-                  model: _offeredModel(_proposed(each.repository), each.agent!),
-                  effort: each.effort,
-                )
-              : each,
-      ],
-      repositories: [
-        for (final each in repositories.values)
-          takesNoModel(each.agent)
-              ? StoryWorkMainAgent(
-                  repository: each.repository,
-                  agent: each.agent,
-                  model: _offeredModel(_proposed(each.repository), each.agent),
-                  effort: each.effort,
-                )
-              : each,
-      ],
-      proposedRepositories: proposal!.repositories,
+      repositories: chosenWork(
+        proposal!.repositories,
+        helpers: [
+          for (final each in choices.values)
+            each.choice == 'CHANGE' && takesNoModel(each.agent)
+                ? StoryWorkChoice(
+                    repository: each.repository,
+                    name: each.name,
+                    choice: each.choice,
+                    agent: each.agent,
+                    model: _offeredModel(_proposed(each.repository), each.agent!),
+                    effort: each.effort,
+                  )
+                : each,
+        ],
+        mains: [
+          for (final each in repositories.values)
+            takesNoModel(each.agent)
+                ? StoryWorkMainAgent(
+                    repository: each.repository,
+                    agent: each.agent,
+                    model: _offeredModel(_proposed(each.repository), each.agent),
+                    effort: each.effort,
+                  )
+                : each,
+        ],
+      ),
       comment: comment.isEmpty ? null : comment,
       readingRounds: _rounds(rounds),
-      issueReadingRounds: {
+      issueReadingRounds: readingLimits({
         for (final each in issueRounds.entries)
           if (each.value.isNotEmpty) each.key: _rounds(each.value)!,
-      },
+      }),
       issues: issues,
       replaces: origin.runs.workOf(story)?.run,
       passOver: passOver,
@@ -963,13 +995,13 @@ class PlanningAttention {
   final ProjectBoard board;
 
   /// The story reported by that board.
-  final BoardStory story;
+  final Story story;
 
   /// The issue whose reading stopped, when this row is a reading decision.
   final AttentionIssue? issue;
 
   /// The machine’s reported reason and instant for an ended story run.
-  final WorkEnded? ended;
+  final TaskEnded? ended;
 
   /// The durable issue reason, independent of the agent’s finished flag.
   final String reason;
@@ -1086,7 +1118,7 @@ class _SharedReading extends ChangeNotifier {
 
   final (String, int?, String) _key;
   final Map<(String, int?, String), _SharedReading> _all;
-  PlanningIssueDetail? detail;
+  IssueWorkReply? detail;
   String? problem;
   bool busy = false;
   bool submitted = false;
@@ -1140,8 +1172,8 @@ class ReadingDecision extends ChangeNotifier {
   final String project;
 
   /// The last findings returned by GetIssue.
-  PlanningIssueDetail? get detail => _shared.detail;
-  set detail(PlanningIssueDetail? value) => _shared.detail = value;
+  IssueWorkReply? get detail => _shared.detail;
+  set detail(IssueWorkReply? value) => _shared.detail = value;
 
   /// The daemon’s refusal or an incomplete-answer explanation.
   String? get problem => _shared.problem;
@@ -1209,9 +1241,9 @@ class ReadingDecision extends ChangeNotifier {
       problem == null &&
       detail?.findingsReported == true &&
       detail?.revision == revision &&
-      detail?.issue.issue == row.issue?.id &&
-      detail?.issue.readingStopped == true &&
-      detail?.issue.rounds == row.issue?.rounds &&
+      detail?.work.issue == row.issue?.id &&
+      detail?.work.readingStopped == true &&
+      detail?.work.roundsDone == row.issue?.rounds &&
       !busy &&
       !submitted &&
       row.issue?.rounds != null;
@@ -1233,9 +1265,9 @@ class ReadingDecision extends ChangeNotifier {
       if (valid()) {
         if (answer.findingsReported &&
             answer.revision == revision &&
-            answer.issue.issue == row.issue!.id &&
-            answer.issue.readingStopped == true &&
-            answer.issue.rounds == row.issue!.rounds) {
+            answer.work.issue == row.issue!.id &&
+            answer.work.readingStopped == true &&
+            answer.work.roundsDone == row.issue!.rounds) {
           detail = answer;
         } else {
           detail ??= answer;
@@ -1270,7 +1302,7 @@ class ReadingDecision extends ChangeNotifier {
   }
 
   /// Whether the last findings hold a blocking one, which a rework takes without the person's words.
-  bool get blocking => detail?.findings.any((finding) => finding.severity == 'BLOCKING') == true;
+  bool get blocking => detail?.work.findings?.any((finding) => finding.severity == FindingSeverity.blocking) == true;
 
   /// The Reworking rule this reading's rework would run under, or null when the board reports none.
   WorkRule? get reworking {
@@ -1314,7 +1346,7 @@ class ReadingDecision extends ChangeNotifier {
         comment: choice == 'REWORK' ? comment : '',
         rework: rework,
       );
-      answer.checkDecision(row.issue!.id, choice);
+      answer.check(row.issue!.id, choice);
       // The planner starts the tasks the decision offers itself.
       run.observe(answer.work);
       if (!_shared.gone) {

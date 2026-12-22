@@ -19,6 +19,12 @@ import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.fuin.porelo.contracts.planner.HeldChange;
+import org.fuin.porelo.contracts.planner.HeldCommand;
+import org.fuin.porelo.contracts.planner.HeldOutcome;
+import org.fuin.porelo.contracts.planner.HeldSave;
+import org.fuin.porelo.contracts.planner.SaveEnding;
+import org.fuin.porelo.contracts.planner.SaveState;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.Progress;
@@ -28,12 +34,6 @@ import org.fuin.porelo.issues.api.command.CommandResult;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
-import org.fuin.porelo.planner.app.answers.HeldChange;
-import org.fuin.porelo.planner.app.answers.HeldCommand;
-import org.fuin.porelo.planner.app.answers.HeldOutcome;
-import org.fuin.porelo.planner.app.answers.HeldSave;
-import org.fuin.porelo.planner.app.answers.SaveEnding;
-import org.fuin.porelo.planner.app.answers.SaveState;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -278,7 +278,7 @@ class SaveEndingsTest {
         assertThat(runner.submit(save)).isInstanceOf(CommandOutcome.Done.class);
         for (int start = 0; start < 2; start++) {
             final SaveState ended = state(save);
-            assertThat(ended.state()).isEqualTo(SaveState.StateEnum.SAVED);
+            assertThat(ended.state()).isEqualTo(SaveState.StateWords.SAVED);
             assertThat(ended.items()).containsExactly(id(0), id(1), id(2));
             assertThat(ended.revision()).as("the revision it left").isNotNull();
             restart();
@@ -328,7 +328,7 @@ class SaveEndingsTest {
         }
         assertThat(outbox.pending()).as("its caller was told, so nothing is held").isEmpty();
         restart();
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.HELD);
         assertThat(state(save).reason()).as("the reason, still readable").isNotBlank();
         assertThat(outbox.saved(save.id()).orElseThrow().refused())
                 .as("with what it would have written")
@@ -421,9 +421,11 @@ class SaveEndingsTest {
         final CommandGroup save = movingAll("Backlog");
 
         runner.submit(save);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVING);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVING);
         restart();
-        assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateEnum.SAVING);
+        assertThat(state(save).state())
+                .as("after a restart")
+                .isEqualTo(SaveState.StateWords.SAVING);
         runner.resumeDue();
         assertThat(writes).as("not sent before the wait").isEqualTo(1);
 
@@ -431,7 +433,7 @@ class SaveEndingsTest {
         runner.resumeDue();
 
         assertThat(writes).as("sent once more").isEqualTo(2);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(state(save).items()).containsExactly(id(0), id(1), id(2));
         for (int i = 0; i < refs.size(); i++) {
             assertThat(column(i)).isEqualTo("Backlog");
@@ -470,7 +472,7 @@ class SaveEndingsTest {
         runner.resumeDue();
         runner.resumeDue();
 
-        assertThat(state(close).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(close).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(column(0)).isEqualTo("Rejected");
         final List<String> comments = comments();
         assertThat(comments).hasSize(2);
@@ -495,7 +497,7 @@ class SaveEndingsTest {
         for (int sent = 0; sent < 2; sent++) {
             final CommandGroup save = moving(reason);
             assertThat(runner.submit(save)).isInstanceOf(CommandOutcome.Done.class);
-            assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+            assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
             assertThat(comments())
                     .singleElement()
                     .satisfies(text -> assertThat(text).contains("A duplicate"));
@@ -567,7 +569,7 @@ class SaveEndingsTest {
         assertThat(left).isEqualTo(1);
         assertThat(outbox.pending()).isEmpty();
         restart();
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(state(save).note()).isEqualTo(HeldSavesService.NOT_NEEDED);
         assertThat(writes).as("nothing is written for it").isZero();
     }
@@ -589,7 +591,7 @@ class SaveEndingsTest {
                 .as("the write that ends it keeps it as ended")
                 .contains("\"group\":\"" + save.id() + "\"", "\"revision\":\"r9\"");
         restart();
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @Test
@@ -605,7 +607,7 @@ class SaveEndingsTest {
         restart();
 
         final SaveState told = service.state("alpha", "5c2c4a8e-0000-4000-8000-000000000001");
-        assertThat(told.state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(told.state()).isEqualTo(SaveState.StateWords.HELD);
         assertThat(told.reason()).contains(id(1));
         assertThat(told.items())
                 .as("what stands, a raised story included, in the order written")
@@ -686,7 +688,7 @@ class SaveEndingsTest {
             try {
                 restart();
                 final SaveState told = service.state("alpha", save);
-                each.assertThat(told.state()).as(kind).isEqualTo(SaveState.StateEnum.HELD);
+                each.assertThat(told.state()).as(kind).isEqualTo(SaveState.StateWords.HELD);
                 each.assertThat(told.reason()).as(kind).isNotBlank();
                 each.assertThat(told.items()).as(kind).containsExactly(id(0));
                 each.assertThat(told.ending())
@@ -759,7 +761,7 @@ class SaveEndingsTest {
 
         assertThat(column(2)).as("the rest is written").isEqualTo("Backlog");
         assertThat(outbox.pending()).as("nothing is held").isEmpty();
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.HELD);
         assertThat(state(save).reason()).isNotBlank();
         assertThat(state(save).items()).containsExactly(id(0), id(2));
         restart();
@@ -779,7 +781,7 @@ class SaveEndingsTest {
 
         assertThat(column(2)).as("the rest is written").isEqualTo("Backlog");
         assertThat(outbox.pending()).as("still offered to the person").hasSize(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.HELD);
     }
 
     @ParameterizedTest
@@ -816,7 +818,7 @@ class SaveEndingsTest {
                 .flatExtracting(CommandOutbox.Group::commands)
                 .extracting(CommandOutbox.Told::state)
                 .doesNotContain(CommandOutbox.State.HELD, CommandOutbox.State.REFUSED);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.HELD);
         assertThat(state(save).ending()).isEqualTo(SaveEnding.REFUSED);
         assertThat(state(save).reason()).isNotBlank();
     }
@@ -996,7 +998,7 @@ class SaveEndingsTest {
                         .map(entry -> "example-project#" + entry.number)
                         .findFirst()
                         .orElseThrow();
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(state(save).items()).containsExactly(made, id(0));
     }
 
@@ -1050,7 +1052,7 @@ class SaveEndingsTest {
 
         assertThat(column(1)).as("refused").isEqualTo("Idea");
         assertThat(column(0)).as("moved on by the second save").isEqualTo("Building");
-        assertThat(state(second).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(second).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @Test
@@ -1073,7 +1075,7 @@ class SaveEndingsTest {
         clock.pass(Duration.ofDays(1));
         runner.resumeDue();
 
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @Test
@@ -1445,10 +1447,10 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(stands(kind)).as("written once").isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).as("nobody is asked").isEmpty();
         restart();
-        assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @ParameterizedTest
@@ -1478,7 +1480,7 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(stands(kind)).as("written once").isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).isEmpty();
     }
 
@@ -1502,7 +1504,7 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(stands(kind)).as("never sent again").isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @ParameterizedTest
@@ -1518,7 +1520,7 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(stands(kind)).isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).isEmpty();
     }
 
@@ -1553,7 +1555,7 @@ class SaveEndingsTest {
         assertThat(stands(Kind.CREATE_ISSUE)).isEqualTo(1);
         assertThat(stands(Kind.COMMENT)).isEqualTo(1);
         assertThat(column(1)).isEqualTo("Backlog");
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).isEmpty();
     }
 
@@ -1587,7 +1589,7 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(stands(Kind.COMMENT)).as("the old one and this one").isEqualTo(2);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).isEmpty();
     }
 
@@ -1647,7 +1649,7 @@ class SaveEndingsTest {
                         .findFirst()
                         .orElseThrow();
         assertThat(made.column).as("its place on the board").isNotNull();
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @Test
@@ -1833,7 +1835,7 @@ class SaveEndingsTest {
         judgedAgain();
         judgedAgain();
 
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).as("nothing in the held saves").isEmpty();
         assertThat(held()).isEmpty();
         assertThat(writes).as("written once").isEqualTo(1);
@@ -1863,7 +1865,7 @@ class SaveEndingsTest {
         assertThat(column(0)).as("the person's state").isEqualTo(to);
         assertThat(writes).as("nothing sent again").isEqualTo(1);
         assertThat(outbox.pending()).as("the person decides").hasSize(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.HELD);
     }
 
     @ParameterizedTest
@@ -1887,7 +1889,7 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(stands(kind)).as("written once").isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(outbox.pending()).as("nobody is asked").isEmpty();
     }
 
@@ -1965,7 +1967,7 @@ class SaveEndingsTest {
 
         assertThat(runner.submit(save)).isInstanceOf(CommandOutcome.Done.class);
 
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
         assertThat(store.board().issue(id(0)).orElseThrow().state()).isEqualTo("Backlog");
     }
 
@@ -1976,14 +1978,14 @@ class SaveEndingsTest {
         final CommandGroup save = one(Kind.MOVE);
 
         assertThat(runner.submit(save)).isNotInstanceOf(CommandOutcome.Done.class);
-        assertThat(state(save).state()).isNotEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isNotEqualTo(SaveState.StateWords.SAVED);
 
         judgedAgain();
         judgedAgain();
 
         assertThat(writes).as("sent once more").isEqualTo(2);
         assertThat(column(0)).isEqualTo("Backlog");
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @Test
@@ -2009,13 +2011,15 @@ class SaveEndingsTest {
 
         runner.submit(save);
 
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVING);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVING);
         restart();
-        assertThat(state(save).state()).as("after a restart").isEqualTo(SaveState.StateEnum.SAVING);
+        assertThat(state(save).state())
+                .as("after a restart")
+                .isEqualTo(SaveState.StateWords.SAVING);
         clock.pass(WAIT);
         runner.resumeDue();
         assertThat(stands(Kind.CLOSE_WITH_REASON)).as("closed with its reason once").isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.SAVED);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.SAVED);
     }
 
     @Test
@@ -2109,7 +2113,7 @@ class SaveEndingsTest {
         judgedAgain();
 
         assertThat(writes).isEqualTo(1);
-        assertThat(state(save).state()).isEqualTo(SaveState.StateEnum.HELD);
+        assertThat(state(save).state()).isEqualTo(SaveState.StateWords.HELD);
         assertThat(outbox.tries(save.id()).getFirst().matches())
                 .as("named for the person")
                 .containsExactly("example-project#77");

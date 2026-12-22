@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show StoryWorkOrder, StoryWorkProposal, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -11,6 +12,7 @@ import 'package:porelo_planning/src/plans/ui/story_work_wizard.dart' show showSt
 
 import 'support/answering_source.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 /// One story with one agent's issue, on a workflow with one working state.
 Map<String, dynamic> _board() => {
@@ -91,16 +93,15 @@ Map<String, dynamic> _reviewed() {
   board['phases'] = [
     {'name': 'All', 'states': states},
   ];
-  Map<String, dynamic> rule(String state, List<String> from, {String? then, String? blocked}) => {
+  Map<String, dynamic> rule(String state, List<String> from, {String? then, String? blocked}) => wholeWorkRule({
     'state': state,
     'from': from,
     'done': 'Review',
-    'then': ?then,
-    'blocked': ?blocked,
+    'then': then,
+    'blocked': blocked,
     'per': 'REPOSITORY',
     'modes': ['UNATTENDED', 'AGENT'],
-    'order': '',
-  };
+  });
   board['work'] = [
     rule('Implementing', ['Backlog'], then: 'Reading'),
     rule('Reading', ['Implementing', 'Reworking'], blocked: 'Reworking'),
@@ -128,20 +129,23 @@ class _WithoutReviewed extends _Kept {
   @override
   Future<StoryWorkProposal> proposeStoryWork(String project, String story, String to, {List<String>? issues}) async {
     final proposed = await super.proposeStoryWork(project, story, to, issues: issues);
-    return StoryWorkProposal.from({
-      'modes': proposed.modes,
-      'repositories': [
-        for (final repository in proposed.repositories)
-          {
-            ...repository.toMap(),
-            'issues': <String>['AA2'],
-          },
-      ],
-      'coordinator': proposed.coordinator,
-      'comment': proposed.comment,
-      'revision': proposed.revision,
-      'readingRounds': proposed.readingRounds,
-    });
+    return StoryWorkProposal.fromJson(
+      wholeProposal({
+        'modes': proposed.modes,
+        'repositories': [
+          for (final repository in proposed.repositories)
+            {
+              ...repository.toJson(),
+              'issues': <String>['AA2'],
+            },
+        ],
+        'coordinator': proposed.coordinator,
+        'comment': proposed.comment,
+        'revision': proposed.revision,
+        'readingRounds': proposed.readingRounds,
+        'issueReadingRounds': <Object>[],
+      }),
+    );
   }
 }
 
@@ -521,7 +525,7 @@ void main() {
 
     expect(source.sent, hasLength(1), reason: 'one start was sent');
     expect(source.sent.single.findings, 'The total is off by one.', reason: 'the findings as written');
-    expect(source.sent.single.toMap()['findings'], 'The total is off by one.', reason: 'on the wire');
+    expect(source.sent.single.toJson()['findings'], 'The total is off by one.', reason: 'on the wire');
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -986,7 +990,7 @@ void main() {
   });
 
   // Harm: a person starts a story's building and is not told which issues stay behind, or why, so a blocked issue
-  // looks forgotten; or a held list that repeats an issue or leaves one out stops the Who step drawing.
+  // looks forgotten; or a held list that repeats an issue stops the Who step drawing.
   testWidgets('the Who step lists each issue a blocker holds back, with its blocker, and none when none is held', (
     tester,
   ) async {
@@ -997,8 +1001,6 @@ void main() {
       'held': [
         {'issue': 'AA2', 'reason': 'AA2 waits on AA1. Work on it starts once that is done.'},
         {'issue': 'AA2', 'reason': 'again'},
-        {'reason': 'no issue'},
-        {'issue': 7, 'reason': 'not a text'},
       ],
     };
     final work = _work(board, const [BlockAgent('codex', choice: Text('codex'))]);

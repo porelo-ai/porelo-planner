@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraft;
 
 import '../../shared/reading.dart';
 import '../../shared/ui/style.dart';
 import '../plan_draft.dart';
+import '../plan_read.dart';
 import '../plan_keys.dart';
 import '../plan_release.dart';
 import 'release_box.dart';
@@ -27,10 +29,11 @@ String? planByPersonWords(PlanDraft draft) {
   final issues = draft.release.byPerson;
   if (issues.isEmpty) return null;
   String named(String issue) {
-    final title = draft.plan.placements
+    final title = draft.picture.placements
         .where((each) => each.issueGroup == issue || each.issueGroup.endsWith(':$issue'))
         .firstOrNull
-        ?.issueTitle;
+        ?.answer
+        .title;
     final id = releaseUnbroken(releaseClean(issue));
     return title == null ? id : '$id “${releaseClean(title)}”';
   }
@@ -58,14 +61,9 @@ class PlanReleaseDialog extends StatefulWidget {
 }
 
 class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
-  late final _until = TextEditingController(
-    text: switch (widget.draft.plan.endBound) {
-      final end? => planEndWords(end.toLocal()),
-      null => '',
-    },
-  );
+  late final _until = TextEditingController(text: planEndWords(widget.draft.plan.endsAt.toLocal()));
   late final _tasks = TextEditingController(text: '${_proposal.tasks}');
-  late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.tokens ?? releaseTokensProposed));
+  late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.bounds.tokens));
 
   ReleaseProposal get _proposal => ReleaseProposal(
     first: widget.draft.release.firstTasks,
@@ -107,7 +105,7 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
     return PlanRelease(
       work: planWorkWords(widget.draft.title),
       repositories: widget.draft.release.repositories ?? const [],
-      wholeProject: widget.draft.release.wholeProject,
+      wholeProject: widget.draft.release.wholeProject ?? false,
       tasks: tasks,
       until: end,
       tokens: tokens,

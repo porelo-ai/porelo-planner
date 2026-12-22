@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:porelo_contracts_planner/planner.dart' show Story;
 
 import '../board_models.dart';
 import '../planning_board.dart';
@@ -15,7 +16,7 @@ class StoryTile extends StatelessWidget {
 
   /// What the board page shares.
   final BoardViewModel model;
-  final BoardStory story;
+  final Story story;
 
   /// The board shown.
   ProjectBoard get board => model.board;
@@ -50,14 +51,14 @@ class StoryTile extends StatelessWidget {
                       width: PlanningStyle.foldedMark,
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: priorityBadge(context, story.priority ?? '', mark: true),
+                        child: priorityBadge(context, story.priority, mark: true),
                       ),
                     ),
                     // A folded column is too narrow for a repository's name; the tooltip names the whole id.
                     Expanded(
                       child: Text(planningLine(_folded(story.id)), softWrap: false, overflow: TextOverflow.fade),
                     ),
-                    ?sizeBadge(context, story.size, key: 'planning-size ${story.id}'),
+                    ?sizeBadge(context, story.sizeName, key: 'planning-size ${story.id}'),
                     if (model.places.needsYou(story))
                       Icon(
                         Icons.warning_amber,

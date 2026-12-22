@@ -1,52 +1,15 @@
-/// The plan's events as the planner's getPlanEvents answers them, page by page, read strictly: a member the screen
-/// needs that is missing or of another type refuses the whole page with a [FormatException] naming it.
+/// The plan's events as the planner's getPlanEvents answers them, page by page: what the screen reads of an event
+/// beyond its members, and the read of every page.
 library;
+
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent, PlanEvents;
 
 import '../shared/client.dart';
 
-/// One change of the plan.
-class PlanEventRead {
-  /// Reads one event as the planner sends it.
-  PlanEventRead.from(Map<String, dynamic> json)
-    : revision = _int(json, 'revision'),
-      at = _time(json, 'at'),
-      kind = _string(json, 'kind'),
-      maker = _string(_object(json['maker'], 'maker'), 'kind'),
-      reason = _string(_object(json['reason'], 'reason'), 'text'),
-      reasonCode = _string(_object(json['reason'], 'reason'), 'code'),
-      rule = json['rule'] is String ? json['rule'] as String : null,
-      subject = _string(json, 'subject'),
-      change = {
-        for (final MapEntry(:key, :value) in _object(json['change'], 'change').entries)
-          if (value is String) key: value,
-      };
-
-  /// The plan's revision the change made.
-  final int revision;
-
-  /// When it was made.
-  final DateTime at;
-
-  /// Its kind, such as `PLACED` or `INPUT_CHANGED`.
-  final String kind;
-
-  /// Who made it, by kind: the person, the deputy, the assistant, a task, the planner or outside.
-  final String maker;
-
-  /// Why, in words.
-  final String reason;
-
-  /// Why, by its code, such as `AT_WORK` for a group placed while its task works.
-  final String reasonCode;
-
-  /// The work rule or right it was made under, where one applies.
-  final String? rule;
-
-  /// What it is about, by its id: a group, a story or the plan.
-  final String subject;
-
-  /// What changed, as members of strings.
-  final Map<String, String> change;
+/// What the screen reads of an event beyond its members.
+extension PlanEventView on PlanEvent {
+  /// When it was made; a [FormatException] where the planner's text is no time.
+  DateTime get time => DateTime.tryParse(at)?.toUtc() ?? (throw const FormatException('at is not a time'));
 
   /// The story among the plan's [stories] the event is about: the `story` its change names, else the story its
   /// subject's group or story id names; null for an event about the plan as a whole or something of no story.
@@ -58,28 +21,14 @@ class PlanEventRead {
   }
 }
 
-/// One page of the plan's events, with the revision to ask from for the next; absent on the last page.
-class PlanEventsPage {
-  /// Reads one page as the planner sends it.
-  PlanEventsPage.from(Map<String, dynamic> json)
-    : events = [
-        for (final event in switch (json['events']) {
-          final List<dynamic> list => list,
-          _ => throw const FormatException('events is not a list'),
-        })
-          PlanEventRead.from(_object(event, 'event')),
-      ],
-      next = switch (json['next']) {
-        null => null,
-        final int next => next,
-        _ => throw const FormatException('next is not a number'),
-      };
-
-  /// The page's events, oldest first.
-  final List<PlanEventRead> events;
-
-  /// The revision the next page starts at.
-  final int? next;
+/// What the screen reads of a page of events beyond its members.
+extension PlanEventsPageView on PlanEvents {
+  /// Throws a [FormatException] where an event has no time to be shown at.
+  void check() {
+    for (final event in events) {
+      event.time;
+    }
+  }
 }
 
 /// The plan's events read whole, and the revision they start at when the planner no longer keeps the first ones.
@@ -88,7 +37,7 @@ class PlanEventList {
   const PlanEventList(this.events, this.startsAt);
 
   /// Every event the planner keeps, oldest first.
-  final List<PlanEventRead> events;
+  final List<PlanEvent> events;
 
   /// The oldest kept revision when the planner no longer keeps the first events; null when the list is whole.
   final int? startsAt;
@@ -104,12 +53,12 @@ String? planEventStory(String subject) {
 /// Reads every page of the plan's events through [page], which answers the page from a revision, the first from 1.
 /// An answer RevisionGone starts the list again at the oldest kept revision and says so; a page whose next revision
 /// does not move on is refused as `BadAnswer`.
-Future<PlanEventList> planEventsAll(Future<PlanEventsPage> Function(int since) page) async {
-  final events = <PlanEventRead>[];
+Future<PlanEventList> planEventsAll(Future<PlanEvents> Function(int since) page) async {
+  final events = <PlanEvent>[];
   int? startsAt;
   var since = 1;
   while (true) {
-    final PlanEventsPage read;
+    final PlanEvents read;
     try {
       read = await page(since);
     } on PlanningRefusal catch (refusal) {
@@ -129,17 +78,3 @@ Future<PlanEventList> planEventsAll(Future<PlanEventsPage> Function(int since) p
     since = next;
   }
 }
-
-Map<String, dynamic> _object(Object? value, String name) =>
-    value is Map<String, dynamic> ? value : throw FormatException('$name is not an object');
-
-String _string(Map<String, dynamic> json, String name) => switch (json[name]) {
-  final String value => value,
-  _ => throw FormatException('$name is not a string'),
-};
-
-int _int(Map<String, dynamic> json, String name) =>
-    json[name] is int ? json[name] as int : throw FormatException('$name is not a number');
-
-DateTime _time(Map<String, dynamic> json, String name) =>
-    DateTime.tryParse(_string(json, name))?.toUtc() ?? (throw FormatException('$name is not a time'));

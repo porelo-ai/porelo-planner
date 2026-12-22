@@ -1,23 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show PlanEvent;
 import 'package:porelo_planning/src/plans/plan_events.dart';
 import 'package:porelo_planning/src/plans/plan_events_view.dart';
 
-PlanEventRead _event(
-  int revision,
-  String kind,
-  String subject,
-  String reason, [
-  Map<String, String> change = const {},
-]) => PlanEventRead.from({
-  'revision': revision,
-  'at': '2026-01-01T14:${(revision % 60).toString().padLeft(2, '0')}:00Z',
-  'kind': kind,
-  'maker': {'kind': 'PERSON'},
-  'reason': {'code': 'X', 'text': reason},
-  'subject': subject,
-  'change': change,
-});
+PlanEvent _event(int revision, String kind, String subject, String reason, [Map<String, String> change = const {}]) =>
+    PlanEvent.fromJson({
+      'revision': revision,
+      'at': '2026-01-01T14:${(revision % 60).toString().padLeft(2, '0')}:00Z',
+      'kind': kind,
+      'maker': {'kind': 'PERSON'},
+      'reason': {'code': 'X', 'text': reason},
+      'subject': subject,
+      'change': change,
+    });
 
 Future<void> _pump(WidgetTester tester, PlanEventList list) => tester.pumpWidget(
   MaterialApp(

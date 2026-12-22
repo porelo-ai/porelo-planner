@@ -130,7 +130,7 @@ class SidesTest {
                 .as("main classes of every module")
                 .contains(
                         "app.PlannerApplication",
-                        "client.PlannerClient",
+                        "client.PlannerSockets",
                         "core.Moves",
                         "store.Board",
                         "store.files.FilePlanStore",

@@ -10,6 +10,16 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.fuin.porelo.contracts.daemon.messaging.MessagingClient;
+import org.fuin.porelo.contracts.daemon.messaging.TellRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Mode;
+import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ResultAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.ResultRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartAnswer;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.StopRequest;
+import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.analysis.Task;
@@ -71,9 +81,15 @@ public final class AnalysisTasks implements AgentTasks {
     @Override
     public Task start(final Start start) {
         final String callerKey = "planner/analysis/" + start.analysis() + "/" + UUID.randomUUID();
-        final Map<String, Object> answer;
+        final StartAnswer answer;
+        final StartRequest request = request(start, callerKey);
         try {
-            answer = calls.call("Start", parameters(start, callerKey), START);
+            answer =
+                    calls.call(
+                            Operation.START,
+                            START,
+                            (porelod, limits) ->
+                                    new TaskControlClient(porelod).start(request, limits));
         } catch (final PoreloCalls.Refusal refused) {
             throw refused;
         } catch (final TaskRecords.Unanswered lost) {
@@ -84,16 +100,17 @@ public final class AnalysisTasks implements AgentTasks {
             }
             return new Task(machine, project, row.name());
         }
-        if (!(answer.get("container") instanceof String container) || container.isBlank()) {
+        final @Nullable String container = answer.container();
+        if (container == null || container.isBlank()) {
             throw new TaskRecords.Unanswered(
                     "Porelo's Start of the agent "
                             + start.agent().name()
                             + " ended without a task"
-                            + (answer.get("exitCode") == null
+                            + (answer.exitCode() == null
                                     ? ""
-                                    : " (exit code " + answer.get("exitCode") + ")")
-                            + (answer.get("reason") instanceof String reason ? ": " + reason : ".")
-                            + said(answer.get("output")));
+                                    : " (exit code " + answer.exitCode() + ")")
+                            + (answer.reason() == null ? "." : ": " + answer.reason())
+                            + said(answer.output()));
         }
         return new Task(machine, project, container);
     }
@@ -105,13 +122,8 @@ public final class AnalysisTasks implements AgentTasks {
      * @param output the reply's {@code output}: its lines, or one line
      * @return the words after the sentence, or nothing
      */
-    private static String said(final @Nullable Object output) {
-        final List<String> lines = new java.util.ArrayList<>();
-        if (output instanceof String line) {
-            lines.add(line);
-        } else if (output instanceof List<?> each) {
-            each.forEach(line -> lines.add(String.valueOf(line)));
-        }
+    private static String said(final @Nullable List<String> output) {
+        final List<String> lines = output == null ? List.of() : output;
         final String words = String.join("\n", lines).strip();
         return words.isEmpty()
                 ? ""
@@ -119,31 +131,32 @@ public final class AnalysisTasks implements AgentTasks {
     }
 
     /** What Start is called with for one agent. */
-    Map<String, Object> parameters(final Start start, final String callerKey) {
+    StartRequest request(final Start start, final String callerKey) {
         final Agent agent = start.agent();
-        final Map<String, Object> p = new LinkedHashMap<>();
-        p.put("project", project);
-        p.put("agent", agent.agent());
+        final StartRequest.Builder request =
+                StartRequest.builder()
+                        .project(project)
+                        .agent(agent.agent())
+                        .mode(Mode.AGENT)
+                        // The attended session starts at once, detached, with the prompt as its
+                        // first turn: an agent's task otherwise runs nothing until someone
+                        // attaches.
+                        .openSession(true)
+                        .prompt(start.prompt())
+                        .callerKey(callerKey)
+                        .certifiedAhead(StockPurposes.analysis(start.analysis()))
+                        .conversation(start.chat())
+                        .result(start.result())
+                        .given(Map.copyOf(start.given()));
         if (!takingNoModel.get().contains(agent.agent()) && !agent.model().isBlank()) {
-            p.put("model", agent.model());
+            request.model(agent.model());
         }
-        p.put("mode", "AGENT");
-        // The attended session starts at once, detached, with the prompt as its first turn: an
-        // agent's task otherwise runs nothing until someone attaches.
-        p.put("openSession", true);
-        p.put("prompt", start.prompt());
-        p.put("callerKey", callerKey);
-        p.put("certifiedAhead", StockPurposes.analysis(start.analysis()));
-        p.put("conversation", start.chat());
-        p.put("result", start.result());
-        p.put("given", Map.copyOf(start.given()));
         // A lane of one repository reads that one; any other agent reads them all, which Porelo
         // takes as read only by itself and refuses readOnly beside.
         if (!agent.wholeProject() && agent.repositories().size() == 1) {
-            p.put("repository", agent.repositories().getFirst());
-            p.put("readOnly", true);
+            request.repository(agent.repositories().getFirst()).readOnly(true);
         } else {
-            p.put("allRepositories", true);
+            request.allRepositories(true);
         }
         final @Nullable Role role = roles.apply(agent.role());
         if (role == null) {
@@ -155,28 +168,34 @@ public final class AnalysisTasks implements AgentTasks {
                             + ", which the"
                             + " work rules do not define.");
         }
-        p.put("rights", role.rights().stream().map(Role.Right::word).toList());
-        p.put("projectServices", role.projectServices());
-        return p;
+        return request.rights(DaemonWords.rights(role.rights()))
+                .projectServices(role.projectServices())
+                .build();
     }
 
     @Override
     public Newest newest(final Task task) {
-        final Map<String, Object> answer =
-                calls.call("Result", Map.of("task", task.name(), "now", true), CALL);
-        final @Nullable String content =
-                "handed".equals(answer.get("state")) && answer.get("content") instanceof String text
-                        ? text
-                        : null;
+        final ResultAnswer answer =
+                calls.call(
+                        Operation.RESULT,
+                        CALL,
+                        (porelod, limits) ->
+                                new TaskControlClient(porelod)
+                                        .result(new ResultRequest(task.name(), true), limits));
         return new Newest(
-                content,
-                answer.get("takenAt") instanceof String at ? at : null,
-                answer.get("found") instanceof String found ? found : null);
+                "handed".equals(answer.state()) ? answer.content() : null,
+                answer.takenAt(),
+                answer.found());
     }
 
     @Override
     public void tell(final Task task, final String words) {
-        calls.call("Tell", Map.of("task", task.name(), "text", words), CALL);
+        calls.call(
+                org.fuin.porelo.contracts.daemon.messaging.Operation.TELL,
+                CALL,
+                (porelod, limits) ->
+                        new MessagingClient(porelod)
+                                .tell(new TellRequest(task.name(), words), limits));
     }
 
     @Override
@@ -215,6 +234,10 @@ public final class AnalysisTasks implements AgentTasks {
 
     @Override
     public void stop(final Task task) {
-        calls.call("Stop", Map.of("task", task.name()), CALL);
+        calls.call(
+                Operation.STOP,
+                CALL,
+                (porelod, limits) ->
+                        new TaskControlClient(porelod).stop(new StopRequest(task.name()), limits));
     }
 }

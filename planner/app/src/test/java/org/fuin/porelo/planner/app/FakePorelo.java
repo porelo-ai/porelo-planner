@@ -8,10 +8,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.function.Predicate;
 
 /** porelod's answers as a test gives them, and what was asked. */
-final class FakePorelo implements PoreloCalls {
+final class FakePorelo extends ScriptedPorelo {
 
     /** One call. */
     record Asked(String method, Map<String, Object> parameters) {}
@@ -20,12 +19,23 @@ final class FakePorelo implements PoreloCalls {
 
     final List<Asked> asked = new ArrayList<>();
 
+    /** Whether an answer goes out as given, for a test of what it lacks. */
+    private final boolean exact;
+
     final List<Duration> limits = new ArrayList<>();
 
     private Function<Asked, Map<String, Object>> answer =
             call -> {
                 throw new AssertionError("no answer is given for " + call);
             };
+
+    FakePorelo() {
+        this(false);
+    }
+
+    FakePorelo(final boolean exact) {
+        this.exact = exact;
+    }
 
     /** Answers every call with a JSON object. */
     void answer(final String json) {
@@ -45,11 +55,6 @@ final class FakePorelo implements PoreloCalls {
                 };
     }
 
-    static Refusal refusal(
-            final String method, final String error, final Map<String, Object> parameters) {
-        return new Refusal(method, error, parameters, new IllegalStateException(error));
-    }
-
     static Map<String, Object> map(final String json) {
         try {
             return JSON.readValue(json, new TypeReference<>() {});
@@ -59,19 +64,16 @@ final class FakePorelo implements PoreloCalls {
     }
 
     @Override
+    protected boolean exact() {
+        return exact;
+    }
+
+    @Override
     public Map<String, Object> call(
             final String method, final Map<String, Object> parameters, final Duration limit) {
         final Asked call = new Asked(method, parameters);
         asked.add(call);
         limits.add(limit);
         return answer.apply(call);
-    }
-
-    @Override
-    public void follow(
-            final String method,
-            final Map<String, Object> parameters,
-            final Predicate<Map<String, Object>> reply) {
-        throw new AssertionError("nothing is followed here");
     }
 }

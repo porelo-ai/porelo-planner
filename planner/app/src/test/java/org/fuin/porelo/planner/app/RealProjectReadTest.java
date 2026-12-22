@@ -37,6 +37,7 @@ class RealProjectReadTest {
                     TestProjects.fromGit(StoreConfiguration.gitProjects(project.environment()));
             final MockMvc mvc =
                     MockMvcBuilders.standaloneSetup(controller(projects))
+                            .setMessageConverters(AnswerMvc.converters())
                             .setControllerAdvice(new Problems(projects.tracker()))
                             .build();
             GivenInTests.give(projects, FixtureProject.NAME, project.source());

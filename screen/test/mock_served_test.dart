@@ -2,10 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_contracts_planner/planner.dart' show IssueWorker, Move;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'support/http_sources.dart';
+import 'support/whole_answers.dart';
 
 import 'package:porelo_planning/src/plans.dart';
 
@@ -125,7 +127,7 @@ List<String> _shown(BoardSnapshot snapshot) => [
   for (final story in snapshot.stories) ...[
     'story ${story.id} ${story.state} ${story.title}',
     for (final issue in story.issues)
-      'issue ${issue.id} ${issue.repository} ${issue.state} ${issue.worker?.wire} ${issue.blockedBy} ${issue.parent}',
+      'issue ${issue.id} ${issue.repository} ${issue.state} ${issue.worker} ${issue.blockedBy} ${issue.parent}',
   ],
 ];
 
@@ -143,7 +145,7 @@ void main() {
   // name, and the window's board shows it empty or refuses the planner's answer.
   test('the screen reads the mock\'s board as the board the window\'s mock tests assert', () async {
     final (mock, source) = await _started();
-    final reference = BoardSnapshot.from(mockPlanningBoard());
+    final reference = boardRead(mockPlanningBoard());
 
     final read = await source.tracker.watchStories('demo').first.timeout(const Duration(seconds: 10));
 
@@ -167,7 +169,7 @@ void main() {
 
     expect(
       _shown(watched),
-      _shown(BoardSnapshot.from(mockPlanningBoard())),
+      _shown(boardRead(mockPlanningBoard())),
       reason: 'the event carries the board the window\'s mock tests assert',
     );
     expect(
@@ -187,13 +189,13 @@ void main() {
     final (mock, source) = await _started();
 
     final detail = await source.tracker.getIssue('demo', 'B541');
-    const moves = [IssueMove('B542', 'Review')];
+    const moves = [Move(issue: 'B542', to: 'Review')];
     final preview = await source.tracker.previewMoves('demo', moves);
-    final moved = await source.tracker.saveMoves('demo', moves, preview.targets, digest: preview.digest);
+    final moved = await source.tracker.saveMoves('demo', moves, preview.targets.versions, digest: preview.digest);
 
     expect(
-      '${(detail.issue?.id, detail.issue?.state, detail.whatMustBeTrue)}',
-      '${('B541', 'Implementing', ['The work meets the story description.'])}',
+      '${(detail.issue.id, detail.issue.state, detail.issue.whatMustBeTrue)}',
+      '${('B541', 'Implementing', 'The work meets the story description.')}',
       reason: 'the issue\'s fields as the mock serves them',
     );
     expect(

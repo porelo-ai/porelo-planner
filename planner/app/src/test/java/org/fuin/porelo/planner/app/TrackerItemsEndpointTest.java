@@ -151,6 +151,7 @@ class TrackerItemsEndpointTest {
                                         CommandQueues.DIRECT,
                                         Problems.ITEMS,
                                         CallBudget.DEFAULT)))
+                .setMessageConverters(AnswerMvc.converters())
                 .setControllerAdvice(new Problems(projects.tracker()))
                 .build();
     }

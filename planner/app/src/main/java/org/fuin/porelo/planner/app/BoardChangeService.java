@@ -9,10 +9,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.fuin.porelo.planner.app.answers.BatchSaved;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
-import org.fuin.porelo.planner.app.answers.ItemResult;
-import org.fuin.porelo.planner.app.answers.TrackerProblem;
+import org.fuin.porelo.contracts.planner.BatchSaved;
+import org.fuin.porelo.contracts.planner.ChangedItem;
+import org.fuin.porelo.contracts.planner.ItemResult;
+import org.fuin.porelo.contracts.planner.TrackerProblem;
 import org.fuin.porelo.planner.core.BoardChanges;
 import org.fuin.porelo.planner.core.Edits;
 import org.fuin.porelo.planner.core.MoveIssues;
@@ -717,7 +717,7 @@ public class BoardChangeService {
         moves.add(issue);
         outcome.call.saved(batch.board(), batch.answer().versions(), moves);
         outcome.state = moved.state();
-        if (moved.outcome() == ItemResult.OutcomeEnum.SAVED) {
+        if (ItemResult.OutcomeWords.SAVED.equals(moved.outcome())) {
             outcome.stands("state");
         }
     }
@@ -1028,12 +1028,12 @@ public class BoardChangeService {
             final @Nullable TrackerProblem refused = problem;
             if (refused != null) {
                 return new ItemResult(
-                        item, key, ItemResult.OutcomeEnum.REFUSED, null, null, null, refused);
+                        item, key, ItemResult.OutcomeWords.REFUSED, null, null, null, refused);
             }
-            final ItemResult.OutcomeEnum outcome =
+            final String outcome =
                     stands.isEmpty()
-                            ? ItemResult.OutcomeEnum.UNCHANGED
-                            : ItemResult.OutcomeEnum.SAVED;
+                            ? ItemResult.OutcomeWords.UNCHANGED
+                            : ItemResult.OutcomeWords.SAVED;
             final String id = item;
             final String version = id == null ? null : versions.get(id);
             return new ItemResult(

@@ -1,0 +1,3 @@
+200
+application/json
+{"revision":"mock@1","matches":[{"id":"ST294","kind":"STORY","title":"Plan the stories on a board in the window","state":"In analysis","found":["title","text"]},{"id":"ST299","kind":"STORY","title":"A story edited by hand where the planner cannot follow","state":"New","found":["text"]},{"id":"B883","kind":"ISSUE","title":"An issue that hangs on one the board does not place","state":"Backlog","found":["title"]}],"more":false,"next":null}

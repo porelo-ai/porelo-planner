@@ -3,7 +3,8 @@ package org.fuin.porelo.planner.app;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import org.fuin.porelo.planner.app.answers.ChangedItem;
+import org.fuin.porelo.contracts.base.Json;
+import org.fuin.porelo.contracts.planner.ChangedItem;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.FaultWords;
@@ -13,7 +14,6 @@ import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.aot.hint.annotation.RegisterReflectionForBinding;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -22,27 +22,15 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.HandlerMapping;
-import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Answers the refusals of the store and of a batch of moves, beside those every side answers, and
  * the refused items of a batch as the call alone would be answered.
  */
 @RestControllerAdvice
-// A handler's ProblemDetail return type does not name the typed parameters Jackson writes, and
-// a batch's refused item is read into them too.
-@RegisterReflectionForBinding({
-    org.fuin.porelo.planner.app.answers.ChangedItem.class,
-    org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class
-})
 public class Problems extends RefusalAnswers {
 
     private static final Logger LOG = LoggerFactory.getLogger(Problems.class);
-
-    /** Reads a refusal's parameters into the record the description names; none is left out. */
-    private static final JsonMapper PARAMETERS =
-            JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
 
     private final ChangedItems items;
 
@@ -81,24 +69,24 @@ public class Problems extends RefusalAnswers {
     static final BoardService.ItemProblems ITEMS =
             new BoardService.ItemProblems() {
                 @Override
-                public org.fuin.porelo.planner.app.answers.TrackerProblem refused(
+                public org.fuin.porelo.contracts.planner.TrackerProblem refused(
                         final RuntimeException refusal) {
                     return answer(refusal);
                 }
 
                 @Override
-                public org.fuin.porelo.planner.app.answers.TrackerProblem failed(
+                public org.fuin.porelo.contracts.planner.TrackerProblem failed(
                         final StoreException failure,
                         final Function<StoreException.Changed, List<ChangedItem>> changed) {
                     return answer(failure, changed);
                 }
 
                 @Override
-                public org.fuin.porelo.planner.app.answers.TrackerProblem partlySaved(
+                public org.fuin.porelo.contracts.planner.TrackerProblem partlySaved(
                         final String issue,
                         final String repository,
                         final List<String> steps,
-                        final org.fuin.porelo.planner.app.answers.TrackerProblem failure) {
+                        final org.fuin.porelo.contracts.planner.TrackerProblem failure) {
                     return Problems.partlySaved(issue, repository, steps, failure);
                 }
             };
@@ -110,8 +98,7 @@ public class Problems extends RefusalAnswers {
      * @param refusal the item's refusal: a move's, a work refusal or the planner's own
      * @return the problem
      */
-    static org.fuin.porelo.planner.app.answers.TrackerProblem answer(
-            final RuntimeException refusal) {
+    static org.fuin.porelo.contracts.planner.TrackerProblem answer(final RuntimeException refusal) {
         final String name;
         final HttpStatus status;
         final Map<String, ?> parameters;
@@ -131,14 +118,12 @@ public class Problems extends RefusalAnswers {
         } else {
             throw refusal;
         }
-        return new org.fuin.porelo.planner.app.answers.TrackerProblem(
+        return new org.fuin.porelo.contracts.planner.TrackerProblem(
                 TYPE + name,
                 name,
                 status.value(),
                 String.valueOf(refusal.getMessage()),
-                PARAMETERS.convertValue(
-                        parameters,
-                        org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class));
+                parameters(parameters));
     }
 
     /**
@@ -151,11 +136,11 @@ public class Problems extends RefusalAnswers {
      * @param failure the refusal of the step that failed
      * @return the problem, named PartlySaved
      */
-    static org.fuin.porelo.planner.app.answers.TrackerProblem partlySaved(
+    static org.fuin.porelo.contracts.planner.TrackerProblem partlySaved(
             final String issue,
             final String repository,
             final List<String> steps,
-            final org.fuin.porelo.planner.app.answers.TrackerProblem failure) {
+            final org.fuin.porelo.contracts.planner.TrackerProblem failure) {
         final String detail =
                 "The item "
                         + issue
@@ -165,14 +150,12 @@ public class Problems extends RefusalAnswers {
                         + failure.title()
                         + ": "
                         + failure.detail();
-        return new org.fuin.porelo.planner.app.answers.TrackerProblem(
+        return new org.fuin.porelo.contracts.planner.TrackerProblem(
                 TYPE + "PartlySaved",
                 "PartlySaved",
                 HttpStatus.BAD_GATEWAY.value(),
                 detail,
-                PARAMETERS.convertValue(
-                        Map.of("pushed", repository, "failed", repository, "issues", issue),
-                        org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class));
+                parameters(Map.of("pushed", repository, "failed", repository, "issues", issue)));
     }
 
     /**
@@ -312,19 +295,25 @@ public class Problems extends RefusalAnswers {
      * @param items the items an ItemChanged refusal answers, as the board holds them now
      * @return the problem
      */
-    static org.fuin.porelo.planner.app.answers.TrackerProblem answer(
+    static org.fuin.porelo.contracts.planner.TrackerProblem answer(
             final StoreException refusal,
             final Function<StoreException.Changed, List<ChangedItem>> items) {
         warnOfTheStore(refusal, refusal.subject(), String.valueOf(refusal.getMessage()));
         final Described described = described(refusal, items);
-        return new org.fuin.porelo.planner.app.answers.TrackerProblem(
+        return new org.fuin.porelo.contracts.planner.TrackerProblem(
                 TYPE + described.name(),
                 described.name(),
                 described.status().value(),
                 described.detail(),
-                PARAMETERS.convertValue(
-                        described.parameters(),
-                        org.fuin.porelo.planner.app.answers.TrackerProblemParameters.class));
+                parameters(described.parameters()));
+    }
+
+    /** Reads a refusal's parameters into the record the contract names. */
+    private static org.fuin.porelo.contracts.planner.TrackerProblemParameters parameters(
+            final Map<String, ?> parameters) {
+        return org.fuin.porelo.contracts.planner.TrackerProblemParameters.read(
+                        Json.parse(AnswerJson.write(parameters)))
+                .orThrow();
     }
 
     /** A store's refusal as the answer names it. */
@@ -473,7 +462,7 @@ public class Problems extends RefusalAnswers {
      * The changed targets as the project's board holds them now; a call whose project cannot be
      * named answers each as gone.
      */
-    private List<org.fuin.porelo.planner.app.answers.ChangedItem> items(
+    private List<org.fuin.porelo.contracts.planner.ChangedItem> items(
             final StoreException.Changed changed, final WebRequest request) {
         final Object variables =
                 request.getAttribute(
@@ -492,7 +481,7 @@ public class Problems extends RefusalAnswers {
         return changed.ids().stream()
                 .map(
                         id ->
-                                new org.fuin.porelo.planner.app.answers.ChangedItem(
+                                new org.fuin.porelo.contracts.planner.ChangedItem(
                                         id, true, null, null, null))
                 .toList();
     }

@@ -5,9 +5,9 @@ executable `porelo-planner` with `-Pnative`. It wires the [core](../core/README.
 [stores](../store/README.md) to HTTP and holds no planning rule of its own. With
 `release-notes` as its first argument, the executable runs that [work tool](../../doc/how-it-works.md#the-work-tools)
 and starts no server;
-`exec:exec@planner -Dplanner.args=...` runs it on the JVM after an install. Its answer records are generated from
-`openapi/planner.yaml` into `target/generated-sources` when it is built; the controllers and the bodies they read stay
-written by hand.
+`exec:exec@planner -Dplanner.args=...` runs it on the JVM after an install. Its answer records, and the
+description `GET /openapi` serves, come from the library `porelo-contracts-planner`; the controllers and the bodies they
+read stay written by hand.
 
 Run from the source with restarts on every compile, from the repository's root:
 `./mvnw -s settings.xml -Pdev -pl planner/app -am compile spring-boot:run`. A second terminal compiles a changed module

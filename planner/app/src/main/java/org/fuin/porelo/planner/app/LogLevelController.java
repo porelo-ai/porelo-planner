@@ -1,10 +1,11 @@
 package org.fuin.porelo.planner.app;
 
-import org.fuin.porelo.planner.app.answers.Level;
-import org.jspecify.annotations.Nullable;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
+import org.fuin.porelo.contracts.planner.Level;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 /** The level of the planner's log, as the window's settings set it. */
@@ -29,25 +30,36 @@ public class LogLevelController {
      */
     @GetMapping("/log/level")
     public Level get() {
-        return new Level(Level.LevelEnum.fromValue(level.level()));
+        return new Level(
+                java.util.Objects.requireNonNull(
+                        org.fuin.porelo.contracts.planner.LogLevel.of(level.level())));
     }
 
     /**
      * Sets the level, at once and from the next start too.
      *
-     * @param chosen the level the person chose
+     * @param request the request, whose body is the level the person chose
      * @return the level now in force
      */
-    @PutMapping("/log/level")
-    public Level put(@RequestBody final Chosen chosen) {
-        return new Level(Level.LevelEnum.fromValue(level.set(chosen.level())));
+    @PutMapping(
+            path = "/log/level",
+            consumes = {SentBody.JSON, SentBody.JSON_OF_A_KIND})
+    public Level put(final HttpServletRequest request) {
+        final org.fuin.porelo.contracts.planner.LogLevel chosen =
+                SentBody.judged(
+                                request,
+                                Level::readDraft,
+                                () ->
+                                        new Refusal(
+                                                "InvalidLevel",
+                                                HttpStatus.BAD_REQUEST,
+                                                "The body is no level of ERROR, WARN, INFO and"
+                                                        + " DEBUG.",
+                                                Map.of()))
+                        .level();
+        return new Level(
+                java.util.Objects.requireNonNull(
+                        org.fuin.porelo.contracts.planner.LogLevel.of(
+                                level.set(chosen == null ? null : chosen.text()))));
     }
-
-    /**
-     * The level the window sends, read by hand so a level of another name is refused as an
-     * InvalidLevel, never while it is read.
-     *
-     * @param level one of ERROR, WARN, INFO and DEBUG
-     */
-    public record Chosen(@Nullable String level) {}
 }

@@ -9,6 +9,7 @@ import 'package:porelo_planning/src/board/story_groups.dart';
 
 import 'support/fake_planning.dart';
 import 'support/story_work_support.dart';
+import 'support/whole_work.dart';
 
 Map<String, dynamic> _issue(
   String id,
@@ -52,11 +53,11 @@ Map<String, dynamic> _board({
     },
   ],
   'work': [
-    {
+    wholeWorkRule({
       'state': 'Implementing',
       'from': ['Backlog'],
       'done': 'Review',
-    },
+    }),
   ],
   'faults': <dynamic>[],
   'stories': [
@@ -241,17 +242,6 @@ void main() {
       Uri.parse('https://example.org/issues/PL9'),
       Uri.parse('https://example.org/other/web/1'),
     ], reason: 'only the HTTPS links reach the browser');
-  });
-
-  // Harm: a malformed blocker or wait list reads as nothing to wait on, so the person takes a held issue as free.
-  testWidgets('a row says when its blockers or waits were not reported', (tester) async {
-    final (_, board) = await _open(tester, _board(waitsOn: 'none', blockedBy: 'PL9'));
-    await _show(tester, board);
-
-    expect(find.byKey(const Key('planning-waits-unreported PL2')), findsOneWidget);
-    expect(find.byKey(const Key('planning-blockers-unreported PL2')), findsOneWidget);
-    expect(find.byKey(const Key('planning-waits-unreported PL1')), findsNothing, reason: 'PL1 reported its waits');
-    expect(find.byKey(const Key('planning-blockers-unreported PL1')), findsNothing);
   });
 
   // Harm: one issue a row waits on is shown twice, as a blocker and as an outside wait, and two unreadable waits

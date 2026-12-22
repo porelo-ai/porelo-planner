@@ -1,10 +1,10 @@
 package org.fuin.porelo.planner.app;
 
-import org.fuin.porelo.planner.app.answers.PlansList;
+import org.fuin.porelo.contracts.planner.PlansList;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Serves the list of every plan of every project as {@code openapi/planner.yaml} describes it. */
+/** Serves the list of every plan of every project as the contract describes it. */
 @RestController
 public class PlanListController {
 

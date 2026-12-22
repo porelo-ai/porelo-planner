@@ -290,11 +290,12 @@ What it answers:
   `planner.lock` and deleted when it stops; a socket a dead planner left is removed under the lock before the new
   one binds. Each socket has mode `0600` in a folder of mode `0700`; the planner refuses to start when the runtime
   directory is missing, is a link, or can be read by another account, and when a socket's path is longer than the
-  106 bytes the JDK binds. The client jar's `PlannerSockets` finds them by the same rules and checks owner, type and
-  mode of each before a call.
+  106 bytes the JDK binds. A caller may keep its connection for any number of calls. `tasks.sock` has at most 256
+  connections open at once; a further caller waits until one closes, and the log says so the first time. The client
+  jar's `PlannerSockets` finds them by the same rules and checks owner, type and mode of each before a call.
 - **The socket decides the caller.** Every call over `planner.sock` is the person's, with no token and no signature.
   Over `tasks.sock`, `GET /run` answers the 32 random bytes of this start, and every other call must carry one
-  `Porelo-Task-Signature`, as `openapi/planner.yaml` gives the form: a task's SSH signature over the method, the raw
+  `Porelo-Task-Signature`, as the description at `GET /openapi` gives the form: a task's SSH signature over the method, the raw
   target, `Host: localhost`, `Content-Type`, the body's SHA-256, a time and a nonce, closed by the SHA-256 of the run's
   bytes, so a signature made for an earlier start fails.
   - **Refused with `401`**, an empty body and one line in the log: a call over `tasks.sock` without one valid task's

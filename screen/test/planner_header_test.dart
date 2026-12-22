@@ -3,14 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_contracts_planner/planner.dart' show ProjectRow, ProjectRowState;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/board.dart';
-import 'package:porelo_planning/src/shared/planning_machines.dart';
 
 import 'support/fake_planning.dart';
 import 'support/machine_host.dart';
 import 'support/story_work_support.dart';
+import 'support/read_work.dart';
 
 final _laptop = machineOf('m1', 'Laptop', host: 'laptop');
 final _build = machineOf('m2', 'Build box', host: 'buildbox');
@@ -36,7 +37,7 @@ late MockPlanningSource _source;
 
 Future<MachineHost> _show(
   WidgetTester tester,
-  List<PlanningProjectEntry>? projects, {
+  List<ProjectRow>? projects, {
   List<BlockMachine>? machines,
   Size size = const Size(1280, 800),
 }) async {
@@ -76,10 +77,9 @@ Future<MachineHost> _show(
   return host;
 }
 
-PlanningProjectEntry _open(String name, int count) =>
-    PlanningProjectEntry(name: name, state: PlanningProjectState.open, needsYou: count);
+ProjectRow _open(String name, int count) => ProjectRow(name: name, state: ProjectRowState.open, needsYou: count);
 
-final _elsewhere = PlanningProjectEntry(name: 'far', state: PlanningProjectState.elsewhere, host: 'buildbox');
+final _elsewhere = ProjectRow(name: 'far', state: ProjectRowState.elsewhere, host: 'buildbox');
 
 Future<void> _openMenu(WidgetTester tester) async {
   await tester.tap(find.byKey(const Key('planning-project')));
@@ -159,10 +159,7 @@ void main() {
 
   // Harm: a project whose host is not known is offered as one that can be opened.
   testWidgets('a project whose host is not known yet cannot be chosen', (tester) async {
-    final host = await _show(tester, [
-      _open('checkout', 1),
-      PlanningProjectEntry(name: 'later', state: PlanningProjectState.unknown),
-    ]);
+    final host = await _show(tester, [_open('checkout', 1), ProjectRow(name: 'later', state: ProjectRowState.unknown)]);
 
     await _openMenu(tester);
     expect(find.text('Host not known yet'), findsOneWidget);
@@ -178,7 +175,7 @@ void main() {
   testWidgets('a project listed without a repository says it needs one and cannot be chosen', (tester) async {
     final host = await _show(tester, [
       _open('checkout', 1),
-      PlanningProjectEntry.fromJson({'name': 'default', 'state': 'noRepository'}),
+      ProjectRow.fromJson({'name': 'default', 'state': 'noRepository'}),
     ]);
 
     await _openMenu(tester);
@@ -256,12 +253,12 @@ void main() {
       {'name': 'g', 'state': 'unknown'},
     ];
 
-    final entries = [for (final row in rows) PlanningProjectEntry.fromJson(row)];
+    final entries = [for (final row in rows) readProjectRow(row)];
 
     expect(entries.map((entry) => entry.needsYou), [2, null, null, null, null, null, null], reason: 'as listed');
     expect(
-      () => PlanningProjectEntry.fromJson({'name': 'h', 'state': 'elsewhere', 'host': 'x', 'needsYou': 1}),
-      throwsArgumentError,
+      () => readProjectRow({'name': 'h', 'state': 'elsewhere', 'host': 'x', 'needsYou': 1}),
+      throwsNoAnswer,
       reason: 'a project planned elsewhere has no count of this planner',
     );
   });
@@ -269,8 +266,8 @@ void main() {
   // Harm: a missing count reads as none needing the person.
   testWidgets('a project without a count says it is not known yet, never 0', (tester) async {
     await _show(tester, [
-      PlanningProjectEntry.fromJson({'name': 'checkout', 'state': 'opening'}),
-      PlanningProjectEntry.fromJson({'name': 'other', 'state': 'vaultLocked'}),
+      ProjectRow.fromJson({'name': 'checkout', 'state': 'opening'}),
+      ProjectRow.fromJson({'name': 'other', 'state': 'vaultLocked'}),
     ]);
 
     expect(find.byKey(const Key('planning-project-count')), findsNothing, reason: 'no number for the shown project');
