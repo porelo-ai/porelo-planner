@@ -422,19 +422,29 @@ class ChangesRegistryTest {
         projects.onFollowed((project, by) -> told.add((by ? "followed " : "left ") + project));
         projects.put("alpha", "one", null);
         final Changes.Subscription one = registry.subscribe("alpha");
+        untilTold(told, "followed alpha");
         final Changes.Subscription two = registry.subscribe("alpha");
         one.close();
         assertThat(told)
                 .as("followed once, a second window changes nothing")
                 .containsExactly("followed alpha");
         two.close();
-        assertThat(told).as("the last window left").endsWith("left alpha");
+        untilTold(told, "followed alpha", "left alpha");
         final Changes.Subscription three = registry.subscribe("alpha");
+        untilTold(told, "followed alpha", "left alpha", "followed alpha");
         projects.forgetAll();
-        assertThat(told)
-                .as("followed again, left when the project is forgotten")
-                .endsWith("followed alpha", "left alpha");
+        untilTold(told, "followed alpha", "left alpha", "followed alpha", "left alpha");
         assertThat(three.open()).isFalse();
+    }
+
+    /** Waits for the listener: a thread telling the project something else tells this one too. */
+    private static void untilTold(final List<String> told, final String... expected)
+            throws InterruptedException {
+        final long until = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!told.equals(List.of(expected)) && System.nanoTime() < until) {
+            Thread.sleep(5);
+        }
+        assertThat(told).as("what the listener was told").containsExactly(expected);
     }
 
     @Test
