@@ -19,14 +19,20 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanDraftRequest,
         PlanEndRequest,
         PlanEvents,
+        PlanInputs,
         PlanInputsRequest,
         PlanList,
         PlanListedState,
+        PlanPreview,
+        PlanPreviewRequest,
         PlanReleaseRequest,
         PlanReleased,
         PlanRenameRequest,
         PlanRepositoryWork,
         PlanSeen,
+        PlanVariant,
+        PlanVariantRequest,
+        PlanVariantTakeRequest,
         PlannerClient,
         PlansList,
         ProjectWorkReply,
@@ -293,6 +299,67 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
   @override
   Future<void> setPlanInputs(String project, String plan, PlanInputsRequest inputs) =>
       _wire.ofProject(project, (client) => client.setPlanInputs(project, plan, inputs));
+
+  /// Sends `POST /projects/{project}/plans/{plan}/preview` with the inputs and the revision seen, which answers no board
+  /// revision; an answer that cannot be read is the planner's `BadAnswer`.
+  @override
+  Future<PlanPreview> previewPlan(String project, String plan, PlanInputs inputs, int seen) async {
+    final request = PlanPreviewRequest(
+      inputs: inputs,
+      seen: PlanSeen(revision: seen),
+    );
+    final preview = await _wire.ofProject(project, (client) => client.previewPlan(project, plan, request));
+    return _shown('a preview', () => preview..check());
+  }
+
+  /// Reads `GET /projects/{project}/plans/{plan}/variants` to its last page; none answers a board revision, and a page
+  /// that cannot be read is the planner's `BadAnswer`.
+  @override
+  Future<List<PlanVariant>> readVariants(String project, String plan) async {
+    final variants = <PlanVariant>[];
+    String? after;
+    for (var pages = 0; ; pages++) {
+      if (pages == 100) throw const PlanningRefusal('BadAnswer', {}, 'the planner answered variants without an end');
+      final page = await _wire.ofProject(project, (client) => client.getVariants(project, plan, after: after));
+      for (final variant in page.variants) {
+        variants.add(_shown('a variant', () => variant..check()));
+      }
+      after = page.next;
+      if (after == null) return variants;
+    }
+  }
+
+  /// Sends `PUT /projects/{project}/plans/{plan}/variants` with the name and the revision seen and no inputs, which
+  /// stands for the plan's present ones.
+  @override
+  Future<PlanVariant> keepVariant(String project, String plan, String name, int seen) async {
+    final request = PlanVariantRequest(
+      name: name,
+      seen: PlanSeen(revision: seen),
+    );
+    final kept = await _wire.ofProject(project, (client) => client.putVariant(project, plan, request));
+    return _shown('a variant', () => kept..check());
+  }
+
+  /// Sends `DELETE /projects/{project}/plans/{plan}/variants?name=<name>`, which answers 204.
+  @override
+  Future<void> removeVariant(String project, String plan, String name) =>
+      _wire.ofProject(project, (client) => client.removeVariant(project, plan, name: name));
+
+  /// Sends `POST /projects/{project}/plans/{plan}/variants/take`, which answers the placements the planner laid; the
+  /// plan is read anew to draw them.
+  @override
+  Future<void> takeVariant(String project, String plan, String name, int seen) => _wire.ofProject(
+    project,
+    (client) => client.takeVariant(
+      project,
+      plan,
+      PlanVariantTakeRequest(
+        name: name,
+        seen: PlanSeen(revision: seen),
+      ),
+    ),
+  );
 
   /// Sends `POST /projects/{project}/plans` with the draft's issues, which answers the new draft and no revision.
   @override

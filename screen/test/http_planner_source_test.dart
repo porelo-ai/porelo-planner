@@ -9,6 +9,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanDraft,
         PlanDraftIssue,
         PlanDraftSettle,
+        PlanInputs,
         PlanInputsRequest,
         PlanSeen,
         PlanTokens,
@@ -668,6 +669,90 @@ void main() {
       'usage': {'tokens': 5},
       'seen': {'revision': 7},
     });
+  });
+
+  // Harm: the inputs weighed are set on the plan, or their ends are taken from an answer that cannot be read.
+  test('a preview posts the inputs to weigh with the revision seen and answers the ends', () async {
+    final (planner, source) = await startedSources();
+    Map<String, dynamic> preview(String end) => {
+      'revision': 7,
+      'ends': [
+        {
+          'story': 'r#1',
+          'baseline': {'at': '2026-01-01T08:00:00Z', 'end': '2026-01-01T12:00:00Z'},
+          'endByEstimates': end,
+          'milestones': <String>[],
+        },
+      ],
+      'critical': <String>[],
+      'moved': <Object>[],
+    };
+    planner.routes['POST /projects/demo/plans/p1/preview'] = () => HttpReply(200, preview('2026-01-01T11:00:00Z'));
+    final read = await source.planner.previewPlan('demo', 'p1', const PlanInputs(subAgents: {'Core': 2}), 7);
+    expect(planner.targets.last, 'POST /projects/demo/plans/p1/preview');
+    expect(jsonDecode(planner.calls.last.body), {
+      'inputs': {
+        'subAgents': {'Core': 2},
+      },
+      'seen': {'revision': 7},
+    });
+    expect(read.ends.single.endByEstimates, '2026-01-01T11:00:00Z');
+
+    planner.routes['POST /projects/demo/plans/p1/preview'] = () => HttpReply(200, preview('soon'));
+    expect((await refusalOf(source.planner.previewPlan('demo', 'p1', const PlanInputs(), 7))).name, 'BadAnswer');
+  });
+
+  // Harm: variants beyond the first page are missing from the comparison, or a name with a slash reaches another path.
+  test("a plan's variants are read to the last page, and kept, removed and taken over by their name", () async {
+    final (planner, source) = await startedSources();
+    Map<String, dynamic> variant(String name, {String at = '2026-01-01T08:00:00Z'}) => {
+      'name': name,
+      'at': at,
+      'revision': 7,
+      'inputs': {'wip': 2},
+      'estimates': <Object>[],
+      'ends': [
+        {'story': 'r#1', 'endByEstimates': '2026-01-01T11:00:00Z'},
+      ],
+      'calibration': {'factor': 1, 'source': 'NONE', 'stories': 0, 'plans': 0},
+    };
+    const path = '/projects/demo/plans/p1/variants';
+    planner.routes['GET $path'] = () => HttpReply(
+      200,
+      planner.targets.last.contains('after=')
+          ? {
+              'variants': [variant('b')],
+            }
+          : {
+              'variants': [variant('a/1')],
+              'next': 'a/1',
+            },
+    );
+    expect((await source.planner.readVariants('demo', 'p1')).map((each) => each.name), ['a/1', 'b']);
+    expect(planner.targets.last, 'GET $path?after=a%2F1');
+
+    planner.routes['PUT $path'] = () => HttpReply(200, variant('a/1'));
+    await source.planner.keepVariant('demo', 'p1', 'a/1', 7);
+    expect(jsonDecode(planner.calls.last.body), {
+      'name': 'a/1',
+      'seen': {'revision': 7},
+    });
+
+    planner.routes['DELETE $path'] = () => HttpReply(204);
+    await source.planner.removeVariant('demo', 'p1', 'a/1');
+    expect(planner.targets.last, 'DELETE $path?name=a%2F1');
+
+    planner.routes['POST $path/take'] = () => HttpReply(200, {'revision': 8, 'placements': <Object>[]});
+    await source.planner.takeVariant('demo', 'p1', 'a/1', 7);
+    expect(jsonDecode(planner.calls.last.body), {
+      'name': 'a/1',
+      'seen': {'revision': 7},
+    });
+
+    planner.routes['GET $path'] = () => HttpReply(200, {
+      'variants': [variant('a', at: 'soon')],
+    });
+    expect((await refusalOf(source.planner.readVariants('demo', 'p1'))).name, 'BadAnswer');
   });
 
   // Harm: a story's task answered for an idea reaches Start, or a refused idea is taken for an offer.

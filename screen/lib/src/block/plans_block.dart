@@ -164,6 +164,7 @@ class PlansBlock implements Block {
   String title(BlockPlace place) => switch (PlansPlace.of(place.place)) {
     PlansPlace(view: PlansView.plan) => 'Plan',
     PlansPlace(view: PlansView.analysis) => 'Analysis',
+    PlansPlace(view: PlansView.variants) => 'Variants',
     _ => name,
   };
 
@@ -173,7 +174,7 @@ class PlansBlock implements Block {
     return side.placeOf(
       place,
       // One plan and an analysis stand under the machine's plans, from which they were opened; a draft's page opened
-      // from its analysis under that analysis.
+      // from its analysis under that analysis, and a plan's variants under that plan.
       at.story != null
           ? side.aboveItem(at)
           : switch (at.view) {
@@ -184,6 +185,7 @@ class PlansBlock implements Block {
                 plan: at.plan,
                 analysis: at.analysis,
               ),
+              PlansView.variants => at.asPlan,
               PlansView.plan || PlansView.analysis => const PlansPlace(),
               PlansView.plans => null,
             },

@@ -10,8 +10,11 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanDraft,
         PlanDraftIssue,
         PlanEvents,
+        PlanInputs,
         PlanInputsRequest,
+        PlanPreview,
         PlanReleased,
+        PlanVariant,
         PlansList,
         ProjectWorkReply,
         ReadingReply,
@@ -139,6 +142,31 @@ abstract interface class PlannerSource {
   /// the plan's revision it was seen at; the planner places the plan anew, which a read then answers. A stale one is
   /// refused as `PlanChanged`, sub-agents above [planMostSubAgents] or a lane the plan does not know as `InvalidInput`.
   Future<void> setPlanInputs(String project, String plan, PlanInputsRequest inputs);
+
+  /// The running plan [plan] of [project] as [inputs] would place it now, each input left out standing as it is, on the
+  /// plan's revision [seen]; nothing is changed. A stale [seen] is refused as `PlanChanged`, a plan that no longer runs
+  /// as `NoPlan`, and an issue, a story or a lane the plan does not know, or sub-agents above [planMostSubAgents], as
+  /// `InvalidInput`.
+  Future<PlanPreview> previewPlan(String project, String plan, PlanInputs inputs, int seen);
+
+  /// Every variant the person kept of the plan [plan] of [project], ordered by name; empty for an ended plan. A draft
+  /// and a plan the project does not hold are refused as `NoPlan`.
+  Future<List<PlanVariant>> readVariants(String project, String plan);
+
+  /// Keeps the present inputs of the running plan [plan] of [project] as the variant [name], on the plan's revision
+  /// [seen]; a variant kept under that name is replaced. A stale [seen] is refused as `PlanChanged`, a plan that no
+  /// longer runs as `NoPlan`, a name outside its rules as `InvalidInput`, one variant too many as `VariantLimit` and one
+  /// too large as `VariantTooLarge`.
+  Future<PlanVariant> keepVariant(String project, String plan, String name, int seen);
+
+  /// Removes the variant [name] of the running plan [plan] of [project]; one the plan does not hold is refused as
+  /// `NoVariant`, a plan that no longer runs as `NoPlan`.
+  Future<void> removeVariant(String project, String plan, String name);
+
+  /// Makes the inputs of the variant [name] those of the running plan [plan] of [project], on the plan's revision
+  /// [seen]; the plan is placed anew, which a read then answers, and the variant stays. Refused as [removeVariant] and
+  /// [setPlanInputs] are, and as `InvalidInput` where the variant's end is over and not the plan's.
+  Future<void> takeVariant(String project, String plan, String name, int seen);
 
   /// Makes a new draft of [project] of [issues], in the person's order, under an id the planner makes, and answers it
   /// with its open checks; [issues] may be empty. An issue named twice is refused as `InvalidSettings`.

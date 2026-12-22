@@ -13,6 +13,9 @@ enum PlansView {
 
   /// The analysis of a plan's draft.
   analysis,
+
+  /// The variants of one plan's inputs, kept by the person and compared by each story's ends.
+  variants,
 }
 
 /// Where the plans' pages stand: every plan of the machine, one plan of a project, or a story or an issue opened from
@@ -30,16 +33,18 @@ class PlansPlace extends PlanningPlace {
     this.analysis,
   });
 
-  /// The place [text] names; the machine's plans for a text of another version or one that names none.
+  /// The place [text] names; the machine's plans for a text of another version, one that names none or one that names
+  /// variants of no plan.
   factory PlansPlace.of(String? text) {
     final parts = placeParts(text);
     final story = parts['story'];
+    final view = PlansView.values.where((each) => each.name == parts['view']).firstOrNull ?? PlansView.plans;
     return PlansPlace(
       project: parts['project'],
       source: parts['source'],
       story: story,
       issue: story == null ? null : parts['issue'],
-      view: PlansView.values.where((each) => each.name == parts['view']).firstOrNull ?? PlansView.plans,
+      view: view == PlansView.variants && parts['plan'] == null ? PlansView.plans : view,
       plan: parts['plan'],
       analysis: parts['analysis'],
     );
@@ -59,12 +64,17 @@ class PlansPlace extends PlanningPlace {
   /// The view shown; on a story or an issue, the view it was opened from.
   final PlansView view;
 
-  /// The plan opened, by its id, or null for the project's plan not named.
+  /// The plan opened, by its id, or null for the project's plan not named; always named in the view
+  /// [PlansView.variants], whose variants are that plan's alone.
   final String? plan;
 
   /// The analysis of [plan]'s draft, by its id: shown in the view [PlansView.analysis], and the one its plan's page
-  /// returns to in the view [PlansView.plan]; null for none.
+  /// returns to in the view [PlansView.plan], kept through [PlansView.variants]; null for none.
   final String? analysis;
+
+  /// The page of [plan] itself, with the way back to its [analysis] kept.
+  PlansPlace get asPlan =>
+      PlansPlace(project: project, source: source, view: PlansView.plan, plan: plan, analysis: analysis);
 
   @override
   PlansPlace to({String? project, String? source, String? story, String? issue}) => PlansPlace(

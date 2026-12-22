@@ -5,15 +5,18 @@ library;
 import 'package:porelo_contracts_planner/planner.dart'
     show
         Plan,
+        PlanInputs,
         PlanInputsRequest,
         PlanLane,
         PlanPlacement,
+        PlanPreview,
         PlanSeen,
         PlanState,
         PlanStory,
         PlanSummary,
         PlanSummaryState,
         PlanSummaryStory,
+        PlanVariant,
         PlansList;
 
 /// The most sub-agents a lane has, as the planner takes them in the plan's inputs.
@@ -106,6 +109,39 @@ extension PlanFacts on Plan {
   Map<String, int> get subAgentsMost => {for (final lane in lanes ?? const <PlanLane>[]) lane.lane: lane.subAgentsMost};
 }
 
+/// What the screen reads of a preview beyond its members.
+extension PlanPreviewView on PlanPreview {
+  /// Throws a [FormatException] where an end names neither or both of story and issue, or a time is no time.
+  void check() {
+    for (final end in ends) {
+      if ((end.story == null) == (end.issue == null)) {
+        throw const FormatException('ends[] names neither or both of story and issue');
+      }
+      _time(end.endByEstimates, 'endByEstimates');
+      _timeOf(end.endWithEveryIssueAtP80, 'endWithEveryIssueAtP80');
+    }
+  }
+}
+
+/// What the screen reads of a variant beyond its members.
+extension PlanVariantView on PlanVariant {
+  /// When it was kept.
+  DateTime get keptAt => _time(at, 'at');
+
+  /// Throws a [FormatException] where an end names neither or both of story and issue, or a time is no time.
+  void check() {
+    keptAt;
+    _timeOf(inputs.end, 'end');
+    for (final end in ends) {
+      if ((end.story == null) == (end.issue == null)) {
+        throw const FormatException('ends[] names neither or both of story and issue');
+      }
+      _time(end.endByEstimates, 'endByEstimates');
+      _timeOf(end.endWithEveryIssueAtP80, 'endWithEveryIssueAtP80');
+    }
+  }
+}
+
 /// A plan as its picture draws it: the planner's [answer] with one bar for each of its issues and the ends of its
 /// stories as they are shown.
 class PlanRead {
@@ -160,6 +196,38 @@ class PlanRead {
     for (final placed in placements)
       if (placed.unestimated) placed.story,
   };
+
+  /// [inputs] as this plan can take them: without the issues, the stories and the lanes it no longer has, which the
+  /// planner refuses in a preview.
+  PlanInputs fitting(PlanInputs inputs) {
+    // A sub-issue placed as a step is an issue of the plan too, named after its issue in its group.
+    final issues = {
+      for (final placement in answer.placements ?? const <PlanPlacement>[]) placement.group.split(':').last,
+    };
+    final owners = {for (final story in answer.stories) ?story.story};
+    final lanes = {
+      for (final placement in answer.placements ?? const <PlanPlacement>[]) placement.lane,
+      for (final lane in answer.lanes ?? const <PlanLane>[]) lane.lane,
+    };
+    return PlanInputs(
+      issueOrder: inputs.issueOrder?.where(issues.contains).toList(),
+      subAgents: inputs.subAgents == null
+          ? null
+          : {
+              for (final MapEntry(key: lane, value: most) in inputs.subAgents!.entries)
+                if (lanes.contains(lane)) lane: most,
+            },
+      wip: inputs.wip,
+      end: inputs.end,
+      usage: inputs.usage,
+      storyBounds: inputs.storyBounds == null
+          ? null
+          : {
+              for (final MapEntry(key: story, value: bound) in inputs.storyBounds!.entries)
+                if (owners.contains(story)) story: bound,
+            },
+    );
+  }
 
   /// This plan with the name and the revision [renamed] has, as a rename answers it without its placements.
   PlanRead named(Plan renamed) => PlanRead._(

@@ -807,12 +807,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   longer has are left out, and an issue the variant does not name follows the named ones in the plan's present order.
   What the person set for a story that was not in the plan when the variant was kept stays; for a story it knew, a bound
   it does not have is taken away. A variant does not tell which lanes it knew, so a lane it does not name keeps its
-  present sub-agents. A variant without a WIP limit, an end or a usage bound leaves the plan's present one as it is, as
-  a preview of its inputs does, since the inputs have no word for none. Only what then differs from the plan is told as
-  a change. A preview of a variant's inputs weighs them alone, so its ends can differ from the plan's after the
-  take-over where something was set for a story, an issue or a lane the variant does not name. A variant whose end has
-  passed is refused, since it would end the plan, and so are inputs longer than one event may be; nothing is written
-  then.
+  present sub-agents. A variant without a WIP limit leaves the plan's present one as it is, as a preview of its inputs
+  does, since the inputs have no word for none; the window's question before the take-over says so. An end and a usage
+  bound every variant has, as every running plan does. Only what then differs from the plan is told as a change. A
+  preview of a variant's inputs weighs them alone, so its ends can differ from the plan's after the take-over where
+  something was set for a story, an issue or a lane the variant does not name. A variant whose end has passed is
+  refused, since it would end the plan, and so are inputs longer than one event may be; nothing is written then.
 - **The person names the plan** (`PUT /projects/{project}/plans/{plan}/name` with the revision seen): 1 to 120 code
   points without a control character, a line or paragraph separator or an unpaired surrogate, blanks at its ends taken
   off. The rename is one PLAN_RENAMED event of the person's in the plan's log; it places nothing anew, reads no board
@@ -856,6 +856,18 @@ baselines and forecasts are kept per story, and per issue of no story.
   `NotForAgents`, a planner without the stream) is asked for again only after a read of the list succeeds. A value
   that changes with no plan event, such as the tokens a plan used or a running plan whose end passed, stays as last
   read.
+- **The window compares a running plan's variants on a page of its own**, opened from the line above the plan's picture
+  and kept as a place of the Plans pages, so a restart returns to it with its plan. It reads every page of the variants
+  and shows each story's two ends, first in the plan as it runs and then in each variant, a story only a variant still
+  has by its id. A story without an estimate is said to have none, since the planner answers the plan's end for it; a
+  kept end is judged by the estimates and the end its variant was kept with, not by those the plan has now. Opening a
+  variant asks for a preview of its inputs, without the issues, lanes and stories the plan no longer has, since a preview
+  refuses those, and shows those ends beside the kept ones; the kept ones never change. Each read of the plan asks for
+  the preview anew, and one refused since the plan changed reads the plan and asks once more. Keeping sends the revision
+  the page showed when the person pressed, so no input they did not see is kept. Taking over, removing and
+  keeping under a taken name ask the person once, and each is followed by a read of the plan and its variants, after a
+  refusal too, whose words the page shows; for a plan that changed meanwhile it says so itself, and a second press is
+  judged at the revision then shown. The page of an ended plan says that its variants went with it.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
   log keeps, to a caller who sees the runs; a task's offer that made an event only on a run the caller owns.
 

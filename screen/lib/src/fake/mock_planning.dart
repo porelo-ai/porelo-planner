@@ -22,8 +22,13 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanDraft,
         PlanDraftIssue,
         PlanEvents,
+        PlanInputs,
         PlanInputsRequest,
+        PlanPreview,
         PlanReleased,
+        PlanSeen,
+        PlanVariant,
+        PlanVariantEstimateSource,
         PlanningStartTask,
         PlansList,
         ProjectWorkReply,
@@ -147,8 +152,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
 
   /// The plan [plan] of [project] the mock serves; another id is refused as `NoPlan`, as the planner refuses it.
   Map<String, dynamic> _plan(String project, String plan) {
-    final answer = plans[project];
-    if (answer == null || answer['id'] != plan) {
+    final answer = [?plans[project], ...?releasedPlans[project]].where((each) => each['id'] == plan).lastOrNull;
+    if (answer == null) {
       throw PlanningRefusal('NoPlan', const {}, 'The mock serves no plan $plan of $project.');
     }
     return answer;
@@ -214,7 +219,8 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// Each set of inputs taken, in the order taken.
   final List<PlanInputsRequest> planInputs = [];
 
-  /// Each lane's sub-agents the person set, by project and lane; a lane not named keeps the sub-lanes it has.
+  /// Each lane's sub-agents the person set, by plan as `<project>/<plan>` and lane; a lane not named keeps the
+  /// sub-lanes it has.
   final Map<String, Map<String, int>> planSubAgents = {};
 
   /// Takes [inputs] as the planner does: a stale revision seen is refused as `PlanChanged`, a lane the plan does not know or
@@ -224,10 +230,25 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   Future<void> setPlanInputs(String project, String plan, PlanInputsRequest inputs) async {
     final seen = inputs.seen.revision;
     final answer = _runningPlan(project, plan, seen);
+    _inputsAllowed(answer, subAgents: inputs.subAgents, wip: inputs.wip, tokens: inputs.usage?.tokens);
+    planInputs.add(inputs);
+    if (inputs.subAgents case final subAgents?) planSubAgents.putIfAbsent('$project/$plan', () => {}).addAll(subAgents);
+    if (inputs.wip case final wip?) _planWip['$project/$plan'] = wip;
+    final bounds = {...?(answer['bounds'] as Map<String, dynamic>?)};
+    if (inputs.end case final end?) bounds['end'] = end;
+    if (inputs.usage?.tokens case final tokens?) bounds['tokens'] = tokens;
+    answer
+      ..['bounds'] = bounds
+      ..['revision'] = seen + 1;
+    _placeAnew(answer, subAgents: planSubAgents['$project/$plan'] ?? const {});
+  }
+
+  /// Refuses inputs of the plan [answer] as `InvalidInput`, as [setPlanInputs] names them.
+  static void _inputsAllowed(Map<String, dynamic> answer, {Map<String, int>? subAgents, int? wip, int? tokens}) {
     final lanes = {
       for (final placed in (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>()) placed['lane'],
     };
-    for (final MapEntry(key: lane, value: count) in (inputs.subAgents ?? const <String, int>{}).entries) {
+    for (final MapEntry(key: lane, value: count) in (subAgents ?? const <String, int>{}).entries) {
       if (!lanes.contains(lane)) {
         throw PlanningRefusal('InvalidInput', {'lane': lane}, 'The plan knows no lane $lane.');
       }
@@ -237,27 +258,216 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
         }, 'A lane has 0 to $planMostSubAgents sub-agents, not $count.');
       }
     }
-    if (inputs.wip case final wip? when wip < 1) {
+    if (wip != null && wip < 1) {
       throw PlanningRefusal('InvalidInput', const {}, 'The WIP limit is 1 or more, not $wip.');
     }
-    if (inputs.usage?.tokens case final tokens? when tokens < 1) {
+    if (tokens != null && tokens < 1) {
       throw PlanningRefusal('InvalidInput', const {}, 'The usage bound is 1 token or more, not $tokens.');
     }
-    planInputs.add(inputs);
-    if (inputs.subAgents case final subAgents?) planSubAgents.putIfAbsent(project, () => {}).addAll(subAgents);
-    final bounds = {...?(answer['bounds'] as Map<String, dynamic>?)};
-    if (inputs.end case final end?) bounds['end'] = end;
-    if (inputs.usage?.tokens case final tokens?) bounds['tokens'] = tokens;
-    answer
-      ..['bounds'] = bounds
-      ..['revision'] = seen + 1;
-    _placeAnew(answer, subAgents: planSubAgents[project] ?? const {});
+  }
+
+  /// The most tasks at work at once the person set, by plan as `<project>/<plan>`; placing the groups knows no limit.
+  final Map<String, int> _planWip = {};
+
+  /// The variants kept of each plan, by plan as `<project>/<plan>`, each as getVariants answers it.
+  final Map<String, List<Map<String, dynamic>>> planVariants = {};
+
+  /// While set, what keeping a variant or weighing inputs is refused with.
+  PlanningRefusal? keepRefused;
+  PlanningRefusal? previewRefused;
+
+  /// How many variants a plan keeps.
+  static const _mostVariants = 10;
+
+  @override
+  Future<List<PlanVariant>> readVariants(String project, String plan) async {
+    _plansAllowed(project);
+    if (_plan(project, plan)['state'] != 'RUNNING') return const [];
+    return [
+      for (final variant in planVariants['$project/$plan'] ?? const <Map<String, dynamic>>[])
+        PlanVariant.fromJson(variant),
+    ];
+  }
+
+  /// Keeps the plan's present inputs and ends under [name], blanks at its ends taken off, as the planner does.
+  @override
+  Future<PlanVariant> keepVariant(String project, String plan, String name, int seen) async {
+    final answer = _runningPlan(project, plan, seen);
+    final kept = name.trim();
+    if (!planNameAllowed(kept)) {
+      throw const PlanningRefusal('InvalidInput', {}, "A variant's name is 1 to 120 characters on one line.");
+    }
+    if (keepRefused case final refused?) throw refused;
+    final variants = planVariants.putIfAbsent('$project/$plan', () => []);
+    if (variants.length >= _mostVariants && !variants.any((each) => each['name'] == kept)) {
+      throw const PlanningRefusal('VariantLimit', {'most': _mostVariants}, 'A plan keeps at most 10 variants.');
+    }
+    final bounds = answer['bounds'] as Map<String, dynamic>;
+    final variant = jsonDecode(
+      jsonEncode({
+        'name': kept,
+        'at': DateTime.now().toUtc().toIso8601String(),
+        'revision': seen,
+        'inputs': {
+          'issueOrder': _issuesOf(answer),
+          'subAgents': planSubAgents['$project/$plan'] ?? const <String, int>{},
+          'wip': ?_planWip['$project/$plan'],
+          'end': bounds['end'],
+          'usage': {'tokens': bounds['tokens']},
+        },
+        'estimates': _estimatesOf(answer),
+        'ends': [
+          for (final story in (answer['stories'] as List).cast<Map<String, dynamic>>())
+            {
+              for (final member in const ['story', 'issue', 'endByEstimates', 'endWithEveryIssueAtP80'])
+                member: ?story[member],
+            },
+        ],
+        'calibration': answer['calibration'],
+      }),
+    );
+    variants
+      ..removeWhere((each) => each['name'] == kept)
+      ..add(variant as Map<String, dynamic>)
+      ..sort((a, b) => (a['name'] as String).compareTo(b['name'] as String));
+    return PlanVariant.fromJson(variant);
+  }
+
+  @override
+  Future<void> removeVariant(String project, String plan, String name) async {
+    _runningPlan(project, plan, _plan(project, plan)['revision'] as int);
+    _variant(project, plan, name);
+    planVariants['$project/$plan']!.removeWhere((each) => each['name'] == name);
+  }
+
+  /// Sets the variant's inputs as the planner does, without what the plan no longer has; the variant stays.
+  @override
+  Future<void> takeVariant(String project, String plan, String name, int seen) async {
+    final answer = _runningPlan(project, plan, seen);
+    final variant = _variant(project, plan, name);
+    final inputs = PlanRead(Plan.fromJson(answer)).fitting(variant.inputs);
+    final end = inputs.end;
+    if (end != null && end != (answer['bounds'] as Map)['end'] && !DateTime.parse(end).isAfter(DateTime.now())) {
+      throw PlanningRefusal('InvalidInput', const {}, "The end of the variant $name is over.");
+    }
+    if (inputs.issueOrder case final order?) _orderIssues(answer, order);
+    await setPlanInputs(
+      project,
+      plan,
+      PlanInputsRequest(
+        subAgents: inputs.subAgents,
+        wip: inputs.wip,
+        end: end,
+        usage: inputs.usage,
+        seen: PlanSeen(revision: seen),
+      ),
+    );
+  }
+
+  /// The variant [name] the plan [plan] of [project] keeps, else its refusal.
+  PlanVariant _variant(String project, String plan, String name) {
+    final kept = planVariants['$project/$plan']?.where((each) => each['name'] == name).firstOrNull;
+    if (kept == null) throw PlanningRefusal('NoVariant', const {}, 'The plan keeps no variant $name.');
+    return PlanVariant.fromJson(kept);
+  }
+
+  /// The issue a placement belongs to: its own, or for a step the one it is a step of.
+  static String _issueOf(Map<String, dynamic> placed) =>
+      ((placed['parent'] ?? placed['group']) as String).split(':').last;
+
+  /// The issues of [answer] in the plan's order, each once.
+  static List<String> _issuesOf(Map<String, dynamic> answer) =>
+      {for (final placed in (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>()) _issueOf(placed)}
+          .toList();
+
+  /// The estimates [answer] is placed with, one for each issue: one that has none is named without minutes.
+  static List<Map<String, dynamic>> _estimatesOf(Map<String, dynamic> answer) => [
+    for (final placed in (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>())
+      if (placed['kind'] == null || placed['kind'] == 'GROUP')
+        {
+          'issue': (placed['group'] as String).split(':').last,
+          if (placed['unestimated'] != true)
+            if ((placed['start'], placed['end']) case (final String start, final String end))
+              'estimate': DateTime.parse(end).difference(DateTime.parse(start)).inMinutes,
+          'source': PlanVariantEstimateSource.tracker,
+        },
+  ];
+
+  /// While set, holds back each preview's answer asked meanwhile, as [planGate] does a plan's.
+  Completer<void>? previewGate;
+
+  /// Each preview asked, its inputs in the order asked, one refused included.
+  final List<PlanInputs> planPreviews = [];
+
+  /// Weighs [inputs] over a copy of the plan and changes nothing: refused as [setPlanInputs] refuses them, and an order
+  /// that names an issue the plan does not hold or one twice as `InvalidInput`. An issue the order leaves out follows
+  /// those it names.
+  @override
+  Future<PlanPreview> previewPlan(String project, String plan, PlanInputs inputs, int seen) async {
+    planPreviews.add(inputs);
+    final gate = previewGate;
+    final PlanPreview answer;
+    try {
+      answer = _preview(project, plan, inputs, seen);
+    } on Object {
+      if (gate != null) await gate.future;
+      rethrow;
+    }
+    if (gate != null) await gate.future;
+    return answer;
+  }
+
+  PlanPreview _preview(String project, String plan, PlanInputs inputs, int seen) {
+    final kept = _runningPlan(project, plan, seen);
+    _inputsAllowed(kept, subAgents: inputs.subAgents, wip: inputs.wip, tokens: inputs.usage?.tokens);
+    if (previewRefused case final refused?) throw refused;
+    final given = jsonDecode(jsonEncode(kept)) as Map<String, dynamic>;
+    if (inputs.issueOrder case final order?) _orderIssues(given, order);
+    _placeAnew(given, subAgents: {...?planSubAgents['$project/$plan'], ...?inputs.subAgents});
+    Map<String, dynamic> spot(Map<String, dynamic> placed) => {
+      for (final name in const ['lane', 'subLane', 'start', 'end']) name: ?placed[name],
+    };
+    final before = {
+      for (final placed in (kept['placements'] as List? ?? const []).cast<Map<String, dynamic>>())
+        placed['group']: spot(placed),
+    };
+    return PlanPreview.fromJson({
+      'revision': seen,
+      'ends': given['stories'],
+      'critical': const <String>[],
+      'moved': [
+        for (final placed in (given['placements'] as List? ?? const []).cast<Map<String, dynamic>>())
+          if (before[placed['group']] case final from? when jsonEncode(from) != jsonEncode(spot(placed)))
+            {'group': placed['group'], 'from': from, 'to': spot(placed)},
+      ],
+    });
+  }
+
+  /// Puts the issues of [answer] in [order], each named by its id, with their steps; one [order] leaves out follows.
+  static void _orderIssues(Map<String, dynamic> answer, List<String> order) {
+    final placements = (answer['placements'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final held = _issuesOf(answer);
+    for (final (index, issue) in order.indexed) {
+      if (!held.contains(issue) || order.indexOf(issue) != index) {
+        throw PlanningRefusal('InvalidInput', {
+          'issue': issue,
+        }, held.contains(issue) ? 'The order names $issue twice.' : 'The plan holds no issue $issue.');
+      }
+    }
+    answer['placements'] = [
+      for (final issue in {...order, ...held})
+        for (final placed in placements)
+          if (_issueOf(placed) == issue) placed,
+    ];
   }
 
   /// The plan [plan] of [project] at the revision [seen], as a change of it finds it.
   Map<String, dynamic> _runningPlan(String project, String plan, int seen) {
     _plansAllowed(project);
     final answer = _plan(project, plan);
+    if (answer['state'] != 'RUNNING') {
+      throw PlanningRefusal('NoPlan', const {}, 'The plan $plan of $project does not run.');
+    }
     if (answer['revision'] != seen) {
       throw PlanningRefusal('PlanChanged', const {}, 'The plan changed since the revision seen.');
     }
@@ -314,6 +524,11 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     }
     for (final story in (answer['stories'] as List).cast<Map<String, dynamic>>()) {
       if (built[(story['story'] ?? story['issue']) as String] case final end?) {
+        // The end at P80 moves with the one by the estimates.
+        final (before, late) = (time(story['endByEstimates']), time(story['endWithEveryIssueAtP80']));
+        if (before != null && late != null) {
+          story['endWithEveryIssueAtP80'] = end.add(late.difference(before)).toIso8601String();
+        }
         story['endByEstimates'] = end.toIso8601String();
       }
     }
@@ -1068,6 +1283,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
           'stories': const <Object>[],
           'placements': const <Object>[],
         };
+    planVariants.remove('$project/$plan');
     ended
       ..['state'] = 'ENDED'
       ..['revision'] = seen + 1;

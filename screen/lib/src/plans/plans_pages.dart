@@ -10,13 +10,14 @@ import '../shared/hooks.dart';
 import '../shared/planning_machines.dart';
 import 'draft_analysis.dart';
 import 'machine_plans.dart';
+import 'plan_variants.dart';
 import 'plan_view.dart';
 import 'plans_page.dart';
 import 'plans_place.dart';
 import '../shared/ui/style.dart';
 
-/// Every plan of one machine, one plan of a project, the story or issue opened from that plan, and the analysis of a
-/// plan's draft with the draft's page opened from it.
+/// Every plan of one machine, one plan of a project, the story or issue opened from that plan, that plan's variants, and
+/// the analysis of a plan's draft with the draft's page opened from it.
 class PlansPages extends StatelessWidget {
   /// Takes the plans the window keeps and where the page stands.
   const PlansPages({
@@ -65,8 +66,11 @@ class PlansPages extends StatelessWidget {
   void _select(String project) {
     _boards.select(project);
     final selected = _boards.selected;
-    // An analysis belongs to its project: another project shows its plans.
-    final view = place.view == PlansView.analysis ? PlansView.plans : place.view;
+    // An analysis and a plan's variants belong to their project: another project shows its plans.
+    final view = switch (place.view) {
+      PlansView.analysis || PlansView.variants => PlansView.plans,
+      final view => view,
+    };
     host.go(PlansPlace(project: project, source: selected == null ? null : _boards.sourceOf(selected), view: view));
   }
 
@@ -94,7 +98,9 @@ class PlansPages extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final opened = place.story != null;
-    final board = opened || place.analysis != null ? _boards.at(place.source, place.project) : _boards.selected;
+    final board = opened || place.analysis != null || place.view == PlansView.variants
+        ? _boards.at(place.source, place.project)
+        : _boards.selected;
     return MachineFrame(
       boards: _boards,
       host: host,
@@ -126,7 +132,8 @@ class PlansPages extends StatelessWidget {
     if (board == null) {
       return NoBoardPage(
         opened: opened,
-        onBack: () => host.go(PlansPlace(view: place.view)),
+        // A plan's variants stand on that plan alone, so without its board the way back leads to the plans.
+        onBack: () => host.go(PlansPlace(view: place.view == PlansView.variants ? PlansView.plans : place.view)),
         pageButton: pageButton,
         pageNote: pageNote,
       );
@@ -141,6 +148,15 @@ class PlansPages extends StatelessWidget {
       plan: place.plan,
       onPlansChanged: () => unawaited(plans.plans.read()),
       draftAnalysis: draftAnalysis,
+      onOpenVariants: (plan) => host.go(
+        PlansPlace(
+          project: board.project,
+          source: _boards.sourceOf(board),
+          view: PlansView.variants,
+          plan: plan,
+          analysis: analysis,
+        ),
+      ),
       onOpenAnalysis: (draft, analysis) => host.go(
         PlansPlace(
           project: place.project ?? board.project,
@@ -181,6 +197,16 @@ class PlansPages extends StatelessWidget {
                     ],
                   ),
           ),
+        if (place.view == PlansView.variants && !opened)
+          if (place.plan case final plan?)
+            PlanVariantsPage(
+              key: ValueKey(('plans-variants', board, plan)),
+              board: board,
+              plan: plan,
+              host: host,
+              provider: _boards.machinesOf(board)[board] ?? '',
+              onBack: () => host.go(place.asPlan),
+            ),
         if (opened)
           OpenedItem(
             boards: _boards,

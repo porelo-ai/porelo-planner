@@ -52,6 +52,7 @@ class PlanningPlanView extends StatefulWidget {
     this.onPlansChanged,
     this.draftAnalysis = const NoDraftAnalysis(),
     this.onOpenAnalysis,
+    this.onOpenVariants,
   });
 
   final ProjectBoard board;
@@ -68,6 +69,9 @@ class PlanningPlanView extends StatefulWidget {
 
   /// Opens the analysis of the draft shown, by the draft's id and the analysis's.
   final void Function(String draft, String analysis)? onOpenAnalysis;
+
+  /// Opens the variants of the running plan shown, by the id the planner answered it with; none offers no way there.
+  final void Function(String plan)? onOpenVariants;
 
   /// The window; without the homeserver it offers the machine's Installation entry only when it is a
   /// [PlanningMachinePage].
@@ -703,6 +707,13 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
               'The durations could not be read, so no issue is marked late: $why',
               key: const Key('plan-durations-failed'),
               style: muted?.copyWith(color: theme.colorScheme.error),
+            ),
+          if (widget.onOpenVariants case final open? when plan.answer.state == 'RUNNING')
+            TextButton.icon(
+              key: const Key('plan-variants'),
+              onPressed: () => open(plan.answer.id),
+              icon: const Icon(Icons.compare_arrows, size: 18),
+              label: const Text('Variants'),
             ),
           _readAgain(),
         ],

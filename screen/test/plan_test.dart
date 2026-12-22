@@ -7,7 +7,15 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show PlanDraftCheck, PlanDraftIssue, PlanDraftSettle, PlanInputsRequest, PlanReleased, PlanSeen, PlanTokens;
+    show
+        PlanDraftCheck,
+        PlanDraftIssue,
+        PlanDraftSettle,
+        PlanInputs,
+        PlanInputsRequest,
+        PlanReleased,
+        PlanSeen,
+        PlanTokens;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
@@ -234,6 +242,31 @@ void main() {
       expect((plan.answer.revision, plan.answer.endsAt, plan.answer.bounds.tokens), (4, end, 5));
       expect(plan.placements.map((placed) => placed.answer.subLane).toSet(), {null, 'sub-agent 1'});
       expect(source.planInputs.single.wip, 2);
+    });
+
+    test('weighs inputs over a copy of the plan, and refuses what the planner refuses', () async {
+      // Harm: a variant computed now looks right against the mock and changes the plan, or is refused, at the planner.
+      final source = MockPlanningSource()..plans['any'] = smallPlanJson();
+      Future<String> weigh(PlanInputs inputs, {int seen = 3}) =>
+          refusal(source.previewPlan('any', 'small', inputs, seen));
+      expect(await weigh(const PlanInputs(wip: 1), seen: 2), 'PlanChanged');
+      expect(await weigh(const PlanInputs(issueOrder: ['GONE'])), 'InvalidInput');
+      expect(await weigh(const PlanInputs(issueOrder: ['A1', 'A1'])), 'InvalidInput');
+      expect(await weigh(const PlanInputs(subAgents: {'Gorge': 1})), 'InvalidInput');
+
+      final preview = await source.previewPlan('any', 'small', const PlanInputs(issueOrder: ['A1']), 3);
+      expect(preview.revision, 3);
+      expect(
+        {for (final end in preview.ends) end.story ?? end.issue: DateTime.parse(end.endByEstimates)},
+        {'ST9': DateTime.utc(2026, 1, 1, 9), 'B900': DateTime.utc(2026, 1, 1, 10)},
+        reason: 'the issue named first is built first, the other follows',
+      );
+      expect(preview.moved.map((move) => move.group), unorderedEquals(['ST9:A1', 'B900']));
+      final plan = await source.readPlan('any');
+      expect((plan.answer.revision, plan.stories.first.end), (3, DateTime.utc(2026, 1, 1, 10)), reason: 'nothing kept');
+
+      source.plans['any']!['state'] = 'ENDED';
+      expect(await weigh(const PlanInputs(wip: 1)), 'NoPlan');
     });
 
     test('keeps a draft by its id with the checks the planner names, and releases it into a plan of its own', () async {

@@ -78,6 +78,15 @@ window draws its answer. An ended plan is shown, not changed.
 When the plan changed since the window read it, the change is not made: the line under the toolbar names the change
 and why, and the plan is drawn as the planner holds it now.
 
+## You want to compare other inputs for the plan
+
+A variant is a copy of a running plan's inputs under a name, with the ends they give. Open Variants above the chart,
+name one and choose Keep present inputs; a plan keeps at most 10. The table shows when each story ends by the estimates
+and, below it, with every issue at the 80th percentile of its size: first in the plan as it runs, then in each variant.
+Select a variant's name to see beside its kept ends those its inputs give now. Take over makes its inputs the plan's
+once you confirm it, and the planner lays the plan anew; the variant stays until you remove it. When the plan ends, its
+variants go with it.
+
 ## You want issues for a plan of their own
 
 Add stories opens a word search over the board's stories and their issues; every word must occur in a story's number,
