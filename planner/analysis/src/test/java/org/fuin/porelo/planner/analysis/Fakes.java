@@ -208,6 +208,9 @@ final class Fakes {
         @Nullable Long usage = 0L;
         @Nullable Instant usageSince;
 
+        /** While true, every usage read throws. */
+        boolean usageFails;
+
         /** The number of the start that fails, 0 for none. */
         int failStart;
 
@@ -272,6 +275,9 @@ final class Fakes {
         @Override
         public @Nullable Long usage(final List<Task> tasks, final Instant since) {
             usageSince = since;
+            if (usageFails) {
+                throw new IllegalStateException("usage failed");
+            }
             return usage;
         }
 

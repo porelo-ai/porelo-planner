@@ -42,6 +42,9 @@ public final class Analyses {
     /** The fixed first line of a revision notice in an agent's inbox. */
     static final String NOTICE = "Revision %d of the %s, from the planner:";
 
+    /** The poll in a row that cannot read the agents' usage at which they are stopped. */
+    private static final int UNREAD_POLLS = 3;
+
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,38}");
 
     /**
@@ -191,11 +194,12 @@ public final class Analyses {
 
     /**
      * Reads every agent's newest result and checks the bounds: at the end time or the usage bound
-     * every agent's task is stopped. The bounds are checked even where a task could not be read.
-     * Porelo is read and the tasks are stopped while the analysis is not held, so a slow answer
-     * keeps nobody from reading or answering it; what was read is taken only where the analysis's
-     * agents were neither replaced nor accepted meanwhile. An accepted analysis's poll stops each
-     * task whose Stop failed before.
+     * every agent's task is stopped. The bounds are checked even where a task could not be read. A
+     * poll that cannot read the usage leaves the agents running until the end time; the third such
+     * poll in a row stops them as at the usage bound. Porelo is read and the tasks are stopped
+     * while the analysis is not held, so a slow answer keeps nobody from reading or answering it;
+     * what was read is taken only where the analysis's agents were neither replaced nor accepted
+     * meanwhile. An accepted analysis's poll stops each task whose Stop failed before.
      *
      * @param id the analysis
      */
@@ -229,11 +233,7 @@ public final class Analyses {
         tasks.forEach((agent, task) -> failures.run(() -> read.put(agent, agents.newest(task))));
         final Usage usage = new Usage();
         if (bounded) {
-            failures.run(
-                    () -> {
-                        usage.all = agents.usage(allTasks, since);
-                        usage.read = true;
-                    });
+            failures.run(() -> usage.all = agents.usage(allTasks, since));
         }
         final List<Runnable> tells = new ArrayList<>();
         Event.@Nullable Bound reached = null;
@@ -256,16 +256,21 @@ public final class Analyses {
                         failures.run(() -> taken(state, agent, content, tells));
                     }
                 }
-                if (usage.read && state.stoppedBy == null) {
-                    // A usage that cannot be read is no proof the bound holds: it stops.
+                if (bounded && state.stoppedBy == null) {
+                    // Porelo owes an answer while it restarts, or a record of a task just started,
+                    // so one miss stops nobody; a usage that stays unread is no proof the bound
+                    // holds.
                     final Long all = usage.all;
+                    state.unreadPolls = all == null ? state.unreadPolls + 1 : 0;
                     final long now = all == null ? state.usage : all - state.base;
                     found |= now != state.usage;
                     state.usage = now;
                     reached =
                             !now().isBefore(state.end)
                                     ? Event.Bound.END_TIME
-                                    : all == null || now >= state.bound ? Event.Bound.USAGE : null;
+                                    : state.unreadPolls >= UNREAD_POLLS || now >= state.bound
+                                            ? Event.Bound.USAGE
+                                            : null;
                     reachedAt = now;
                 }
                 if (found) {
@@ -1244,11 +1249,10 @@ public final class Analyses {
         return line.toString();
     }
 
-    /** The usage a poll read, and whether it was read at all. */
+    /** The usage a poll read, null where it could not be read. */
     private static final class Usage {
 
         @Nullable Long all;
-        boolean read;
     }
 
     /** Port calls tried one after another, the first failure thrown after all were tried. */
@@ -1299,7 +1303,10 @@ public final class Analyses {
      */
     record QuestionRef(String key, String agent, Result.Question question) {}
 
-    /** One analysis's state, which only its journal's events change. */
+    /**
+     * One analysis's state, which its journal's events change, beside what the polls found and are
+     * not journaled.
+     */
     final class State {
 
         final String id;
@@ -1323,6 +1330,13 @@ public final class Analyses {
         long bound;
         long base;
         long usage;
+
+        /**
+         * The polls in a row that could not read the usage. No event holds it, so it is 0 after a
+         * restart of the planner, as after each start of the agents.
+         */
+        int unreadPolls;
+
         Event.@Nullable Bound stoppedBy;
         final Map<String, Task> tasks = new LinkedHashMap<>();
         final List<Task> allTasks = new ArrayList<>();
@@ -1390,6 +1404,7 @@ public final class Analyses {
                     bound = started.bound();
                     base = started.base();
                     usage = 0;
+                    unreadPolls = 0;
                     stoppedBy = null;
                 }
                 case Event.ResultTaken taken -> {

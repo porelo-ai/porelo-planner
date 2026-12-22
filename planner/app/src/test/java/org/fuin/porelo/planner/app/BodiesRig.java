@@ -165,6 +165,7 @@ final class BodiesRig {
                     case "StockLeft" -> Map.of("left", java.util.Collections.nCopies(9, Map.of()));
                     case "Stop" -> Map.of("outcome", "STOPPED");
                     case "EndStock" -> Map.of();
+                    case "Tell" -> Map.of();
                     case "Result" -> {
                         final String content = results.get(String.valueOf(parameters.get("task")));
                         yield content == null

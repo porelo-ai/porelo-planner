@@ -37,8 +37,8 @@ public interface AgentTasks {
      *
      * @param tasks the tasks the analysis started
      * @param since when the analysis first started its agents, before which none of them started
-     * @return their tokens together, or null where it cannot be read whole now, which the analysis
-     *     takes as its usage bound reached
+     * @return their tokens together, or null where it cannot be read whole now; the third poll in a
+     *     row that cannot read it stops the agents as at the usage bound
      */
     @Nullable Long usage(List<Task> tasks, Instant since);
 

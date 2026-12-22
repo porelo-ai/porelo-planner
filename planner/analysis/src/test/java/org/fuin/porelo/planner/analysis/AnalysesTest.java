@@ -864,15 +864,44 @@ class AnalysesTest {
         assertThat(fakes.agents.stopped).as("all at the bound").hasSize(3);
     }
 
-    // Harm: agents run on while their usage cannot be read, past a bound nobody can check.
+    // Harm: one answer Porelo owes, as while it restarts, ends the work of every agent.
     @Test
-    void aUsageThatCannotBeReadStopsTheAgentsAndCountsNoNewBound() {
+    void oneUnreadablePollLeavesTheAnalysisRunning() {
         final String id = fakes.started(analyses);
         fakes.agents.usage = null;
 
         analyses.poll(id);
 
-        assertThat(fakes.agents.stopped).as("all stopped").hasSize(3);
+        assertRunsOn(id);
+    }
+
+    // Harm: misses hours apart add up and stop agents whose usage is read well below the bound.
+    @Test
+    void aReadUsageBetweenUnreadablePollsStartsTheCountAnew() {
+        final String id = fakes.started(analyses);
+        pollUnreadable(id, 2);
+        fakes.agents.usage = 10L;
+        analyses.poll(id);
+
+        pollUnreadable(id, 2);
+
+        assertRunsOn(id);
+        assertThat(analyses.view(id).usage()).as("the usage last read stays").isEqualTo(10L);
+    }
+
+    // Harm: agents run on while their usage cannot be read, past a bound nobody can check.
+    @Test
+    void threeUnreadablePollsInARowStopThem() {
+        final String id = fakes.started(analyses);
+        pollUnreadable(id, 2);
+        assertRunsOn(id);
+
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("each stopped once").hasSize(3).doesNotHaveDuplicates();
+        assertThat(analyses.view(id).state())
+                .as("the analysis stopped")
+                .isEqualTo(AnalysisView.State.STOPPED);
         assertThat(analyses.view(id).stoppedBy())
                 .as("as at the usage bound")
                 .isEqualTo(Event.Bound.USAGE);
@@ -883,6 +912,131 @@ class AnalysesTest {
                                 assertThat(code(thrown))
                                         .as("refused as bounds")
                                         .isEqualTo(AnalysisRefusal.Code.BOUNDS));
+    }
+
+    // Harm: a usage read that throws, unlike one that answers nothing, lets the agents run on
+    // without any bound.
+    @Test
+    void aThrownUsageReadCountsAsUnreadable() {
+        final String id = fakes.started(analyses);
+        fakes.agents.usageFails = true;
+        for (int poll = 1; poll <= 2; poll++) {
+            assertThatThrownBy(() -> analyses.poll(id))
+                    .as("the failed read is thrown")
+                    .hasMessage("usage failed");
+        }
+        assertRunsOn(id);
+
+        assertThatThrownBy(() -> analyses.poll(id))
+                .as("the failed read is thrown")
+                .hasMessage("usage failed");
+
+        assertThat(fakes.agents.stopped).as("all stopped").hasSize(3);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("as at the usage bound")
+                .isEqualTo(Event.Bound.USAGE);
+    }
+
+    // Harm: agents whose usage cannot be read run on past the analysis's end.
+    @Test
+    void anUnreadablePollStillChecksTheEndTime() {
+        final String id = fakes.started(analyses);
+        fakes.agents.usage = null;
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+
+        analyses.poll(id);
+
+        assertThat(fakes.agents.stopped).as("all stopped at the end").hasSize(3);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("by its end time")
+                .isEqualTo(Event.Bound.END_TIME);
+    }
+
+    // Harm: agents whose usage read throws run on past the analysis's end.
+    @Test
+    void aThrownUsageReadStillChecksTheEndTime() {
+        final String id = fakes.started(analyses);
+        fakes.agents.usageFails = true;
+        fakes.clock.now = Fakes.START.plus(Duration.ofHours(1));
+
+        assertThatThrownBy(() -> analyses.poll(id))
+                .as("the failed read is thrown")
+                .hasMessage("usage failed");
+
+        assertThat(fakes.agents.stopped).as("all stopped at the end").hasSize(3);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("by its end time")
+                .isEqualTo(Event.Bound.END_TIME);
+    }
+
+    // Harm: agents started anew are stopped for polls that missed the usage of the ones before.
+    @Test
+    void newlyStartedAgentsStartTheCountAnew() {
+        final String id = fakes.started(analyses);
+        pollUnreadable(id, 2);
+        fakes.agents.usage = 0L;
+        analyses.again(id);
+        fakes.agents.stopped.clear();
+        pollUnreadable(id, 2);
+        assertRunsOn(id);
+
+        analyses.poll(id);
+        assertThat(analyses.view(id).stoppedBy()).as("stopped").isEqualTo(Event.Bound.USAGE);
+        fakes.agents.usage = 0L;
+        analyses.extend(id, 1, 1_000);
+        fakes.agents.stopped.clear();
+        pollUnreadable(id, 2);
+
+        assertRunsOn(id);
+    }
+
+    // Harm: a planner started again stops the agents for polls missed before it went down.
+    @Test
+    void aRestartStartsTheCountAnew() {
+        final String id = fakes.started(analyses);
+        pollUnreadable(id, 2);
+
+        final Analyses restarted = fakes.analyses();
+        restarted.poll(id);
+        restarted.poll(id);
+
+        assertThat(fakes.agents.stopped).as("no agent asked to stop").isEmpty();
+        assertThat(restarted.view(id).state())
+                .as("still running")
+                .isEqualTo(AnalysisView.State.RUNNING);
+    }
+
+    // Harm: one agent that cannot be stopped keeps the others running, or the bound unrecorded.
+    @Test
+    void theThirdUnreadablePollStopsEveryOtherAgentWhereOneCannotBeStopped() {
+        final String id = fakes.started(analyses);
+        pollUnreadable(id, 2);
+        fakes.agents.failing.add(analyses.view(id).agents().get(0).task().name());
+
+        assertThatThrownBy(() -> analyses.poll(id))
+                .as("the failed task is thrown")
+                .isInstanceOf(IllegalStateException.class);
+
+        assertThat(fakes.agents.stopped).as("the two others are stopped").hasSize(2);
+        assertThat(analyses.view(id).stoppedBy())
+                .as("the bound is journaled")
+                .isEqualTo(Event.Bound.USAGE);
+    }
+
+    /** Polls the analysis while its agents' usage cannot be read. */
+    private void pollUnreadable(final String id, final int polls) {
+        fakes.agents.usage = null;
+        for (int poll = 0; poll < polls; poll++) {
+            analyses.poll(id);
+        }
+    }
+
+    private void assertRunsOn(final String id) {
+        assertThat(fakes.agents.stopped).as("no agent asked to stop").isEmpty();
+        assertThat(analyses.view(id).stoppedBy()).as("no bound reached").isNull();
+        assertThat(analyses.view(id).state())
+                .as("still running")
+                .isEqualTo(AnalysisView.State.RUNNING);
     }
 
     // Harm: an analysis without rules runs without an end.
