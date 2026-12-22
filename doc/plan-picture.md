@@ -128,6 +128,15 @@ Check Plan events to list the plan's changes below the chart, newest first, each
 issue, why it was made and what it changed. A change of the whole plan, such as a new story order, is listed once and
 named "Whole plan". When the planner no longer keeps the first events, the list says from which revision it starts.
 
+## You want to know what happened while you were away
+
+The line above the plan's picture says it: how many things wait for you, how many tasks stopped, what was decided, what
+landed, and whether the planner itself did not run. Unfold it for each event with its time, story and issue, who made it
+and why; an order names the work rule it was made under. What waits for you stands first. Below it stand the tokens the
+plan's tasks used so far, over the whole plan, and how early or late each story is against its plan. Mark as read keeps
+your place, so the line then tells only what is new, and no longer what you marked while it still waited for you. When
+the planner no longer keeps the first events, the line says so and starts with the oldest it has.
+
 ## When something is missing
 
 - **No plan yet**: the view says so and offers Start work.

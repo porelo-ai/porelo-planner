@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
@@ -25,7 +26,9 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanInputs,
         PlanInputsRequest,
         PlanPreview,
+        PlanReadMark,
         PlanReleased,
+        PlanReport,
         PlanSeen,
         PlanVariant,
         PlanVariantEstimateSource,
@@ -1336,6 +1339,60 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     ];
     final page = kept.take(planEventsPage).toList();
     return PlanEvents.fromJson({'events': page, if (kept.length > page.length) 'next': kept[page.length]['revision']});
+  }
+
+  /// What happened under each project's plan, oldest first, as getPlanReport answers its entries.
+  final Map<String, List<Map<String, dynamic>>> planReports = {};
+
+  /// The last revision of each project's plan the person marked as read.
+  final Map<String, int> planReadTo = {};
+
+  /// The oldest revision each project's report still keeps; an older start is refused as `RevisionGone`.
+  final Map<String, int> planReportOldest = {};
+
+  /// How many entries a page of a report holds.
+  int planReportPage = 50;
+
+  /// Answers what happened under [project]'s one plan, whatever [plan] names, as the planner does: from [since], else
+  /// from after the person's mark, else from the plan's start.
+  @override
+  Future<PlanReport> readPlanReport(String project, String plan, {int? since}) async {
+    _plansAllowed(project);
+    final all = planReports[project] ?? const <Map<String, dynamic>>[];
+    int revisionOf(Map<String, dynamic> entry) => (entry['event'] as Map<String, dynamic>)['revision'] as int;
+    final from = since ?? (planReadTo[project] ?? 0) + 1;
+    final oldest = planReportOldest[project];
+    if (oldest != null && from < oldest) {
+      throw PlanningRefusal('RevisionGone', {'oldest': oldest}, 'The mock keeps the plan from revision $oldest.');
+    }
+    final left = [
+      for (final entry in all)
+        if (revisionOf(entry) >= from) entry,
+    ];
+    final page = left.take(planReportPage).toList();
+    final next = left.length > page.length ? revisionOf(left[page.length]) : null;
+    final before = all.where((entry) => revisionOf(entry) < from).lastOrNull;
+    final stories = (plans[project]?['stories'] as List? ?? const []).cast<Map<String, dynamic>>();
+    final started = (stories.firstOrNull?['baseline'] as Map<String, dynamic>?)?['at'];
+    return PlanReport.fromJson({
+      'since': from,
+      if (from != oldest) 'sinceAt': ?(before == null ? started : (before['event'] as Map<String, dynamic>)['at']),
+      'revision': next != null ? next - 1 : math.max(from - 1, all.isEmpty ? 0 : revisionOf(all.last)),
+      'readTo': ?planReadTo[project],
+      'entries': page,
+      'next': ?next,
+      if (next == null) 'tokensUsed': ?plans[project]?['tokensUsed'],
+      if (next == null) 'stories': stories,
+    });
+  }
+
+  /// Moves the person's mark forward, as the planner does.
+  @override
+  Future<PlanReadMark> markPlanRead(String project, String plan, int revision) async {
+    _plansAllowed(project);
+    final mark = math.max(revision, planReadTo[project] ?? 0);
+    planReadTo[project] = mark;
+    return PlanReadMark(readTo: mark);
   }
 
   /// Renames the plan of [project] as the planner does: a stale [seen] is refused as `PlanChanged`, a name outside

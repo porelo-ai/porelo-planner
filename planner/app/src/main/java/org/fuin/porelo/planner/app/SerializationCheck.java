@@ -589,6 +589,7 @@ final class SerializationCheck {
                                 CommandOutbox.Why.NONE,
                                 Map.of("AA1", "Working"),
                                 Map.of("AA1", "Review"),
+                                Map.of("AA1", "ST1"),
                                 List.of())),
                 7,
                 // A group in part: an issue made, a version left and a refusal told.

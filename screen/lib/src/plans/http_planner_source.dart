@@ -25,9 +25,12 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanListedState,
         PlanPreview,
         PlanPreviewRequest,
+        PlanReadMark,
+        PlanReadRequest,
         PlanReleaseRequest,
         PlanReleased,
         PlanRenameRequest,
+        PlanReport,
         PlanRepositoryWork,
         PlanSeen,
         PlanVariant,
@@ -63,6 +66,7 @@ import 'plan_draft.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_read.dart';
+import 'plan_report.dart';
 import 'planner_source.dart';
 import 'plans_watch.dart';
 import 'rules_watch.dart';
@@ -269,6 +273,18 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
       );
     }
   }
+
+  /// Reads `GET /projects/{project}/plans/{plan}/report`, which answers no board revision.
+  @override
+  Future<PlanReport> readPlanReport(String project, String plan, {int? since}) async {
+    final page = await _wire.ofProject(project, (client) => client.getPlanReport(project, plan, since: since));
+    return _shown("a plan's report", () => page..check());
+  }
+
+  /// Sends `PUT /projects/{project}/plans/{plan}/report/read`.
+  @override
+  Future<PlanReadMark> markPlanRead(String project, String plan, int revision) =>
+      _wire.ofProject(project, (client) => client.markPlanRead(project, plan, PlanReadRequest(revision: revision)));
 
   /// Sends `PUT /projects/{project}/plans/{plan}/name`, which answers the plan without its placements and no board
   /// revision; an answer that cannot be read is the planner's `BadAnswer`.

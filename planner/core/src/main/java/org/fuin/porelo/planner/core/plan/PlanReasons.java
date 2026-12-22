@@ -96,6 +96,14 @@ public final class PlanReasons {
                     "MOVED_OUTSIDE",
                     "The tracker shows an item of the plan moved by no save of the planner.");
 
+    /** A save made an issue in a story of the plan. */
+    public static final Reason ISSUE_CREATED =
+            new Reason("ISSUE_CREATED", "An issue was made in a story of the plan.");
+
+    /** The planner did not run for a time while the plan did. */
+    public static final Reason PLANNER_AWAY =
+            new Reason("PLANNER_AWAY", "The planner did not run, so nothing of the plan went on.");
+
     /** The person answered an issue's question. */
     public static final Reason ANSWERED =
             new Reason("ANSWERED", "The person answered what the issue asked.");

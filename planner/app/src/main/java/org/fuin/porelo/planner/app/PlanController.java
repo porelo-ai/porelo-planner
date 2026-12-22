@@ -23,9 +23,12 @@ import org.fuin.porelo.contracts.planner.PlanList;
 import org.fuin.porelo.contracts.planner.PlanPlacements;
 import org.fuin.porelo.contracts.planner.PlanPreview;
 import org.fuin.porelo.contracts.planner.PlanPreviewRequest;
+import org.fuin.porelo.contracts.planner.PlanReadMark;
+import org.fuin.porelo.contracts.planner.PlanReadRequest;
 import org.fuin.porelo.contracts.planner.PlanReleaseRequest;
 import org.fuin.porelo.contracts.planner.PlanReleased;
 import org.fuin.porelo.contracts.planner.PlanRenameRequest;
+import org.fuin.porelo.contracts.planner.PlanReport;
 import org.fuin.porelo.contracts.planner.PlanSeen;
 import org.fuin.porelo.contracts.planner.PlanStoryBound;
 import org.fuin.porelo.contracts.planner.PlanTokens;
@@ -360,6 +363,54 @@ public class PlanController {
         plans.requireInstallation(name);
         final String id = id(plan, name);
         return plans.events(name, id, since(request.getParameterValues("since"), name));
+    }
+
+    /**
+     * What happened under one plan, page by page from a revision on; reading marks nothing as read.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose {@code since} names the first revision wanted; without it
+     *     the person's report starts after what they marked as read, a task's at the plan's start
+     * @return the page
+     */
+    @GetMapping("/projects/{project}/plans/{plan}/report")
+    public PlanReport getPlanReport(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final String @Nullable [] since = request.getParameterValues("since");
+        return plans.report(
+                name, id, since == null ? null : since(since, name), !Caller.of(request).task());
+    }
+
+    /**
+     * Marks one plan's report as read up to a revision.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param request the request, whose body names the last revision read
+     * @return the mark as it then stands
+     */
+    @PutMapping("/projects/{project}/plans/{plan}/report/read")
+    public PlanReadMark markPlanRead(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = id(plan, name);
+        final PlanReadRequest body =
+                SentBody.of(request, SentBody.MOST)
+                        .whole(
+                                PlanReadRequest::read,
+                                () ->
+                                        WorkRefusal.invalidSettings(
+                                                "A mark as read names revision alone."));
+        return plans.markRead(name, id, body.revision());
     }
 
     /**

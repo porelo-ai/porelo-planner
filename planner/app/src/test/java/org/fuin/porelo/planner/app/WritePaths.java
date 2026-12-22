@@ -1348,6 +1348,22 @@ final class WritePaths {
                                 + " no board and asks no store or tracker."));
         all.add(
                 undriven(
+                        "markPlanRead",
+                        "It replaces the plan's own file alone, under the record's lock and only"
+                                + " where the mark moves on, writes no event, reads no board and asks no"
+                                + " store or tracker."));
+        all.add(
+                new Entry(
+                        "the time the planner was away, told to each plan that ran then",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "No call makes it: as a project opens after a start, it writes one event"
+                                + " to the log of each plan that ran while the planner did not,"
+                                + " once per start and under the record's lock. It reads no board"
+                                + " and asks no store or tracker."));
+        all.add(
+                undriven(
                         "createDraft",
                         "It writes one event to a new plan's log alone, under the record's lock,"
                                 + " reads the board as last read for the draft's checks and its"

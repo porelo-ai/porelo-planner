@@ -190,6 +190,36 @@ class MockModeTest {
     }
 
     @Test
+    void theMockPlansReportIsEmptyAndTakesAMarkItsPlanHas() throws Exception {
+        // Harm: a window tested against the mock fails at the line above the plan, or passes with
+        // a mark the planner refuses.
+        final String report = "/projects/any/plans/mock-plan/report";
+        final JsonNode read = json(call(runtime, "GET", report, null));
+        assertThat(read.path("since").asLong()).isEqualTo(1);
+        assertThat(read.path("entries").isEmpty()).as("nothing happened").isTrue();
+        assertThat(read.path("stories").isEmpty()).as("the plan's stories").isFalse();
+        final long revision = read.path("revision").asLong();
+        assertThat(
+                        json(call(
+                                        runtime,
+                                        "PUT",
+                                        report + "/read",
+                                        "{\"revision\":" + revision + "}"))
+                                .path("readTo")
+                                .asLong())
+                .isEqualTo(revision);
+        assertThat(
+                        call(
+                                        runtime,
+                                        "PUT",
+                                        report + "/read",
+                                        "{\"revision\":" + (revision + 1) + "}")
+                                .statusCode())
+                .as("a revision the plan does not have")
+                .isEqualTo(400);
+    }
+
+    @Test
     void theMocksRenameAndResetAreToldToThePlansStream() throws Exception {
         // Harm: the window's Plans page in the mock mode keeps an old name, since a mock rename
         // writes no work record that would tell the stream.

@@ -13,6 +13,7 @@ import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -24,6 +25,9 @@ import org.jspecify.annotations.Nullable;
  * saves only; a task's container, machine or label is never copied.
  */
 public final class PlanWrites {
+
+    /** The member of a moved end that names the revision of the event that moved it. */
+    static final String MOVED_BY = "movedBy";
 
     private static final String STARTED = "STARTED";
     private static final String ENDED = "ENDED";
@@ -177,7 +181,7 @@ public final class PlanWrites {
                         EventKind.RUN_ORDERED,
                         maker,
                         PlanReasons.ORDERED,
-                        null,
+                        run.to(),
                         run.story(),
                         change);
             }
@@ -201,7 +205,7 @@ public final class PlanWrites {
                 EventKind.PLAN_STARTED,
                 maker,
                 PlanReasons.STARTED_WORK,
-                null,
+                run.to(),
                 java.util.Objects.requireNonNull(run.plan()),
                 change);
     }
@@ -222,8 +226,53 @@ public final class PlanWrites {
                         .anyMatch(other -> !other.id().equals(offer) && task.equals(other.task()));
     }
 
+    /**
+     * Adds a task's event that also names the issues of its offer, as a run's order names its own.
+     * An event is lost with every other of its write when its line is over the size one may have,
+     * so issues too many to fit are left out.
+     */
+    private void naming(
+            final Events out,
+            final EventKind kind,
+            final Maker maker,
+            final Reason reason,
+            final Offer offer,
+            final Map<String, String> change) {
+        final Map<String, String> named = new LinkedHashMap<>(change);
+        named.put("issues", String.join(",", new java.util.TreeSet<>(offer.binding().issues())));
+        final PlanEvent event =
+                new PlanEvent(0, out.now, kind, maker, reason, null, offer.id(), named);
+        out.add(kind, maker, reason, null, offer.id(), fits(event) ? named : change);
+    }
+
+    /** Whether an event's line fits the size a line may have, with room for its revision. */
+    private boolean fits(final PlanEvent event) {
+        try {
+            new PlanStore.Line(0, setup.codec().line(event));
+            return true;
+        } catch (final IllegalArgumentException tooLong) {
+            return false;
+        }
+    }
+
+    /**
+     * The working state whose work rule a run's save was made under: that of the offer whose issues
+     * the save takes into work; null for any other save, as its mark does not name the offer whose
+     * rule it follows.
+     */
+    private static @Nullable String rule(final Run run, final PendingSave save) {
+        final PendingSave.@Nullable Taking take = save.take();
+        return take == null
+                ? null
+                : run.offers().stream()
+                        .filter(offer -> offer.id().equals(take.offer()))
+                        .map(offer -> offer.binding().state())
+                        .findFirst()
+                        .orElse(null);
+    }
+
     /** What changed in a run of the scope: its offers, places, attentions and save. */
-    private static void changed(
+    private void changed(
             final Events out,
             final @Nullable Run was,
             final Run run,
@@ -267,42 +316,52 @@ public final class PlanWrites {
                         if (built(run)) {
                             change.put("built", "true");
                         }
-                        out.add(
-                                EventKind.TASK_ENDED,
-                                maker,
-                                PlanReasons.TASK_ENDED,
-                                null,
-                                offer.id(),
-                                change);
-                        if (ended != null && !ended.landed().isEmpty()) {
+                        if (ended != null && ended.finished()) {
                             out.add(
+                                    EventKind.TASK_ENDED,
+                                    maker,
+                                    PlanReasons.TASK_ENDED,
+                                    null,
+                                    offer.id(),
+                                    change);
+                        } else {
+                            naming(
+                                    out,
+                                    EventKind.TASK_ENDED,
+                                    maker,
+                                    PlanReasons.TASK_ENDED,
+                                    offer,
+                                    change);
+                        }
+                        if (ended != null && !ended.landed().isEmpty()) {
+                            naming(
+                                    out,
                                     EventKind.WORK_LANDED,
                                     maker,
                                     PlanReasons.WORK_LANDED,
-                                    null,
-                                    offer.id(),
+                                    offer,
                                     landed(change));
                         }
                     }
                     case STOPPED ->
-                            out.add(
+                            naming(
+                                    out,
                                     EventKind.TASK_STOPPED,
                                     maker,
                                     PlanReasons.TASK_STOPPED,
-                                    null,
-                                    offer.id(),
+                                    offer,
                                     change);
                     default -> {
                         // An offer made or voided is the plan's placement, not a task's event.
                     }
                 }
             } else if (ENDED.equals(offer.status()) && prior != null && landedNow(prior, offer)) {
-                out.add(
+                naming(
+                        out,
                         EventKind.WORK_LANDED,
                         maker,
                         PlanReasons.WORK_LANDED,
-                        null,
-                        offer.id(),
+                        offer,
                         landed(change));
             }
         }
@@ -344,6 +403,7 @@ public final class PlanWrites {
         }
         final @Nullable PendingSave pending = was == null ? null : was.pending();
         if (out.saved
+                && was != null
                 && pending != null
                 && run.pending() == null
                 && !run.halted()
@@ -352,7 +412,7 @@ public final class PlanWrites {
                     EventKind.ISSUE_MOVED,
                     maker,
                     PlanReasons.SAVED,
-                    null,
+                    rule(was, pending),
                     pending.id(),
                     Map.of(
                             "run",
@@ -493,7 +553,7 @@ public final class PlanWrites {
                                         .toMinutes()));
             }
             if (movedBy > 0) {
-                change.put("movedBy", Long.toString(movedBy));
+                change.put(MOVED_BY, Long.toString(movedBy));
             }
             events.add(placed(now, PlanReasons.ENDS_MOVED, story, change));
         }

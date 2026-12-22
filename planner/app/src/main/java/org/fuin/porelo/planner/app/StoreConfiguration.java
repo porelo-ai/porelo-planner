@@ -952,6 +952,43 @@ public class StoreConfiguration {
         return projects;
     }
 
+    /**
+     * The time the planner last ran, kept in its state directory; in the mock mode nothing is kept.
+     *
+     * @param mode present only in the mock mode
+     * @param limits the factors from the command line; how often the time is kept follows {@code
+     *     polling}
+     * @param files the planner's private files
+     * @param base a state directory given instead of the account's, or blank
+     * @return the kept time
+     */
+    @Bean
+    KeptTime keptTime(
+            final ObjectProvider<MockMode> mode,
+            final ObjectProvider<LimitFactors> limits,
+            final PrivateFiles files,
+            @Value("${planner.state.base:}") final String base) {
+        return new KeptTime(
+                mode.getIfAvailable() != null ? null : files,
+                System.getenv(),
+                base,
+                java.time.Clock.systemUTC(),
+                limits.getIfAvailable(() -> LimitFactors.DEFAULT).polling(KeptTime.EVERY));
+    }
+
+    /**
+     * Has the projects tell their plans of the time the planner did not run before this start.
+     *
+     * @param kept the kept time
+     * @param projects the projects the planner plans
+     * @return the hook that says it once every bean stands, before a project opens
+     */
+    @Bean
+    org.springframework.beans.factory.SmartInitializingSingleton plannerAbsence(
+            final KeptTime kept, final Projects projects) {
+        return () -> projects.absence(kept.absence());
+    }
+
     /** The work rules of a project: the file its tracker read beside its own. */
     static ProjectRules rules(final String project, final TrackerProjects.Given given) {
         return new FileRules(given.beside());

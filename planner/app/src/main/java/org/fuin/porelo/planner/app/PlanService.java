@@ -21,8 +21,11 @@ import org.fuin.porelo.contracts.planner.PlanOrder;
 import org.fuin.porelo.contracts.planner.PlanPlacement;
 import org.fuin.porelo.contracts.planner.PlanPlacements;
 import org.fuin.porelo.contracts.planner.PlanPreview;
+import org.fuin.porelo.contracts.planner.PlanReadMark;
 import org.fuin.porelo.contracts.planner.PlanReason;
 import org.fuin.porelo.contracts.planner.PlanReleased;
+import org.fuin.porelo.contracts.planner.PlanReport;
+import org.fuin.porelo.contracts.planner.PlanReportEntry;
 import org.fuin.porelo.contracts.planner.PlanSpot;
 import org.fuin.porelo.contracts.planner.PlanStory;
 import org.fuin.porelo.contracts.planner.PlanStoryBound;
@@ -54,6 +57,15 @@ public class PlanService {
 
     /** The characters a page holds besides its events: its members and the longest next. */
     private static final int ENVELOPE = "{\"events\":[],\"next\":}".length() + 20;
+
+    /**
+     * The characters a page of a report holds besides its entries, its numbers at their longest.
+     */
+    private static final int REPORT_ENVELOPE =
+            "{\"since\":,\"sinceAt\":\"\",\"revision\":,\"readTo\":,\"entries\":[],\"next\":}"
+                            .length()
+                    + 4 * 20
+                    + 40;
 
     private final WorkProjects projects;
     private final ChangesRegistry changes;
@@ -660,6 +672,139 @@ public class PlanService {
             throw WorkRefusal.revisionGone(project, gone.oldest());
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    /**
+     * One page of what happened under a plan, running or ended: whole entries, the page's JSON
+     * under {@link #MOST_PAGE} characters; the last page also names the tokens used and each
+     * story's ends, which alone may take more.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param since the first revision wanted, or null for where the caller's report starts
+     * @param person whether the person asks, whose report starts after the revision they marked as
+     *     read; a task's starts at the plan's start
+     * @return the page
+     * @throws WorkRefusal {@code NoPlan} for a draft and a plan the project does not hold, {@code
+     *     RevisionGone} with the oldest kept when the page's start lies below it, {@code
+     *     WorkRecordUnavailable} when the plan's files cannot be read
+     */
+    public PlanReport report(
+            final String project,
+            final String id,
+            final @Nullable Long since,
+            final boolean person) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            // The mock's plan has no events, so nothing happened under it.
+            final Plan plan = mock.plan(false);
+            final long from = since == null ? 1 : since;
+            return new PlanReport(
+                    from,
+                    from == 1 ? mock.started().toString() : null,
+                    Math.max(from - 1, plan.revision()),
+                    null,
+                    List.of(),
+                    null,
+                    plan.tokensUsed(),
+                    plan.stories());
+        }
+        final Plans plans = plans(project, id);
+        try {
+            final int most = MOST_PAGE - 1 - REPORT_ENVELOPE;
+            final Plans.Report read = report(plans, project, since, person, most);
+            if (read.page().next() != null) {
+                return report(read, null, null);
+            }
+            final org.fuin.porelo.planner.core.plan.@Nullable Plan plan = plans.plan();
+            if (plan == null) {
+                throw noSuchPlan(project);
+            }
+            final @Nullable Long tokens = tokensUsed(project, plan);
+            final List<PlanStory> stories = answer(plan, false, facts(project)).stories();
+            final PlanReport last = report(read, tokens, stories);
+            final int over = AnswerJson.write(last).length() - (MOST_PAGE - 1);
+            if (over <= 0) {
+                return last;
+            }
+            // The stories take the room of the last entries, which then follow on a page of theirs.
+            final int left = most - AnswerJson.write(stories).length();
+            final Plans.Report fewer = report(plans, project, since, person, Math.max(0, left));
+            return fewer.page().next() != null
+                    ? report(fewer, null, null)
+                    : report(fewer, tokens, stories);
+        } catch (final PlanStore.Gone gone) {
+            throw WorkRefusal.revisionGone(project, gone.oldest());
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException none) {
+            throw noSuchPlan(project);
+        }
+    }
+
+    private static Plans.Report report(
+            final Plans plans,
+            final String project,
+            final @Nullable Long since,
+            final boolean person,
+            final int most) {
+        return plans.report(
+                since, person, most, entry -> AnswerJson.write(entry(entry)).length(), project);
+    }
+
+    private static PlanReport report(
+            final Plans.Report read,
+            final @Nullable Long tokensUsed,
+            final @Nullable List<PlanStory> stories) {
+        final org.fuin.porelo.planner.core.plan.PlanReport page = read.page();
+        final @Nullable Instant sinceAt = page.sinceAt();
+        return new PlanReport(
+                page.since(),
+                sinceAt == null ? null : sinceAt.toString(),
+                page.revision(),
+                read.readTo(),
+                page.entries().stream().map(PlanService::entry).toList(),
+                page.next(),
+                tokensUsed,
+                stories);
+    }
+
+    private static PlanReportEntry entry(
+            final org.fuin.porelo.planner.core.plan.PlanReport.Entry entry) {
+        final org.fuin.porelo.planner.core.plan.@Nullable PlanEvent cause = entry.cause();
+        return new PlanReportEntry(
+                entry.group().name(), event(entry.event()), cause == null ? null : event(cause));
+    }
+
+    /**
+     * Marks a plan's report as read by the person up to a revision; the mark moves only forward.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @param revision the last revision read
+     * @return the mark as it then stands
+     * @throws WorkRefusal {@code NoPlan} for a draft and a plan the project does not hold, {@code
+     *     InvalidInput} for a revision the plan does not have, {@code WorkRecordUnavailable} when
+     *     the plan's file cannot be written
+     */
+    public PlanReadMark markRead(final String project, final String id, final long revision) {
+        final @Nullable FixedPlans mock = FixedPlans.answered(fixed);
+        if (mock != null) {
+            requireFixed(mock, project, id);
+            if (revision < 1 || revision > mock.plan(false).revision()) {
+                throw WorkRefusal.invalidInput(project, "The plan has no such revision.", null);
+            }
+            // The mock keeps no mark, as nothing happens under its plan.
+            return new PlanReadMark(revision);
+        }
+        try {
+            return new PlanReadMark(plans(project, id).markRead(revision, project));
+        } catch (final PlanStore.Unavailable unwritten) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
             throw noSuchPlan(project);
         }

@@ -395,6 +395,17 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Writes into each plan that ran then that the planner did not run for a time.
+     *
+     * @param absence the time
+     */
+    public void away(final org.fuin.porelo.planner.core.plan.PlannerAbsence absence) {
+        if (recording != null) {
+            recording.away(absence);
+        }
+    }
+
+    /**
      * Takes what became of the saves that ended since the last look: the run or the result of a
      * save a stop left waiting is settled, the marks of each draft whose release a stop cut off are
      * cleared once no save of them waits any more, and the runs answer the moves. It waits for the

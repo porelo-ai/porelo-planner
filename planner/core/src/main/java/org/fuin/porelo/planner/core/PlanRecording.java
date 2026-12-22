@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
+import org.fuin.porelo.planner.core.plan.PlannerAbsence;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.PlanIds;
@@ -203,6 +204,20 @@ final class PlanRecording implements WorkRun.Record {
     /** Has every plan read the saves that ended while it was not open. */
     void opened() {
         allPlans().forEach(Plans::opened);
+    }
+
+    /** Tells each plan that ran then that the planner did not run for a time. */
+    void away(final PlannerAbsence absence) {
+        if (setup.installation().read().kind() == Installation.Kind.HOMESERVER_MISSING) {
+            return;
+        }
+        for (final Plans each : allPlans()) {
+            try {
+                each.away(absence);
+            } catch (final RuntimeException failed) {
+                told(each.id(), "misses the time the planner was away", failed);
+            }
+        }
     }
 
     /**

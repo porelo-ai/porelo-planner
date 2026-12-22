@@ -19,6 +19,14 @@ extension PlanEventView on PlanEvent {
     final first = planEventStory(subject);
     return stories.contains(first) ? first : null;
   }
+
+  /// What the event is about in words: the whole plan [planId], else its subject, after its story among the plan's
+  /// [stories] where the subject does not name it.
+  String about(Set<String> stories, String planId) {
+    if (subject == planId) return 'Whole plan';
+    final story = storyIn(stories);
+    return story == null || subject.startsWith('$story:') || subject == story ? subject : '$story · $subject';
+  }
 }
 
 /// What the screen reads of a page of events beyond its members.

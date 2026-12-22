@@ -13,7 +13,9 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanInputs,
         PlanInputsRequest,
         PlanPreview,
+        PlanReadMark,
         PlanReleased,
+        PlanReport,
         PlanVariant,
         PlansList,
         ProjectWorkReply,
@@ -117,6 +119,15 @@ abstract interface class PlannerSource {
   /// One page of the events of the plan [plan] of [project] from the revision [since], 1 and on; a revision the
   /// planner no longer keeps is refused as `RevisionGone` with the oldest kept revision in its `oldest` parameter.
   Future<PlanEvents> readPlanEvents(String project, String plan, {required int since});
+
+  /// One page of what happened under the plan [plan] of [project], running or ended, from the revision [since]; without
+  /// one from after what the person marked as read, or from the plan's start. A revision the planner no longer keeps is
+  /// refused as `RevisionGone` with the oldest kept revision in its `oldest` parameter.
+  Future<PlanReport> readPlanReport(String project, String plan, {int? since});
+
+  /// Marks the plan [plan] of [project] as read by the person up to [revision], and answers the mark as it then stands:
+  /// it moves only forward. A revision the plan does not have is refused as `InvalidInput`.
+  Future<PlanReadMark> markPlanRead(String project, String plan, int revision);
 
   /// The 80th percentile of the minutes finished issues of each size took, per repository and for the project, as
   /// the planner's view `durations` answers them; empty where the planner measured none.

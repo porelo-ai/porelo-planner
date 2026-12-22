@@ -65,10 +65,10 @@ public final class PlanFold {
     /** The member of a plan's start that names the newest ended save then: it reads those after. */
     public static final String SAVES = "saves";
 
-    /** The member of an item's move that names the save that moved it. */
+    /** The member of an item's move, or of a new issue, that names the save that made it. */
     public static final String SAVE = "save";
 
-    /** The member of an item's move that names the number of the save that moved it. */
+    /** The member of an item's move, or of a new issue, that names the number of its save. */
     public static final String NUMBER = "number";
 
     /** The start key naming the plan or story this temporary plan analyzes. */
@@ -196,7 +196,7 @@ public final class PlanFold {
                 held.removeIf(reason -> reason.code().equals(change.get("held")));
                 next = withHeld(next, held);
             }
-            case ISSUE_MOVED -> next = next.read(read(next.saves(), event));
+            case ISSUE_MOVED, ISSUE_CREATED -> next = next.read(read(next.saves(), event));
             default -> {
                 // The other kinds are kept in the log alone; the plan only takes their revision.
             }
@@ -319,7 +319,10 @@ public final class PlanFold {
                 .withModes(owners(change.get(MODES)));
     }
 
-    /** How far the ended saves are read after a move: up to its save, where it names a newer. */
+    /**
+     * How far the ended saves are read after a move or a new issue: up to its save, where it names
+     * a newer.
+     */
     private static Plan.@Nullable SavesRead read(
             final Plan.@Nullable SavesRead before, final PlanEvent moved) {
         final @Nullable String number = moved.change().get(NUMBER);

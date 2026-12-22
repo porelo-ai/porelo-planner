@@ -110,7 +110,7 @@ class _PlanEventsViewState extends State<PlanEventsView> {
               final whole = event.subject == planId;
               return _EventRow(
                 event: event,
-                story: whole ? null : event.storyIn(stories),
+                about: event.about(stories, planId),
                 whole: whole,
                 marked: event.revision == highlighted,
                 small: small,
@@ -127,7 +127,7 @@ class _PlanEventsViewState extends State<PlanEventsView> {
 class _EventRow extends StatelessWidget {
   const _EventRow({
     required this.event,
-    required this.story,
+    required this.about,
     required this.whole,
     required this.marked,
     required this.small,
@@ -135,7 +135,7 @@ class _EventRow extends StatelessWidget {
   });
 
   final PlanEvent event;
-  final String? story;
+  final String about;
   final bool whole;
   final bool marked;
   final TextStyle small;
@@ -145,15 +145,6 @@ class _EventRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final at = event.time.toLocal();
     final time = '${_two(at.hour)}:${_two(at.minute)}';
-    final story = this.story;
-    final String about;
-    if (whole) {
-      about = 'Whole plan';
-    } else if (story == null || event.subject.startsWith('$story:') || event.subject == story) {
-      about = event.subject;
-    } else {
-      about = '$story · ${event.subject}';
-    }
     final change = [for (final MapEntry(:key, :value) in event.change.entries) '$key: $value'].join(', ');
     return Container(
       key: Key('plan-event-${event.revision}${marked ? '-marked' : ''}'),

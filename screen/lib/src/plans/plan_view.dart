@@ -34,6 +34,7 @@ import 'plan_events.dart';
 import 'plan_gantt.dart';
 import 'plan_pick.dart';
 import 'plan_read.dart';
+import 'plan_report_view.dart';
 import 'plans_need_homeserver.dart';
 import 'planner_source.dart';
 import 'run_places.dart';
@@ -585,6 +586,14 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _statusLine(theme, plan),
+            if (plan.answer.state != 'DRAFT')
+              PlanReportLine(
+                key: ValueKey(('plan-report', widget.board.project, plan.answer.id)),
+                source: source,
+                project: widget.board.project,
+                plan: plan,
+                most: box.maxHeight / 2,
+              ),
             if (plan.answer.state == 'RUNNING')
               PlanStockNotice(
                 keys: widget.board.runs.keys,

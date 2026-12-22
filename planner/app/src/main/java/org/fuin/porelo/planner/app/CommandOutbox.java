@@ -63,10 +63,11 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * written, one of form 10 or earlier with no number, caller, reason or states on an ended
      * group, no class of an unexpected failure, and every command of a group waiting on each one
      * before it, one of form 11 or earlier with no stage's result among its commands, one of form
-     * 12 or earlier with the plan's events it had due, and one of form 13 or earlier with the story
-     * whose run settles a command.
+     * 12 or earlier with the plan's events it had due, one of form 13 or earlier with the story
+     * whose run settles a command, and one of form 14 or earlier with no issue made in a story on
+     * an ended group.
      */
-    static final int FORMAT = 14;
+    static final int FORMAT = 15;
 
     /** The fixed id a Labels correction's command once had, before each had one of its own. */
     static final String LEGACY_LABELS_ID = "labels";
@@ -877,6 +878,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      * @param why why it was refused, its caller answered so; {@link Why#NONE} for one written
      * @param before the state each issue it moved stood in before it, by id
      * @param after the state each issue it moved stood in after it, by id
+     * @param made the story of each issue it made in one, by the issue's id
      * @param refused the commands of a refused group that do not stand, as they were refused, so
      *     what it would have written can still be read
      */
@@ -893,6 +895,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             Why why,
             Map<String, String> before,
             Map<String, String> after,
+            Map<String, String> made,
             List<Entry> refused) {
 
         /** Copies the items, the versions, the states and the commands. */
@@ -901,6 +904,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             left = Map.copyOf(left);
             before = Map.copyOf(before);
             after = Map.copyOf(after);
+            made = Map.copyOf(made);
             refused = List.copyOf(refused);
         }
 
@@ -915,7 +919,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 final Note note) {
             this(
                     group, window, at, revision, items, left, note, 0, "", Why.NONE, Map.of(),
-                    Map.of(), List.of());
+                    Map.of(), Map.of(), List.of());
         }
 
         /** Whether the group was refused rather than written. */
@@ -940,7 +944,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                     ? this
                     : new Saved(
                             group, window, at, revision, items, Map.of(), note, number, caller, why,
-                            before, after, refused);
+                            before, after, made, refused);
         }
     }
 
@@ -1681,6 +1685,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                             Why.NONE,
                             moved.before(),
                             moved.after(),
+                            madeInStories(of, made),
                             List.of()));
         }
         return new Ending(List.copyOf(all), count, refused);
@@ -1699,6 +1704,46 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
             }
         }
         return items;
+    }
+
+    /** The story of each issue the commands given made in one, by the issue's id. */
+    private static Map<String, String> madeInStories(
+            final List<Entry> of, final Map<String, Made> made) {
+        final Map<String, String> stories = new HashMap<>();
+        for (final Entry entry : of) {
+            final @Nullable Made one = made.get(entry.id());
+            if (one != null
+                    && entry.kind().equals("createIssue")
+                    && entry.changes().issues().size() == 1) {
+                final @Nullable String story =
+                        entry.changes().issues().getFirst().set().get("story");
+                if (story != null) {
+                    stories.put(one.item(), story);
+                }
+            }
+        }
+        return stories;
+    }
+
+    /**
+     * The story of each issue a held group made in one, a create the board was found to show among
+     * them: what it made is the one item found that no command of the group names.
+     */
+    private Map<String, String> madeAsFound(
+            final List<Entry> of, final List<String> items, final Note note) {
+        final Map<String, Made> made = new HashMap<>(part(parts, of.getFirst().group()).made());
+        final List<Entry> open =
+                of.stream()
+                        .filter(e -> e.kind().equals("createIssue") && !made.containsKey(e.id()))
+                        .toList();
+        if (note == Note.FOUND && open.size() == 1) {
+            final Set<String> named = new HashSet<>(items(of, made));
+            final List<String> found = items.stream().filter(i -> !named.contains(i)).toList();
+            if (found.size() == 1) {
+                made.put(open.getFirst().id(), new Made(found.getFirst(), List.of()));
+            }
+        }
+        return madeInStories(of, made);
     }
 
     /**
@@ -1872,6 +1917,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         Why.NONE,
                         known == null ? Map.of() : known.before(),
                         known == null ? Map.of() : known.after(),
+                        known == null ? Map.of() : known.made(),
                         List.of()),
                 entries,
                 recordsDue);
@@ -1901,6 +1947,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         ended + 1,
                         "",
                         why,
+                        Map.of(),
                         Map.of(),
                         Map.of(),
                         List.of()),
@@ -2075,7 +2122,8 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                                 saved.caller(),
                                 saved.at(),
                                 saved.before(),
-                                saved.after()));
+                                saved.after(),
+                                saved.made()));
             }
         }
         saves.sort(java.util.Comparator.comparingLong(EndedSave::number));
@@ -2744,6 +2792,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                 first.why(),
                 moved.before(),
                 moved.after(),
+                madeInStories(stand, made),
                 of.stream().filter(Entry::stopped).toList());
     }
 
@@ -3346,13 +3395,25 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         note == Note.FOUND
                                 ? of
                                 : of.stream().filter(e -> e.state() == State.DONE).toList());
+        // What an answered create of the group made was judged by no board, as it stands: it is
+        // named with what was.
+        final Set<String> wrote = new java.util.LinkedHashSet<>();
+        final Map<String, Made> answered = part(parts, group).made();
+        for (final Entry entry : of) {
+            final @Nullable Made one = answered.get(entry.id());
+            if (one != null) {
+                wrote.add(one.item());
+                wrote.addAll(one.issues());
+            }
+        }
+        wrote.addAll(items);
         ended(
                 new Saved(
                         group,
                         of.getFirst().window(),
                         clock.instant(),
                         shown ? revision : "",
-                        List.copyOf(new java.util.LinkedHashSet<>(items)),
+                        List.copyOf(wrote),
                         Map.of(),
                         note,
                         ended + 1,
@@ -3360,6 +3421,7 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
                         Why.NONE,
                         moved.before(),
                         moved.after(),
+                        madeAsFound(of, items, note),
                         List.of()),
                 left,
                 due);

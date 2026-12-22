@@ -64,6 +64,50 @@ void main() {
     },
   );
 
+  test('a report is asked without a revision for what is unread, and a mark sends the revision shown', () async {
+    // Harm: the window reads the whole plan each morning, takes a page it cannot show, or marks as read what the
+    // person never saw.
+    final (planner, source) = await startedSources();
+    planner.routes['GET /projects/demo/plans/p1/report'] = () => HttpReply(200, {
+      'since': 5,
+      'revision': 6,
+      'readTo': 4,
+      'entries': [
+        {
+          'group': 'DECISION',
+          'event': {
+            'revision': 5,
+            'at': '2026-01-01T18:05:00Z',
+            'kind': 'ISSUE_MOVED',
+            'maker': {'kind': 'OUTSIDE'},
+            'reason': {'code': 'MOVED_OUTSIDE', 'text': 'Moved.'},
+            'subject': 'B1',
+            'change': {'story': 'ST1', 'from': 'Building', 'to': 'Review'},
+          },
+        },
+      ],
+      'next': 6,
+    });
+    final first = await source.planner.readPlanReport('demo', 'p1');
+    expect(planner.targets.last, 'GET /projects/demo/plans/p1/report');
+    expect(first.entries.single.event.subject, 'B1');
+    expect(first.next, 6);
+    await source.planner.readPlanReport('demo', 'p1', since: 6);
+    expect(planner.targets.last, 'GET /projects/demo/plans/p1/report?since=6');
+    planner.routes['GET /projects/demo/plans/p1/report'] = () =>
+        HttpReply.problem('RevisionGone', {'oldest': 9}, 'The planner keeps the plan from revision 9.', 410);
+    await expectLater(
+      source.planner.readPlanReport('demo', 'p1'),
+      throwsA(isA<PlanningRefusal>().having((r) => r.parameters['oldest'], 'oldest', 9)),
+    );
+
+    planner.routes['PUT /projects/demo/plans/p1/report/read'] = () => HttpReply(200, {'readTo': 8});
+    final mark = await source.planner.markPlanRead('demo', 'p1', 6);
+    expect(planner.targets.last, 'PUT /projects/demo/plans/p1/report/read');
+    expect(planner.calls.last.body, '{"revision":6}');
+    expect(mark.readTo, 8, reason: 'the mark as the planner holds it');
+  });
+
   test('the durations are asked of the planner\'s plans page by page and read by repository and size', () async {
     // Harm: the p80 marks ask a question the planner refuses, or read only a first page.
     final (planner, source) = await startedSources();

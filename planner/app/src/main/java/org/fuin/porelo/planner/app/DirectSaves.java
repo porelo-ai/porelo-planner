@@ -179,7 +179,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
                         case CommandOutcome.Held held -> held.done();
                     };
             if (!group.settles() && !stand.isEmpty()) {
-                number(group, before, stand);
+                number(group, before, stand, created(outcome));
             }
             return outcome;
         } finally {
@@ -193,10 +193,19 @@ final class DirectSaves implements CommandQueue, HeldSaves {
     private void number(
             final CommandGroup group,
             final Map<String, Map<String, String>> before,
-            final List<Command> stand) {
+            final List<Command> stand,
+            final Map<String, CommandOutcome.Created> created) {
         final Map<String, String> from = new HashMap<>();
         final Map<String, String> to = new HashMap<>();
+        final Map<String, String> made = new HashMap<>();
         for (final Command command : stand) {
+            final CommandOutcome.@Nullable Created one = created.get(command.id());
+            if (command instanceof Command.CreateIssue create && one != null) {
+                final @Nullable String story = create.issue().story();
+                if (story != null) {
+                    made.put(one.item(), story);
+                }
+            }
             final Map<String, String> gives = gives(command);
             before.getOrDefault(command.id(), Map.of())
                     .forEach(
@@ -208,11 +217,21 @@ final class DirectSaves implements CommandQueue, HeldSaves {
         synchronized (ended) {
             newest++;
             numbered.addLast(
-                    new EndedSave(newest, group.id(), group.caller(), clock.instant(), from, to));
+                    new EndedSave(
+                            newest, group.id(), group.caller(), clock.instant(), from, to, made));
             while (numbered.size() > MOST_KEPT) {
                 numbered.removeFirst();
             }
         }
+    }
+
+    /** What each create that stands made, by its command's id. */
+    private static Map<String, CommandOutcome.Created> created(final CommandOutcome outcome) {
+        return switch (outcome) {
+            case CommandOutcome.Done done -> done.created();
+            case CommandOutcome.Refused refused -> refused.created();
+            case CommandOutcome.Held held -> held.created();
+        };
     }
 
     /** The state a command gives each item it moves. */

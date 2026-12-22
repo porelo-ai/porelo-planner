@@ -79,6 +79,9 @@ class PlanEventsHttpTest {
     /** Whether the store's next save is read by a background poll before its call notes it. */
     private boolean pollInSave;
 
+    /** The title of the board's first story. */
+    private String title = "Story";
+
     /** Thrown once by the store's next save right after it wrote, as a planner that dies. */
     private volatile @org.jspecify.annotations.Nullable Error diesAfterSave;
 
@@ -209,7 +212,7 @@ class PlanEventsHttpTest {
                 List.of(
                         new Story(
                                 "ST1",
-                                "Story",
+                                title,
                                 "Backlog",
                                 "High",
                                 null,
@@ -515,6 +518,132 @@ class PlanEventsHttpTest {
         assertThat(read)
                 .as("every revision once, in order")
                 .isEqualTo(java.util.stream.LongStream.rangeClosed(1, last).boxed().toList());
+    }
+
+    @Test
+    void aReportStartsAfterThePersonsMarkThatOnlyMovesOnAndATasksAtThePlansStart()
+            throws Exception {
+        // Harm: the person reads the whole plan again every morning, or never sees what a mark
+        // moved by a read, a task or an older window passed over.
+        assertThat(json(call(get(plan() + "/report")), 404).path("title").asString())
+                .as("no plan")
+                .isEqualTo("NoPlan");
+        released("ST1");
+        final JsonNode whole = json(call(get(plan() + "/report")), 200);
+        assertThat(whole.path("since").asLong()).as("the plan's start").isEqualTo(1);
+        assertThat(whole.path("sinceAt").asString()).as("when it started").isNotBlank();
+        assertThat(whole.has("readTo")).as("a mark nobody set").isFalse();
+        assertThat(whole.path("entries").valueStream().toList())
+                .as("the order with the work rule it was made under, as the plan's log kept it")
+                .anySatisfy(
+                        entry -> {
+                            assertThat(entry.path("group").asString()).isEqualTo("DECISION");
+                            assertThat(entry.at("/event/rule").asString()).isEqualTo("Building");
+                        });
+        assertThat(whole.path("stories").valueStream().map(s -> s.path("story").asString()))
+                .as("the stories on the last page")
+                .containsExactly("ST1");
+        assertThat(json(call(get(plan() + "/report")), 200).path("since").asLong())
+                .as("after a read, which marks nothing")
+                .isEqualTo(1);
+
+        final long read = whole.path("revision").asLong();
+        assertThat(marked(read, 200).path("readTo").asLong()).as("the mark").isEqualTo(read);
+        assertThat(marked(1, 200).path("readTo").asLong())
+                .as("the mark after an older one")
+                .isEqualTo(read);
+        assertThat(marked(read + 1000, 400).path("title").asString())
+                .as("a revision the plan does not have")
+                .isEqualTo("InvalidInput");
+        for (final String body :
+                List.of("{}", "{\"revision\":\"1\"}", "{\"revision\":1,\"other\":1}", "[]")) {
+            assertThat(json(call(mark(body)), 400).path("title").asString())
+                    .as("%s", body)
+                    .isEqualTo("InvalidSettings");
+        }
+
+        final JsonNode rest = json(call(get(plan() + "/report")), 200);
+        assertThat(rest.path("since").asLong()).as("after the mark").isEqualTo(read + 1);
+        assertThat(rest.path("readTo").asLong()).isEqualTo(read);
+        assertThat(rest.path("entries").isEmpty()).as("nothing new in %s", rest).isTrue();
+        startedAs(TASK, "ST1");
+        assertThat(json(call(get(plan() + "/report"), TASK), 200).path("since").asLong())
+                .as("a task's report")
+                .isEqualTo(1);
+        assertThat(json(call(get(plan() + "/report?since=x")), 400).path("title").asString())
+                .isEqualTo("InvalidName");
+    }
+
+    @Test
+    void aReportIsPagedUnder60000CharactersWhereItsStoriesDoNotFitBesideTheLastEntriesToo()
+            throws Exception {
+        // Harm: a page grows past what an agent's tool takes once the stories join the last
+        // entries, or the entries that make room for them are lost.
+        title = "A long title ".repeat(80);
+        board = board();
+        released("ST1");
+        for (int at = 0; at < 200; at++) {
+            states.put("AA2", at % 2 == 0 ? "Review" : "Backlog");
+            board = board();
+            changes.refresh("project");
+        }
+        final long last = json(call(get(plan())), 200).path("revision").asLong();
+        boolean madeRoom = false;
+        for (long from = 1; from < last; from += 2) {
+            long since = from;
+            final List<Long> read = new ArrayList<>();
+            while (true) {
+                final MockHttpServletResponse answer = call(get(plan() + "/report?since=" + since));
+                final int length = answer.getContentAsString().length();
+                assertThat(length).as("the page from %s", since).isLessThan(60_000);
+                final JsonNode page = json(answer, 200);
+                page.path("entries")
+                        .forEach(entry -> read.add(entry.at("/event/revision").asLong()));
+                assertThat(page.has("stories"))
+                        .as("the last page alone")
+                        .isEqualTo(!page.has("next"));
+                if (!page.has("next")) {
+                    break;
+                }
+                madeRoom |= length < 59_000;
+                assertThat(page.path("next").asLong()).as("the page moves on").isGreaterThan(since);
+                since = page.path("next").asLong();
+            }
+            assertThat(read)
+                    .as("every move from %s on, once and in order", from)
+                    .isEqualTo(moves(from));
+        }
+        assertThat(madeRoom).as("a page whose entries made room for the stories").isTrue();
+    }
+
+    /** The revisions of the moves the plan's events tell from a revision on. */
+    private List<Long> moves(final long from) throws Exception {
+        final List<Long> moves = new ArrayList<>();
+        long since = from;
+        while (true) {
+            final JsonNode page = json(call(get(plan() + "/events?since=" + since)), 200);
+            for (final JsonNode event : page.path("events")) {
+                if (List.of("ISSUE_MOVED", "RUN_ORDERED", "PLAN_STARTED", "REVIEW_REACHED")
+                        .contains(event.path("kind").asString())) {
+                    moves.add(event.path("revision").asLong());
+                }
+            }
+            if (!page.has("next")) {
+                return moves;
+            }
+            since = page.path("next").asLong();
+        }
+    }
+
+    private JsonNode marked(final long revision, final int status) throws Exception {
+        return json(call(mark("{\"revision\":" + revision + "}")), status);
+    }
+
+    private MockHttpServletRequestBuilder mark(final String body) throws Exception {
+        return org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put(
+                        plan() + "/report/read")
+                .contentType("application/json")
+                .content(body);
     }
 
     @Test

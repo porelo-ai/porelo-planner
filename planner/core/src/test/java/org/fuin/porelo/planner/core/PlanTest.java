@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Placement;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
@@ -473,6 +474,104 @@ class PlanTest {
                 .singleElement()
                 .satisfies(
                         event -> assertThat(event.maker()).as("its maker").isEqualTo(Maker.PERSON));
+    }
+
+    @Test
+    void aTasksLandingStopAndUnfinishedEndNameTheOffersIssuesAndChangeNothingElseOfThePlan() {
+        // Harm: the person reads that work landed or stopped, not which issues it was; or the
+        // plan counts those issues as ordered a second time.
+        final Planned landed = new Planned();
+        final Offered built = landed.order("ST1").getFirst();
+        landed.report(built, Event.STARTED);
+        landed.report(built, Event.ENDED);
+        final Planned stopped = new Planned();
+        final Offered left = stopped.order("ST1").getFirst();
+        stopped.report(left, Event.STARTED);
+        stopped.report(left, Event.STOPPED);
+        final Planned failed = new Planned();
+        final Offered broken = failed.order("ST1").getFirst();
+        failed.report(broken, Event.STARTED);
+        failed.run.report(
+                "task",
+                new Report(
+                        broken.offer(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new org.fuin.porelo.planner.core.work.Ended(
+                                "2026-01-01T00:00:00Z", false, "It broke", "", 0, List.of())));
+
+        assertThat(landed.events(EventKind.TASK_ENDED).getFirst().change())
+                .as("an end the report does not show")
+                .doesNotContainKey("issues");
+        for (final PlanEvent event :
+                List.of(
+                        landed.events(EventKind.WORK_LANDED).getFirst(),
+                        stopped.events(EventKind.TASK_STOPPED).getFirst(),
+                        failed.events(EventKind.TASK_ENDED).getFirst())) {
+            assertThat(event.change()).as("%s", event.kind()).containsEntry("issues", "AA1");
+            final Map<String, String> without = new java.util.HashMap<>(event.change());
+            without.remove("issues");
+            final Plan before = landed.plan();
+            assertThat(PlanFold.apply(before, event))
+                    .as("the plan after %s", event.kind())
+                    .isEqualTo(
+                            PlanFold.apply(
+                                    before,
+                                    new PlanEvent(
+                                            event.revision(),
+                                            event.at(),
+                                            event.kind(),
+                                            event.maker(),
+                                            event.reason(),
+                                            event.rule(),
+                                            event.subject(),
+                                            without)));
+        }
+    }
+
+    @Test
+    void aStopWhoseIssuesMakeItsEventTooLongIsToldWithoutThem() {
+        // Harm: the names of very many issues push the event over its size, so the write of the
+        // task's stop is refused and the stop is lost.
+        final Planned p = new Planned();
+        final Offered offer = p.order("ST1").getFirst();
+        p.report(offer, Event.STARTED);
+        p.codec.tooLong =
+                event ->
+                        event.kind() == EventKind.TASK_STOPPED
+                                && event.change().containsKey("issues");
+        p.report(offer, Event.STOPPED);
+
+        assertThat(p.events(EventKind.TASK_STOPPED))
+                .as("the stop")
+                .singleElement()
+                .satisfies(
+                        event ->
+                                assertThat(event.change())
+                                        .doesNotContainKey("issues")
+                                        .containsEntry("story", "ST1"));
+    }
+
+    @Test
+    void workOrderedNamesTheWorkRuleItWasOrderedUnder() {
+        // Harm: the person reads that work was ordered and cannot tell by which of the project's
+        // rules.
+        final Planned p = new Planned();
+        p.order("ST1");
+        assertThat(p.events(EventKind.PLAN_STARTED).getFirst().rule())
+                .as("the plan a Start makes")
+                .isEqualTo("Building");
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        final String plan = p.plan().id();
+        p.f.store.mark("ST2", "host-1/" + plan);
+
+        p.order("ST2", Start.into(plan));
+
+        assertThat(p.events(EventKind.RUN_ORDERED))
+                .as("the order")
+                .singleElement()
+                .satisfies(event -> assertThat(event.rule()).isEqualTo("Building"));
     }
 
     @Test

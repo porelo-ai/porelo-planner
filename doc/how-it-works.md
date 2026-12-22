@@ -541,6 +541,19 @@ baselines and forecasts are kept per story, and per issue of no story.
   the log says why. A deputy's or an assistant's write that names no reason code is refused as ReasonMissing before
   it stands. The events and the plan's file name ids of runs and offers, never a container, machine, task label, path
   or account.
+- **The rule of an event is the work rule its change was judged by**, named by its working state: a run's order into a
+  plan and the plan a Start makes name the state they start, and the save that takes an offer's issues into work names
+  the state it takes them to. A move by a call or on the tracker, a person's own decision, a hold and an end are judged
+  by no work rule and name none; nor does any other save of a run, whose mark does not name the offer it follows.
+- **A task's landing, its stop and an end that did not finish name the issues of its offer** in `issues`, as the run's
+  order names its own; issues too many for the size of an event are left out.
+- **An issue a save of the planner made in a story of the plan is one event** (ISSUE_CREATED), written with the save's
+  number as its moves are, so it is told once. Where the tracker's answer was lost for two or more creates of one save,
+  the issues of those are not told as new.
+- **The time the planner did not run is one event of each plan that ran then** (PLANNER_AWAY, its `from` and `to`),
+  written as the project opens after a start. The planner writes the time each minute it runs and as it stops; a first
+  start and a clock set back tell nothing. A planner that ends unexpectedly within its first minute has not written its
+  time yet, so the next start tells the longer absence again.
 - **Moves are read from the boards the planner notes**: at a plan's start the board as it stands, after each save of
   the planner the board the save left, after each read of the tracker (a poll or a refresh) the board it found. What
   a save's board shows moved against the board noted before is the maker's of the moved issue's story, named within
@@ -828,6 +841,20 @@ baselines and forecasts are kept per story, and per issue of no story.
   under 60,000 JSON characters, each at least one whole event, `next` naming where the following page starts. A revision
   below the oldest the log keeps answers RevisionGone with that oldest, also for a later page whose start was dropped
   after the page before; never an empty page. A task's signed call is answered too.
+- **`GET /projects/{project}/plans/{plan}/report`** answers what happened under one plan, running or ended, for a person
+  who was away: its events in groups - left for the person, a task stopped, a decision, work at the gate, work landed,
+  an issue created, a forecast moved, usage, the planner away - and leaves out the rest, such as each new placement. An
+  attention, a refused order or a hold is left for the person only while no later event of the plan, one after the page
+  too, ended it; the plan's end ends every hold.
+  A forecast that moved names the event that moved it, a stopped task the attention it raised.
+  - Without `since` the person's report starts after the revision they marked as read, a task's at the plan's start. A
+    start the log keeps no more answers RevisionGone with the oldest kept revision.
+  - Pages are under 60,000 JSON characters, each at least one whole entry; the last also names the tokens the plan's
+    tasks used and each story's ends, and where these do not fit beside its entries, the last entries follow with them
+    on a further page.
+- **`PUT /projects/{project}/plans/{plan}/report/read`** marks the report as read up to a revision. The mark stands in
+  the plan's file, only moves forward, and is no event, so the plan's revision stays; a revision above the plan's is
+  refused as InvalidInput. A task's signed call is refused.
 - **`GET /plans`** (listPlans) answers every plan of every project the planner plans, running, drafted or ended,
   each summed up: its project, stories with their titles, issues and how many of them are built, bounds, start, end
   and why it ended, the share of its time used, and `needsYou`, the project's items asking the person whose issue
@@ -953,6 +980,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 | The keys callers gave their saves, each with its answer, and the names of those let go | `key-<digest>.json` and `keys-gone.json` beside it |
 | The work record, the plan and its events | `$XDG_STATE_HOME/porelo-planner/<project>/` |
 | The limits line porelod last gave | `$XDG_STATE_HOME/porelo-planner/limits` |
+| The time the planner last ran | `$XDG_STATE_HOME/porelo-planner/last-ran` |
 | The clones | `$XDG_CACHE_HOME/porelo-planner/<project>/` |
 | The log, beside the window's | `$XDG_STATE_HOME/porelo/logs/planner.log` |
 
@@ -972,7 +1000,8 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
   naming it. A project's one plan kept beside the work record as `plan.json` and `events-*.jsonl`, from before each
   plan had a folder, is deleted at the start with one line in the log, since nothing is kept compatible with it.
 - **`plan.json` holds the plan as its events built it**, with `taken`, the last revision it took, and
-  `oldest`, the oldest revision the log keeps; it is replaced whole and forced, at most 16 MiB.
+  `oldest`, the oldest revision the log keeps, and `readTo`, the revision the person marked as read, once they did; it
+  is replaced whole and forced, at most 16 MiB.
 - **What the person keeps beside a plan is in `plan.json` alone**, its variants among it: no event tells it. It is
   replaced under the record's lock with every event of the log applied, carried through each later event, and refused
   with the file as it was while the record or the plan cannot be written.

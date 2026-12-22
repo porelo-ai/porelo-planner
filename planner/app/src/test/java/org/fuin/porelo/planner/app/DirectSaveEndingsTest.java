@@ -220,6 +220,49 @@ class DirectSaveEndingsTest {
     }
 
     @Test
+    void aSaveNamesTheIssueItMadeWithTheStoryItWasMadeIn() {
+        // Harm: a plan never learns of an issue a task made in one of its stories.
+        final Command made =
+                new Command.CreateIssue(
+                        "c1",
+                        new NewIssue(
+                                "engine",
+                                "More",
+                                "It works.",
+                                "S",
+                                org.fuin.porelo.planner.store.Worker.AGENT,
+                                null,
+                                null,
+                                "engine#7"),
+                        Basis.none(),
+                        Recheck.none());
+        saves =
+                new DirectSaves(
+                        "alpha",
+                        each ->
+                                new CommandOutcome.Done(
+                                        store.board(),
+                                        Map.of(
+                                                "c1",
+                                                new CommandOutcome.Created(
+                                                        "engine#99", List.of()))),
+                        CLOCK,
+                        store::board);
+
+        saves.submit(new CommandGroup("g1", List.of(made)).by("task:alpha:t1"));
+
+        assertThat(saves.ended().since(0).saves())
+                .singleElement()
+                .satisfies(
+                        save -> {
+                            assertThat(save.made())
+                                    .as("the issue with its story")
+                                    .isEqualTo(Map.of("engine#99", "engine#7"));
+                            assertThat(save.caller()).as("who").isEqualTo("task:alpha:t1");
+                        });
+    }
+
+    @Test
     void afterARestartTheNumbersGoOnAboveWhatAPlanRead() {
         // Harm: the count starts at 1 again, so a plan takes the next saves for ones it read.
         saves.ended().past(5);

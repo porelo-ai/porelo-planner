@@ -28,6 +28,9 @@ final class FakePlanCodec implements PlanCodec, PlanJournal.Applier {
     private final Map<Integer, PlanFile> files = new ConcurrentHashMap<>();
     private final AtomicInteger next = new AtomicInteger();
 
+    /** Which events are over the size a line may have. */
+    volatile java.util.function.Predicate<PlanEvent> tooLong = event -> false;
+
     /** How long a variant is in the plan's file, set by the test. */
     volatile java.util.function.ToIntFunction<PlanVariant> sizes = variant -> 1;
 
@@ -38,6 +41,9 @@ final class FakePlanCodec implements PlanCodec, PlanJournal.Applier {
 
     @Override
     public String line(final PlanEvent event) {
+        if (tooLong.test(event)) {
+            throw new IllegalArgumentException("A plan's event is over its bytes");
+        }
         // As the real one, it writes no line longer than the log takes; its members alone count.
         if (event.change().values().stream().mapToInt(String::length).sum()
                 > PlanStore.MOST_EVENT) {

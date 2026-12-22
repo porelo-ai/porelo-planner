@@ -118,6 +118,9 @@ public final class Projects implements WorkProjects, TrackerListener {
     private volatile org.fuin.porelo.planner.core.porelo.OfferedFunctions functions =
             org.fuin.porelo.planner.core.porelo.OfferedFunctions.UNSAID;
 
+    /** The time the planner did not run before this start, or null where none is known. */
+    private volatile org.fuin.porelo.planner.core.plan.@Nullable PlannerAbsence absence;
+
     private final TrackerProjects tracker;
 
     private final RulesOf rules;
@@ -204,6 +207,15 @@ public final class Projects implements WorkProjects, TrackerListener {
     @Override
     public String host() {
         return host;
+    }
+
+    /**
+     * Has each project that opens tell its plans that the planner did not run for a time.
+     *
+     * @param before the time before this start, or null where none is known
+     */
+    void absence(final org.fuin.porelo.planner.core.plan.@Nullable PlannerAbsence before) {
+        this.absence = before;
     }
 
     /**
@@ -646,6 +658,10 @@ public final class Projects implements WorkProjects, TrackerListener {
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
             work.opened();
+            final org.fuin.porelo.planner.core.plan.@Nullable PlannerAbsence away = absence;
+            if (away != null) {
+                work.away(away);
+            }
             // What its plans need is held again before anything else of it goes on.
             place.look();
             final List<String> sendable =

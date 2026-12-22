@@ -15,8 +15,10 @@ import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanMakers;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanReport;
 import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanSetup;
+import org.fuin.porelo.planner.core.plan.PlannerAbsence;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.Start;
@@ -64,10 +66,25 @@ class PlanEventsTest {
                 final String caller,
                 final Map<String, String> before,
                 final Map<String, String> after) {
+            end(caller, before, after, Map.of());
+        }
+
+        /** Keeps a save that ended now and made issues in stories, under the next number. */
+        void end(
+                final String caller,
+                final Map<String, String> before,
+                final Map<String, String> after,
+                final Map<String, String> made) {
             newest++;
             kept.add(
                     new EndedSave(
-                            newest, "save-" + newest, caller, T0.plusSeconds(60), before, after));
+                            newest,
+                            "save-" + newest,
+                            caller,
+                            T0.plusSeconds(60),
+                            before,
+                            after,
+                            made));
         }
     }
 
@@ -971,8 +988,31 @@ class PlanEventsTest {
                         });
     }
 
+    @Test
+    void anItemTakenIntoWorkNamesTheWorkRuleThatTookIt() {
+        // Harm: the person reads that a run moved items and cannot tell by which of the project's
+        // rules; or a save no rule is known for names one all the same.
+        final Planned p = new Planned();
+        p.order();
+        final String offer =
+                Objects.requireNonNull(p.run.work("ST1"), "run").offers().getFirst().id();
+        final WorkRun.Mark take =
+                mark(p, WorkRunSupport.pendingMark().taking(offer, Map.of("AA1", "Backlog")));
+        p.recording.saved(take, Planned::unmarked);
+        final WorkRun.Mark other = mark(p);
+        p.recording.saved(other, Planned::unmarked);
+
+        assertThat(p.moves().stream().map(PlanEvent::rule).toList())
+                .as("the rule of the take, none of the other save")
+                .containsExactly("Building", null);
+    }
+
     private static WorkRun.Mark mark(final Planned p) {
-        final org.fuin.porelo.planner.core.work.PendingSave pending = WorkRunSupport.pendingMark();
+        return mark(p, WorkRunSupport.pendingMark());
+    }
+
+    private static WorkRun.Mark mark(
+            final Planned p, final org.fuin.porelo.planner.core.work.PendingSave pending) {
         return p.recording.mark(
                 pending.id(),
                 snapshot ->
@@ -1005,6 +1045,8 @@ class PlanEventsTest {
             p.reason.set(new Reason("PERSON_ASKED", "The person asked for the work."));
             p.order();
             assertThat(p.run.work("ST1")).as("the run of %s with its reason", kind).isNotNull();
+            final PlanEvent started = of(p.plans(), EventKind.PLAN_STARTED).getFirst();
+            assertThat(started.rule()).as("the work rule of the order").isEqualTo("Building");
         }
     }
 
@@ -1225,6 +1267,220 @@ class PlanEventsTest {
         assertThat(Objects.requireNonNull(p.restarted().plans().plan(), "plan").running())
                 .as("its end passed by its own log")
                 .isFalse();
+    }
+
+    private static List<PlanEvent> of(final Plans plans, final EventKind kind) {
+        return plans.kept().stream().filter(event -> event.kind() == kind).toList();
+    }
+
+    private static Plans.Report unread(final Plans plans) {
+        return plans.report(null, true, Integer.MAX_VALUE, entry -> 1, "project");
+    }
+
+    @Test
+    void eachPlansReportHoldsItsOwnEventsAndReadingOneLeavesTheOtherUnread() {
+        // Harm: one plan's night is told under another, or marking one plan as read hides what
+        // happened under the other.
+        final Planned p = new Planned();
+        p.order("ST1", "plan-1");
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.order("ST2", "plan-2");
+        final Plans first = p.recording.plans("plan-1");
+        final Plans second = p.recording.plans("plan-2");
+        first.orderRefused("only-first", "NoRule");
+        second.orderRefused("only-second", "NoRule");
+
+        final PlanReport one = unread(first).page();
+        final PlanReport two = unread(second).page();
+        assertThat(one.entries().stream().map(entry -> entry.event().subject()).toList())
+                .as("the first plan's")
+                .contains("only-first")
+                .doesNotContain("only-second");
+        assertThat(two.entries().stream().map(entry -> entry.event().subject()).toList())
+                .as("the second plan's")
+                .contains("only-second")
+                .doesNotContain("only-first");
+
+        final long revision = Objects.requireNonNull(first.plan(), "plan").revision();
+        assertThat(first.markRead(one.revision(), "project")).as("the mark").isEqualTo(revision);
+        assertThat(unread(first).page().entries()).as("nothing new").isEmpty();
+        assertThat(unread(second))
+                .as("the other is as it was")
+                .isEqualTo(new Plans.Report(two, null));
+        assertThat(Objects.requireNonNull(first.plan(), "plan").revision())
+                .as("the mark is no event")
+                .isEqualTo(revision);
+        assertThat(
+                        first.report(null, false, Integer.MAX_VALUE, entry -> 1, "project")
+                                .page()
+                                .entries())
+                .as("a task's report starts at the plan's start all the same")
+                .isEqualTo(one.entries());
+    }
+
+    @Test
+    void aReadMarkMovesOnlyForwardAndNeverPastThePlanAlsoOnceItEnded() {
+        // Harm: a window with an older page makes read events unread again, or a mark ahead of
+        // the plan hides events that are still to come.
+        final Planned p = new Planned();
+        p.order();
+        final long last = p.record.plan("plan-1").last();
+        p.plans().markRead(last, "project");
+
+        assertThat(p.plans().markRead(1, "project")).as("an older page's mark").isEqualTo(last);
+        for (final long wrong : List.of(last + 1, 0L)) {
+            final WorkRefusal refused =
+                    catchThrowableOfType(
+                            WorkRefusal.class, () -> p.plans().markRead(wrong, "project"));
+            assertThat(refused).as("the mark %s is refused", wrong).isNotNull();
+            assertThat(refused.name()).isEqualTo("InvalidInput");
+        }
+
+        p.plans().end(Objects.requireNonNull(p.plans().plan(), "plan").revision(), "project");
+        final Plans.Report ended = unread(p.restarted().plans());
+        assertThat(ended.readTo()).as("the mark after the end and a restart").isEqualTo(last);
+        assertThat(ended.page().entries().stream().map(entry -> entry.event().kind()).toList())
+                .as("the end is new")
+                .containsExactly(EventKind.PLAN_ENDED);
+        assertThat(p.plans().markRead(last + 1, "project")).as("marked").isEqualTo(last + 1);
+    }
+
+    @Test
+    void anIssueASaveMadeInAStoryOfThePlanIsToldOnceWithItsMaker() {
+        // Harm: a task's new issue is missing from the report, stands there twice after a
+        // restart, or one of another story is told as the plan's.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        p.saves.end(OFFERED, Map.of(), Map.of(), Map.of("AA9", "ST1", "AA8", "ST2"));
+
+        p.plans().saved();
+        p.plans().saved();
+        p.restarted().recording().opened();
+
+        assertThat(of(p.plans(), EventKind.ISSUE_CREATED))
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.subject()).as("the issue").isEqualTo("AA9");
+                            assertThat(event.maker())
+                                    .as("who made it")
+                                    .isEqualTo(Maker.task("author", "offer-1"));
+                            assertThat(event.change())
+                                    .as("its story and save")
+                                    .containsEntry("story", "ST1")
+                                    .containsEntry("save", "save-1");
+                        });
+        assertThat(p.told).as("nothing failed").isEmpty();
+    }
+
+    @Test
+    void anIssueMadeBesideAMoveOfTheSameSaveIsWrittenOnceAfterAStopBetweenTheTwo() {
+        // Harm: a stop between the events of one save loses the new issue, or tells it twice.
+        final Planned p = new Planned();
+        p.order();
+        p.plans().saved();
+        final String was = p.f.store.current.issue("AA1").orElseThrow().state();
+        p.save("AA1", "Reading", "");
+        p.plans().saved();
+        // The log as a stop after the first of the save's two events leaves it.
+        p.saves.kept.set(
+                0,
+                new EndedSave(
+                        1,
+                        "save-1",
+                        "",
+                        T0.plusSeconds(60),
+                        Map.of("AA1", was),
+                        Map.of("AA1", "Reading"),
+                        Map.of("AA9", "ST1")));
+
+        p.restarted().recording().opened();
+        p.restarted().recording().opened();
+
+        assertThat(p.moves()).as("the move").hasSize(1);
+        assertThat(of(p.plans(), EventKind.ISSUE_CREATED)).as("the new issue").hasSize(1);
+    }
+
+    @Test
+    void theTimeThePlannerWasAwayIsToldOnceToEachPlanThatRanThen() {
+        // Harm: the person never learns why nothing went on at night, or reads it twice, or under
+        // a plan that did not run then.
+        final Planned p = new Planned();
+        p.order();
+        final Instant from = T0.plusSeconds(60);
+        final Instant to = T0.plusSeconds(3_600);
+        p.clock.now = to.plusSeconds(5);
+        final PlannerAbsence absence = new PlannerAbsence(from, to);
+
+        p.restarted().recording().away(absence);
+        p.restarted().recording().away(absence);
+        WorkRunSupport.withSecondIssueAndOtherStory(p.f);
+        p.order("ST2", "plan-2");
+        p.restarted().recording().away(absence);
+
+        assertThat(of(p.plans(), EventKind.PLANNER_AWAY))
+                .singleElement()
+                .satisfies(
+                        event -> {
+                            assertThat(event.change())
+                                    .as("the time")
+                                    .isEqualTo(
+                                            Map.of("from", from.toString(), "to", to.toString()));
+                            assertThat(event.at()).as("when told").isEqualTo(p.clock.now);
+                        });
+        assertThat(of(p.recording.plans("plan-2"), EventKind.PLANNER_AWAY))
+                .as("a plan that started after it")
+                .isEmpty();
+    }
+
+    @Test
+    void aPlanWhoseEndPassedWhileThePlannerWasAwayIsToldBeforeItsEndAndAnEndedOneIsNot() {
+        // Harm: the plan that lost its last hours to the absence does not say so, or one that
+        // was over long before does.
+        final Planned p = new Planned();
+        p.order();
+        final Instant end = end(p);
+        p.clock.now = end.plusSeconds(60);
+
+        p.restarted()
+                .recording()
+                .away(new PlannerAbsence(end.plusSeconds(10), end.plusSeconds(50)));
+        assertThat(of(p.plans(), EventKind.PLANNER_AWAY)).as("over before it").isEmpty();
+        p.restarted()
+                .recording()
+                .away(new PlannerAbsence(end.minusSeconds(600), end.plusSeconds(50)));
+        start(p);
+
+        assertThat(
+                        p.plans().kept().stream()
+                                .map(PlanEvent::kind)
+                                .filter(
+                                        kind ->
+                                                kind == EventKind.PLANNER_AWAY
+                                                        || kind == EventKind.PLAN_ENDED)
+                                .toList())
+                .as("the absence, then the end")
+                .containsExactly(EventKind.PLANNER_AWAY, EventKind.PLAN_ENDED);
+        p.restarted()
+                .recording()
+                .away(new PlannerAbsence(end.minusSeconds(600), end.plusSeconds(55)));
+        assertThat(of(p.plans(), EventKind.PLANNER_AWAY)).as("not after its end").hasSize(1);
+    }
+
+    @Test
+    void anAbsenceToldAfterAClockWasSetBackStandsNoEarlierThanTheLastEvent() {
+        // Harm: a corrected clock puts the absence before what the plan already told.
+        final Planned p = new Planned();
+        p.order();
+        p.commit(1);
+        p.clock.now = T0.minusSeconds(600);
+
+        p.restarted().recording().away(new PlannerAbsence(T0.minusSeconds(60), T0.plusSeconds(60)));
+
+        assertThat(of(p.plans(), EventKind.PLANNER_AWAY))
+                .singleElement()
+                .satisfies(event -> assertThat(event.at()).isEqualTo(T0));
     }
 
     @Test

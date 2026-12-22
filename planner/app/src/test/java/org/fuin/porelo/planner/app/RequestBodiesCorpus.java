@@ -1018,7 +1018,7 @@ final class RequestBodiesCorpus {
 
     private static Form plan(
             final String name, final String call, final Function<JsonNode, ObjectNode> body) {
-        final String last = call.substring(call.lastIndexOf('/'));
+        final String last = call.substring(call.indexOf("{plan}") + "{plan}".length());
         return form(
                 name,
                 call,
@@ -1115,6 +1115,11 @@ final class RequestBodiesCorpus {
                                     seen(json("{'name':'Friday'}"), plan),
                                     null);
                         }));
+        forms.add(
+                plan(
+                        "markPlanRead",
+                        "PUT " + plans + "/{plan}/report/read",
+                        plan -> json("{'revision':1}")));
     }
 
     // ---- analyses ----
