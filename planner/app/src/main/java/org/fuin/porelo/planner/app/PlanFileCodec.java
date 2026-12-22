@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.plan.Calibration;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Forecast;
 import org.fuin.porelo.planner.core.plan.Inputs;
+import org.fuin.porelo.planner.core.plan.InputsChange;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Placement;
 import org.fuin.porelo.planner.core.plan.Plan;
@@ -21,6 +22,7 @@ import org.fuin.porelo.planner.core.plan.PlanFile;
 import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.PlanVariant;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.PlanStore;
@@ -35,8 +37,9 @@ import tools.jackson.databind.node.ObjectNode;
 
 /**
  * The plan's events and its file as JSON: an event is one line that starts with its revision and
- * writes no member as null; the file is {@code {"version":1,"taken":N,"oldest":M,"plan":{...}}}. It
- * applies a log to the file with the core's one fold, so the file and every read agree.
+ * writes no member as null; the file is {@code {"version":1,"taken":N,"oldest":M,"plan":{...}}},
+ * with the plan's {@code variants} and the person's {@code readTo} where there are any. It applies
+ * a log to the file with the core's one fold, so the file and every read agree.
  */
 final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
 
@@ -120,6 +123,15 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         node.put("taken", file.taken());
         node.put("oldest", file.oldest());
         plan(node.putObject("plan"), file.plan());
+        // Each written only where the person kept something, as the plan's own members are.
+        if (!file.variants().isEmpty()) {
+            final ArrayNode variants = node.putArray("variants");
+            file.variants().forEach(variant -> variant(variants.addObject(), variant));
+        }
+        final Long readTo = file.readTo();
+        if (readTo != null) {
+            node.put("readTo", readTo.longValue());
+        }
         return JSON.writeValueAsBytes(node);
     }
 
@@ -130,10 +142,15 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
             if (node.required("version").intValue() != PlanFile.VERSION) {
                 throw new IllegalArgumentException("The plan's file is of another version");
             }
+            final List<PlanVariant> variants = new ArrayList<>();
+            node.path("variants").forEach(variant -> variants.add(variant(variant)));
+            final JsonNode readTo = node.get("readTo");
             return new PlanFile(
                     node.required("taken").longValue(),
                     node.required("oldest").longValue(),
-                    plan(node.required("plan")));
+                    plan(node.required("plan")),
+                    variants,
+                    readTo == null ? null : readTo.longValue());
         } catch (final JacksonException | java.time.DateTimeException e) {
             throw new IllegalArgumentException(
                     "The plan's file cannot be read: " + e.getMessage(), e);
@@ -156,11 +173,7 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         node.put("state", plan.state().name());
         node.put("revision", plan.revision());
         node.put("started", plan.started().toString());
-        final ObjectNode calibration = node.putObject("calibration");
-        calibration.put("factor", plan.calibration().factor());
-        calibration.put("source", plan.calibration().source().name());
-        calibration.put("stories", plan.calibration().stories());
-        calibration.put("plans", plan.calibration().plans());
+        calibration(node.putObject("calibration"), plan.calibration());
         putIf(node, PlanFold.ANALYSIS_OF, plan.analysisOf());
         if (!plan.modes().isEmpty()) {
             final ObjectNode modes = node.putObject(PlanFold.MODES);
@@ -289,23 +302,98 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         }
     }
 
+    private static void calibration(final ObjectNode node, final Calibration calibration) {
+        node.put("factor", calibration.factor());
+        node.put("source", calibration.source().name());
+        node.put("stories", calibration.stories());
+        node.put("plans", calibration.plans());
+    }
+
+    private static void estimates(
+            final ObjectNode node, final Map<String, Inputs.Estimate> estimates) {
+        estimates.forEach(
+                (issue, estimate) -> {
+                    final ObjectNode one = node.putObject(issue);
+                    final Integer minutes = estimate.estimate();
+                    if (minutes != null) {
+                        one.put("estimate", minutes.intValue());
+                    }
+                    final Integer remaining = estimate.remaining();
+                    if (remaining != null) {
+                        one.put("remaining", remaining.intValue());
+                    }
+                    one.put("source", estimate.source());
+                });
+    }
+
+    private static Map<String, Inputs.Estimate> estimates(final JsonNode node) {
+        final Map<String, Inputs.Estimate> estimates = new LinkedHashMap<>();
+        node.properties()
+                .forEach(
+                        e -> {
+                            final JsonNode one = e.getValue();
+                            final JsonNode minutes = one.get("estimate");
+                            final JsonNode remaining = one.get("remaining");
+                            estimates.put(
+                                    e.getKey(),
+                                    new Inputs.Estimate(
+                                            minutes == null ? null : minutes.intValue(),
+                                            remaining == null ? null : remaining.intValue(),
+                                            text(one.required("source"))));
+                        });
+        return estimates;
+    }
+
+    private static void variant(final ObjectNode node, final PlanVariant variant) {
+        node.put("name", variant.name());
+        node.put("at", variant.at().toString());
+        node.put("revision", variant.revision());
+        final ObjectNode inputs = node.putObject("inputs");
+        variant.inputs().change().forEach(inputs::put);
+        estimates(node.putObject("estimates"), variant.estimates());
+        final ObjectNode ends = node.putObject("ends");
+        variant.ends()
+                .forEach(
+                        (story, end) -> {
+                            final ObjectNode one = ends.putObject(story);
+                            one.put("byEstimates", end.byEstimates().toString());
+                            final Instant p80 = end.withEveryIssueAtP80();
+                            if (p80 != null) {
+                                one.put("withEveryIssueAtP80", p80.toString());
+                            }
+                        });
+        calibration(node.putObject("calibration"), variant.calibration());
+    }
+
+    private static PlanVariant variant(final JsonNode node) {
+        final Map<String, String> inputs = new LinkedHashMap<>();
+        node.required("inputs")
+                .properties()
+                .forEach(e -> inputs.put(e.getKey(), text(e.getValue())));
+        final Map<String, PlanVariant.Ends> ends = new LinkedHashMap<>();
+        node.required("ends")
+                .properties()
+                .forEach(
+                        e ->
+                                ends.put(
+                                        e.getKey(),
+                                        new PlanVariant.Ends(
+                                                Instant.parse(
+                                                        text(e.getValue().required("byEstimates"))),
+                                                instant(e.getValue(), "withEveryIssueAtP80"))));
+        return new PlanVariant(
+                text(node.required("name")),
+                Instant.parse(text(node.required("at"))),
+                node.required("revision").longValue(),
+                InputsChange.read(inputs),
+                estimates(node.required("estimates")),
+                ends,
+                calibration(node));
+    }
+
     private static void inputs(final ObjectNode node, final Inputs inputs) {
         strings(node.putArray("order"), inputs.order());
-        final ObjectNode estimates = node.putObject("estimates");
-        inputs.estimates()
-                .forEach(
-                        (issue, estimate) -> {
-                            final ObjectNode one = estimates.putObject(issue);
-                            final Integer minutes = estimate.estimate();
-                            if (minutes != null) {
-                                one.put("estimate", minutes.intValue());
-                            }
-                            final Integer remaining = estimate.remaining();
-                            if (remaining != null) {
-                                one.put("remaining", remaining.intValue());
-                            }
-                            one.put("source", estimate.source());
-                        });
+        estimates(node.putObject("estimates"), inputs.estimates());
         final ObjectNode blockers = node.putObject("blockers");
         inputs.blockers().forEach((issue, by) -> strings(blockers.putArray(issue), by));
         final ObjectNode subAgents = node.putObject("subAgents");
@@ -460,21 +548,7 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
     }
 
     private static Inputs inputs(final JsonNode node) {
-        final Map<String, Inputs.Estimate> estimates = new LinkedHashMap<>();
-        node.required("estimates")
-                .properties()
-                .forEach(
-                        e -> {
-                            final JsonNode one = e.getValue();
-                            final JsonNode minutes = one.get("estimate");
-                            final JsonNode remaining = one.get("remaining");
-                            estimates.put(
-                                    e.getKey(),
-                                    new Inputs.Estimate(
-                                            minutes == null ? null : minutes.intValue(),
-                                            remaining == null ? null : remaining.intValue(),
-                                            text(one.required("source"))));
-                        });
+        final Map<String, Inputs.Estimate> estimates = estimates(node.required("estimates"));
         final Map<String, List<String>> blockers = new LinkedHashMap<>();
         node.required("blockers")
                 .properties()

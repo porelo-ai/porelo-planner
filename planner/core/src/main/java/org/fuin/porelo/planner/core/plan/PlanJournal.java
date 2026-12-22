@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.LongFunction;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -342,6 +343,28 @@ public final class PlanJournal {
             throw new PlanStore.Unavailable(reason);
         }
         return plan == null ? null : plan.clone();
+    }
+
+    /**
+     * Replaces the plan's file by a change that is none of the plan's own and so has no event; the
+     * last revision it took stays. A crash leaves the file as it was or as it is after the change.
+     *
+     * @param change the file's bytes after the change, made from those with every event applied;
+     *     what it throws leaves the file as it was
+     * @throws PlanStore.Unavailable when the plan is damaged, stale or not written; the change is
+     *     then refused
+     */
+    public synchronized void rewrite(final UnaryOperator<byte[]> change) {
+        final byte[] before = plan();
+        if (before == null) {
+            throw new PlanStore.Unavailable("The plan has no file yet.");
+        }
+        final byte[] after = change.apply(before);
+        if (applier.taken(after) != taken) {
+            throw new IllegalArgumentException("A change beside the log keeps the revision taken");
+        }
+        store.replacePlan(after);
+        plan = after;
     }
 
     /**

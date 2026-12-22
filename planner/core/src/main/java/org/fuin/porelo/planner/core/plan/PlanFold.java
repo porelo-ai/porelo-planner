@@ -247,14 +247,21 @@ public final class PlanFold {
             final byte @Nullable [] bytes,
             final List<PlanStore.Line> lines,
             final long oldest) {
-        final @Nullable Plan before = bytes == null ? null : codec.file(bytes).plan();
+        final @Nullable PlanFile was = bytes == null ? null : codec.file(bytes);
+        final @Nullable Plan before = was == null ? null : was.plan();
         final @Nullable Plan after = apply(codec, before, lines);
-        final long taken =
-                lines.isEmpty() ? taken(codec, bytes) : lines.get(lines.size() - 1).revision();
+        final long stood = was == null ? 0 : was.taken();
+        final long taken = lines.isEmpty() ? stood : lines.get(lines.size() - 1).revision();
         if (after == null) {
             throw new IllegalStateException("The plan's log holds no started plan");
         }
-        return codec.file(new PlanFile(taken, oldest, revised(after, taken)));
+        return codec.file(
+                new PlanFile(
+                        taken,
+                        oldest,
+                        revised(after, taken),
+                        was == null ? List.of() : was.variants(),
+                        was == null ? null : was.readTo()));
     }
 
     /**

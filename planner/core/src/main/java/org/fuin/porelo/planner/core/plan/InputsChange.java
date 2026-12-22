@@ -96,6 +96,37 @@ public record InputsChange(
     }
 
     /**
+     * The inputs an event's members name.
+     *
+     * @param change the members, as {@link #change()} writes them; another member is passed over
+     * @return the inputs
+     */
+    public static InputsChange read(final Map<String, String> change) {
+        final String order = change.get(ORDER);
+        final String subAgents = change.get(SUB_AGENTS);
+        final String wip = change.get(WIP);
+        final String end = change.get(END);
+        final String tokens = change.get(TOKENS);
+        final String perModel = change.get(PER_MODEL);
+        final String storyBounds = change.get(STORY_BOUNDS);
+        return new InputsChange(
+                order == null ? null : list(order),
+                subAgents == null ? null : parsed(subAgents, Integer::valueOf),
+                wip == null ? null : Integer.valueOf(wip),
+                end == null ? null : Instant.parse(end),
+                tokens == null ? null : Long.valueOf(tokens),
+                perModel == null ? null : parsed(perModel, Long::valueOf),
+                storyBounds == null ? null : parsed(storyBounds, InputsChange::bound));
+    }
+
+    private static Bounds.StoryBound bound(final String text) {
+        final int slash = text.indexOf('/');
+        return new Bounds.StoryBound(
+                Integer.parseInt(text.substring(0, slash)),
+                Integer.parseInt(text.substring(slash + 1)));
+    }
+
+    /**
      * The plan with an INPUT_CHANGED event's members applied.
      *
      * @param plan the plan
@@ -103,38 +134,23 @@ public record InputsChange(
      * @return the plan
      */
     static Plan applied(final Plan plan, final Map<String, String> change) {
+        final InputsChange given = read(change);
         final Inputs was = plan.inputs();
-        final String order = change.get(ORDER);
-        final String subAgents = change.get(SUB_AGENTS);
-        final String wip = change.get(WIP);
         final Inputs inputs =
                 new Inputs(
-                        order == null ? was.order() : list(order),
+                        given.order() == null ? was.order() : given.order(),
                         was.estimates(),
                         was.blockers(),
-                        subAgents == null ? was.subAgents() : parsed(subAgents, Integer::valueOf),
-                        wip == null ? was.wip() : Integer.valueOf(wip),
+                        given.subAgents() == null ? was.subAgents() : given.subAgents(),
+                        given.wip() == null ? was.wip() : given.wip(),
                         was.waits());
         final Bounds bounds = plan.bounds();
-        final String end = change.get(END);
-        final String tokens = change.get(TOKENS);
-        final String perModel = change.get(PER_MODEL);
-        final String storyBounds = change.get(STORY_BOUNDS);
         final Bounds next =
                 new Bounds(
-                        end == null ? bounds.end() : Instant.parse(end),
-                        tokens == null ? bounds.tokens() : Long.parseLong(tokens),
-                        perModel == null ? bounds.perModel() : parsed(perModel, Long::valueOf),
-                        storyBounds == null
-                                ? bounds.storyBounds()
-                                : parsed(
-                                        storyBounds,
-                                        text -> {
-                                            final int slash = text.indexOf('/');
-                                            return new Bounds.StoryBound(
-                                                    Integer.parseInt(text.substring(0, slash)),
-                                                    Integer.parseInt(text.substring(slash + 1)));
-                                        }));
+                        given.end() == null ? bounds.end() : given.end(),
+                        given.tokens() == null ? bounds.tokens() : given.tokens(),
+                        given.perModel() == null ? bounds.perModel() : given.perModel(),
+                        given.storyBounds() == null ? bounds.storyBounds() : given.storyBounds());
         return new Plan(
                 plan.id(),
                 plan.state(),

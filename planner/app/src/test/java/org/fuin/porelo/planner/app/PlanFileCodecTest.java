@@ -6,7 +6,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.plan.Bounds;
+import org.fuin.porelo.planner.core.plan.Calibration;
 import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Inputs;
+import org.fuin.porelo.planner.core.plan.InputsChange;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanDrafts;
@@ -16,6 +20,7 @@ import org.fuin.porelo.planner.core.plan.PlanFold;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanRules;
 import org.fuin.porelo.planner.core.plan.PlanState;
+import org.fuin.porelo.planner.core.plan.PlanVariant;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.junit.jupiter.api.Test;
@@ -589,5 +594,58 @@ class PlanFileCodecTest {
                 .as("no member where none was chosen")
                 .doesNotContain("\"modes\"");
         assertThat(codec.file(older).plan().modes()).as("none").isEmpty();
+    }
+
+    @Test
+    void whatThePersonKeepsBesideThePlanStandsThroughEveryLaterEventUntilThePlanEnds() {
+        // Harm: a kept variant or the read mark is gone after the plan's next event or a restart,
+        // or a variant outlives its plan.
+        final PlanVariant variant =
+                new PlanVariant(
+                        "Two builders, end = Friday",
+                        AT,
+                        1,
+                        new InputsChange(
+                                List.of("AA2", "AA1"),
+                                Map.of("Planner", 2),
+                                3,
+                                AT.plusSeconds(7200),
+                                500L,
+                                Map.of("opus", 400L),
+                                Map.of("ST1", new Bounds.StoryBound(1, 30))),
+                        Map.of("AA1", new Inputs.Estimate(60, null, "TRACKER")),
+                        Map.of("ST1", new PlanVariant.Ends(AT.plusSeconds(60), null)),
+                        new Calibration(1.5, 4, 2, Calibration.Source.MEASURED));
+        final PlanFile first =
+                codec.file(
+                        codec.apply(
+                                null, List.of(new PlanStore.Line(1, codec.line(started(1)))), 1));
+        final byte[] kept = codec.file(first.withVariants(List.of(variant)).withReadTo(1));
+
+        final PlanFile after = codec.file(codec.apply(kept, List.of(line(2, renamed())), 1));
+        final PlanFile ended =
+                codec.file(codec.apply(codec.file(after), List.of(line(3, ended())), 1));
+
+        assertThat(after.variants()).as("the variant after a later event").containsExactly(variant);
+        assertThat(after.readTo()).as("the mark after a later event").isEqualTo(1);
+        assertThat(ended.variants()).as("the variants of an ended plan").isEmpty();
+        assertThat(ended.readTo()).as("the mark of an ended plan").isEqualTo(1);
+    }
+
+    private PlanStore.Line line(final long revision, final PlanEvent event) {
+        return new PlanStore.Line(revision, codec.line(event.withRevision(revision)));
+    }
+
+    private static PlanEvent renamed() {
+        return person(EventKind.PLAN_RENAMED, Map.of(PlanFold.NAME, "Night"));
+    }
+
+    private static PlanEvent ended() {
+        return person(EventKind.PLAN_ENDED, Map.of());
+    }
+
+    private static PlanEvent person(final EventKind kind, final Map<String, String> change) {
+        return new PlanEvent(
+                0, AT, kind, Maker.PERSON, PlanReasons.STARTED_WORK, null, "plan-1", change);
     }
 }
