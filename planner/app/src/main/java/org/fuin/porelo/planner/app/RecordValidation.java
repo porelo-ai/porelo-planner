@@ -394,8 +394,9 @@ final class RecordValidation {
     }
 
     /**
-     * Refuses an issue held back, or the one a Start named, that is no issue's id, an issue held
-     * back named twice, and what one waited for that names no issue or one twice.
+     * Refuses an issue held back, or the one a Start named, that is no issue's id, an analysis
+     * named by no analysis's id, an issue held back named twice, and what one waited for that names
+     * no issue or one twice.
      */
     private static void checkedHeldBack(final Run run) {
         final @Nullable String named = run.issue();
@@ -410,6 +411,10 @@ final class RecordValidation {
             } catch (final java.time.format.DateTimeParseException noTime) {
                 throw new IllegalArgumentException("a run's release end fails its check", noTime);
             }
+        }
+        final @Nullable String analysis = run.analysis();
+        if (analysis != null && !org.fuin.porelo.planner.analysis.Analyses.named(analysis)) {
+            throw new IllegalArgumentException("a run's analysis fails its check");
         }
         run.heldBack().forEach(Ids::issue);
         if (Set.copyOf(run.heldBack()).size() != run.heldBack().size()) {

@@ -152,36 +152,22 @@ class MockStoreTest {
                 .isTrue();
     }
 
-    // Prevents the window's planning tests from starting the mock board's analysis as work that
-    // pushes, with no issue text and no result to hand in.
+    // Prevents the window's planning tests from starting the mock board's analysis or estimate
+    // as a stage task, which the analysis module makes instead and the mock mode keeps none of.
     @Test
-    void anAnalysisStartedOnTheMockBoardIsGivenItsIssueAndAskedForItsResult() {
-        final Board board = store.board();
-        final org.fuin.porelo.planner.core.WorkOrder order =
-                org.fuin.porelo.planner.core.WorkOrder.accept(
-                        board,
-                        store.work(),
-                        "ST14",
-                        "In analysis",
-                        new org.fuin.porelo.planner.core.WorkOrder.Decision(
-                                "AGENT",
-                                org.fuin.porelo.planner.store.Basis.of(board),
-                                null,
-                                null,
-                                null,
-                                null));
-        final var main = order.tasks().getFirst();
-        assertThat(main.result()).as("the analysis's result file").isEqualTo("analysis.json");
-        assertThat(main.given())
-                .as("the issue's text as the mock board holds it")
-                .extracting(org.fuin.porelo.planner.core.WorkOrder.Given::name)
-                .containsExactly("PJ58.md");
-        assertThat(main.prompt())
-                .as("the stage's instructions")
-                .contains("analysis.json", "push nothing");
-        assertThat(MockStore.fromClassPath().work().rules().get("Under estimation").result())
-                .as("the estimation hands back its result too")
-                .isEqualTo(StageResult.Kind.ESTIMATE);
+    void theMockBoardsAnalysisAndEstimateAreAnalysesNoStageTask() {
+        final var rules = MockStore.fromClassPath().work().rules();
+        assertThat(rules.get("In analysis").result())
+                .as("the analysis")
+                .isEqualTo(org.fuin.porelo.planner.core.WorkRule.Result.ANALYSIS);
+        assertThat(rules.get("Under estimation").result())
+                .as("the estimation")
+                .isEqualTo(org.fuin.porelo.planner.core.WorkRule.Result.ESTIMATE);
+        assertThat(
+                        List.of(rules.get("In analysis"), rules.get("Under estimation")).stream()
+                                .allMatch(org.fuin.porelo.planner.core.StoryAnalyses::asks))
+                .as("both made by the analysis module")
+                .isTrue();
     }
 
     @Test

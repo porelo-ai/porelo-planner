@@ -106,6 +106,10 @@ public final class Projects implements WorkProjects, TrackerListener {
 
     private final Map<String, Lane> lanes = new ConcurrentHashMap<>();
 
+    /** The analysis module each project's work run is given, none until the app gives it. */
+    private volatile java.util.function.Function<String, org.fuin.porelo.planner.core.StoryAnalyses>
+            storyAnalyses = project -> org.fuin.porelo.planner.core.StoryAnalyses.NONE;
+
     private final TrackerProjects tracker;
 
     private final RulesOf rules;
@@ -628,6 +632,7 @@ public final class Projects implements WorkProjects, TrackerListener {
                                     velocities.of(project, store),
                                     () -> records.calibration(project)),
                             place);
+            work.analyses(storyAnalyses.apply(project));
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
             work.opened();
@@ -649,6 +654,8 @@ public final class Projects implements WorkProjects, TrackerListener {
                         LogText.of(project),
                         LogText.of(unresumed.toString()));
             }
+            // An accepted analysis whose moves a stop cut off moves its issues on now.
+            accepted(project, work);
             // The reading states are told before the first move the part may judge.
             ruled.current();
             // Read again now that the part stands: it may have been said while it opened.
@@ -1022,6 +1029,37 @@ public final class Projects implements WorkProjects, TrackerListener {
         final TrackerProjects.Given board = tracker.given(project);
         final Part part = part(project, board);
         return new Given(part.given(), part.work());
+    }
+
+    /**
+     * Gives each project's work run the analysis module, as the app runs it for one story.
+     *
+     * @param by the story analyses of a project, by its name
+     */
+    public void storyAnalyses(
+            final java.util.function.Function<String, org.fuin.porelo.planner.core.StoryAnalyses>
+                    by) {
+        storyAnalyses = by;
+        lanes.forEach(
+                (project, lane) -> {
+                    final @Nullable Part open = lane.part;
+                    if (open != null) {
+                        open.work().analyses(by.apply(project));
+                        accepted(project, open.work());
+                    }
+                });
+    }
+
+    /** Moves on what accepted analyses left waiting; a failure is told, and tried again later. */
+    private static void accepted(final String project, final WorkRun work) {
+        try {
+            work.analysesAccepted();
+        } catch (final RuntimeException unmoved) {
+            LOG.warn(
+                    "The issues of the accepted analyses of project {} were not moved on: {}",
+                    LogText.of(project),
+                    LogText.of(unmoved.toString()));
+        }
     }
 
     /** Answers a known project's work service with the same lifetime as its store. */

@@ -44,6 +44,7 @@ import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.issues.BodySections;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -60,6 +61,9 @@ import org.springframework.stereotype.Service;
 public class AnalysisService {
 
     private static final Logger LOG = LoggerFactory.getLogger(AnalysisService.class);
+
+    /** The heading of the section an issue's Operator decisions stand under. */
+    static final String OPERATOR_DECISIONS = "Operator decisions";
 
     private final WorkProjects projects;
     private final ChangesRegistry changes;
@@ -266,6 +270,7 @@ public class AnalysisService {
                     analyses(project).accept(id);
                     return null;
                 });
+        // The acceptance stands: its stock ends whatever the moves below do.
         if (ports.stocks().end(project, StockPurposes.analysis(id))
                 instanceof KeyStocks.EndStock.Failed failed) {
             LOG.warn(
@@ -273,6 +278,19 @@ public class AnalysisService {
                     LogText.of(id),
                     LogText.of(project),
                     LogText.of(failed.reason()));
+        }
+        // The runs whose working state asked for this analysis move their issues on; moves that
+        // fail are tried again on the analyses' poll and at the project's opening.
+        try {
+            for (final Story story : view(project, id).stories()) {
+                projects.work(project).analysisAccepted(story.id());
+            }
+        } catch (final RuntimeException unmoved) {
+            LOG.warn(
+                    "The issues of the accepted analysis {} of {} were not moved on yet: {}",
+                    LogText.of(id),
+                    LogText.of(project),
+                    LogText.of(String.valueOf(unmoved.getMessage())));
         }
         return answer(project, id);
     }
@@ -317,7 +335,8 @@ public class AnalysisService {
     }
 
     /**
-     * Polls every analysis of the projects named; a project whose poll fails keeps no other from
+     * Polls every analysis of the projects named, and moves on the issues of each run whose
+     * accepted analysis's moves did not stand yet; a project whose poll fails keeps no other from
      * its poll.
      *
      * @param names the projects' names
@@ -332,6 +351,14 @@ public class AnalysisService {
             } catch (final RuntimeException failed) {
                 LOG.warn(
                         "Polling the analyses of {} failed: {}",
+                        LogText.of(project),
+                        LogText.of(String.valueOf(failed.getMessage())));
+            }
+            try {
+                projects.work(project).analysesAccepted();
+            } catch (final RuntimeException failed) {
+                LOG.warn(
+                        "Moving on the issues of the accepted analyses of {} failed: {}",
                         LogText.of(project),
                         LogText.of(String.valueOf(failed.getMessage())));
             }
@@ -466,6 +493,45 @@ public class AnalysisService {
         return refused(project, id, () -> analyses(project).view(id));
     }
 
+    /**
+     * The analysis module as the project's work run uses it for one story.
+     *
+     * @param project the project's checked name
+     * @return the story analyses of the project
+     */
+    public org.fuin.porelo.planner.core.StoryAnalyses ofStory(final String project) {
+        return new StoryAnalysesOver(this, project);
+    }
+
+    /**
+     * Makes an analysis of one story for a Start whose working state's rule asks for it, refused as
+     * {@link #make} refuses it; starts nothing.
+     *
+     * @param project the project's checked name
+     * @param story the story
+     * @param seen the versions the Start was judged on, by item
+     * @return the analysis's id
+     * @throws Refusal AnalysisNeedsChat without the homeserver, or the module's refusal
+     */
+    String makeOfStory(final String project, final String story, final Map<String, String> seen) {
+        requireChat(project);
+        return refused(
+                project,
+                null,
+                () -> analyses(project).make(new Scope(List.of(story)), new Seen(seen)).id());
+    }
+
+    /**
+     * Answers whether the person accepted an analysis.
+     *
+     * @param project the project's checked name
+     * @param id the analysis's id
+     * @return whether it is accepted
+     */
+    boolean accepted(final String project, final String id) {
+        return refused(project, id, () -> analyses(project).accepted(id));
+    }
+
     private Analyses analyses(final String project) {
         return held.computeIfAbsent(project, this::open);
     }
@@ -588,13 +654,9 @@ public class AnalysisService {
             this.project = project;
         }
 
-        @Override
-        public void analysis(
-                final String issue,
-                final String plan,
-                final String size,
-                final int estimate,
-                final List<String> toCheck) {
+        /** The edit an accepted analysis writes into the issue's sections. */
+        private static TextEdit analysisEdit(
+                final String plan, final List<String> toCheck, final @Nullable String acceptance) {
             final Map<TextEdit.Part, String> parts = new HashMap<>();
             parts.put(TextEdit.Part.PLAN, plan);
             if (!toCheck.isEmpty()) {
@@ -602,12 +664,38 @@ public class AnalysisService {
                         TextEdit.Part.TO_BE_CHECKED,
                         String.join("\n", toCheck.stream().map(line -> "- " + line).toList()));
             }
+            if (acceptance != null) {
+                parts.put(TextEdit.Part.ACCEPTANCE, acceptance);
+            }
+            return new TextEdit(TextEdit.Kind.ISSUE, null, parts, java.util.Set.of());
+        }
+
+        /** The edit that adds a decision under the Operator decisions the text holds. */
+        private static TextEdit decisionEdit(final String text, final String decision) {
+            final String held = BodySections.read(text).section(OPERATOR_DECISIONS).orElse("");
+            final String line = "- " + decision;
+            return new TextEdit(
+                    TextEdit.Kind.ISSUE,
+                    null,
+                    Map.of(),
+                    java.util.Set.of(),
+                    null,
+                    List.of(
+                            new TextEdit.Section(
+                                    OPERATOR_DECISIONS,
+                                    held.isEmpty() ? line : held + "\n" + line)));
+        }
+
+        @Override
+        public void analysis(
+                final String issue,
+                final String plan,
+                final String size,
+                final int estimate,
+                final List<String> toCheck,
+                final @Nullable String acceptance) {
             board.setText(
-                    project,
-                    issue,
-                    basis(issue),
-                    new TextEdit(TextEdit.Kind.ISSUE, null, parts, java.util.Set.of()),
-                    true);
+                    project, issue, basis(issue), analysisEdit(plan, toCheck, acceptance), true);
             board.setFields(
                     project,
                     issue,
@@ -618,6 +706,62 @@ public class AnalysisService {
                             estimate,
                             null,
                             null));
+        }
+
+        /**
+         * Applies, to each issue's text as the board holds it, every edit the acceptance writes
+         * into it, in order, writing nothing: an issue whose text cannot take one refuses the
+         * acceptance.
+         */
+        @Override
+        public void check(final Map<String, IssueWrites.Accepted> issues) {
+            final List<String> refused = new ArrayList<>();
+            issues.forEach(
+                    (issue, accepted) -> {
+                        try {
+                            String text = current(issue).text();
+                            final org.fuin.porelo.planner.analysis.Result.IssueAnalysis analysis =
+                                    accepted.analysis();
+                            if (analysis != null) {
+                                text =
+                                        BodySections.edited(
+                                                issue,
+                                                text,
+                                                analysisEdit(
+                                                        analysis.plan(),
+                                                        analysis.toCheck(),
+                                                        analysis.acceptance()));
+                            }
+                            for (final String decision : accepted.decisions()) {
+                                text =
+                                        BodySections.edited(
+                                                issue, text, decisionEdit(text, decision));
+                            }
+                        } catch (final TextEdit.Refused cannot) {
+                            refused.add(
+                                    "The text of "
+                                            + issue
+                                            + " cannot take the analysis: "
+                                            + cannot.getMessage());
+                        }
+                    });
+            if (!refused.isEmpty()) {
+                throw new AnalysisRefusal(
+                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
+                        "The analysis cannot be accepted: an issue's text cannot take it.",
+                        refused);
+            }
+        }
+
+        /** Adds the decision as one line under the decisions the issue holds already. */
+        @Override
+        public void decision(final String issue, final String decision) {
+            board.setText(
+                    project,
+                    issue,
+                    basis(issue),
+                    decisionEdit(current(issue).text(), decision),
+                    true);
         }
 
         @Override

@@ -1405,6 +1405,68 @@ class WorkRecordTest {
         }
     }
 
+    @Test
+    void aRunsAnalysisIsReadBackAndARecordWithoutOneOpensAndAForgedOneDoesNot() throws Exception {
+        // Harm: after a restart a story whose analysis waits for the person forgets it, so its
+        // issues never move on at the acceptance; an older record no longer opens; or a record
+        // changed on disk names an analysis by a path.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        ((ObjectNode) document.path("runs").iterator().next()).put("analysis", "a1b2-c3");
+        final String sound = json.writeValueAsString(document);
+        Files.writeString(file, sound);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            assertThat(run(records).analysis()).as("the analysis read back").isEqualTo("a1b2-c3");
+
+            final var older = json.readTree(sound);
+            ((ObjectNode) older.path("runs").iterator().next()).remove("analysis");
+            Files.writeString(file, json.writeValueAsString(older));
+            records.forget("project");
+            assertThat(run(records).analysis()).as("an older record names none").isNull();
+
+            for (final String forged : List.of("../a1", "A1", "", "a".repeat(40))) {
+                final var tampered = json.readTree(sound);
+                ((ObjectNode) tampered.path("runs").iterator().next()).put("analysis", forged);
+                Files.writeString(file, json.writeValueAsString(tampered));
+                records.forget("project");
+                assertThatThrownBy(() -> run(records))
+                        .as("refused: " + forged)
+                        .isInstanceOf(WorkRefusal.class);
+            }
+        }
+    }
+
+    @Test
+    void aRecordWithAStageTaskOfAStorysAnalysisIsRefusedInPlainWords() throws Exception {
+        // Harm: a record kept from before a story's analysis ran in the analysis module opens with
+        // a stage task whose result nothing takes any more, or is refused in words that do not
+        // say why.
+        writeTaskRecord("box");
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final ObjectNode offer =
+                (ObjectNode) document.path("runs").iterator().next().path("offers").get(0);
+        ((ObjectNode) offer.path("binding").get("rule"))
+                .put("result", "ANALYSIS")
+                .set("role", role(Roles.ANALYST));
+        ((ObjectNode) offer.path("binding")).set("role", role(Roles.ANALYST));
+        ((ObjectNode) offer.get("arguments")).set("role", role(Roles.ANALYST));
+        given((ObjectNode) offer.get("arguments"), "analysis.json");
+        Files.writeString(file, json.writeValueAsString(document));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            assertThatThrownBy(() -> run(records))
+                    .isInstanceOf(WorkRefusal.class)
+                    .hasMessageContaining(
+                            "a stage task of a story's analysis or estimate, which this planner"
+                                    + " no longer runs");
+        }
+    }
+
     /** A role as the work record writes it. */
     private static tools.jackson.databind.JsonNode role(
             final org.fuin.porelo.planner.core.Role role) {

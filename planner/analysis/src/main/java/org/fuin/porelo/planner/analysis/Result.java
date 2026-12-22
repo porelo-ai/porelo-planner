@@ -77,9 +77,17 @@ public record Result(
      * @param size the size, XS to XL
      * @param estimate the estimate in minutes
      * @param toCheck what is still to be checked
+     * @param acceptance the issue's Acceptance, apart from its plan, written into the issue's
+     *     Acceptance section; null where the result gives none, which is missing, not empty
      */
     public record IssueAnalysis(
-            String id, String issue, String plan, String size, int estimate, List<String> toCheck)
+            String id,
+            String issue,
+            String plan,
+            String size,
+            int estimate,
+            List<String> toCheck,
+            @Nullable String acceptance)
             implements Point {
 
         /** Keeps its list as it is. */
@@ -179,9 +187,16 @@ public record Result(
      * @param example an example that shows what it means
      * @param issues the issues it is tied to, one or several
      * @param choices two or more choices, one of them recommended
+     * @param finding the id of the blocking SCOPE finding of the same result the question carries,
+     *     which the answer settles; null for a question that carries none
      */
     public record Question(
-            String id, String text, String example, List<String> issues, List<Choice> choices) {
+            String id,
+            String text,
+            String example,
+            List<String> issues,
+            List<Choice> choices,
+            @Nullable String finding) {
 
         /** Keeps its lists as they are. */
         public Question {

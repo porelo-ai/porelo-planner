@@ -1,9 +1,34 @@
 package org.fuin.porelo.planner.analysis;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /** The port through which an analysis writes what the person accepted, implemented outside it. */
 public interface IssueWrites {
+
+    /**
+     * What an acceptance writes into one issue: its analysis, where the person accepted one, and
+     * the person's decisions, in the order they are written.
+     *
+     * @param analysis the issue's accepted analysis, or null for none
+     * @param decisions the decisions written under its Operator decisions
+     */
+    record Accepted(Result.@Nullable IssueAnalysis analysis, List<String> decisions) {
+
+        /** Keeps a copy of the decisions. */
+        public Accepted {
+            decisions = List.copyOf(decisions);
+        }
+    }
+
+    /**
+     * Checks, before the acceptance writes anything, that each issue can take all it writes into
+     * it, so an issue whose text cannot take it refuses the acceptance with nothing written.
+     *
+     * @param issues what the acceptance writes, by issue
+     * @throws AnalysisRefusal NOT_ACCEPTABLE, naming each issue that cannot take it
+     */
+    void check(java.util.Map<String, Accepted> issues);
 
     /**
      * Writes an issue's analysis into its sections: its plan, size, estimate and what is still to
@@ -14,8 +39,24 @@ public interface IssueWrites {
      * @param size the size
      * @param estimate the estimate in minutes
      * @param toCheck what is still to be checked
+     * @param acceptance the issue's Acceptance, written into its Acceptance section; null where the
+     *     analysis gave none, which leaves the section as it is
      */
-    void analysis(String issue, String plan, String size, int estimate, List<String> toCheck);
+    void analysis(
+            String issue,
+            String plan,
+            String size,
+            int estimate,
+            List<String> toCheck,
+            @Nullable String acceptance);
+
+    /**
+     * Writes one decision of the person under the issue's Operator decisions.
+     *
+     * @param issue the issue
+     * @param decision the decision, one line
+     */
+    void decision(String issue, String decision);
 
     /**
      * Files a new issue in a story.

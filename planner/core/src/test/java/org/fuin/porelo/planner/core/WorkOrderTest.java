@@ -16,7 +16,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
@@ -78,32 +77,43 @@ class WorkOrderTest {
                 .isEqualTo(before.revision());
     }
 
-    // Prevents an analysis of an outdated issue copy and a stage task that pushes beside its
+    // Prevents a stage over an outdated issue copy and a stage task that pushes beside its
     // result.
     @Test
-    void anAnalysisIsGivenEachIssuesTextAndAskedForItsResultAlone() {
+    void aStageIsGivenEachIssuesTextAndAskedForItsResultAlone() {
         final WorkOrder order =
                 WorkOrder.accept(
                         WorkProposalTest.board(),
-                        analysis(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
+                        readiness(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                         "ST1",
                         "Building",
                         decision(WorkProposalTest.board(), null, null, null, null));
         final WorkOrder.Task main = order.tasks().getFirst();
-        assertThat(main.result()).as("the analysis's result file").isEqualTo("analysis.json");
+        assertThat(main.result()).as("the stage's result file").isEqualTo("readiness.json");
         assertThat(main.given())
-                .as("the issue it owns, whole, as the board holds it; its builder owns AA1.1")
+                .as(
+                        "the issue it owns, whole, with its fields, as the board holds it; its builder owns AA1.1")
                 .containsExactly(
-                        new WorkOrder.Given("AA1.md", "**What must be true.** Parent holds."));
+                        new WorkOrder.Given(
+                                "AA1.md",
+                                "The board's fields of AA1, beside its text below:\n"
+                                        + "- Size: none\n"
+                                        + "- Blocked by: none\n"
+                                        + "- Waits on: none\n\n"
+                                        + "**What must be true.** Parent holds."));
         assertThat(order.tasks().get(1).given())
-                .as("the kept builder's own issue")
+                .as("the kept builder's own issue, with its fields")
                 .containsExactly(
                         new WorkOrder.Given(
                                 "AA1.1.md",
-                                "**What must be true.** Keep the data.\n\nPrivate notes"));
+                                "The board's fields of AA1.1, beside its text below:\n"
+                                        + "- Size: none\n"
+                                        + "- Blocked by: none\n"
+                                        + "- Waits on: none\n\n"
+                                        + "**What must be true.** Keep the data.\n\nPrivate notes"));
         assertThat(main.prompt())
                 .as("the order names the given file and the result, and forbids a push")
-                .contains("AA1.md", "analysis.json", "porelo-stage-result-1")
+                .contains("AA1.md", "readiness.json", "porelo-stage-result-1")
                 .contains("Edit nothing under issues/, commit nothing and push nothing.");
         assertThat(order.tasks())
                 .as("every task of the stage hands back a result")
@@ -111,7 +121,7 @@ class WorkOrderTest {
                         task ->
                                 assertThat(task.result())
                                         .as("result of " + task.role())
-                                        .isEqualTo("analysis.json"));
+                                        .isEqualTo("readiness.json"));
     }
 
     // Prevents a build from being told to push nothing or carrying files it does not read.
@@ -140,8 +150,8 @@ class WorkOrderTest {
     // task owns, for a stage of a project a tracker keeps, and from being handed any for another.
     @Test
     void aStageOfATrackedProjectNamesEveryIssueItOwnsWithTheOwnerAndTheStagesPhase() {
-        for (final StageResult.Kind result :
-                java.util.Arrays.asList(null, StageResult.Kind.ANALYSIS)) {
+        for (final WorkRule.Result result :
+                java.util.Arrays.asList(null, WorkRule.Result.ANALYSIS)) {
             final List<WorkOrder.Task> tasks =
                     WorkOrder.accept(
                                     tracked("Example-Org", true),
@@ -329,7 +339,7 @@ class WorkOrderTest {
         final WorkOrder order =
                 WorkOrder.accept(
                         WorkProposalTest.board(),
-                        analysis(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
+                        readiness(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                         "ST1",
                         "Building",
                         decision(WorkProposalTest.board(), null, null, null, null));
@@ -419,7 +429,7 @@ class WorkOrderTest {
                         () ->
                                 WorkOrder.accept(
                                         large,
-                                        analysis(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
+                                        readiness(WorkProposalTest.rules(WorkRule.Per.REPOSITORY)),
                                         "ST1",
                                         "Building",
                                         decision(large, null, null, null, null)))
@@ -428,13 +438,13 @@ class WorkOrderTest {
                 .hasMessageContaining("AA1");
     }
 
-    /** The rules with the one for Building handing back an analysis instead of pushing. */
-    static Work analysis(final Work work) {
-        return handingBack(work, StageResult.Kind.ANALYSIS);
+    /** The rules with the one for Building handing back a readiness check instead of pushing. */
+    static Work readiness(final Work work) {
+        return handingBack(work, WorkRule.Result.READINESS);
     }
 
     /** The rules with the one for Building handing back the result given, or pushing without. */
-    private static Work handingBack(final Work work, final StageResult.@Nullable Kind result) {
+    private static Work handingBack(final Work work, final WorkRule.@Nullable Result result) {
         final WorkRule rule = work.rules().get("Building");
         return new Work(
                 Map.of(

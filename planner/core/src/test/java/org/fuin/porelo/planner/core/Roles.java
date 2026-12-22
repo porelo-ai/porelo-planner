@@ -1,7 +1,6 @@
 package org.fuin.porelo.planner.core;
 
 import java.util.List;
-import org.fuin.porelo.planner.store.StageResult;
 import org.jspecify.annotations.Nullable;
 
 /** The roles the tests of core give their rules, as a project's work rules would define them. */
@@ -121,7 +120,7 @@ final class Roles {
      * Answers the role a rule of the shape given takes: one that hands back a result where the rule
      * names one, a reader where findings lead somewhere, an author otherwise.
      */
-    static Role forRule(final @Nullable String blocked, final StageResult.@Nullable Kind result) {
+    static Role forRule(final @Nullable String blocked, final WorkRule.@Nullable Result result) {
         if (result != null) {
             return ANALYST;
         }

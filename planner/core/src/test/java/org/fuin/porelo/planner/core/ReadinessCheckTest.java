@@ -218,12 +218,7 @@ class ReadinessCheckTest {
                 Arguments.of(
                         "a why with a private character",
                         entry("AA1", false, List.of("PLAN"), "Odd \uE000 sign."),
-                        "issues[0].why: Why it is not ready holds a character a reason may not."),
-                Arguments.of(
-                        "an analysis's member",
-                        new HandedResults.Entry(
-                                "AA1", null, "M", null, null, null, null, true, null, null),
-                        "issues[0]: A readiness check names only id, ready, lacks and why."));
+                        "issues[0].why: Why it is not ready holds a character a reason may not."));
     }
 
     // Harm: a malformed readiness entry saved, or refused with words that do not say what to fix.
@@ -234,25 +229,6 @@ class ReadinessCheckTest {
         assertThat(HandedResults.check(StageResult.Kind.READINESS, List.of("AA1"), hand(entry)))
                 .as(name)
                 .contains(fault);
-    }
-
-    // Harm: an analysis that carries a readiness member saved as if the member meant something.
-    @Test
-    void anAnalysisNamingReadyIsRefused() {
-        final HandedResults.Entry entry =
-                new HandedResults.Entry(
-                        "AA1", "Plan.", "M", "One module.", null, null, null, true, null, null);
-        assertThat(
-                        HandedResults.check(
-                                StageResult.Kind.ANALYSIS,
-                                List.of("AA1"),
-                                new HandedResults.HandIn(
-                                        new HandedResults.File(
-                                                StageOrder.FORMAT, "ANALYSIS", List.of(entry)),
-                                        null,
-                                        List.of())))
-                .as("refused")
-                .containsExactly("issues[0]: Only a readiness check names ready, lacks and why.");
     }
 
     // Harm: the kept reason's words, and so its comment's hash, change with the order the task
@@ -295,7 +271,7 @@ class ReadinessCheckTest {
             final @Nullable Boolean ready,
             final @Nullable List<String> lacks,
             final @Nullable String why) {
-        return new HandedResults.Entry(id, null, null, null, null, null, null, ready, lacks, why);
+        return new HandedResults.Entry(id, ready, lacks, why);
     }
 
     /** A story of estimated issues in two repositories, and one analyzed, before the backlog. */
@@ -322,8 +298,8 @@ class ReadinessCheckTest {
                             "Check {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            StageResult.Kind.READINESS,
-                            Roles.forRule(null, StageResult.Kind.READINESS));
+                            WorkRule.Result.READINESS,
+                            Roles.forRule(null, WorkRule.Result.READINESS));
             stage.store.work = new Work(Map.of(WORKING, readiness), List.of());
             stage.store.current =
                     new Board(

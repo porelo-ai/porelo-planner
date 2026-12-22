@@ -187,8 +187,8 @@ class StartedWorkJoinsAnotherStoryTest {
     @ParameterizedTest
     @EnumSource(Way.class)
     void aStagesResultIsWrittenAfterItsIssueJoinedAnotherStory(final Way way) throws Exception {
-        // Harm: the analysis an agent made is refused at its end, as its issue is planned in
-        // another story by then.
+        // Harm: the check an agent made is refused at its end, as its issue is planned in another
+        // story by then.
         try (WritePathRig rig = new WritePathRig(state)) {
             final WritePathRig.Call handIn = WritePaths.stageResult(rig, "build", 1);
             final String issue = workedIssue(rig);
@@ -196,9 +196,9 @@ class StartedWorkJoinsAnotherStoryTest {
             way.joined(rig, issue);
             handIn.run();
 
-            assertThat(rig.board().issue(issue).orElseThrow().text())
-                    .as("the plan the task handed in")
-                    .contains("Read it.");
+            assertThat(stateOf(rig, issue))
+                    .as("the issue in the stage's done state the task handed in")
+                    .isEqualTo("Analyzed");
         }
     }
 

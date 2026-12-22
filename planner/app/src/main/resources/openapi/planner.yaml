@@ -1138,7 +1138,13 @@ paths:
         ItemChanged, as a version `seen` no longer holds. A Start on a story whose run a running plan holds is refused
         with the conflict PlanRunning naming the `story` and the `plan` until that plan ends, unless it names that run
         in `replaces` or `passOver`: it neither replaces nor joins the plan's run. An order drops the story's runs of
-        ended plans that hold no task started, no Start sent and no save in flight.
+        ended plans that hold no task started, no Start sent and no save in flight. A Start into a working state whose
+        rule's `result` is ANALYSIS or ESTIMATE starts no task: it makes an analysis of the story, as makeAnalysis
+        does, at the versions `seen` holds, and records each issue it orders waiting with ANALYSIS_WAITS until the
+        person accepts that analysis (acceptAnalysis), which moves them to the rule's done state. That
+        analysis is refused as makeAnalysis refuses it, and nothing is recorded: AnalysisNeedsChat (403) without
+        the Matrix homeserver, AnalysisChanged (409) naming each story or issue that changed in
+        `parameters.reasons`, NoStory (404) for a story the board no longer holds.
       tags: [plan]
       requestBody:
         required: true
@@ -1161,11 +1167,11 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
-          $ref: '#/components/responses/NotForAgents'
+          $ref: '#/components/responses/StoryWorkForbidden'
         '404':
-          $ref: '#/components/responses/NoSuchStory'
+          $ref: '#/components/responses/StoryWorkNotFound'
         '409':
-          $ref: '#/components/responses/WorkConflict'
+          $ref: '#/components/responses/StoryWorkConflict'
         '422':
           $ref: '#/components/responses/EditRefused'
         '502':
@@ -3945,9 +3951,16 @@ paths:
         Accepts the analysis: refused as AnalysisRefused (409) with the code NOT_ACCEPTABLE, naming each reason in
         `parameters.reasons`, while an agent has no result to the current revision, a blocking finding stands, or a
         question to the person or between agents is open. Each issue's analysis as the person accepted it is written
-        into the issue's sections Plan and To be checked with its size and estimate, every agent's task is stopped,
-        and the analysis's key stock ends. Answers the analysis. Answers NoAnalysis (404) for an analysis the project
-        does not hold. Without the Matrix homeserver it answers AnalysisNeedsChat (403), and while the installation
+        into the issue's sections Plan, To be checked and, where the analysis gave one, Acceptance, with its size and
+        estimate, and each answered question that carries a SCOPE finding as one line under the issue's Operator
+        decisions. All of that is first checked against each issue's text as the board holds it: an issue whose text
+        cannot take it is refused the same way, NOT_ACCEPTABLE naming the issue, with nothing written and the analysis
+        left open. Then every agent's task is stopped and the analysis's key stock ends, and the story runs whose
+        working state asked for the analysis move their issues on, as one group of moves to the rule's done state;
+        moves that fail or are cut off by a stop leave the accept answered and the issues waiting with ANALYSIS_WAITS,
+        and are tried again on the planner's next poll of the analyses and when the project is opened, an issue
+        standing in the done state already being only recorded. Answers the analysis. Answers NoAnalysis (404) for an
+        analysis the project does not hold. Without the Matrix homeserver it answers AnalysisNeedsChat (403), and while the installation
         cannot be read InstallationUnreadable (503).
       tags: [plan]
       responses:
@@ -4371,6 +4384,39 @@ components:
             title: ProjectsNotAnswered
             status: 503
             detail: Porelo has not listed the projects yet; ask again.
+    StoryWorkForbidden:
+      description: >-
+        A task's call (NotForAgents), answered before its body is read, as NotForAgents says; or a Start into a
+        working state whose rule asks for the story's analysis or estimate without the Matrix homeserver
+        (AnalysisNeedsChat), as AnalysisNeedsChat says.
+      content:
+        application/problem+json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/Problem'
+              - $ref: '#/components/schemas/AnalysisProblem'
+    StoryWorkNotFound:
+      description: >-
+        The project is not known (NoSuchProject) or has no such story (NoSuchStory); or the story a Start into a
+        working state whose rule asks for its analysis or estimate is no longer on the board when the analysis is
+        made (NoStory, naming `story`).
+      content:
+        application/problem+json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/TrackerProblem'
+              - $ref: '#/components/schemas/AnalysisProblem'
+    StoryWorkConflict:
+      description: >-
+        Any conflict WorkConflict names, as it says; or, for a Start into a working state whose rule asks for the
+        story's analysis or estimate, AnalysisChanged: a story or issue changed since the versions the Start was
+        judged on, each named in `parameters.reasons`; nothing is recorded.
+      content:
+        application/problem+json:
+          schema:
+            oneOf:
+              - $ref: '#/components/schemas/PlanProblem'
+              - $ref: '#/components/schemas/AnalysisProblem'
     NotForAgents:
       description: >-
         A task's call of an operation not marked `x-mcp: true`, or marked so with a path that names no project
@@ -8987,8 +9033,8 @@ components:
           type: string
           pattern: '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'
           description: >-
-            The plain name of the file the task hands back, without a directory: analysis.json, estimate.json or
-            readiness.json for a stage that hands back its result.
+            The plain name of the file the task hands back, without a directory: readiness.json for a readiness check,
+            the one stage that hands back its result; a story's analysis and estimate are analyses.
         given:
           x-field-extra-annotation: '@com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)'
           type: array
@@ -9448,7 +9494,7 @@ components:
             by a commit or moved by hand beside a run that ended; it is shown, not raised.
         attention:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, ANALYSIS_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: >-
             Why the person must act, the reason the run reported; NONE when needsYou is false. BLOCKING_FINDINGS says a
             reading found what blocks the issue in a run of no running plan, or where no rework may follow; in a running
@@ -9479,6 +9525,10 @@ components:
             of access to the forge; the planner takes it when the task hands it in again after access is given, which
             clears the reason. A later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE, and a
             stop, a halt or the person's move ends it too.
+            ANALYSIS_WAITS says the issue's working state asks for the story's analysis or estimate, which the planner
+            made as an analysis of that story: it waits until the person starts it, which releases its own keys, and
+            stands until the person accepts it, which moves the issue on to its rule's done state. A story of a
+            running plan stops there.
             PLACE_CLOSED says the pull request there was closed unmerged; MERGED_OTHER_HEAD says it merged, landed or was
             approved at another head than the one a reviewer reviewed there, or with none reviewed. Under a reviewer's
             rule, work merged or landed at the head reviewed, or approved there with nothing open and nothing held,
@@ -9900,20 +9950,18 @@ components:
           $ref: '#/components/schemas/StoryId'
         reason:
           type: string
-          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
+          enum: [BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, ANALYSIS_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD]
           description: The reason the board gives the issue, the values of an issue's `attention`.
         since:
           type: string
           description: When the last task that worked the issue ended, else when its run started.
     StageResultFile:
       description: >-
-        The result format porelo-stage-result-1, as the task wrote it to analysis.json, estimate.json or readiness.json,
-        of at most 1048576 bytes, as Porelo's Result hands it: one entry per issue the order named. ANALYSIS
-        needs plan, size and sizeWhy and takes no estimateMinutes; ESTIMATE needs size, sizeWhy and estimateMinutes, and
-        plan corrects the plan; neither takes ready, lacks or why. READINESS needs ready and takes nothing else for a
-        ready issue, and lacks and why for an issue not ready, never a member of the other kinds. No text holds a
-        control or direction character, but a plan its newlines; lengths are in code points. Unknown members are
-        refused, so a later format changes format.
+        The result format porelo-stage-result-1, as a readiness check's task wrote it to readiness.json, of at most
+        1048576 bytes, as Porelo's Result hands it: one entry per issue the order named. A story's analysis and
+        estimate are analyses of the analysis module and hand back no such file. READINESS needs ready and takes
+        nothing else for a ready issue, and lacks and why for an issue not ready. No text holds a control or direction
+        character; lengths are in code points. Unknown members are refused, so a later format changes format.
       type: object
       additionalProperties: false
       required: [format, kind, issues]
@@ -9923,7 +9971,7 @@ components:
           const: porelo-stage-result-1
         kind:
           type: string
-          enum: [ANALYSIS, ESTIMATE, READINESS]
+          enum: [READINESS]
         issues:
           type: array
           minItems: 1
@@ -9931,43 +9979,13 @@ components:
             $ref: '#/components/schemas/StageResultIssue'
     StageResultIssue:
       description: >-
-        One issue's entry. size and sizeWhy are required of ANALYSIS and ESTIMATE, ready of READINESS.
+        One issue's entry of a readiness check; ready is required.
       type: object
       additionalProperties: false
       required: [id]
       properties:
         id:
           $ref: '#/components/schemas/IssueId'
-        plan:
-          type: string
-          minLength: 1
-          maxLength: 20000
-          description: Markdown, the base design read in today's code.
-        size:
-          type: string
-          enum: [XS, S, M, L, XL]
-        sizeWhy:
-          type: string
-          minLength: 1
-          maxLength: 300
-        estimateMinutes:
-          type: integer
-          minimum: 1
-          maximum: 100000
-        toBeChecked:
-          type: array
-          maxItems: 20
-          items:
-            type: string
-            minLength: 1
-            maxLength: 500
-        findings:
-          type: array
-          maxItems: 20
-          items:
-            type: string
-            minLength: 1
-            maxLength: 500
         ready:
           type: boolean
           description: Whether the issue names a plan, a size and its blockers, or that it has none.
@@ -10153,7 +10171,7 @@ components:
           $ref: '#/components/schemas/IssueId'
         reason:
           type: string
-          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
+          enum: [NONE, BLOCKING_FINDINGS, ROUND_LIMIT, UNPUSHED, FAILED, BLOCKED, STOPPED, INVALID_FINDINGS, SAVE_REFUSED, NEXT_STEP_UNAVAILABLE, PLACE_CHANGED, REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, START_REFUSED, STOP_HELD, NO_CERTIFIED_KEY, NOT_RELEASED, RESULT_WAITS, ANALYSIS_WAITS, PLACE_CLOSED, MERGED_OTHER_HEAD, MANUAL]
           description: >-
             Why the issue needs attention, NONE if it does not; MANUAL says a person now works it by hand, so no further
             task of the run takes it, no role is bound to it and it needs nobody's attention; it is shown as the
@@ -10198,6 +10216,8 @@ components:
             of access to the forge; the planner takes it when the task hands it in again after access is given. A
             later hand-in refused or found missing replaces it with NEXT_STEP_UNAVAILABLE; a stop, a halt or the
             person's move ends it too.
+            ANALYSIS_WAITS says the story's analysis or estimate waits for the person to start or accept it; the
+            acceptance moves the issue on.
             REJECTED_WITHOUT_POINTS, REVIEW_ROUNDS_USED, PLACE_UNREADABLE, PLACE_CLOSED and MERGED_OTHER_HEAD stop an
             issue whose work waits at a place: rejected with nothing open, its reworks there used up, what is open there
             unreadable, closed unmerged, or merged, landed or approved at another head than the one reviewed;
@@ -10718,7 +10738,7 @@ components:
     AnalysisPoint:
       description: >-
         One point of an agent's newest result, by `kind`: ISSUE, an issue's analysis (`issue`, `plan`, `size`,
-        `estimate`, `toCheck`); FINDING, a finding across issues (`findingKind`, `issues`, `text`, `blocks`); PROPOSAL, a
+        `estimate`, `toCheck`, and `acceptance` where the agent gave one); FINDING, a finding across issues (`findingKind`, `issues`, `text`, `blocks`); PROPOSAL, a
         proposed change on the board (`proposalKind`, and as it needs `issue`, `story`, `repository`, `title`, `text`,
         `size`, `estimate`, `blocker`).
       type: object
@@ -10779,6 +10799,13 @@ components:
           type: array
           items:
             type: string
+        acceptance:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          description: >-
+            An ISSUE point's proposed Acceptance, apart from its plan, written into the issue's Acceptance section at
+            the analysis's acceptance. Absent where the agent gave none, which is missing, not empty: the issue's
+            Acceptance section then stays as it is.
         findingKind:
           x-jackson-json-include-policy: NON_NULL
           type: string
@@ -10827,6 +10854,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/IssueId'
+        finding:
+          x-jackson-json-include-policy: NON_NULL
+          type: string
+          description: >-
+            The id of the blocking SCOPE finding of the same agent's result the question carries: a part of an issue's
+            proposed plan that neither the order nor an approved design the story names. The analysis is not accepted
+            while the question is open; the person's answer settles the finding, and the choice taken is written under
+            the issue's Operator decisions at the acceptance. Absent for a question that carries none.
         choices:
           type: array
           items:

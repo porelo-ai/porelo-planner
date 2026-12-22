@@ -465,15 +465,8 @@ public class WorkService {
         boolean recorded = false;
         try {
             final WorkRun work = projects.given(project).work();
-            final HandedResults.Answer answer =
-                    work.result(
-                            task,
-                            offer,
-                            handIn,
-                            board ->
-                                    BoardTextChecks.judge(
-                                            ResultTextChecks.result(board, handIn.result()),
-                                            false));
+            // A readiness check's result writes no text a person could have changed.
+            final HandedResults.Answer answer = work.result(task, offer, handIn);
             LOG.info(
                     "Task {} of project {} handed in its result: {}",
                     LogText.of(task),

@@ -1501,44 +1501,38 @@ class WorkServiceTest {
                 .offer();
     }
 
-    private HandedResults.HandIn result(final String size) {
+    /**
+     * A readiness check of AA1: ready, not ready for want of a plan, or with a ready no boolean.
+     */
+    private HandedResults.HandIn result(final @Nullable Boolean ready) {
         return new HandedResults.HandIn(
                 new HandedResults.File(
                         "porelo-stage-result-1",
-                        "ANALYSIS",
+                        "READINESS",
                         List.of(
                                 new HandedResults.Entry(
                                         "AA1",
-                                        "Read it.\nChange it.",
-                                        size,
-                                        "One module.",
-                                        null,
-                                        List.of("The bound."),
-                                        null,
-                                        null,
-                                        null,
-                                        null))),
+                                        ready,
+                                        Boolean.FALSE.equals(ready) ? List.of("PLAN") : null,
+                                        Boolean.FALSE.equals(ready) ? "No plan section." : null))),
                 null,
                 List.of());
     }
 
     @Test
     void aStageResultReachesTheStoreOnceAndAnnouncesItsSavedIssues() throws Exception {
-        // Harm: the board could show an analyzed issue without a plan, or save the same result
+        // Harm: the board could show a checked issue without its verdict, or save the same result
         // twice.
         final AnalysisStore stages = analysis();
         final String offer = stageOffer(stages);
         service.taskEvent("project", "analyze", started(offer));
         try (var window = changes.subscribe("project")) {
-            final var saved = service.takeStageResult("project", "analyze", offer, result("M"));
-            final var again = service.takeStageResult("project", "analyze", offer, result("XL"));
+            final var saved = service.takeStageResult("project", "analyze", offer, result(true));
+            final var again = service.takeStageResult("project", "analyze", offer, result(false));
             assertThat(stages.results).as("one result was saved").hasSize(1);
-            assertThat(stages.results.getFirst().issues().getFirst().plan())
-                    .as("the plan reached the store")
-                    .isEqualTo("Read it.\nChange it.");
-            assertThat(stages.results.getFirst().issues().getFirst().size())
-                    .as("the first result stands")
-                    .isEqualTo("M");
+            assertThat(stages.results.getFirst().verdicts().getFirst().reason())
+                    .as("the first result stands: ready")
+                    .isNull();
             assertThat(List.of(saved, again))
                     .as("each is taken, the second answered from the first outcome")
                     .containsOnly(org.fuin.porelo.planner.core.ResultTaking.Taken.TAKEN);
@@ -1550,17 +1544,17 @@ class WorkServiceTest {
 
     @Test
     void aStageResultBeforeStartOrWithInvalidFieldsSavesNothing() {
-        // Harm: an unstarted task or a malformed result would count an issue analyzed.
+        // Harm: an unstarted task or a malformed result would count an issue checked.
         final AnalysisStore stages = analysis();
         final String offer = stageOffer(stages);
-        service.takeStageResult("project", "analyze", offer, result("M"));
+        service.takeStageResult("project", "analyze", offer, result(true));
         assertThat(projects.work("project").snapshot().results())
                 .as("a task that has not started leaves no outcome")
                 .isEmpty();
         service.taskEvent("project", "analyze", started(offer));
-        service.takeStageResult("project", "analyze", offer, result("XXL"));
+        service.takeStageResult("project", "analyze", offer, result(null));
         assertThat(projects.work("project").snapshot().results().get(offer).status())
-                .as("the size is outside the accepted sizes, recorded as the offer's outcome")
+                .as("a readiness that says neither ready nor not, recorded as the offer's outcome")
                 .isEqualTo(HandedResults.REFUSED);
         assertThat(stages.results).as("no result saved after either refusal").isEmpty();
     }
@@ -1649,7 +1643,7 @@ class WorkServiceTest {
         private final List<StageResult> results = new ArrayList<>();
         private int saves;
 
-        /** One issue AA1 in Backlog and an analysis from it. */
+        /** One issue AA1 in Backlog and a readiness check from it. */
         AnalysisStore() {
             this(
                     "In analysis",
@@ -1660,11 +1654,11 @@ class WorkServiceTest {
                             null,
                             WorkRule.Per.REPOSITORY,
                             List.of("AGENT"),
-                            "Analyze {story}: {issues}; {tasks}",
+                            "Check {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            StageResult.Kind.ANALYSIS,
-                            Roles.forRule(null, StageResult.Kind.ANALYSIS)),
+                            WorkRule.Result.READINESS,
+                            Roles.forRule(null, WorkRule.Result.READINESS)),
                     List.of("Backlog", "In analysis", "Analyzed", "Finished"),
                     "Backlog",
                     List.of("AA1"));

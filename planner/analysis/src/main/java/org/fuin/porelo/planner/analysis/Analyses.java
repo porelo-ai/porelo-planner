@@ -44,6 +44,17 @@ public final class Analyses {
 
     private static final Pattern ID = Pattern.compile("[a-z0-9][a-z0-9-]{0,38}");
 
+    /**
+     * Whether a text can name an analysis: 1 to 39 lower-case letters, digits and hyphens, the
+     * first no hyphen.
+     *
+     * @param id the text
+     * @return true where it can
+     */
+    public static boolean named(final String id) {
+        return ID.matcher(id).matches();
+    }
+
     private final Board board;
     private final WorkRules rules;
     private final AgentTasks agents;
@@ -465,11 +476,34 @@ public final class Analyses {
     }
 
     /**
+     * The line a person's answer to a question that carries a SCOPE finding leaves under the
+     * issue's Operator decisions: the question, the choice taken with its line, and the person's
+     * words.
+     */
+    private static String decision(final Result.Question question, final QuestionAnswer answer) {
+        final StringBuilder line = new StringBuilder(question.text().strip());
+        final Result.Choice choice =
+                question.choices().stream()
+                        .filter(offered -> offered.id().equals(answer.choice()))
+                        .findFirst()
+                        .orElse(null);
+        if (choice != null) {
+            line.append(' ').append(choice.text()).append(": ").append(choice.line());
+        }
+        final String words = answer.words();
+        if (words != null && !words.isBlank()) {
+            line.append(choice == null ? " " : "; ").append(words.strip());
+        }
+        return line.toString();
+    }
+
+    /**
      * Accepts the analysis: refused while an agent has no result to the current revision, or a
      * blocking finding, a question between agents or a question to the person is open. Each issue's
-     * analysis as the person accepted it is written into the issue, and the agents are stopped. A
-     * task whose Stop fails keeps nothing from the acceptance: each poll stops it again until it
-     * stops.
+     * analysis as the person accepted it is written into the issue, and the agents are stopped;
+     * what it writes is checked first as a whole, so an issue that cannot take it refuses the
+     * acceptance with nothing written. A task whose Stop fails keeps nothing from the acceptance:
+     * each poll stops it again until it stops.
      *
      * @param id the analysis
      */
@@ -481,6 +515,9 @@ public final class Analyses {
             throw new AnalysisRefusal(
                     Code.NOT_ACCEPTABLE, "The analysis cannot be accepted yet.", waiting);
         }
+        // Everything the acceptance writes, by issue, checked as a whole before the first write.
+        final Map<String, Result.IssueAnalysis> analyses = new LinkedHashMap<>();
+        final Map<String, List<String>> decisions = new LinkedHashMap<>();
         for (final Event.Answered answer : state.answers.values()) {
             if (answer.kind() == Kind.ACCEPTED
                     && answer.point() instanceof Result.IssueAnalysis analysis) {
@@ -488,15 +525,47 @@ public final class Analyses {
                 // open again and written only once accepted anew.
                 final PointRef now = state.point(answer.key());
                 if (now == null || now.point().equals(analysis)) {
-                    writes.analysis(
-                            analysis.issue(),
-                            analysis.plan(),
-                            analysis.size(),
-                            analysis.estimate(),
-                            analysis.toCheck());
+                    analyses.put(analysis.issue(), analysis);
                 }
             }
         }
+        for (final QuestionRef question : state.questions()) {
+            final QuestionAnswer answer = state.questionAnswers.get(question.key());
+            if (question.question().finding() != null && answer != null) {
+                final String decision = decision(question.question(), answer);
+                question.question()
+                        .issues()
+                        .forEach(
+                                issue ->
+                                        decisions
+                                                .computeIfAbsent(issue, any -> new ArrayList<>())
+                                                .add(decision));
+            }
+        }
+        final Set<String> issues = new LinkedHashSet<>(analyses.keySet());
+        issues.addAll(decisions.keySet());
+        final Map<String, IssueWrites.Accepted> written = new LinkedHashMap<>();
+        for (final String issue : issues) {
+            written.put(
+                    issue,
+                    new IssueWrites.Accepted(
+                            analyses.get(issue), decisions.getOrDefault(issue, List.of())));
+        }
+        writes.check(written);
+        written.forEach(
+                (issue, accepted) -> {
+                    final Result.IssueAnalysis analysis = accepted.analysis();
+                    if (analysis != null) {
+                        writes.analysis(
+                                issue,
+                                analysis.plan(),
+                                analysis.size(),
+                                analysis.estimate(),
+                                analysis.toCheck(),
+                                analysis.acceptance());
+                    }
+                    accepted.decisions().forEach(decision -> writes.decision(issue, decision));
+                });
         final List<Task> unstopped = state.running() ? stopEach(state.tasks.values()) : List.of();
         record(state, new Event.Accepted(now(), unstopped));
     }
@@ -1371,6 +1440,16 @@ public final class Analyses {
                     .orElse(null);
         }
 
+        /** Whether the person answered the question that carries the agent's finding. */
+        private boolean settled(final String agent, final Result.Finding finding) {
+            return questions().stream()
+                    .anyMatch(
+                            question ->
+                                    question.agent().equals(agent)
+                                            && finding.id().equals(question.question().finding())
+                                            && questionAnswers.containsKey(question.key()));
+        }
+
         List<QuestionRef> questions() {
             final List<QuestionRef> questions = new ArrayList<>();
             for (final Agent agent : agents) {
@@ -1433,7 +1512,8 @@ public final class Analyses {
                 final Event.Answered answer = answerOf(point);
                 if (point.point() instanceof Result.Finding finding
                         && finding.blocks()
-                        && (answer == null || answer.kind() != Kind.REJECTED)) {
+                        && (answer == null || answer.kind() != Kind.REJECTED)
+                        && !settled(point.agent(), finding)) {
                     waiting.add("The finding " + point.key() + " blocks.");
                 }
             }

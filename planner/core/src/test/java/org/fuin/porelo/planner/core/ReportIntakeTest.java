@@ -29,7 +29,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Issue;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Writes;
@@ -517,13 +516,13 @@ class ReportIntakeTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 building.risks(),
-                                StageResult.Kind.ANALYSIS,
-                                Roles.forRule(null, StageResult.Kind.ANALYSIS)));
+                                WorkRule.Result.READINESS,
+                                Roles.forRule(null, WorkRule.Result.READINESS)));
         final Offered stage = staged.order().tasks().getFirst();
         staged.start(stage);
         staged.run.report(
                 "task",
-                new Report(stage.offer(), Event.ENDED, "box", "workstation", unlanded("Analyzed")));
+                new Report(stage.offer(), Event.ENDED, "box", "workstation", unlanded("Checked")));
         assertThat(staged.run.work("ST1").places())
                 .as("a stage hands back its result and pushes no work, so it keeps no place")
                 .isEmpty();

@@ -96,8 +96,8 @@ class SerializationCheckTest {
                     Map.entry(org.fuin.porelo.planner.app.answers.AnalysisRelease.class, 5),
                     Map.entry(org.fuin.porelo.planner.app.answers.AnalysisAgent.class, 12),
                     Map.entry(org.fuin.porelo.planner.app.answers.AnalysisTask.class, 3),
-                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisPoint.class, 23),
-                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisQuestion.class, 9),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisPoint.class, 24),
+                    Map.entry(org.fuin.porelo.planner.app.answers.AnalysisQuestion.class, 10),
                     Map.entry(
                             org.fuin.porelo.planner.app.answers.AnalysisQuestionChoicesInner.class,
                             4),

@@ -25,7 +25,6 @@ import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
@@ -2320,8 +2319,8 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 "Work {story}: {issues}; {tasks}",
                                 Map.of("codex", "model"),
                                 Map.of(),
-                                StageResult.Kind.ANALYSIS,
-                                Roles.forRule(null, StageResult.Kind.ANALYSIS)))) {
+                                WorkRule.Result.ANALYSIS,
+                                Roles.forRule(null, WorkRule.Result.ANALYSIS)))) {
             final Fixture f = new Fixture();
             noReading(f);
             waiting(f);
@@ -2584,7 +2583,7 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 reworking.order(),
                                 reworking.models(),
                                 reworking.risks(),
-                                StageResult.Kind.ANALYSIS,
+                                WorkRule.Result.ANALYSIS,
                                 Roles.ANALYST));
         final int offers = f.run.work("ST1").offers().size();
 
@@ -3189,8 +3188,8 @@ class ReadingPlacesTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 Map.of(),
-                                StageResult.Kind.ESTIMATE,
-                                Roles.forRule(null, StageResult.Kind.ESTIMATE)),
+                                WorkRule.Result.ESTIMATE,
+                                Roles.forRule(null, WorkRule.Result.ESTIMATE)),
                         "a reading",
                         new WorkRule(
                                 building.from(),

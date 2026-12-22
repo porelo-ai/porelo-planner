@@ -1165,6 +1165,25 @@ final class WritePaths {
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
         all.add(
                 new Entry(
+                        "the moves of a story's accepted analysis",
+                        Set.of(),
+                        Set.of("StartOrders.movedOnAccepted", "StartOrders.recordedMovedOn"),
+                        null,
+                        "The person's acceptance of a story's analysis makes it, through"
+                                + " acceptAnalysis, which names why it is not driven; the analyses'"
+                                + " poll and a project's opening make it again for moves that"
+                                + " failed or a stop cut off. It reads the record under its lock"
+                                + " and asks the analysis module whether each waiting run's"
+                                + " analysis is accepted, from its journal and with no call of the"
+                                + " tracker; then, holding no lock, it writes one group of moves of"
+                                + " the run's waiting issues to their rule's done state, one write"
+                                + " per issue as saveMoves writes a move, leaving out an issue that"
+                                + " stands there already, and none at all when every one does;"
+                                + " then it records under the lock, with no call of the tracker,"
+                                + " that the issues ask nothing more. Its cost is saveMoves' rows"
+                                + " for as many issues, and no call while the lock is held."));
+        all.add(
+                new Entry(
                         "a held save leaving on its own",
                         Set.of(),
                         Set.of(),
@@ -1333,7 +1352,28 @@ final class WritePaths {
                         "It writes each accepted issue analysis as two writes of that issue, its"
                                 + " sections as setIssueText writes them and its size and estimate"
                                 + " as setIssueFields writes them, whose rows count each; then the"
-                                + " analysis's journal, and no lock of the work record is taken."));
+                                + " analysis's journal, and ends the analysis's key stock with one"
+                                + " call of Porelo. Where a story run's working state asked for the"
+                                + " analysis it then takes the work record's lock, through the"
+                                + " moves of a story's accepted analysis, whose entry says what"
+                                + " that costs: one group of moves of the run's waiting issues,"
+                                + " written holding no lock."));
+        all.add(
+                new Entry(
+                        "orderStoryWork, into a state whose rule asks for the story's analysis",
+                        Set.of(),
+                        Set.of(),
+                        null,
+                        "The rig runs no analysis module, so a Start into such a state is refused"
+                                + " there as one with no analysis is. Under the work record's lock,"
+                                + " in StartOrders.ordered, it reads the installation as the planner"
+                                + " keeps it, which asks Porelo once only where the kept answer"
+                                + " refused plans and is old; reads the story and its issues from"
+                                + " the board in memory; and writes the analysis's first event to"
+                                + " its journal on this computer. One item or four add no call of"
+                                + " the tracker and no helper to orderStoryWork's rows, and no"
+                                + " tracker write, since the issues stay where they stand until"
+                                + " the acceptance."));
         return all;
     }
 
@@ -1639,24 +1679,21 @@ final class WritePaths {
     static WritePathRig.Call stageResult(final WritePathRig rig, final String task, final int n)
             throws Exception {
         final String offer = started(rig, task, "In analysis", n);
-        final byte[] bytes =
-                resultOf(rig, n, "Read it.").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        final byte[] bytes = resultOf(rig, n).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         return () -> rig.takeResult(task, offer, bytes);
     }
 
-    /** The result of {@link #stageResult} with the plan given. */
-    static String resultOf(final WritePathRig rig, final int n, final String plan) {
-        return resultOf(rig.issuesOf(storyOf(n)), plan);
+    /** The result of {@link #stageResult}. */
+    static String resultOf(final WritePathRig rig, final int n) {
+        return resultOf(rig.issuesOf(storyOf(n)));
     }
 
-    /** The result of an analysis of the issues given, each with the plan given. */
-    static String resultOf(final List<String> issues, final String plan) {
+    /** The result of a readiness check that finds each of the issues given ready. */
+    static String resultOf(final List<String> issues) {
         final ObjectNode result = WritePathRig.JSON.createObjectNode();
-        result.put("format", "porelo-stage-result-1").put("kind", "ANALYSIS");
+        result.put("format", "porelo-stage-result-1").put("kind", "READINESS");
         for (final String id : issues) {
-            final ObjectNode issue = result.withArray("issues").addObject();
-            issue.put("id", id).put("plan", plan).put("size", "L");
-            issue.put("sizeWhy", "Two modules.").putArray("toBeChecked").add("The bound.");
+            result.withArray("issues").addObject().put("id", id).put("ready", true);
         }
         return result.toString();
     }

@@ -238,7 +238,7 @@ class ManySavesAtOnceTest {
                         rig.takeResult(
                                 "build",
                                 result,
-                                WritePaths.resultOf(issuesOf(rig, RESULT_STORY), "Read it.")
+                                WritePaths.resultOf(issuesOf(rig, RESULT_STORY))
                                         .getBytes(StandardCharsets.UTF_8)));
         callers.add(
                 () -> {
@@ -292,7 +292,10 @@ class ManySavesAtOnceTest {
             assertThat(
                             written.stream()
                                     .filter(each -> each.item().equals(issue))
-                                    .filter(each -> each.command() instanceof Command.SetBody))
+                                    .filter(
+                                            each ->
+                                                    each.command() instanceof Command.MoveTo move
+                                                            && move.column().equals("Analyzed")))
                     .as("the times the task's result is written on %s", issue)
                     .hasSize(1);
         }
@@ -829,7 +832,7 @@ class ManySavesAtOnceTest {
                                     rig.takeResult(
                                             "build",
                                             result,
-                                            WritePaths.resultOf(resultIssues, "Read it.")
+                                            WritePaths.resultOf(resultIssues)
                                                     .getBytes(StandardCharsets.UTF_8)));
             callers.add(task);
             awaited(

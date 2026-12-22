@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
@@ -128,7 +127,7 @@ public final class WorkRules {
                                             + rule.role().end().words()));
         }
         // An issue not ready goes back where it came from, so there is one place, open and idle.
-        if (rule.result() == StageResult.Kind.READINESS) {
+        if (rule.result() == WorkRule.Result.READINESS) {
             if (rule.from().size() != 1) {
                 faults.add(at + "a readiness check names exactly one from state");
             } else if (workflow.closed().contains(rule.from().getFirst())
@@ -151,7 +150,7 @@ public final class WorkRules {
         if (workflow.working().contains(rule.done())) {
             faults.add(at + "done '" + rule.done() + "' is a working state");
         }
-        if (rule.result() == StageResult.Kind.READINESS
+        if (rule.result() == WorkRule.Result.READINESS
                 && workflow.working().contains(rule.from().getFirst())) {
             faults.add(at + "from '" + rule.from().getFirst() + "' is a working state");
         }

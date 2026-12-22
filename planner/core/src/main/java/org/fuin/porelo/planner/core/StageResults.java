@@ -150,7 +150,8 @@ final class StageResults {
                             // flight.
                             RunGuards.refuseInFlight(
                                     snapshot, Set.copyOf(binding.issues()), Set.of(run.story()));
-                            final StageResult.Kind kind = binding.rule().result();
+                            final WorkRule.Result asked = binding.rule().result();
+                            final StageResult.Kind kind = asked == null ? null : asked.stage();
                             if (kind == null || !binding.role().handsBackResult()) {
                                 throw HandedResults.refused(
                                         "offer: The offer's task hands back no result.");

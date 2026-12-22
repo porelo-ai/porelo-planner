@@ -70,17 +70,8 @@ public final class HandedResults {
     /** The most faults a refusal names. */
     public static final int MOST_FAULTS = 10;
 
-    /** The most code points of a plan. */
-    public static final int MOST_PLAN = 20_000;
-
     /** The most code points of one line: a size's why, a missing result's reason, a fault. */
     public static final int MOST_LINE = 300;
-
-    /** The most code points of one item of a list. */
-    public static final int MOST_ITEM = 500;
-
-    /** The most items of a list. */
-    public static final int MOST_ITEMS = 20;
 
     /** The most code points of why an issue is not ready, so its kept reason stays in bounds. */
     public static final int MOST_WHY = 200;
@@ -156,7 +147,7 @@ public final class HandedResults {
      * zero, which its check refuses.
      *
      * @param format the format's name
-     * @param kind ANALYSIS, ESTIMATE or READINESS
+     * @param kind READINESS, the one stage that hands back a result
      * @param issues one entry per issue, null for an entry that is no object
      */
     public record File(
@@ -168,7 +159,7 @@ public final class HandedResults {
          * Keeps the entries as handed in.
          *
          * @param format the format's name
-         * @param kind ANALYSIS, ESTIMATE or READINESS
+         * @param kind READINESS, the one stage that hands back a result
          * @param issues one entry per issue
          */
         // Declared in full, since a compact constructor's parameters carry no nullness that the
@@ -187,27 +178,15 @@ public final class HandedResults {
     }
 
     /**
-     * One issue's entry of the result file.
+     * One issue's entry of a readiness check's result file.
      *
      * @param id the issue's id
-     * @param plan the plan, or null when absent
-     * @param size the size
-     * @param sizeWhy why it has that size
-     * @param estimateMinutes the minutes, or null when absent
-     * @param toBeChecked what is still to be checked, or null when absent
-     * @param findings what the stage found, or null when absent
-     * @param ready whether a readiness check found the issue ready, or null when absent
+     * @param ready whether the check found the issue ready, or null when absent
      * @param lacks what an issue not ready lacks, each one of {@link #LACKS}, or null when absent
      * @param why one line why an issue is not ready, or null when absent
      */
     public record Entry(
             @Nullable String id,
-            @Nullable String plan,
-            @Nullable String size,
-            @Nullable String sizeWhy,
-            @Nullable Long estimateMinutes,
-            @Nullable List<String> toBeChecked,
-            @Nullable List<String> findings,
             @Nullable Boolean ready,
             @Nullable List<String> lacks,
             @Nullable String why) {
@@ -216,12 +195,6 @@ public final class HandedResults {
          * Keeps the entry as handed in.
          *
          * @param id the issue's id
-         * @param plan the plan
-         * @param size the size
-         * @param sizeWhy why it has that size
-         * @param estimateMinutes the minutes
-         * @param toBeChecked what is still to be checked
-         * @param findings what the stage found
          * @param ready whether it is ready
          * @param lacks what it lacks
          * @param why why it is not ready
@@ -230,47 +203,13 @@ public final class HandedResults {
         // app's NullAway reads from the compiled class.
         public Entry(
                 final @Nullable String id,
-                final @Nullable String plan,
-                final @Nullable String size,
-                final @Nullable String sizeWhy,
-                final @Nullable Long estimateMinutes,
-                final @Nullable List<String> toBeChecked,
-                final @Nullable List<String> findings,
                 final @Nullable Boolean ready,
                 final @Nullable List<String> lacks,
                 final @Nullable String why) {
             this.id = id;
-            this.plan = plan;
-            this.size = size;
-            this.sizeWhy = sizeWhy;
-            this.estimateMinutes = estimateMinutes;
-            this.toBeChecked = toBeChecked;
-            this.findings = findings;
             this.ready = ready;
             this.lacks = lacks;
             this.why = why;
-        }
-
-        /**
-         * An entry of an analysis or an estimate, which says nothing of readiness.
-         *
-         * @param id the issue's id
-         * @param plan the plan
-         * @param size the size
-         * @param sizeWhy why it has that size
-         * @param estimateMinutes the minutes
-         * @param toBeChecked what is still to be checked
-         * @param findings what the stage found
-         */
-        public Entry(
-                final @Nullable String id,
-                final @Nullable String plan,
-                final @Nullable String size,
-                final @Nullable String sizeWhy,
-                final @Nullable Long estimateMinutes,
-                final @Nullable List<String> toBeChecked,
-                final @Nullable List<String> findings) {
-            this(id, plan, size, sizeWhy, estimateMinutes, toBeChecked, findings, null, null, null);
         }
     }
 
@@ -400,7 +339,7 @@ public final class HandedResults {
             } else if (!named.add(id)) {
                 faults.add(at + ".id: The issue " + id + " is named twice.");
             }
-            entry(kind, repaired(entry), at, faults);
+            entry(kind, entry, at, faults);
         }
         for (final String id : issues) {
             if (!named.contains(id)) {
@@ -423,63 +362,17 @@ public final class HandedResults {
             final Entry entry,
             final String at,
             final List<String> faults) {
-        if (kind == StageResult.Kind.READINESS) {
-            readiness(entry, at, faults);
+        // A story's analysis and estimate run in the analysis module; only a readiness check is a
+        // stage that hands back a result.
+        if (kind != StageResult.Kind.READINESS) {
+            faults.add(at + ": Only a readiness check hands back a result.");
             return;
         }
-        if (entry.ready() != null || entry.lacks() != null || entry.why() != null) {
-            faults.add(at + ": Only a readiness check names ready, lacks and why.");
-        }
-        final String plan = entry.plan();
-        if (plan == null) {
-            if (kind == StageResult.Kind.ANALYSIS) {
-                faults.add(at + ".plan: An analysis needs a plan.");
-            }
-        } else {
-            plan(plan, java.util.Objects.requireNonNull(lowered(plan)), at + ".plan", faults);
-        }
-        if (entry.size() == null || !StageResult.SIZES.contains(entry.size())) {
-            faults.add(
-                    at
-                            + ".size: The size must be one of "
-                            + String.join(", ", StageResult.SIZES)
-                            + ".");
-        }
-        final String why = entry.sizeWhy();
-        if (why == null) {
-            faults.add(at + ".sizeWhy: The size needs one line why.");
-        } else {
-            line(why, at + ".sizeWhy", "why it has its size", MOST_LINE, faults);
-        }
-        final Long minutes = entry.estimateMinutes();
-        if (kind == StageResult.Kind.ANALYSIS && minutes != null) {
-            faults.add(at + ".estimateMinutes: An analysis gives no estimate.");
-        }
-        if (kind == StageResult.Kind.ESTIMATE
-                && (minutes == null || minutes < 1 || minutes > StageResult.MOST_MINUTES)) {
-            faults.add(
-                    at
-                            + ".estimateMinutes: The estimate must be whole minutes between 1 and "
-                            + StageResult.MOST_MINUTES
-                            + ".");
-        }
-        items(entry.toBeChecked(), at + ".toBeChecked", faults);
-        items(entry.findings(), at + ".findings", faults);
+        readiness(entry, at, faults);
     }
 
-    /**
-     * Checks a readiness entry: ready, or not ready with what it lacks and why, and nothing an
-     * analysis or an estimate gives.
-     */
+    /** Checks a readiness entry: ready, or not ready with what it lacks and why. */
     private static void readiness(final Entry entry, final String at, final List<String> faults) {
-        if (entry.plan() != null
-                || entry.size() != null
-                || entry.sizeWhy() != null
-                || entry.estimateMinutes() != null
-                || entry.toBeChecked() != null
-                || entry.findings() != null) {
-            faults.add(at + ": A readiness check names only id, ready, lacks and why.");
-        }
         final Boolean ready = entry.ready();
         if (ready == null) {
             faults.add(at + ".ready: Each issue must say whether it is ready, true or false.");
@@ -543,26 +436,6 @@ public final class HandedResults {
         return "Not ready: it lacks " + joined + ". " + why.strip();
     }
 
-    private static void items(
-            final @Nullable List<String> items, final String at, final List<String> faults) {
-        if (items == null) {
-            return;
-        }
-        if (items.size() > MOST_ITEMS) {
-            faults.add(at + ": The list holds more than " + MOST_ITEMS + " items.");
-            return;
-        }
-        for (int i = 0; i < items.size(); i++) {
-            final String item = items.get(i);
-            line(item, at + "[" + i + "]", "an item", MOST_ITEM, faults);
-            // The store refuses such an item as a heading; named here at its field, beside the
-            // rest.
-            if (item.startsWith("#")) {
-                faults.add(at + "[" + i + "]: An item must not start with #.");
-            }
-        }
-    }
-
     private static void line(
             final String text,
             final String at,
@@ -580,22 +453,6 @@ public final class HandedResults {
                             + " characters.");
         } else if (text.codePoints().anyMatch(c -> forbidden(c))) {
             faults.add(at + ": " + capital(what) + " holds a control or direction character.");
-        }
-    }
-
-    /** Checks a plan as handed in, its length as saved, once its headings are lowered. */
-    private static void plan(
-            final String plan, final String saved, final String at, final List<String> faults) {
-        final int length = saved.codePointCount(0, saved.length());
-        if (plan.isBlank() || length > MOST_PLAN) {
-            faults.add(
-                    at
-                            + ": The plan must be 1 to "
-                            + MOST_PLAN
-                            + " characters, its first- and second-level headings counted as ###.");
-        } else if (plan.codePoints().anyMatch(c -> c != '\n' && forbidden(c))) {
-            faults.add(
-                    at + ": The plan holds a control or direction character other than a newline.");
         }
     }
 
@@ -671,136 +528,8 @@ public final class HandedResults {
             }
             return new StageResult(kind, List.of(), verdicts);
         }
-        final List<StageResult.ForIssue> issues = new ArrayList<>();
-        for (final Entry entry : java.util.Objects.requireNonNull(file.issues())) {
-            final Entry e = repaired(java.util.Objects.requireNonNull(entry));
-            final Long minutes = e.estimateMinutes();
-            issues.add(
-                    new StageResult.ForIssue(
-                            java.util.Objects.requireNonNull(e.id()),
-                            from,
-                            to,
-                            lowered(e.plan()),
-                            java.util.Objects.requireNonNull(e.size()),
-                            java.util.Objects.requireNonNull(e.sizeWhy()),
-                            minutes == null ? null : Math.toIntExact(minutes),
-                            e.toBeChecked() == null ? List.of() : e.toBeChecked(),
-                            e.findings() == null ? List.of() : e.findings()));
-        }
-        return new StageResult(kind, issues);
+        throw new IllegalArgumentException("Only a readiness check hands back a result.");
     }
-
-    /**
-     * Lowers a plan's first- and second-level headings outside code blocks to third-level ones,
-     * since the plan stands under the issue's own Plan section. Code blocks are told apart as the
-     * store's check tells them apart; a fence is never repaired, so one left open is still refused.
-     *
-     * @param plan the plan as handed in, or null
-     * @return the plan with its headings lowered, or null
-     */
-    static @Nullable String lowered(final @Nullable String plan) {
-        if (plan == null) {
-            return null;
-        }
-        final String[] lines = plan.replace("\r\n", "\n").split("\n", -1);
-        boolean fenced = false;
-        for (int i = 0; i < lines.length; i++) {
-            final String line = lines[i];
-            if (fenced ? line.equals("```") : OPENING.matcher(line).matches()) {
-                fenced = !fenced;
-            } else if (!fenced) {
-                final java.util.regex.Matcher heading = HEADING.matcher(line.stripLeading());
-                if (heading.matches()) {
-                    final String text = heading.group(1) == null ? "" : heading.group(1).strip();
-                    lines[i] = text.isEmpty() ? "###" : "### " + text;
-                }
-            }
-        }
-        return String.join("\n", lines);
-    }
-
-    /**
-     * An entry with its list items repaired where they can be: a line break becomes a space, and an
-     * item over {@value #MOST_ITEM} code points is split at its sentence ends into items within
-     * that bound. An item holding a sentence over the bound stays as it is, and a list grown past
-     * {@value #MOST_ITEMS} items stays so, for the check to refuse.
-     *
-     * @param entry the entry as handed in
-     * @return the entry with its items repaired
-     */
-    static Entry repaired(final Entry entry) {
-        return new Entry(
-                entry.id(),
-                entry.plan(),
-                entry.size(),
-                entry.sizeWhy(),
-                entry.estimateMinutes(),
-                repaired(entry.toBeChecked()),
-                repaired(entry.findings()),
-                entry.ready(),
-                entry.lacks(),
-                entry.why());
-    }
-
-    private static @Nullable List<String> repaired(final @Nullable List<String> items) {
-        if (items == null) {
-            return null;
-        }
-        final List<String> repaired = new ArrayList<>();
-        for (final String item : items) {
-            final String line = LINE_BREAKS.matcher(item).replaceAll(" ");
-            if (line.codePointCount(0, line.length()) <= MOST_ITEM) {
-                repaired.add(line);
-                continue;
-            }
-            final List<String> parts = split(line.strip());
-            repaired.addAll(parts.isEmpty() ? List.of(line) : parts);
-        }
-        return repaired;
-    }
-
-    /** The item's sentences packed into parts within the bound, or none when one is over it. */
-    private static List<String> split(final String item) {
-        final List<String> parts = new ArrayList<>();
-        final StringBuilder part = new StringBuilder();
-        for (final String sentence : SENTENCE_END.split(item)) {
-            final int length = sentence.codePointCount(0, sentence.length());
-            if (length > MOST_ITEM) {
-                return List.of();
-            }
-            if (!part.isEmpty() && part.codePointCount(0, part.length()) + 1 + length > MOST_ITEM) {
-                parts.add(part.toString());
-                part.setLength(0);
-            }
-            if (!part.isEmpty()) {
-                part.append(' ');
-            }
-            part.append(sentence);
-        }
-        if (!part.isEmpty()) {
-            parts.add(part.toString());
-        }
-        return parts;
-    }
-
-    /** One or more line breaks of any kind in a row. */
-    private static final java.util.regex.Pattern LINE_BREAKS =
-            java.util.regex.Pattern.compile("\\R+");
-
-    /**
-     * The space after a sentence's end, unless the next sentence starts with #: a part starting so
-     * reads as a heading, so that sentence stays with the one before it.
-     */
-    private static final java.util.regex.Pattern SENTENCE_END =
-            java.util.regex.Pattern.compile("(?<=[.!?])\\s++(?!#)");
-
-    /** A first- or second-level heading, as the store's check refuses it, and its text. */
-    private static final java.util.regex.Pattern HEADING =
-            java.util.regex.Pattern.compile("#{1,2}(\\s.*)?");
-
-    /** A code block's opening line, as the store's check takes it. */
-    private static final java.util.regex.Pattern OPENING =
-            java.util.regex.Pattern.compile("```[A-Za-z0-9_+.-]*");
 
     /**
      * One line saying why an offer's issues did not move, for the person.

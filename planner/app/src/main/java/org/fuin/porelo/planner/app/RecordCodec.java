@@ -200,6 +200,10 @@ final class RecordCodec {
             if (run instanceof ObjectNode placed && !placed.has("lastReleaseEnd")) {
                 placed.putNull("lastReleaseEnd");
             }
+            // A run written before a story's analysis was kept with it names none.
+            if (run instanceof ObjectNode placed && !placed.has("analysis")) {
+                placed.putNull("analysis");
+            }
             // A place kept before reviewers ran there names no head a reviewer was offered at.
             for (final JsonNode place : run.path("places")) {
                 if (place instanceof ObjectNode kept && !kept.has("reviewed")) {
@@ -314,6 +318,16 @@ final class RecordCodec {
     }
 
     WorkRecord.Document document(final JsonNode tree) {
+        // A story's analysis and estimate run in the analysis module: a stage task of one, kept
+        // from before, is one nothing takes the result of any more. Told before the form is read,
+        // so the person learns why whatever else of such a record no longer reads.
+        if (stageAnalysis(tree)) {
+            throw owner.unavailable(
+                    project,
+                    "The work record holds a stage task of a story's analysis or estimate, which"
+                            + " this planner no longer runs: a story's analysis and estimate run in"
+                            + " the analysis module.");
+        }
         final WorkRecord.Document doc;
         try {
             doc = WorkRecord.JSON.treeToValue(tree, WorkRecord.Document.class);
@@ -336,6 +350,22 @@ final class RecordCodec {
             throw owner.unavailable(project, "The work record has a run that fails its check.");
         }
         return doc;
+    }
+
+    /**
+     * Whether a run of the record holds an offer whose rule's result is an analysis or estimate.
+     */
+    private static boolean stageAnalysis(final JsonNode tree) {
+        for (final JsonNode run : tree.path("runs")) {
+            for (final JsonNode offer : run.path("offers")) {
+                final JsonNode result = offer.path("binding").path("rule").path("result");
+                if (result.isString()
+                        && java.util.Set.of("ANALYSIS", "ESTIMATE").contains(result.asString())) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     byte[] bytes(final Snapshot snapshot) {

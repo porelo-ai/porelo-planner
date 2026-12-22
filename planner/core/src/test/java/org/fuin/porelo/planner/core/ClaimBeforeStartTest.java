@@ -1164,11 +1164,10 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         assertThat(planner.calls).as("the offer starts as ordered").hasSize(1);
     }
 
-    /** Two free issues a Start analyzes, so its rule is not the building one. */
+    /** Two free issues a Start checks for readiness, so its rule is not the building one. */
     private static Fixture notBuilding() {
         final Fixture f = twoFree();
-        final org.fuin.porelo.planner.store.StageResult.Kind kind =
-                org.fuin.porelo.planner.store.StageResult.Kind.ANALYSIS;
+        final WorkRule.Result kind = WorkRule.Result.READINESS;
         f.store.work =
                 NextStepTest.withRule(
                         f.store.work,
@@ -1180,7 +1179,7 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                 null,
                                 WorkRule.Per.REPOSITORY,
                                 List.of("AGENT"),
-                                "Analyze {story}: {issues}; {tasks}",
+                                "Check {story}: {issues}; {tasks}",
                                 Map.of("codex", "model"),
                                 Map.of(),
                                 kind,

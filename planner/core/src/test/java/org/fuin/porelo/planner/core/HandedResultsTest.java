@@ -43,9 +43,9 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 class HandedResultsTest {
 
-    private static final String WORKING = "In analysis";
+    static final String WORKING = "Checking readiness";
 
-    private static final String DONE = "Analyzed";
+    static final String DONE = "Ready";
 
     // Prevents a forged work record from answering the window, or writing a status line, with a
     // task name or words the planner would never have recorded.
@@ -117,7 +117,7 @@ class HandedResultsTest {
     }
 
     @Test
-    void aDoneEndOfAnAnalysisWithoutAResultLeavesTheIssueInItsWorkingState() {
+    void aDoneEndOfAStageWithoutAResultLeavesTheIssueInItsWorkingState() {
         // Prevents an issue counted analyzed whose store holds no plan.
         final Stage f = new Stage();
         final Offered offer = f.started();
@@ -183,7 +183,7 @@ class HandedResultsTest {
 
     @Test
     void aValidHandInSavesOnceAndTheIssueStandsInItsDoneState() {
-        // Prevents an issue counted analyzed whose store holds no plan, and one moved twice.
+        // Prevents an issue counted checked whose store holds no verdict, and one moved twice.
         final Stage f = new Stage();
         final Offered offer = f.started();
 
@@ -195,20 +195,11 @@ class HandedResultsTest {
                 .singleElement()
                 .satisfies(
                         result ->
-                                assertThat(result.issues())
-                                        .as("the saved issue")
-                                        .singleElement()
-                                        .satisfies(
-                                                issue -> {
-                                                    assertThat(issue.from())
-                                                            .as("from")
-                                                            .isEqualTo(WORKING);
-                                                    assertThat(issue.to()).as("to").isEqualTo(DONE);
-                                                    assertThat(issue.plan())
-                                                            .as("the plan")
-                                                            .isEqualTo(
-                                                                    "Read the code.\nChange it.");
-                                                }));
+                                assertThat(result.verdicts())
+                                        .as("the saved verdict")
+                                        .containsExactly(
+                                                new StageResult.Verdict(
+                                                        "AA1", WORKING, DONE, null)));
         assertThat(f.store.state("AA1")).as("the issue after the save").isEqualTo(DONE);
 
         f.end(offer);
@@ -220,137 +211,6 @@ class HandedResultsTest {
     }
 
     @Test
-    void aPlansFirstAndSecondLevelHeadingsOutsideCodeBlocksAreSavedAsThirdLevelOnes() {
-        // Prevents a whole analysis lost because its plan opens with a heading of its own.
-        final Stage f = new Stage();
-        final Offered offer = f.started();
-        final String plan =
-                String.join(
-                        "\n",
-                        "## AA1: audit the docs",
-                        "### Steps",
-                        "  # Top",
-                        "##",
-                        "```text",
-                        "## kept in the block",
-                        "```",
-                        "#hashtag stays");
-
-        final HandedResults.Answer answer =
-                f.handIn(offer, hand(file(entry("AA1", plan, "M", "One module.", null))));
-
-        assertThat(answer.outcome()).as("the outcome").isEqualTo(HandedResults.SAVED);
-        assertThat(f.store.results)
-                .as("the saved plan")
-                .singleElement()
-                .satisfies(
-                        result ->
-                                assertThat(result.issues().getFirst().plan())
-                                        .as("the headings lowered, the code block kept")
-                                        .isEqualTo(
-                                                String.join(
-                                                        "\n",
-                                                        "### AA1: audit the docs",
-                                                        "### Steps",
-                                                        "### Top",
-                                                        "###",
-                                                        "```text",
-                                                        "## kept in the block",
-                                                        "```",
-                                                        "#hashtag stays")));
-        assertThat(f.store.state("AA1")).as("the issue after the save").isEqualTo(DONE);
-    }
-
-    @Test
-    void anItemOverItsBoundIsSplitAtSentenceEndsAndALineBreakBecomesASpace() {
-        // Prevents a whole stage's result lost for one long finding or a wrapped line.
-        final Stage f = new Stage();
-        final Offered offer = f.started();
-        final String first = "a".repeat(298) + ".";
-        final String second = "b".repeat(199) + "!";
-        final String third = "c".repeat(22) + "?";
-        final String long524 = first + " " + second + " " + third;
-        assertThat(long524.length()).as("the item as long as the one refused live").isEqualTo(524);
-
-        final HandedResults.Answer answer =
-                f.handIn(
-                        offer,
-                        hand(
-                                file(
-                                        new HandedResults.Entry(
-                                                "AA1",
-                                                "Plan.",
-                                                "M",
-                                                "One module.",
-                                                null,
-                                                List.of("Read\nthe log.", "Short."),
-                                                List.of(long524)))));
-
-        assertThat(answer.outcome()).as("the outcome").isEqualTo(HandedResults.SAVED);
-        final StageResult.ForIssue saved = f.store.results.getFirst().issues().getFirst();
-        assertThat(saved.findings())
-                .as("the long finding split at its sentence ends, each part within 500")
-                .containsExactly(first + " " + second, third);
-        assertThat(saved.toBeChecked())
-                .as("the line break as a space")
-                .containsExactly("Read the log.", "Short.");
-    }
-
-    @Test
-    void aSentenceStartingWithAHashIsKeptWithTheSentenceBeforeItWhenAnItemIsSplit() {
-        // Harm: a result refused for an item starting with # that the planner's own split made.
-        final Stage f = new Stage();
-        final Offered offer = f.started();
-        final String first = "a".repeat(199) + ".";
-        final String second = "b".repeat(199) + ".";
-        final String third = "#12 is blocked " + "c".repeat(184) + ".";
-
-        final HandedResults.Answer answer =
-                f.handIn(
-                        offer,
-                        hand(
-                                file(
-                                        new HandedResults.Entry(
-                                                "AA1",
-                                                "Plan.",
-                                                "M",
-                                                "One module.",
-                                                null,
-                                                null,
-                                                List.of(first + " " + second + " " + third)))));
-
-        assertThat(answer.outcome()).as("the outcome").isEqualTo(HandedResults.SAVED);
-        assertThat(f.store.results.getFirst().issues().getFirst().findings())
-                .as("the sentence starting with # joined to the one before it")
-                .containsExactly(first, second + " " + third);
-    }
-
-    @Test
-    void aPlanWhoseLoweredHeadingsPassTheBoundIsRefusedAndNothingIsSaved() {
-        // Harm: a plan saved longer than the bound the order names, once its headings are lowered.
-        final Stage f = new Stage();
-        final Offered offer = f.started();
-        final String plan = String.join("\n", java.util.Collections.nCopies(6_000, "#"));
-        assertThat(plan.length())
-                .as("the plan as handed in is within the bound")
-                .isLessThanOrEqualTo(HandedResults.MOST_PLAN);
-
-        final WorkRefusal refused =
-                catchThrowableOfType(
-                        WorkRefusal.class,
-                        () ->
-                                f.handIn(
-                                        offer,
-                                        hand(file(entry("AA1", plan, "M", "One module.", null)))));
-
-        assertThat(refused).as("the plan is refused").isNotNull();
-        assertThat(faults(refused))
-                .as("the faults")
-                .anySatisfy(fault -> assertThat(fault).as("a fault").contains(".plan: "));
-        assertThat(f.store.results).as("nothing saved").isEmpty();
-    }
-
-    @Test
     void aReplayOfASavedHandInWritesNothingAndAnswersTheSame() {
         // Prevents a result saved twice when the window hands it in again.
         final Stage f = new Stage();
@@ -359,7 +219,7 @@ class HandedResultsTest {
         final Snapshot record = f.record.value;
 
         final HandedResults.Answer again =
-                f.handIn(offer, hand(file(entry("AA1", null, "XL", "Other.", null))));
+                f.handIn(offer, hand(file(notReady("AA1", "No plan section."))));
 
         assertThat(again.outcome()).as("the replay's outcome").isEqualTo(HandedResults.SAVED);
         assertThat(again.issues()).as("the replay's issues").containsExactly("AA1");
@@ -386,102 +246,30 @@ class HandedResultsTest {
     static Stream<Arguments> malformed() {
         return Stream.of(
                 Arguments.of(
-                        "the wrong kind",
+                        "the kind of an analysis, which hands back no stage result",
                         new HandedResults.HandIn(
                                 new HandedResults.File(
-                                        StageOrder.FORMAT,
-                                        "ESTIMATE",
-                                        List.of(entry("AA1", "Plan.", "M", "Why.", null))),
+                                        StageOrder.FORMAT, "ANALYSIS", List.of(ready("AA1"))),
                                 null,
                                 List.of()),
                         "kind: "),
+                Arguments.of("another issue", hand(file(ready("AA2"))), "issues[0].id: "),
                 Arguments.of(
-                        "another issue",
-                        hand(file(entry("AA2", "Plan.", "M", "Why.", null))),
-                        "issues[0].id: "),
+                        "no verdict",
+                        hand(file(new HandedResults.Entry("AA1", null, null, null))),
+                        "issues[0].ready: "),
                 Arguments.of(
-                        "no plan",
-                        hand(file(entry("AA1", null, "M", "Why.", null))),
-                        "issues[0].plan: "),
-                Arguments.of(
-                        "a size of no workflow",
-                        hand(file(entry("AA1", "Plan.", "XXL", "Why.", null))),
-                        "issues[0].size: "),
-                Arguments.of(
-                        "an estimate in an analysis",
-                        hand(file(entry("AA1", "Plan.", "M", "Why.", 5L))),
-                        "issues[0].estimateMinutes: "),
+                        "a lack of no list",
+                        hand(file(new HandedResults.Entry("AA1", false, List.of("TESTS"), "Why."))),
+                        "issues[0].lacks: "),
                 Arguments.of(
                         "a direction mark",
-                        hand(file(entry("AA1", "Plan.", "M", "Why‮.", null))),
-                        "issues[0].sizeWhy: "),
-                Arguments.of(
-                        "a zero-width character in the plan",
-                        hand(file(entry("AA1", "Pl​an.", "M", "Why.", null))),
-                        "issues[0].plan: "),
-                Arguments.of(
-                        "a plan leaving a code block open after a heading",
-                        hand(file(entry("AA1", "## Top\n```text\n## x", "M", "Why.", null))),
-                        "issues: "),
-                Arguments.of(
-                        "a plan with a tilde fence around a heading",
-                        hand(file(entry("AA1", "~~~\n## x\n~~~", "M", "Why.", null))),
-                        "issues: "),
-                Arguments.of(
-                        "one sentence over an item's bound",
-                        hand(
-                                file(
-                                        new HandedResults.Entry(
-                                                "AA1",
-                                                "Plan.",
-                                                "M",
-                                                "Why.",
-                                                null,
-                                                null,
-                                                List.of("x".repeat(400) + " " + "y".repeat(200))))),
-                        "issues[0].findings[0]: "),
-                Arguments.of(
-                        "a finding starting with # beside another fault",
-                        hand(
-                                file(
-                                        new HandedResults.Entry(
-                                                "AA1",
-                                                "Plan.",
-                                                "XXL",
-                                                "Why.",
-                                                null,
-                                                null,
-                                                List.of("#12 is blocked.")))),
-                        "issues[0].findings[0]: "),
-                Arguments.of(
-                        "a split past the most items",
-                        hand(
-                                file(
-                                        new HandedResults.Entry(
-                                                "AA1",
-                                                "Plan.",
-                                                "M",
-                                                "Why.",
-                                                null,
-                                                Stream.concat(
-                                                                Stream.of(
-                                                                        "x".repeat(300)
-                                                                                + ". "
-                                                                                + "y".repeat(300)
-                                                                                + "."),
-                                                                Stream.generate(() -> "Item.")
-                                                                        .limit(19))
-                                                        .toList(),
-                                                null))),
-                        "issues[0].toBeChecked: "),
-                Arguments.of(
-                        "a plan too long",
-                        hand(file(entry("AA1", "x".repeat(20_001), "M", "Why.", null))),
-                        "issues[0].plan: "),
+                        hand(file(notReady("AA1", "Why‮."))),
+                        "issues[0].why: "),
                 Arguments.of(
                         "a member the format does not name",
                         new HandedResults.HandIn(
-                                file(entry("AA1", "Plan.", "M", "Why.", null)),
+                                file(ready("AA1")),
                                 null,
                                 List.of(
                                         "issues[0]: It holds a member the result format does not name.")),
@@ -496,8 +284,8 @@ class HandedResultsTest {
     @MethodSource("malformed")
     void aMalformedResultIsRefusedWritesNothingAndItsReplayAnswersTheSameRefusal(
             final String what, final HandedResults.HandIn handIn, final String field) {
-        // Prevents an issue counted analyzed on a result the store cannot hold or the order
-        // did not ask for.
+        // Prevents an issue counted checked on a result the store cannot hold or the order did
+        // not ask for.
         final Stage f = new Stage();
         final Offered offer = f.started();
 
@@ -1138,14 +926,7 @@ class HandedResultsTest {
                                 () ->
                                         f.handIn(
                                                 offer,
-                                                hand(
-                                                        file(
-                                                                entry(
-                                                                        "AA1",
-                                                                        "x".repeat(20_001),
-                                                                        "M",
-                                                                        "Why.",
-                                                                        null))))))
+                                                hand(file(notReady("AA1", "w".repeat(201)))))))
                 .as("the hand-in is refused")
                 .isNotNull();
 
@@ -1805,7 +1586,7 @@ class HandedResultsTest {
     }
 
     static HandedResults.HandIn valid() {
-        return hand(file(entry("AA1", "Read the code.\nChange it.", "M", "One module.", null)));
+        return hand(file(ready("AA1")));
     }
 
     static HandedResults.HandIn hand(final HandedResults.File file) {
@@ -1813,16 +1594,17 @@ class HandedResultsTest {
     }
 
     static HandedResults.File file(final HandedResults.Entry... entries) {
-        return new HandedResults.File(StageOrder.FORMAT, "ANALYSIS", List.of(entries));
+        return new HandedResults.File(StageOrder.FORMAT, "READINESS", List.of(entries));
     }
 
-    static HandedResults.Entry entry(
-            final String id,
-            final @Nullable String plan,
-            final String size,
-            final String why,
-            final @Nullable Long minutes) {
-        return new HandedResults.Entry(id, plan, size, why, minutes, null, null);
+    /** A readiness entry that finds the issue not ready for want of a plan. */
+    static HandedResults.Entry notReady(final String id, final String why) {
+        return new HandedResults.Entry(id, false, List.of("PLAN"), why);
+    }
+
+    /** A readiness entry that finds the issue ready. */
+    static HandedResults.Entry ready(final String id) {
+        return new HandedResults.Entry(id, true, null, null);
     }
 
     private static Issue withWorker(final Issue issue, final Worker worker) {
@@ -1962,7 +1744,7 @@ class HandedResultsTest {
             final Offered offer = order().tasks().getFirst();
             assertThat(offer.task().result())
                     .as("the stage asks for its result")
-                    .isEqualTo("analysis.json");
+                    .isEqualTo("readiness.json");
             start(offer);
             assertThat(store.state("AA1")).as("the started issue").isEqualTo(WORKING);
             return offer;
@@ -2117,8 +1899,8 @@ class HandedResultsTest {
                             "Analyze {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            StageResult.Kind.ANALYSIS,
-                            Roles.forRule(null, StageResult.Kind.ANALYSIS));
+                            WorkRule.Result.READINESS,
+                            Roles.forRule(null, WorkRule.Result.READINESS));
             work = new Work(Map.of(WORKING, analysis), List.of());
             current =
                     new Board(
@@ -2224,7 +2006,9 @@ class HandedResultsTest {
             // As the tracker's store does: a result that stands already writes nothing more.
             if (results.contains(result)
                     && result.issues().stream()
-                            .allMatch(issue -> state(issue.id()).equals(issue.to()))) {
+                            .allMatch(issue -> state(issue.id()).equals(issue.to()))
+                    && result.verdicts().stream()
+                            .allMatch(verdict -> state(verdict.id()).equals(verdict.to()))) {
                 return current;
             }
             for (final StageResult.ForIssue issue : result.issues()) {

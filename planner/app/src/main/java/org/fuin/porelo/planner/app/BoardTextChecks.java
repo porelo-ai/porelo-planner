@@ -192,41 +192,6 @@ final class BoardTextChecks {
         return BoardTextCheck.check(NEW, "idea", null, idea);
     }
 
-    /**
-     * The findings of the parts a stage writes into one issue, against the parts the board holds;
-     * the lines are checked as the store writes them, a list as bullets.
-     *
-     * @param id the issue's id
-     * @param issue the issue as the board holds it
-     * @param plan its plan, or null for none
-     * @param toBeChecked its lines to be checked, or null for none
-     * @param found its findings, or null for none
-     * @return the findings of the check, in the parts' order
-     */
-    static List<BoardTextCheck.Finding> parts(
-            final String id,
-            final Issue issue,
-            final @Nullable String plan,
-            final @Nullable List<String> toBeChecked,
-            final @Nullable List<String> found) {
-        final List<BoardTextCheck.Finding> findings = new ArrayList<>();
-        if (plan != null) {
-            findings.addAll(
-                    BoardTextCheck.check(
-                            id,
-                            TextEdit.Part.PLAN.heading(),
-                            IssueTextSplit.part(issue.text(), TextEdit.Part.PLAN),
-                            plan));
-        }
-        if (toBeChecked != null) {
-            findings.addAll(bullets(id, issue, TextEdit.Part.TO_BE_CHECKED, toBeChecked));
-        }
-        if (found != null) {
-            findings.addAll(bullets(id, issue, TextEdit.Part.FINDINGS, found));
-        }
-        return findings;
-    }
-
     private static List<BoardTextCheck.Finding> story(
             final String title, final String gain, final String test) {
         final List<BoardTextCheck.Finding> findings =
@@ -234,17 +199,5 @@ final class BoardTextChecks {
         findings.addAll(BoardTextCheck.check(NEW, TextEdit.Part.GAIN.heading(), null, gain));
         findings.addAll(BoardTextCheck.check(NEW, TextEdit.Part.TEST.heading(), null, test));
         return findings;
-    }
-
-    /** A list as the store writes it, each item a bullet, so a bullet that stands is no change. */
-    private static List<BoardTextCheck.Finding> bullets(
-            final String id,
-            final Issue issue,
-            final TextEdit.Part part,
-            final List<String> items) {
-        final StringBuilder text = new StringBuilder();
-        items.forEach(item -> text.append("- ").append(item.strip()).append('\n'));
-        return BoardTextCheck.check(
-                id, part.heading(), IssueTextSplit.part(issue.text(), part), text.toString());
     }
 }

@@ -20,23 +20,46 @@ final class Prompts {
             - `revision`: the revision of the stories you read (a whole number).
             - `state`: "RUNNING" while you work, "ASKING" while you wait for the person's answer,
               "ANSWERING" while you answer another agent.
-            - `issues`: per issue you analyzed, `{"id", "issue", "plan", "size", "estimate", "toCheck"}`:
+            - `issues`: per issue you analyzed, `{"id", "issue", "plan", "size", "estimate", "toCheck",
+              "acceptance"}`:
               your plan, the size (XS, S, M, L or XL), the estimate in minutes and what is still to be
-              checked (a list of lines).
+              checked (a list of lines); and `acceptance`, the issue's Acceptance apart from its plan,
+              which is written into the issue's Acceptance section. Leave it out only where you give
+              none: the issue's Acceptance then stays as it is.
             - `findings`: across issues, `{"id", "kind", "issues", "text", "blocks"}`, kind one of
               CONTRACT, OVERLAP, SCOPE, TIME; `blocks` true where the analysis cannot be accepted while
               it stands.
             - `proposals`: `{"id", "kind", ...}`: NEW_ISSUE with story, repository, title, text, size and
               estimate; SIZE with issue, size and text; ESTIMATE with issue, estimate and text;
               BLOCKER_ADDED or BLOCKER_REMOVED with issue, blocker and text.
-            - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}`, each choice
-              `{"id", "text", "line", "recommended"}`, two to nine choices, exactly one recommended.
+            - `questions`: to the person, `{"id", "text", "example", "issues", "choices"}` and,
+              for a question that carries a SCOPE finding, `"finding"` with that finding's id; each
+              choice `{"id", "text", "line", "recommended"}`, two to nine choices, exactly one
+              recommended.
             - `agentQuestions`: your open questions to other agents, `{"id", "to", "text"}`; drop one
               once it is answered.
+
+            """
+                    + Prompts.SCOPE_CHECK
+                    + """
 
             Every id is 1 to 64 letters, digits, '.', '_' or '-', and stays the same across your newer
             results, so the person's answer stays tied to it. Name stories and issues by their ids as
             stories.md gives them.
+            """;
+
+    /**
+     * How the agents check an issue's proposed parts against what was ordered: the one place that
+     * names which parts of an issue's analysis are checked line by line.
+     */
+    static final String SCOPE_CHECK =
+            """
+            Check each line of every issue's proposed plan and acceptance against what was
+            ordered: the issue's What must be true, its story, and the approved designs the story
+            names. A part that neither names is a blocking SCOPE finding (`blocks` true), carried by
+            a question to the person whose `finding` names it, with an example and choices; the
+            analysis cannot be accepted while that question is open, and the person's answer
+            settles the finding and is written under the issue's Operator decisions.
             """;
 
     private Prompts() {}

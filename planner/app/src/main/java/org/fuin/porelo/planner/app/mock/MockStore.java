@@ -171,7 +171,7 @@ public final class MockStore implements PlanningStore {
             String order,
             Map<String, String> models,
             @Nullable Map<String, RiskFile> risks,
-            StageResult.@Nullable Kind result,
+            WorkRule.@Nullable Result result,
             String role,
             @Nullable String repository) {}
 

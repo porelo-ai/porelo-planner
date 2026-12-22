@@ -20,7 +20,6 @@ import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.plan.Steps;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -817,14 +816,14 @@ final class WorkReader {
         }
     }
 
-    private static StageResult.@Nullable Kind result(final @Nullable String result) throws Fault {
+    private static WorkRule.@Nullable Result result(final @Nullable String result) throws Fault {
         if (result == null) {
             return null;
         }
         return switch (result) {
-            case "ANALYSIS" -> StageResult.Kind.ANALYSIS;
-            case "ESTIMATE" -> StageResult.Kind.ESTIMATE;
-            case "READINESS" -> StageResult.Kind.READINESS;
+            case "ANALYSIS" -> WorkRule.Result.ANALYSIS;
+            case "ESTIMATE" -> WorkRule.Result.ESTIMATE;
+            case "READINESS" -> WorkRule.Result.READINESS;
             default ->
                     throw new Fault(
                             "result '" + result + "' is none of ANALYSIS, ESTIMATE and READINESS");

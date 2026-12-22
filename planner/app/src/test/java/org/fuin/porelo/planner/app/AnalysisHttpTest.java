@@ -58,7 +58,23 @@ class AnalysisHttpTest {
 
     private static final Work RULES =
             new Work(
-                    Map.of(),
+                    Map.of(
+                            "In analysis",
+                            new org.fuin.porelo.planner.core.WorkRule(
+                                    List.of("Backlog"),
+                                    "Done",
+                                    null,
+                                    null,
+                                    org.fuin.porelo.planner.core.WorkRule.Per.REPOSITORY,
+                                    List.of("AGENT"),
+                                    "Analyze {story}: {issues}; {tasks}",
+                                    Map.of("claude", "opus"),
+                                    Map.of(),
+                                    org.fuin.porelo.planner.core.WorkRule.Result.ANALYSIS,
+                                    Roles.forRule(
+                                            null,
+                                            org.fuin.porelo.planner.core.WorkRule.Result
+                                                    .ANALYSIS))),
                     List.of(),
                     Map.of("analyst", Roles.ANALYST),
                     null,
@@ -70,10 +86,10 @@ class AnalysisHttpTest {
                                     new Work.Reviewer(
                                             "Architect", Roles.ANALYST, "codex", "large"))));
 
-    private final FakePorelo porelo = new FakePorelo();
-
-    /** The work rules the project reads. */
+    /** The project's work rules as the planner reads them now. */
     private volatile Work rules = RULES;
+
+    private final FakePorelo porelo = new FakePorelo();
 
     private final AtomicInteger keysLeft = new AtomicInteger(2);
 
@@ -105,11 +121,13 @@ class AnalysisHttpTest {
 
     private MockMvc mvc;
 
+    private Projects projects;
+
     @BeforeEach
     void serveTheAnalysesOverAFakePoreloAndBoard() {
         store = new Store(List.of("AA1", "AA2", "AA3"));
         porelo.answers(this::answer);
-        final Projects projects =
+        projects =
                 TestProjects.of(
                         Openers.ruled(() -> store, () -> rules),
                         new WorkRecord(Map.of(), true),
@@ -167,8 +185,12 @@ class AnalysisHttpTest {
         final EventsController events =
                 new EventsController(projects, changes, Duration.ofHours(1), new TaskHelds());
         events.analyses(service);
+        projects.storyAnalyses(service::ofStory);
         mvc =
-                MockMvcBuilders.standaloneSetup(new AnalysisController(service), events)
+                MockMvcBuilders.standaloneSetup(
+                                new AnalysisController(service),
+                                events,
+                                RunOperations.over(projects, changes))
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new AccessFilter(PlannerRun.random()))
                         .build();
@@ -482,6 +504,185 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void acceptWritesTheIssuesAcceptanceIntoItsAcceptanceSection() throws Exception {
+        // Harm: the Acceptance the person accepted with the analysis never reaches the issue.
+        final String id = started();
+        giveAll(
+                id,
+                analysisOf("i1", "AA1")
+                        .replace(
+                                "\"toCheck\"", "\"acceptance\":\"The export opens.\",\"toCheck\""));
+        json(
+                post(
+                        ANALYSES + "/" + id + "/answer",
+                        "{\"point\":\"" + key(id, "i1") + "\",\"answer\":\"ACCEPT\"}"),
+                200);
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(store.texts.getFirst().written().get(TextEdit.Part.ACCEPTANCE))
+                .as("the issue's Acceptance")
+                .isEqualTo("The export opens.");
+    }
+
+    @Test
+    void acceptWritesEachSettledScopeDecisionUnderTheIssuesOperatorDecisions() throws Exception {
+        // Harm: the person's answer to a part no order names is lost at the acceptance, or the
+        // decisions the issue held before are written over.
+        store.text(
+                "AA1", "**What must be true.** It works.\n\n## Operator decisions\n\n- Earlier.\n");
+        final String id = started();
+        // The lane finds a part no order names; the reviewer finds nothing.
+        results.put(
+                "task-1",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"RUNNING\","
+                        + "\"findings\":[{\"id\":\"f1\",\"kind\":\"SCOPE\",\"issues\":[\"AA1\"],"
+                        + "\"text\":\"The plan adds a setting no order names.\",\"blocks\":true}],"
+                        + question("q1")
+                                .replace(
+                                        "\"text\":\"Which?\"",
+                                        "\"finding\":\"f1\",\"text\":\"Which?\"")
+                        + "}");
+        results.put(
+                "task-2",
+                "{\"format\":\"porelo-analysis-result-1\",\"revision\":1,\"state\":\"RUNNING\"}");
+        service.tick(List.of("project"));
+        for (final JsonNode question : json(get(ANALYSES + "/" + id), 200).path("questions")) {
+            json(
+                    post(
+                            ANALYSES + "/" + id + "/questions",
+                            "{\"answers\":[{\"question\":\""
+                                    + question.path("key").asString()
+                                    + "\",\"choice\":\"a\"}]}"),
+                    200);
+        }
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(store.texts)
+                .as("the decision written as the issue's Operator decisions, after the earlier one")
+                .singleElement()
+                .satisfies(
+                        edit ->
+                                assertThat(edit.sections())
+                                        .containsExactly(
+                                                new TextEdit.Section(
+                                                        "Operator decisions",
+                                                        "- Earlier.\n- Which? A: First.")));
+    }
+
+    @Test
+    void anIssueWhoseTextCannotTakeItsAnalysisRefusesTheAcceptWithNothingWritten()
+            throws Exception {
+        // Harm: the accept writes the first issue's analysis and fails at the second, so half of
+        // what the person accepted stands while the analysis stays open.
+        store.text("AA2", "**What must be true.** It holds.\n\n```text\nA fence left open.\n");
+        final String id = started();
+        giveAll(
+                id,
+                analysisOf("i1", "AA1")
+                        .replace(
+                                "}]",
+                                "},{\"id\":\"i2\",\"issue\":\"AA2\",\"plan\":\"Do it.\",\"size\":\"S\",\"estimate\":30,\"toCheck\":[]}]"));
+        json(post(ANALYSES + "/" + id + "/accept-all", ""), 200);
+
+        final JsonNode refused = json(post(ANALYSES + "/" + id + "/accept", ""), 409);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisRefused");
+        assertThat(refused.path("parameters").path("code").asString()).isEqualTo("NOT_ACCEPTABLE");
+        assertThat(refused.path("parameters").path("reasons").toString()).contains("AA2");
+        assertThat(store.texts).as("no section written").isEmpty();
+        assertThat(store.fields).as("no field written").isEmpty();
+        assertThat(json(get(ANALYSES + "/" + id), 200).path("state").asString())
+                .as("the analysis stays open")
+                .isNotEqualTo("ACCEPTED");
+    }
+
+    @Test
+    void aStartOfAnAnalysisRuleMakesTheStorysAnalysisAndItsAcceptanceMovesTheIssuesOn()
+            throws Exception {
+        // Harm: a story whose working state asks for its analysis starts no analysis, its issues
+        // move on before the person accepted it, or never move on once the person did.
+        final String id = acceptableOfAStart();
+        assertThat(states()).as("nothing moved before the acceptance").containsOnly("Backlog");
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(states())
+                .as("the story's issues in the rule's done state as the accept answers")
+                .containsOnly("Done");
+    }
+
+    @Test
+    void movesRefusedAtTheAcceptanceAreWrittenAtTheNextPoll() throws Exception {
+        // Harm: the tracker refuses the moves once at the acceptance, and the story waits for the
+        // person forever, though nobody can accept the analysis again.
+        final String id = acceptableOfAStart();
+        store.refuseSave = true;
+
+        json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+        assertThat(states()).as("the moves refused").containsOnly("Backlog");
+
+        service.tick(List.of("project"));
+
+        assertThat(states()).as("moved on at the next poll").containsOnly("Done");
+    }
+
+    @Test
+    void movesThatFailAfterTheAcceptanceLeaveItStandingWithItsStockEnded() throws Exception {
+        // Harm: the analysis stands accepted while its answer fails and its stock of keys stays
+        // released, because the moves after it failed.
+        final String id = acceptableOfAStart();
+        // The working state no longer asks for an analysis, so its moves fail.
+        rules = new Work(Map.of(), RULES.faults(), RULES.roles(), RULES.plan(), RULES.analysis());
+
+        final JsonNode accepted = json(post(ANALYSES + "/" + id + "/accept", ""), 200);
+
+        assertThat(accepted.path("state").asString()).isEqualTo("ACCEPTED");
+        assertThat(asked("EndStock")).as("the stock ended").hasSize(1);
+        assertThat(states()).as("nothing moved").containsOnly("Backlog");
+    }
+
+    /**
+     * Starts the story's work in its analysis state and brings the analysis it made to where the
+     * person can accept it; answers its id.
+     */
+    private String acceptableOfAStart() throws Exception {
+        json(post("/projects/project/stories/ST1/work", order()), 200);
+        final org.fuin.porelo.planner.core.work.Run run =
+                projects.work("project").snapshot().runs().values().iterator().next();
+        final String id = java.util.Objects.requireNonNull(run.analysis(), "the run's analysis");
+        assertThat(run.issues().values())
+                .as("every issue waits for the analysis")
+                .allSatisfy(each -> assertThat(each.reason()).isEqualTo("ANALYSIS_WAITS"));
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        giveAll(id, analysisOf("i1", "AA1"));
+        json(
+                post(
+                        ANALYSES + "/" + id + "/answer",
+                        "{\"point\":\"" + key(id, "i1") + "\",\"answer\":\"ACCEPT\"}"),
+                200);
+        return id;
+    }
+
+    /** The states of the story's issues as the tracker holds them. */
+    private List<String> states() {
+        return List.of(store.state("AA1"), store.state("AA2"), store.state("AA3"));
+    }
+
+    @Test
+    void aStartOfAnAnalysisRuleWithoutTheHomeserverIsRefusedAsMakeAnalysisIs() throws Exception {
+        // Harm: a Start makes an analysis whose chat cannot be had, or answers in words the window
+        // does not know.
+        installation.set(Installation.Fact.homeserverMissing());
+
+        final JsonNode refused = json(post("/projects/project/stories/ST1/work", order()), 403);
+
+        assertThat(refused.path("title").asString()).isEqualTo("AnalysisNeedsChat");
+        assertThat(projects.work("project").snapshot().runs()).as("no run recorded").isEmpty();
+    }
+
+    @Test
     void acceptAllAcceptsEveryOpenPoint() throws Exception {
         // Harm: a point the person never saw stays open after accept all, or a rejected one
         // turns accepted.
@@ -764,6 +965,14 @@ class AnalysisHttpTest {
                         null, null, new Work.Lane(Roles.ANALYST, "claude", "opus"), List.of()));
     }
 
+    /** A Start of ST1's work in its analysis state, at the versions the board shows. */
+    private String order() {
+        return "{\"project\":\"project\",\"story\":\"ST1\",\"to\":\"In analysis\","
+                + "\"mode\":\"AGENT\",\"seen\":"
+                + Seens.of(store.board())
+                + ",\"readingRounds\":1}";
+    }
+
     private String madeId() throws Exception {
         return json(post(ANALYSES, made()), 200).path("analysis").asString();
     }
@@ -928,10 +1137,18 @@ class AnalysisHttpTest {
         }
     }
 
-    /** A board of one story whose writes are kept. */
+    /** A board of one story whose writes are kept, and whose moves stand. */
     private static final class Store implements PlanningStore {
         final List<TextEdit> texts = new CopyOnWriteArrayList<>();
         final List<Fields> fields = new CopyOnWriteArrayList<>();
+
+        /** Whether the next save is refused as changed since, once. */
+        volatile boolean refuseSave;
+
+        private final Map<String, String> states = new ConcurrentHashMap<>();
+        private final Map<String, String> bodies = new ConcurrentHashMap<>();
+        private volatile List<String> ids;
+        private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
 
         /** How often the board was read. */
@@ -939,15 +1156,28 @@ class AnalysisHttpTest {
                 new java.util.concurrent.atomic.AtomicInteger();
 
         Store(final List<String> ids) {
-            current = board(ids, Map.of());
+            this.ids = ids;
+            current = built();
         }
 
         /** Shows the issues named, each in alpha unless the map names its repository. */
         void place(final List<String> ids, final Map<String, String> repositories) {
-            current = board(ids, repositories);
+            this.ids = ids;
+            this.repositories = repositories;
+            current = built();
         }
 
-        private static Board board(final List<String> ids, final Map<String, String> repositories) {
+        /** Gives an issue the text given. */
+        void text(final String id, final String text) {
+            bodies.put(id, text);
+            current = built();
+        }
+
+        String state(final String id) {
+            return states.getOrDefault(id, "Backlog");
+        }
+
+        private Board built() {
             final List<Issue> issues = new ArrayList<>();
             for (final String id : ids) {
                 issues.add(
@@ -955,20 +1185,21 @@ class AnalysisHttpTest {
                                 id,
                                 repositories.getOrDefault(id, "alpha"),
                                 "Issue " + id,
-                                "Backlog",
+                                state(id),
                                 null,
                                 List.of(),
                                 null,
                                 null,
-                                "",
+                                bodies.getOrDefault(id, ""),
                                 Worker.AGENT,
                                 Risk.ORDINARY,
                                 null,
                                 null));
             }
             return new Board(
-                    new Revision("r1"),
-                    new Workflow(List.of("Backlog", "Done"), List.of(), List.of()),
+                    new Revision("r" + states.hashCode() + "-" + bodies.hashCode()),
+                    new Workflow(List.of("Backlog", "In analysis", "Done"), List.of(), List.of())
+                            .marked(List.of("In analysis"), null),
                     List.of(new Story("ST1", "Story", "Backlog", "High", null, ids, "", null)),
                     issues,
                     org.fuin.porelo.planner.store.ProjectRepository.named(
@@ -983,6 +1214,19 @@ class AnalysisHttpTest {
 
         @Override
         public Board refresh() {
+            return current;
+        }
+
+        @Override
+        public Board save(
+                final Revision revision, final org.fuin.porelo.planner.store.Writes writes) {
+            if (refuseSave) {
+                refuseSave = false;
+                throw new org.fuin.porelo.planner.store.StoreException.Changed(
+                        List.copyOf(writes.issues().keySet()));
+            }
+            states.putAll(writes.issues());
+            current = built();
             return current;
         }
 

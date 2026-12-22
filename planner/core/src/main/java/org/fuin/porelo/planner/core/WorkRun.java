@@ -33,6 +33,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class WorkRun implements RefusedEventResave {
 
+    /** The analysis module a story's analysis or estimate runs through. */
+    private volatile StoryAnalyses analyses = StoryAnalyses.NONE;
+
     private final RunParts parts;
     private final ItemSaves itemSaves;
     private final IdeaReports ideas;
@@ -213,7 +216,8 @@ public final class WorkRun implements RefusedEventResave {
                                         work ->
                                                 recording == null
                                                         ? java.util.Map.of()
-                                                        : recording.holds(work)),
+                                                        : recording.holds(work),
+                                        () -> analyses),
                         p ->
                                 new ReportIntake(
                                         p,
@@ -1082,6 +1086,33 @@ public final class WorkRun implements RefusedEventResave {
      */
     public PlaceOutcome placeRead(final String story, final String issue, final PlaceRead found) {
         return parts.places.placeRead(story, issue, found);
+    }
+
+    /**
+     * Sets the analysis module the planner runs a story's analysis or estimate through.
+     *
+     * @param analyses the module, as the app runs it
+     */
+    public void analyses(final StoryAnalyses analyses) {
+        this.analyses = analyses;
+    }
+
+    /**
+     * Moves the story's issues on once the person accepted the analysis its run names; does nothing
+     * while it is not accepted, or where the run names none.
+     *
+     * @param story the story
+     */
+    public void analysisAccepted(final String story) {
+        parts.orders.analysisAccepted(story);
+    }
+
+    /**
+     * Moves on the issues of every run whose analysis the person accepted and whose moves did not
+     * stand yet: tried again on the analyses' poll and at the project's opening.
+     */
+    public void analysesAccepted() {
+        parts.orders.analysesAccepted();
     }
 
     /**

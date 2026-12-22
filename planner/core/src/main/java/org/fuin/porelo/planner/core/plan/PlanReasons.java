@@ -172,7 +172,10 @@ public final class PlanReasons {
                     Map.entry(
                             "NOT_RELEASED",
                             "The keys left are not released for the offer's repository."),
-                    Map.entry("RESULT_WAITS", "The stage's result waits for access to the forge."));
+                    Map.entry("RESULT_WAITS", "The stage's result waits for access to the forge."),
+                    Map.entry(
+                            "ANALYSIS_WAITS",
+                            "The story's analysis waits for the person to start and accept it."));
 
     private PlanReasons() {}
 

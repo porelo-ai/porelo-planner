@@ -9,7 +9,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Workflow;
@@ -704,7 +703,7 @@ class NextStepTest {
         final Board board = board("Building", "Finished");
         final Issue issue = board.issue("AA1").orElseThrow();
         final WorkRule plain = risky("Reading");
-        final WorkRule estimate =
+        final WorkRule readiness =
                 new WorkRule(
                         plain.from(),
                         plain.done(),
@@ -715,15 +714,15 @@ class NextStepTest {
                         plain.order(),
                         plain.models(),
                         plain.risks(),
-                        StageResult.Kind.ESTIMATE,
-                        Roles.forRule(plain.blocked(), StageResult.Kind.ESTIMATE));
+                        WorkRule.Result.READINESS,
+                        Roles.forRule(plain.blocked(), WorkRule.Result.READINESS));
         final WorkOrder.Task task =
                 NextStep.task(
                                 board,
                                 "ST1",
                                 issue,
                                 "Reworking",
-                                estimate,
+                                readiness,
                                 null,
                                 "",
                                 "",
@@ -731,62 +730,20 @@ class NextStepTest {
                                 null,
                                 false)
                         .task();
-        assertThat(task.result()).as("the estimate's result file").isEqualTo("estimate.json");
+        assertThat(task.result()).as("the readiness result file").isEqualTo("readiness.json");
         assertThat(task.given())
-                .as("the issue's text as the board holds it")
+                .as("the issue's fields and text as the board holds them")
                 .containsExactly(
-                        new WorkOrder.Given("AA1.md", "**What must be true.** Preserve work."));
+                        new WorkOrder.Given(
+                                "AA1.md",
+                                "The board's fields of AA1, beside its text below:\n"
+                                        + "- Size: none\n"
+                                        + "- Blocked by: none\n"
+                                        + "- Waits on: none\n\n"
+                                        + "**What must be true.** Preserve work."));
         assertThat(task.prompt())
                 .as("the stage's instructions close the prompt")
                 .endsWith("Edit nothing under issues/, commit nothing and push nothing.");
-    }
-
-    // Prevents an analysis written against a plan rule the agent was never told.
-    @Test
-    void anAnalysisOrderNamesThePlansHeadingAndCodeBlockRule() {
-        final Board board = board("Building", "Finished");
-        final Issue issue = board.issue("AA1").orElseThrow();
-        final WorkRule plain = risky("Reading");
-        final WorkRule analysis =
-                new WorkRule(
-                        plain.from(),
-                        plain.done(),
-                        plain.then(),
-                        plain.blocked(),
-                        plain.per(),
-                        plain.modes(),
-                        plain.order(),
-                        plain.models(),
-                        plain.risks(),
-                        StageResult.Kind.ANALYSIS,
-                        Roles.forRule(plain.blocked(), StageResult.Kind.ANALYSIS));
-        final String prompt =
-                NextStep.task(
-                                board,
-                                "ST1",
-                                issue,
-                                "Reworking",
-                                analysis,
-                                null,
-                                "",
-                                "",
-                                BUILT,
-                                null,
-                                false)
-                        .task()
-                        .prompt();
-        assertThat(prompt)
-                .as("the bounds of an item and a list")
-                .contains("at most 500 characters")
-                .contains("at most 20 items")
-                .as("the bound of sizeWhy")
-                .contains("at most 300 characters")
-                .as("the bound of the plan")
-                .contains("at most 20000 characters")
-                .as("the heading rule")
-                .contains("its headings start at ###")
-                .as("the code-block rule")
-                .contains("closes with three backticks alone");
     }
 
     @Test

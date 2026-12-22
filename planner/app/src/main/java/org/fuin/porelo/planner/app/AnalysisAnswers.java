@@ -127,6 +127,7 @@ final class AnalysisAnswers {
                             AnalysisPoint.SizeEnum.fromValue(analysis.size()),
                             analysis.estimate(),
                             analysis.toCheck(),
+                            analysis.acceptance(),
                             null,
                             null,
                             null,
@@ -148,6 +149,7 @@ final class AnalysisAnswers {
                             view.filed(),
                             null,
                             finding.issues(),
+                            null,
                             null,
                             null,
                             null,
@@ -181,6 +183,7 @@ final class AnalysisAnswers {
                             null,
                             null,
                             null,
+                            null,
                             proposal.text(),
                             AnalysisPoint.ProposalKindEnum.fromValue(proposal.kind().name()),
                             proposal.story(),
@@ -200,6 +203,7 @@ final class AnalysisAnswers {
                 question.text(),
                 question.example(),
                 question.issues(),
+                question.finding(),
                 question.choices().stream()
                         .map(
                                 choice ->

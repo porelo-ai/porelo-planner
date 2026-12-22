@@ -176,6 +176,25 @@ answers the rules and their faults; the event stream carries neither, and names 
 `work`, so the window reads the rules anew only when that digest is another. They define the roles of the project's tasks, as
 [Task roles in the work rules](task-roles.md) shows.
 
+A work rule whose `result` is `ANALYSIS` or `ESTIMATE` starts no stage task: a Start into its working state makes an
+analysis of that one story in the analysis module and records its id with the story's run. The run offers nothing and
+draws no key of its own or of its plan; each of the story's issues it names asks the person, under Needs you, with the
+reason `ANALYSIS_WAITS`, until the person starts the analysis, which releases the analysis's own keys, and accepts it.
+Only the acceptance moves the issues on to the rule's done state, so a story of a running plan stops there until then.
+The acceptance stands and ends the analysis's keys whatever its moves do: moves that fail, or that a stop cuts off, are
+written again on the planner's next poll of the analyses and when the project is opened, and an issue that stands in
+the done state already is only recorded.
+Such a Start is refused as making an analysis is, and records nothing: without the Matrix homeserver as
+AnalysisNeedsChat (403), for a story or issue changed since the versions it was judged on as AnalysisChanged (409),
+and for a story no longer on the board as NoStory (404). The acceptance first checks that every issue's text can take
+all it writes into it, its plan, Acceptance and Operator decisions; an issue whose text cannot refuses the acceptance
+with nothing written, and the analysis stays open.
+An analysis checks each line of every issue's proposed plan and Acceptance against the issue's What must be true, its
+story and the approved designs the story names; a part none of them names is a blocking SCOPE finding, carried by a
+question to the person, and the analysis is not accepted while that question is open. The answer settles the finding
+and is written under the issue's Operator decisions at the acceptance. A rule whose `result` is `READINESS` stays a
+stage task that hands back its result, since a readiness check has no agents' discussion.
+
 ## The work tools
 
 The same executable runs a work tool when its first argument names one. It starts no server, opens no socket and

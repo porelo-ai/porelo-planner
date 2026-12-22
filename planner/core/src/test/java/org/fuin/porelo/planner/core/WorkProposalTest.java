@@ -11,7 +11,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.Warning;
@@ -1549,8 +1548,8 @@ class WorkProposalTest {
                         "Analyze {story}; issues {issues}.",
                         Map.of("zeta", "large"),
                         Map.of(),
-                        StageResult.Kind.ANALYSIS,
-                        Roles.forRule(null, StageResult.Kind.ANALYSIS)));
+                        WorkRule.Result.ANALYSIS,
+                        Roles.forRule(null, WorkRule.Result.ANALYSIS)));
         return new Work(rules, work.faults());
     }
 

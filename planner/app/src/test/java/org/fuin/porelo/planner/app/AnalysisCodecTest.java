@@ -87,7 +87,13 @@ class AnalysisCodecTest {
                         2,
                         "o/porelo#13",
                         new Result.IssueAnalysis(
-                                "p1", "o/porelo#11", "Do it.", "M", 90, List.of("x", "y"))),
+                                "p1",
+                                "o/porelo#11",
+                                "Do it.",
+                                "M",
+                                90,
+                                List.of("x", "y"),
+                                "It opens.")),
                 new Event.Answered(
                         AT,
                         "porelo/f1",

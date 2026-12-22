@@ -16,6 +16,7 @@ String planningReasonWords(String reason) => switch (reason) {
   'NO_CERTIFIED_KEY' => 'it has started all the tasks you released',
   'NOT_RELEASED' => 'its repository is not released',
   'RESULT_WAITS' => 'its result waits until the planner may reach the forge',
+  'ANALYSIS_WAITS' => 'the analysis of its story waits for you to start and accept it',
   _ => reason,
 };
 

@@ -14,7 +14,6 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -210,11 +209,6 @@ class SaveStopsTest {
             result.run();
 
             assertThat(sent(rig)).as("handed in again").containsOnly(0);
-            for (final String issue : rig.issuesOf(STORY)) {
-                assertThat(rig.tracker.held(issue).body())
-                        .as("the plan of %s, once", issue)
-                        .containsOnlyOnce("Read it.");
-            }
         }
     }
 
@@ -297,37 +291,6 @@ class SaveStopsTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"BEGIN, plan, Plan", "SEND, plan, Plan", "BEGIN, size, Size", "SEND, size, Size"})
-    void whatAPersonWroteWhileThePlannerWasOffIsKeptAndTheResultRefusedNamingIt(
-            final SaveStops.Step step, final String what, final String named) throws Exception {
-        // Harm: a person writes an issue's plan or size while the planner is off, and its start
-        // sends the stage's result over their words, which are gone without anybody told.
-        final Path state = state("stopped");
-        try (WritePathRig rig = new WritePathRig(state)) {
-            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
-            final String offer = run(rig).offers().getLast().id();
-            final String edited = rig.issuesOf(STORY).get(1);
-
-            new SaveStops(rig, state)
-                    .after(result, step, () -> rig.tracker.personEdits(edited, what, edited));
-            rig.untoldWaitPasses();
-
-            assertThat(rig.tracker.personKept(edited, what, edited)).as("theirs").isTrue();
-            assertThat(sent(rig).get(1)).as("sent of it after the stop").isZero();
-            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
-            assertThat(handed(rig).issues()).as("refused").containsExactly(edited);
-            assertThat(handed(rig).faults().getFirst())
-                    .as("what is told")
-                    .contains(edited, "its " + named);
-
-            ended(rig, offer);
-
-            assertThat(run(rig).issues().get(edited).needsYou()).as("asks the person").isTrue();
-            settled(rig);
-        }
-    }
-
-    @ParameterizedTest
     @EnumSource(
             value = SaveStops.Step.class,
             names = {"BEGIN", "SEND"})
@@ -346,29 +309,6 @@ class SaveStopsTest {
             assertThat(rig.tracker.personKept(edited, "title", edited)).as("theirs").isTrue();
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
             at(rig, "Analyzed");
-            assertThat(rig.tracker.held(edited).body()).as("the plan").contains("Read it.");
-        }
-    }
-
-    @Test
-    void whatAPersonWroteAfterAStopBeforeTheOutboxTookTheResultIsKept() throws Exception {
-        // Harm: the planner stops as it notes a result, a person writes a plan while it is off,
-        // and the result handed in again is written over their words.
-        final Path state = state("stopped");
-        try (WritePathRig rig = new WritePathRig(state)) {
-            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
-            final String edited = rig.issuesOf(STORY).get(1);
-
-            new SaveStops(rig, state)
-                    .after(
-                            result,
-                            SaveStops.Step.NOTE,
-                            () -> rig.tracker.personEdits(edited, "plan", edited));
-            result.run();
-
-            assertThat(rig.tracker.personKept(edited, "plan", edited)).as("theirs").isTrue();
-            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
-            assertThat(handed(rig).issues()).as("refused").containsExactly(edited);
         }
     }
 
@@ -410,26 +350,20 @@ class SaveStopsTest {
 
     @Test
     void aResultOfWhichAPartOfAnIssueLandedIsCompletedAfterAStop() throws Exception {
-        // Harm: the tracker took some of an issue's writes before the stop, which count as a
-        // person's, so the rest of the finished work is refused.
+        // Harm: the tracker took an issue's write before the stop, which counts as a person's, so
+        // the rest of the finished work is refused.
         final Path state = state("stopped");
         try (WritePathRig rig = new WritePathRig(state)) {
             final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
             final String half = rig.issuesOf(STORY).get(1);
 
             new SaveStops(rig, state)
-                    .after(
-                            result,
-                            SaveStops.Step.BEGIN,
-                            () -> {
-                                rig.tracker.moves(half, "Analyzed");
-                                rig.tracker.sizes(half, "L");
-                            });
+                    .after(result, SaveStops.Step.BEGIN, () -> rig.tracker.moves(half, "Analyzed"));
             rig.untoldWaitPasses();
 
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
             at(rig, "Analyzed");
-            assertThat(rig.tracker.held(half).body()).as("the plan").containsOnlyOnce("Read it.");
+            settled(rig);
         }
     }
 

@@ -19,7 +19,6 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -218,7 +217,7 @@ class StartOrdersTest extends WorkRunSupport {
         final WorkOrder.Task task = f.order().tasks().getFirst().task().again(place);
         final Board board = f.store.board();
         final WorkRule plain = f.store.work.rules().get("Building");
-        final WorkRule analysis =
+        final WorkRule readiness =
                 new WorkRule(
                         List.of("Backlog"),
                         "Review",
@@ -226,12 +225,12 @@ class StartOrdersTest extends WorkRunSupport {
                         null,
                         WorkRule.Per.REPOSITORY,
                         List.of("AGENT"),
-                        "Analyze {story}: {issues}; {tasks}",
+                        "Check {story}: {issues}; {tasks}",
                         Map.of("codex", "model"),
                         Map.of(),
-                        StageResult.Kind.ANALYSIS,
-                        Roles.forRule(null, StageResult.Kind.ANALYSIS));
-        for (final WorkRule rule : List.of(plain, analysis)) {
+                        WorkRule.Result.READINESS,
+                        Roles.forRule(null, WorkRule.Result.READINESS));
+        for (final WorkRule rule : List.of(plain, readiness)) {
             final WorkOrder.Task staged = StageOrder.staged(board, rule, "Building", task);
             assertThat(List.of(staged.again(), staged.place()))
                     .as("the role and place handed on, result file " + staged.result())
@@ -511,7 +510,7 @@ class StartOrdersTest extends WorkRunSupport {
 
     @Test
     void aStageStartedOnAWorkflowWithoutABacklogStateHoldsNothingBack() {
-        // Harm: an estimate holds back an issue a blocker holds and later starts it unasked.
+        // Harm: a stage holds back an issue a blocker holds and later starts it unasked.
         final Fixture f = heldBack();
         final WorkRule building = NextStepTest.rule("Building");
         f.store.work =
@@ -528,8 +527,8 @@ class StartOrdersTest extends WorkRunSupport {
                                 building.order(),
                                 building.models(),
                                 Map.of(),
-                                StageResult.Kind.ESTIMATE,
-                                Roles.forRule(null, StageResult.Kind.ESTIMATE)));
+                                WorkRule.Result.READINESS,
+                                Roles.forRule(null, WorkRule.Result.READINESS)));
         f.store.current = unmeasured(f.store.current);
         f.order();
         assertThat(f.run.work("ST1").heldBack()).as("nothing held back by a stage").isEmpty();

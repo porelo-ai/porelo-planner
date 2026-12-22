@@ -46,6 +46,20 @@ class AnalysisConfiguration {
     }
 
     /**
+     * Gives each project's work run the analysis module, so a working state whose rule asks for the
+     * story's analysis or estimate makes it there.
+     *
+     * @param analyses the analyses
+     * @param projects the projects the planner plans
+     * @return the hook that gives it once every bean stands
+     */
+    @Bean
+    org.springframework.beans.factory.SmartInitializingSingleton storyAnalyses(
+            final AnalysisService analyses, final Projects projects) {
+        return () -> projects.storyAnalyses(analyses::ofStory);
+    }
+
+    /**
      * Polls every analysis of the projects the planner plans once it serves, never in the mock
      * mode.
      *

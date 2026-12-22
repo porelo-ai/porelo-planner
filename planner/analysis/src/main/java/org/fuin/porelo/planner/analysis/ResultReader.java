@@ -133,7 +133,7 @@ final class ResultReader {
         final List<Result.Proposal> proposals = new ArrayList<>();
         each(members, "proposals", (entry, at) -> proposal(entry, at, proposals));
         final List<Result.Question> questions = new ArrayList<>();
-        each(members, "questions", (entry, at) -> question(entry, at, ids, questions));
+        each(members, "questions", (entry, at) -> question(entry, at, ids, findings, questions));
         final List<Result.AgentQuestion> asked = new ArrayList<>();
         each(members, "agentQuestions", (entry, at) -> asked(entry, at, ids, asked));
         if (!faults.isEmpty() || revision == null || state == null) {
@@ -170,15 +170,21 @@ final class ResultReader {
             final Map<String, Object> entry,
             final String at,
             final List<Result.IssueAnalysis> issues) {
-        only(entry, at, "id", "issue", "plan", "size", "estimate", "toCheck");
+        only(entry, at, "id", "issue", "plan", "size", "estimate", "toCheck", "acceptance");
         final String id = pointId(entry, at);
         final String issue = known(entry, at, "issue", context.issues());
         final String plan = text(entry.get("plan"), at + ".plan", 20_000, true);
         final String size = size(entry.get("size"), at + ".size");
         final Integer estimate = whole(entry.get("estimate"), at + ".estimate", 1, MOST_MINUTES);
         final List<String> toCheck = texts(entry.get("toCheck"), at + ".toCheck", 2_000);
+        // An Acceptance left out is missing, which the planner tells apart from an empty one.
+        final String acceptance =
+                entry.containsKey("acceptance")
+                        ? text(entry.get("acceptance"), at + ".acceptance", 20_000, true)
+                        : null;
         if (id != null && issue != null && plan != null && size != null && estimate != null) {
-            issues.add(new Result.IssueAnalysis(id, issue, plan, size, estimate, toCheck));
+            issues.add(
+                    new Result.IssueAnalysis(id, issue, plan, size, estimate, toCheck, acceptance));
         }
     }
 
@@ -295,8 +301,9 @@ final class ResultReader {
             final Map<String, Object> entry,
             final String at,
             final Set<String> questionIds,
+            final List<Result.Finding> findings,
             final List<Result.Question> questions) {
-        only(entry, at, "id", "text", "example", "issues", "choices");
+        only(entry, at, "id", "text", "example", "issues", "choices", "finding");
         final String id = id(entry.get("id"), at + ".id", questionIds);
         final String text = text(entry.get("text"), at + ".text", 2_000, true);
         final String example = text(entry.get("example"), at + ".example", 2_000, true);
@@ -335,8 +342,27 @@ final class ResultReader {
                 faults.add(at + ".choices: Exactly one choice is recommended.");
             }
         }
+        // A question that carries a finding settles it once answered, so it names one that holds
+        // the acceptance: a blocking SCOPE finding of the same result.
+        final Object carried = entry.get("finding");
+        if (carried != null
+                && findings.stream()
+                        .noneMatch(
+                                finding ->
+                                        finding.id().equals(carried)
+                                                && finding.kind() == Result.FindingKind.SCOPE
+                                                && finding.blocks())) {
+            faults.add(at + ".finding: It must name a blocking SCOPE finding of this result.");
+        }
         if (id != null && text != null && example != null) {
-            questions.add(new Result.Question(id, text, example, issues, choices));
+            questions.add(
+                    new Result.Question(
+                            id,
+                            text,
+                            example,
+                            issues,
+                            choices,
+                            carried instanceof String finding ? finding : null));
         }
     }
 

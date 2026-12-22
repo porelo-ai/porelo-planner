@@ -152,7 +152,6 @@ app.RefusalAnswers neutral
 app.ReleaseNotes tracker
 app.ReportReading planner
 app.RequestBodies neutral
-app.ResultTextChecks planner
 app.ResultValues tracker
 app.RunController wiring
 app.RunnerQueues tracker
@@ -169,6 +168,7 @@ app.StartLock neutral
 app.StartSteps neutral
 app.StateJson neutral
 app.StoreConfiguration wiring
+app.StoryAnalysesOver planner
 app.StoryWorkController planner
 app.TaskCertificate neutral
 app.TaskFollower planner
@@ -283,6 +283,7 @@ core.StartAcceptance planner
 core.StartOrders planner
 core.StartParameters planner
 core.StartTakes planner
+core.StoryAnalyses planner
 core.StoryRules tracker
 core.StoryState tracker
 core.Takes planner

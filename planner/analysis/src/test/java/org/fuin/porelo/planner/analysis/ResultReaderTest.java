@@ -41,6 +41,62 @@ class ResultReaderTest {
                 .contains("named twice");
     }
 
+    // Harm: an issue's Acceptance is folded into its plan, so the scope check cannot read its
+    // lines, or a result that gives none reads as an empty Acceptance that empties the issue's.
+    @Test
+    void anIssueAnalysisCarriesItsAcceptanceApartAndOneWithoutItReadsAsMissing() {
+        final String given =
+                "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"P\",\"size\":\"M\","
+                        + "\"estimate\":5,\"acceptance\":\"It works.\"}]";
+        assertThat(read(given).faults()).as("an analysis with its Acceptance").isEmpty();
+        assertThat(read(given).result().issues().getFirst().acceptance())
+                .as("its Acceptance")
+                .isEqualTo("It works.");
+        assertThat(
+                        read(Fakes.analysisOf("p1", "o/porelo#11"))
+                                .result()
+                                .issues()
+                                .getFirst()
+                                .acceptance())
+                .as("one without it reads as missing")
+                .isNull();
+        assertThat(read(given.replace("It works.", "")).faults())
+                .as("an empty Acceptance")
+                .singleElement()
+                .asString()
+                .startsWith("issues[0].acceptance:");
+    }
+
+    // Harm: a question claims to settle a finding that does not hold the acceptance, or one the
+    // result does not raise, so answering it settles nothing the person sees.
+    @Test
+    void aQuestionsFindingNamesABlockingScopeFindingOfTheSameResult() {
+        final String scope =
+                "\"findings\":[{\"id\":\"f1\",\"kind\":\"SCOPE\",\"issues\":[\"o/porelo#11\"],"
+                        + "\"text\":\"Not ordered.\",\"blocks\":true},"
+                        + "{\"id\":\"f2\",\"kind\":\"CONTRACT\",\"issues\":[\"o/porelo#11\"],"
+                        + "\"text\":\"They disagree.\",\"blocks\":true}]";
+        assertThat(read(scope, Fakes.scopeQuestion("q1", "f1")).faults())
+                .as("a question carrying the blocking SCOPE finding")
+                .isEmpty();
+        assertThat(
+                        read(scope, Fakes.scopeQuestion("q1", "f1"))
+                                .result()
+                                .questions()
+                                .getFirst()
+                                .finding())
+                .as("the finding it carries")
+                .isEqualTo("f1");
+        assertThat(read(scope, Fakes.scopeQuestion("q1", "f2")).faults())
+                .as("a finding of another kind")
+                .containsExactly(
+                        "questions[0].finding: It must name a blocking SCOPE finding of this result.");
+        assertThat(read(scope, Fakes.scopeQuestion("q1", "f9")).faults())
+                .as("a finding the result does not raise")
+                .containsExactly(
+                        "questions[0].finding: It must name a blocking SCOPE finding of this result.");
+    }
+
     // Harm: a point names an issue, size or agent the analysis does not hold, and an answer writes
     // it.
     @Test

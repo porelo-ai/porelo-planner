@@ -7,7 +7,6 @@ import java.util.Map;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
-import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -91,7 +90,7 @@ final class StandInBoard {
         final Map<String, WorkRule> rules = new LinkedHashMap<>();
         rules.put(
                 "In analysis",
-                rule(List.of("Backlog"), "Analyzed", null, null, StageResult.Kind.ANALYSIS));
+                rule(List.of("Backlog"), "Analyzed", null, null, WorkRule.Result.READINESS));
         rules.put("Building", rule(List.of("Backlog"), "Review", "Reading", null, null));
         rules.put(
                 "Reading",
@@ -107,7 +106,7 @@ final class StandInBoard {
             final String done,
             final @Nullable String then,
             final @Nullable String blocked,
-            final StageResult.@Nullable Kind result) {
+            final WorkRule.@Nullable Result result) {
         return new WorkRule(
                 from,
                 done,

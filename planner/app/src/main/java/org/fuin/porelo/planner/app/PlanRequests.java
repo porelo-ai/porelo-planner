@@ -315,18 +315,9 @@ public final class PlanRequests {
 
     private static HandedResults.Entry resultEntry(
             final JsonNode item, final String at, final List<String> shape) {
-        if (!Set.of(
-                        "id",
-                        "plan",
-                        "size",
-                        "sizeWhy",
-                        "estimateMinutes",
-                        "toBeChecked",
-                        "findings",
-                        "ready",
-                        "lacks",
-                        "why")
-                .containsAll(item.propertyNames())) {
+        // A story's analysis and estimate are analyses of the analysis module: their members are
+        // no part of a readiness check's result, so they are refused as any unknown member is.
+        if (!Set.of("id", "ready", "lacks", "why").containsAll(item.propertyNames())) {
             shape.add(at + ": It holds a member the result format does not name.");
         }
         final JsonNode ready = item.get("ready");
@@ -335,15 +326,8 @@ public final class PlanRequests {
             // of ready; the shape fault refuses the result.
             shape.add(at + ".ready: It must be true or false.");
         }
-        final JsonNode minutes = item.get("estimateMinutes");
         return new HandedResults.Entry(
                 anyText(item, "id"),
-                anyText(item, "plan"),
-                anyText(item, "size"),
-                anyText(item, "sizeWhy"),
-                minutes == null ? null : (long) WholeNumbers.intValue(minutes).orElse(0),
-                lines(item, "toBeChecked", at, shape),
-                lines(item, "findings", at, shape),
                 ready == null ? null : ready.isBoolean() ? ready.asBoolean() : Boolean.FALSE,
                 lines(item, "lacks", at, shape),
                 anyText(item, "why"));

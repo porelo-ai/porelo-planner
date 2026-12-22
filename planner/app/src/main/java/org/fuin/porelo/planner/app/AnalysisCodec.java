@@ -298,6 +298,7 @@ final class AnalysisCodec {
                 node.put("size", analysis.size());
                 node.put("estimate", analysis.estimate());
                 strings(node.putArray("toCheck"), analysis.toCheck());
+                putIf(node, "acceptance", analysis.acceptance());
             }
             case Result.Finding finding -> {
                 node.put("kind", "finding");
@@ -332,7 +333,8 @@ final class AnalysisCodec {
                             text(node, "plan"),
                             text(node, "size"),
                             node.path("estimate").asInt(),
-                            strings(node.path("toCheck")));
+                            strings(node.path("toCheck")),
+                            optional(node, "acceptance"));
             case "finding" ->
                     new Result.Finding(
                             text(node, "id"),

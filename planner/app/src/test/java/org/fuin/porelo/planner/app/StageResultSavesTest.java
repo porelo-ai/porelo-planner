@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A stage's result of several issues saved through the project's command runner and its outbox. */
 class StageResultSavesTest {
@@ -41,10 +42,10 @@ class StageResultSavesTest {
     }
 
     @Test
-    void anIssueEditedBetweenTheJudgingAndTheWriteIsWorkedOutAnewAndNothingIsWrittenTwice()
+    void anIssueEditedBetweenTheJudgingAndTheWriteKeepsTheEditAndNothingIsWrittenTwice()
             throws Exception {
-        // Harm: a person's edit of one issue refuses the whole stage's work, is written over, or
-        // has the issues that stand already written a second time.
+        // Harm: a person's edit of one issue's text refuses the stage's verdicts, which write no
+        // text, is written over, or has the issues written a second time.
         try (WritePathRig rig = new WritePathRig(state)) {
             final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
             final List<String> issues = rig.issuesOf(STORY);
@@ -65,14 +66,11 @@ class StageResultSavesTest {
             assertThat(once).as("the person edited it meanwhile").isTrue();
             for (final String issue : issues) {
                 assertThat(executesOf(requests, "MoveTo " + issue))
-                        .as("the writes sent of %s, the edited one's first refused", issue)
-                        .isEqualTo(issue.equals(edited) ? 2 : 1);
+                        .as("the writes sent of %s, once", issue)
+                        .isEqualTo(1);
                 assertThat(rig.tracker.held(issue).at("Analyzed"))
                         .as("%s in the stage's done state", issue)
                         .isTrue();
-                assertThat(rig.tracker.held(issue).body())
-                        .as("the plan of %s, once", issue)
-                        .containsOnlyOnce("Read it.");
                 assertThat(progress(rig, issue).needsYou()).as("%s asks nobody", issue).isFalse();
             }
             assertThat(rig.tracker.personKept(edited, "body", issues.getFirst()))
@@ -177,50 +175,6 @@ class StageResultSavesTest {
         }
     }
 
-    @ParameterizedTest
-    @CsvSource({"plan, Plan", "size, Size"})
-    void whatAPersonWroteWhileTheResultWasSentIsKeptAndTheResultRefusedNamingIt(
-            final String what, final String named) throws Exception {
-        // Harm: a person saves an issue's plan or size while its stage's result is on its way, and
-        // the result is sent again over their words, which are gone without anybody told.
-        try (WritePathRig rig = new WritePathRig(state)) {
-            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", 1);
-            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
-            edits(rig, issue, what);
-
-            // The taking records the refusal, which the task reads.
-            result.run();
-
-            assertThat(rig.tracker.personKept(issue, what, issue)).as("theirs").isTrue();
-            assertThat(rig.tracker.held(issue).body()).as("the plan").doesNotContain("Read it.");
-            assertThat(rig.tracker.held(issue).at("In analysis")).as("not moved").isTrue();
-            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
-            assertThat(handed(rig).faults())
-                    .as("what the task reads")
-                    .singleElement()
-                    .satisfies(fault -> assertThat(fault).contains(issue, "its " + named));
-            assertThat(rig.heldSaves()).as("nothing held beside that").isEmpty();
-
-            final String offer = rig.work().snapshot().results().keySet().iterator().next();
-            result.run();
-            WritePaths.report(rig, "build", WritePaths.event(offer, "ENDED", "Done"));
-
-            assertThat(rig.tracker.personKept(issue, what, issue))
-                    .as("theirs, the same result taken once more")
-                    .isTrue();
-            assertThat(
-                            java.util.Objects.requireNonNull(
-                                            rig.work()
-                                                    .work(
-                                                            WritePathRig.story(
-                                                                    WritePaths.storyOf(1))))
-                                    .issues()
-                                    .get(issue))
-                    .as("the person is asked once the task ended")
-                    .matches(each -> each.needsYou());
-        }
-    }
-
     @Test
     void aTitleAPersonWroteWhileTheResultWasSentStaysBesideTheWholeResult() throws Exception {
         // Harm: an edit of another part refuses the stage's finished work, or is written over.
@@ -234,60 +188,6 @@ class StageResultSavesTest {
             assertThat(rig.tracker.personKept(edited, "title", edited)).as("theirs").isTrue();
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
             assertThat(rig.tracker.held(edited).at("Analyzed")).as("moved").isTrue();
-            assertThat(rig.tracker.held(edited).body()).as("the plan").contains("Read it.");
-        }
-    }
-
-    @Test
-    void whatAPersonWroteInOneIssueAsksThemForThatOneAlone() throws Exception {
-        // Harm: the other issues' finished work is refused with the one a person changed.
-        try (WritePathRig rig = new WritePathRig(state)) {
-            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", ISSUES);
-            final List<String> issues = rig.issuesOf(STORY);
-            final String edited = issues.get(1);
-            edits(rig, edited, "plan");
-
-            org.assertj.core.api.Assertions.catchThrowable(result::run);
-
-            assertThat(rig.tracker.personKept(edited, "plan", edited)).as("theirs").isTrue();
-            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
-            assertThat(handed(rig).issues()).as("refused").containsExactly(edited);
-            asksForAlone(rig, edited, issues.stream().filter(id -> !id.equals(edited)).toList());
-        }
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-        "ANSWER_LOST, plan, Plan, NOTHING",
-        "ANSWER_LOST, size, Size, NOTHING",
-        "ANSWER_LOST, plan, Plan, LIMIT",
-        "ANSWER_LOST, plan, Plan, STOP",
-        "LIMIT, plan, Plan, NOTHING",
-        "LIMIT, size, Size, NOTHING",
-        "LIMIT, plan, Plan, STOP"
-    })
-    void whatAPersonWroteBeforeAResultIsHandedInAgainIsKeptAndTheResultRefusedNamingIt(
-            final Cut first, final String what, final String named, final Cut between)
-            throws Exception {
-        // Harm: the tracker's answer is lost or its limit puts the result off, a person writes the
-        // plan meanwhile, and the same result, handed in again, is written over their words.
-        try (WritePathRig rig = new WritePathRig(state)) {
-            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", 1);
-            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
-            cut(rig, first, result);
-            assertThat(rig.tracker.held(issue).body()).as("nothing landed").doesNotContain("Read");
-
-            rig.tracker.personEdits(issue, what, issue);
-            cut(rig, between, result);
-            result.run();
-
-            assertThat(rig.tracker.personKept(issue, what, issue)).as("theirs").isTrue();
-            assertThat(rig.tracker.held(issue).body()).as("the plan").doesNotContain("Read it.");
-            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
-            assertThat(handed(rig).faults())
-                    .as("what the task reads")
-                    .singleElement()
-                    .satisfies(fault -> assertThat(fault).contains(issue, "its " + named));
         }
     }
 
@@ -312,18 +212,15 @@ class StageResultSavesTest {
             assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.SAVED);
             for (final String issue : rig.issuesOf(STORY)) {
                 assertThat(rig.tracker.held(issue).at("Analyzed")).as("%s moved", issue).isTrue();
-                assertThat(rig.tracker.held(issue).body())
-                        .as("the plan of %s, once", issue)
-                        .containsOnlyOnce("Read it.");
             }
             assertThat(rig.heldSaves()).as("nothing left for the person").isEmpty();
         }
     }
 
     @ParameterizedTest
-    @CsvSource({"false, Read it.", "true, Read it.", "false, Read it twice."})
+    @ValueSource(booleans = {false, true})
     void aResultWhoseAnswerWasLostIsNotSentAgainWhileTheTrackerMayNotShowItYet(
-            final boolean stopped, final String plan) throws Exception {
+            final boolean stopped) throws Exception {
         // Harm: the task hands its result in again at once, before the tracker shows what the try
         // wrote whose answer was lost, and the issue says the same reason twice.
         try (WritePathRig rig = new WritePathRig(state)) {
@@ -344,7 +241,7 @@ class StageResultSavesTest {
                             rig.takeResult(
                                     "build",
                                     offer,
-                                    WritePaths.resultOf(rig, ISSUES, plan)
+                                    WritePaths.resultOf(rig, ISSUES)
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
             again.run();
@@ -361,32 +258,7 @@ class StageResultSavesTest {
                 assertThat(executesOf(requests, "MoveTo " + issue))
                         .as("the writes sent of %s", issue)
                         .isEqualTo(1);
-                assertThat(rig.tracker.held(issue).body())
-                        .as("the plan of %s, once", issue)
-                        .containsOnlyOnce(plan);
             }
-        }
-    }
-
-    @Test
-    void anotherResultOfTheSameOfferIsHeldToHowThePartsStoodAtTheFirst() throws Exception {
-        // Harm: the task hands in other words after a lost answer, and they are written over what
-        // a person wrote since the first ones were judged.
-        try (WritePathRig rig = new WritePathRig(state)) {
-            final WritePathRig.Call result = WritePaths.stageResult(rig, "build", 1);
-            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
-            cut(rig, Cut.ANSWER_LOST, result);
-            final String offer = rig.work().snapshot().results().keySet().iterator().next();
-
-            rig.tracker.personEdits(issue, "plan", issue);
-            rig.takeResult(
-                    "build",
-                    offer,
-                    WritePaths.resultOf(rig, 1, "Read it twice.")
-                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
-
-            assertThat(rig.tracker.personKept(issue, "plan", issue)).as("theirs").isTrue();
-            assertThat(handed(rig).status()).as("the result").isEqualTo(HandedResults.REFUSED);
         }
     }
 

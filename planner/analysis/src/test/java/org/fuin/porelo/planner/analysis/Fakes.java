@@ -151,6 +151,27 @@ final class Fakes {
                 + "{\"id\":\"b\",\"text\":\"B\",\"line\":\"Second.\"}]}]";
     }
 
+    /** A blocking SCOPE finding of one issue and the question to the person that carries it. */
+    static String scopeFinding(final String finding, final String question) {
+        return "\"findings\":[{\"id\":\""
+                + finding
+                + "\",\"kind\":\"SCOPE\",\"issues\":[\"o/porelo#11\"],"
+                + "\"text\":\"The plan adds a setting no order names.\",\"blocks\":true}],"
+                + scopeQuestion(question, finding);
+    }
+
+    static String scopeQuestion(final String id, final String finding) {
+        return "\"questions\":[{\"id\":\""
+                + id
+                + "\",\"finding\":\""
+                + finding
+                + "\",\"text\":\"Keep the setting?\",\"example\":\"A switch in the settings.\","
+                + "\"issues\":[\"o/porelo#11\"],"
+                + "\"choices\":[{\"id\":\"a\",\"text\":\"Drop it\",\"line\":\"Build only the order.\","
+                + "\"recommended\":true},"
+                + "{\"id\":\"b\",\"text\":\"Keep it\",\"line\":\"Build the setting too.\"}]}]";
+    }
+
     /** Hands every agent a result to the given revision with nothing open. */
     void allGive(final Analyses analyses, final String id, final int revision) {
         for (final AnalysisView.AgentView agent : analyses.view(id).agents()) {
@@ -277,8 +298,17 @@ final class Fakes {
     static final class Writes implements IssueWrites {
         final List<String> done = new ArrayList<>();
 
+        /** The Acceptance written per issue, "missing" where the analysis gave none. */
+        final java.util.Map<String, String> acceptances = new java.util.LinkedHashMap<>();
+
         /** The kind of write that fails: size, estimate, file, blocker or analysis. */
         @Nullable String failing;
+
+        /** The issue whose text cannot take what the acceptance writes, or null for none. */
+        @Nullable String unfit;
+
+        /** What each check was asked, by issue. */
+        final List<java.util.Map<String, IssueWrites.Accepted>> checked = new ArrayList<>();
 
         private int filed = 100;
 
@@ -294,9 +324,29 @@ final class Fakes {
                 final String plan,
                 final String size,
                 final int estimate,
-                final List<String> toCheck) {
+                final List<String> toCheck,
+                final @Nullable String acceptance) {
             fail("analysis");
+            acceptances.put(issue, acceptance == null ? "missing" : acceptance);
             done.add("analysis " + issue + " " + size + " " + estimate);
+        }
+
+        @Override
+        public void check(final java.util.Map<String, IssueWrites.Accepted> issues) {
+            checked.add(java.util.Map.copyOf(issues));
+            final String refused = unfit;
+            if (refused != null && issues.containsKey(refused)) {
+                throw new AnalysisRefusal(
+                        AnalysisRefusal.Code.NOT_ACCEPTABLE,
+                        "An issue's text cannot take the analysis.",
+                        List.of(refused));
+            }
+        }
+
+        @Override
+        public void decision(final String issue, final String decision) {
+            fail("decision");
+            done.add("decision " + issue + " " + decision);
         }
 
         @Override

@@ -10,7 +10,6 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult;
 import org.junit.jupiter.api.Test;
 
 class WorkReaderTest {
@@ -536,7 +535,7 @@ class WorkReaderTest {
                         """);
         assertThat(work.rules().get("In analysis").result())
                 .as("the analysis hands back its result")
-                .isEqualTo(StageResult.Kind.ANALYSIS);
+                .isEqualTo(WorkRule.Result.ANALYSIS);
         assertThat(work.rules()).as("the rule with an unknown result is dropped").hasSize(1);
         assertThat(work.faults())
                 .as("its fault named")
@@ -571,7 +570,7 @@ class WorkReaderTest {
         assertThat(WorkReader.read(rule.formatted("READINESS")).rules().get("Backlog check"))
                 .as("the readiness check")
                 .extracting(WorkRule::result)
-                .isEqualTo(StageResult.Kind.READINESS);
+                .isEqualTo(WorkRule.Result.READINESS);
         assertThat(WorkReader.read(rule.formatted("readiness")).rules())
                 .as("a lower-case kind is none")
                 .isEmpty();

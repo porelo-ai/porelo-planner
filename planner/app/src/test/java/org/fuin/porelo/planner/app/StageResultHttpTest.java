@@ -107,12 +107,12 @@ class StageResultHttpTest {
 
     @Test
     void aHandedInResultIsSavedOnceAndAnsweredWithTheIssueInItsDoneState() throws Exception {
-        // Prevents an issue counted analyzed whose store holds no plan, and a result saved twice
+        // Prevents an issue counted checked whose store holds no verdict, and a result saved twice
         // when the window hands it in again.
         final String offer = started();
 
-        final JsonNode saved = call("/tasks/analyze/result", handIn(offer, "M"), 200);
-        final JsonNode again = call("/tasks/analyze/result", handIn(offer, "XL"), 200);
+        final JsonNode saved = call("/tasks/analyze/result", handIn(offer, true), 200);
+        final JsonNode again = call("/tasks/analyze/result", handIn(offer, false), 200);
 
         assertThat(saved.path("outcome").asString()).as("the outcome").isEqualTo("SAVED");
         assertThat(saved.at("/issues/0/state").asString())
@@ -123,17 +123,18 @@ class StageResultHttpTest {
                 .isEqualTo(store.board().revision().value());
         assertThat(again).as("the replay answers the same").isEqualTo(saved);
         assertThat(store.results).as("one save").hasSize(1);
-        assertThat(store.results.getFirst().issues().getFirst().size())
-                .as("the first hand-in's size")
-                .isEqualTo("M");
+        assertThat(store.results.getFirst().verdicts().getFirst().reason())
+                .as("the first hand-in's verdict, ready")
+                .isNull();
     }
 
     @Test
     void aMalformedResultIsRefusedNamingItsFieldsAndSavesNothing() throws Exception {
         // Prevents a result the store cannot hold being saved, or a refusal the window cannot read.
         final String offer = started();
-        final ObjectNode body = (ObjectNode) JSON.readTree(handIn(offer, "XXL"));
+        final ObjectNode body = (ObjectNode) JSON.readTree(handIn(offer, false));
         ((ObjectNode) body.at("/result/issues/0")).put("extra", "x");
+        ((ObjectNode) body.at("/result/issues/0")).putArray("lacks").add("SIZE").add("SIZE");
 
         final JsonNode refused = call("/tasks/analyze/result", body.toString(), 422);
 
@@ -145,34 +146,12 @@ class StageResultHttpTest {
         assertThat(faults)
                 .as("each fault names its field")
                 .anySatisfy(
-                        f -> assertThat(f).as("the size's fault").startsWith("issues[0].size: "))
+                        f -> assertThat(f).as("the lacks' fault").startsWith("issues[0].lacks: "))
                 .anySatisfy(f -> assertThat(f).as("the member's fault").startsWith("issues[0]: "));
         assertThat(store.results).as("nothing is saved").isEmpty();
-        assertThat(call("/tasks/analyze/result", handIn(offer, "M"), 422).at("/parameters/faults"))
+        assertThat(call("/tasks/analyze/result", handIn(offer, true), 422).at("/parameters/faults"))
                 .as("the replay answers the same refusal")
                 .isEqualTo(refused.at("/parameters/faults"));
-    }
-
-    // Harm: a ready that is no boolean read as an answer, or refused with its fault said twice.
-    @Test
-    void aReadyThatIsNoBooleanIsRefusedOnceAndAReadinessMemberOutsideACheckIsNamed()
-            throws Exception {
-        final String offer = started();
-        final ObjectNode body = (ObjectNode) JSON.readTree(handIn(offer, "M"));
-        ((ObjectNode) body.at("/result/issues/0")).put("ready", "yes");
-
-        final JsonNode refused = call("/tasks/analyze/result", body.toString(), 422);
-
-        final List<String> faults = new ArrayList<>();
-        refused.at("/parameters/faults").forEach(f -> faults.add(f.asString()));
-        assertThat(faults)
-                .as("the ready fault once, and the member named outside a readiness check")
-                .contains(
-                        "issues[0].ready: It must be true or false.",
-                        "issues[0]: Only a readiness check names ready, lacks and why.")
-                .filteredOn(f -> f.startsWith("issues[0].ready"))
-                .hasSize(1);
-        assertThat(store.results).as("nothing is saved").isEmpty();
     }
 
     // Harm: a readiness check's result over HTTP moving every issue to the backlog, or losing why
@@ -411,7 +390,7 @@ class StageResultHttpTest {
                 mvc.perform(
                                 post("/projects/project/tasks/analyze/result")
                                         .contentType("application/json")
-                                        .content(handIn(offer, "M")))
+                                        .content(handIn(offer, true)))
                         .andReturn()
                         .getResponse();
 
@@ -483,7 +462,7 @@ class StageResultHttpTest {
         final String offer = started("In analysis", "box");
         final var given =
                 new org.fuin.porelo.planner.core.porelo.TaskResults.Result.Handed(
-                        handIn(offer, "M").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        handIn(offer, true).getBytes(java.nio.charset.StandardCharsets.UTF_8));
         for (int asked = 0; asked <= TaskFollower.MOST_NO_ANSWERS; asked++) {
             porelo.script().then(given);
         }
@@ -666,64 +645,6 @@ class StageResultHttpTest {
                 + ",\"lacks\":[\"PLAN\"],\"why\":\"No plan section.\"}]}}";
     }
 
-    /** An analysis of AA1 with the plan given, already escaped for JSON. */
-    private static String planHandIn(final String offer, final String plan) {
-        return "{\"offer\":\""
-                + offer
-                + "\",\"result\":{\"format\":\"porelo-stage-result-1\",\"kind\":\"ANALYSIS\","
-                + "\"issues\":[{\"id\":\"AA1\",\"plan\":\""
-                + plan
-                + "\",\"size\":\"M\",\"sizeWhy\":\"One module.\","
-                + "\"toBeChecked\":[\"The bound.\"]}]}}";
-    }
-
-    @Test
-    void aResultAddingADatedLineIsAMissingResultWithItsWordAndNothingIsSaved() throws Exception {
-        // Harm: a stage's plan writes history into the board.
-        store.text("**What must be true.** It works.\n\n## Plan\n\nMeasured on 2026-11-26.\n");
-        final String offer = started();
-
-        final JsonNode taken =
-                call(
-                        "/tasks/analyze/result",
-                        planHandIn(offer, "Measured on 2026-11-26.\\nChecked on November 27."),
-                        200);
-
-        assertThat(taken.path("outcome").asString()).as("a missing result").isEqualTo("MISSING");
-        assertThat(store.results).as("nothing is saved").isEmpty();
-    }
-
-    @Test
-    void aResultKeepingADatedLineTheIssueHeldAlreadyIsSaved() throws Exception {
-        // Harm: an old dated line blocks a result that only repeats it.
-        store.text("**What must be true.** It works.\n\n## Plan\n\nMeasured on 2026-11-26.\n");
-        final String offer = started();
-
-        final JsonNode taken =
-                call(
-                        "/tasks/analyze/result",
-                        planHandIn(offer, "Measured on 2026-11-26.\\nChange it."),
-                        200);
-
-        assertThat(taken.path("outcome").asString()).as("saved").isEqualTo("SAVED");
-        assertThat(store.results).as("one saved result").hasSize(1);
-    }
-
-    @Test
-    void aResultNamingWhoAskedIsAMissingResultSinceNobodyConfirmsIt() throws Exception {
-        // Harm: a stage writes who asked into the board without a person seeing the warning.
-        final String offer = started();
-
-        final JsonNode taken =
-                call(
-                        "/tasks/analyze/result",
-                        planHandIn(offer, "Built at the request of a reviewer."),
-                        200);
-
-        assertThat(taken.path("outcome").asString()).as("a missing result").isEqualTo("MISSING");
-        assertThat(store.results).as("nothing is saved unconfirmed").isEmpty();
-    }
-
     @Test
     void anEditOfAnIssueWhoseResultIsBeingSavedIsWrittenAndSoIsTheResult() throws Exception {
         // Harm: a person's edit refused, or lost, because a plan works on the issue.
@@ -826,7 +747,7 @@ class StageResultHttpTest {
         store.held = new CountDownLatch(1);
         store.release = new CountDownLatch(1);
         final CompletableFuture<JsonNode> result =
-                async(() -> call("/tasks/analyze/result", handIn(offer, "M"), 200));
+                async(() -> call("/tasks/analyze/result", handIn(offer, true), 200));
         try {
             assertThat(store.held.await(10, TimeUnit.SECONDS))
                     .as("the result's save reached the store")
@@ -1012,13 +933,15 @@ class StageResultHttpTest {
         return JSON.readTree(response.getContentAsString());
     }
 
-    private static String handIn(final String offer, final String size) {
+    /** A readiness check of AA1 that finds it ready, or not ready for want of a plan. */
+    private static String handIn(final String offer, final boolean ready) {
         return "{\"offer\":\""
                 + offer
-                + "\",\"result\":{\"format\":\"porelo-stage-result-1\",\"kind\":\"ANALYSIS\","
-                + "\"issues\":[{\"id\":\"AA1\",\"plan\":\"Read it.\\nChange it.\",\"size\":\""
-                + size
-                + "\",\"sizeWhy\":\"One module.\",\"toBeChecked\":[\"The bound.\"]}]}}";
+                + "\",\"result\":{\"format\":\"porelo-stage-result-1\",\"kind\":\"READINESS\","
+                + "\"issues\":[{\"id\":\"AA1\",\"ready\":"
+                + ready
+                + (ready ? "" : ",\"lacks\":[\"PLAN\"],\"why\":\"No plan section.\"")
+                + "}]}}";
     }
 
     /** Hands a task's result to the planner as Porelo would at its end and answers the outcome. */
@@ -1113,7 +1036,7 @@ class StageResultHttpTest {
         /** Awaited by a result's save once it reached the store; null to save at once. */
         private volatile @org.jspecify.annotations.Nullable CountDownLatch release;
 
-        /** One issue AA1 in Backlog and an analysis from it. */
+        /** One issue AA1 in Backlog and a readiness check from it. */
         Store() {
             this(
                     "In analysis",
@@ -1124,11 +1047,11 @@ class StageResultHttpTest {
                             null,
                             WorkRule.Per.REPOSITORY,
                             List.of("AGENT"),
-                            "Analyze {story}: {issues}; {tasks}",
+                            "Check {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            StageResult.Kind.ANALYSIS,
-                            Roles.forRule(null, StageResult.Kind.ANALYSIS)),
+                            WorkRule.Result.READINESS,
+                            Roles.forRule(null, WorkRule.Result.READINESS)),
                     List.of("Backlog", "In analysis", "Analyzed", "Finished"),
                     "Backlog",
                     List.of("AA1"));
@@ -1167,8 +1090,8 @@ class StageResultHttpTest {
                             "Check {story}: {issues}; {tasks}",
                             Map.of("codex", "model"),
                             Map.of(),
-                            StageResult.Kind.READINESS,
-                            Roles.forRule(null, StageResult.Kind.READINESS)),
+                            WorkRule.Result.READINESS,
+                            Roles.forRule(null, WorkRule.Result.READINESS)),
                     List.of("Estimated", READINESS, "Backlog", "Finished"),
                     "Estimated",
                     List.of("AA1", "AA2"));

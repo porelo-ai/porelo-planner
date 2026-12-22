@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Risk;
-import org.fuin.porelo.planner.store.StageResult.Kind;
+import org.fuin.porelo.planner.store.StageResult;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -40,12 +40,36 @@ public record WorkRule(
         String order,
         Map<String, String> models,
         Map<Risk, ForRisk> risks,
-        @Nullable Kind result,
+        @Nullable Result result,
         Role role,
         @Nullable String repository) {
 
     /** Longest agent, model or effort a rule names, as a task's settings allow. */
     public static final int LONGEST = 128;
+
+    /**
+     * What the work of a working state hands back, as the work rules' {@code result} names it: a
+     * story's analysis or estimate, which the analysis module makes, or a readiness check, the one
+     * stage task that hands back a result file.
+     */
+    public enum Result {
+        /** The story's analysis, made in the analysis module. */
+        ANALYSIS,
+        /** The story's estimate, made in the analysis module. */
+        ESTIMATE,
+        /** A readiness check, a stage task that hands back its result file. */
+        READINESS;
+
+        /**
+         * Answers what a stage task of this result hands back.
+         *
+         * @return the stage's result for a readiness check; null for an analysis or an estimate,
+         *     which no stage task makes
+         */
+        public StageResult.@Nullable Kind stage() {
+            return this == READINESS ? StageResult.Kind.READINESS : null;
+        }
+    }
 
     /**
      * What a rule chooses for one risk; what it leaves out comes from the {@code ordinary} entry,
@@ -125,7 +149,7 @@ public record WorkRule(
             final String order,
             final Map<String, String> models,
             final Map<Risk, ForRisk> risks,
-            final @Nullable Kind result,
+            final @Nullable Result result,
             final Role role) {
         this(from, done, then, blocked, per, modes, order, models, risks, result, role, null);
     }

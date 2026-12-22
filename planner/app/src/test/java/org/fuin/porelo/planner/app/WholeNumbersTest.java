@@ -3,13 +3,9 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Objects;
 import java.util.OptionalInt;
-import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.WorkRefusal;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,33 +42,6 @@ class WholeNumbersTest {
                     catchThrowableOfType(
                             WorkRefusal.class, () -> PlanRequests.reading(reading(round)));
             assertThat(refused).as("the round %s is refused", round).isNotNull();
-        }
-    }
-
-    private static @Nullable Long handedEstimate(final String minutes) {
-        final HandedResults.HandIn handIn =
-                PlanRequests.resultFromBytes(
-                        ("{\"format\":1,\"kind\":\"ESTIMATE\",\"issues\":[{\"id\":\"AA1\","
-                                        + "\"estimateMinutes\":"
-                                        + minutes
-                                        + "}]}")
-                                .getBytes(StandardCharsets.UTF_8));
-        final HandedResults.File file =
-                Objects.requireNonNull(handIn.result(), "the result file read");
-        final List<HandedResults.@Nullable Entry> issues =
-                Objects.requireNonNull(file.issues(), "the entries read");
-        return Objects.requireNonNull(issues.getFirst(), "the entry read").estimateMinutes();
-    }
-
-    @Test
-    void aStageResultsEstimateWrittenWithAZeroFractionIsTakenAndOneWithAFractionIsNot() {
-        // Harm: an estimate the served contract's integer allows refused, or a fraction taken.
-        assertThat(handedEstimate("90.0")).as("90.0 read as 90").isEqualTo(90L);
-        assertThat(handedEstimate("90")).as("90 read as 90").isEqualTo(90L);
-        for (final String bad : List.of("1.5", "1e300", "\"90\"")) {
-            assertThat(handedEstimate(bad))
-                    .as("%s read as 0, which the check refuses as no estimate", bad)
-                    .isEqualTo(0L);
         }
     }
 

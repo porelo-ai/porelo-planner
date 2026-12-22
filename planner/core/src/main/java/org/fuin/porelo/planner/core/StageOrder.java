@@ -87,8 +87,8 @@ public final class StageOrder {
             final WorkOrder.Task task,
             final List<String> owned) {
         final WorkOrder.Task working = task.working(parameters(board, to, task, owned));
-        final StageResult.Kind result = rule.result();
-        if (result == null || task.reading()) {
+        final StageResult.Kind result = rule.result() == null ? null : rule.result().stage();
+        if (result != StageResult.Kind.READINESS || task.reading()) {
             return working;
         }
         final List<WorkOrder.Given> given = new ArrayList<>();
@@ -96,10 +96,7 @@ public final class StageOrder {
         for (final String id : owned) {
             BoardHolds.unlessFree(board, id, "", to);
             final Issue issue = board.issue(id).orElseThrow();
-            final String text =
-                    result == StageResult.Kind.READINESS
-                            ? fields(issue) + issue.text()
-                            : issue.text();
+            final String text = fields(issue) + issue.text();
             final int bytes = text.getBytes(StandardCharsets.UTF_8).length;
             if (bytes > MOST_TEXT) {
                 throw WorkRefusal.notAllowed(
@@ -227,54 +224,20 @@ public final class StageOrder {
     /** Closes the prompt, after every quoted text, so no issue's text can reword it. */
     private static String instructions(
             final StageResult.Kind result, final List<WorkOrder.Given> given) {
+        // A story's analysis and estimate run in the analysis module, so a stage task is a
+        // readiness check.
         final String fields =
-                switch (result) {
-                    case ANALYSIS ->
-                            "plan (Markdown, the base design read in today's code), size, sizeWhy,"
-                                    + " toBeChecked and findings";
-                    case ESTIMATE ->
-                            "size, sizeWhy, estimateMinutes (whole minutes from 1 to "
-                                    + StageResult.MOST_MINUTES
-                                    + "), and optionally plan, toBeChecked and findings";
-                    case READINESS ->
-                            "ready (true or false: whether the issue names a plan, a size and its"
-                                    + " blockers, or that it has none), and for an issue not ready"
-                                    + " lacks (a list of "
-                                    + String.join(", ", HandedResults.LACKS)
-                                    + ", each once) and why (one line why)";
-                };
+                "ready (true or false: whether the issue names a plan, a size and its blockers, or"
+                        + " that it has none), and for an issue not ready lacks (a list of "
+                        + String.join(", ", HandedResults.LACKS)
+                        + ", each once) and why (one line why)";
         final String bounds =
-                result == StageResult.Kind.READINESS
-                        ? ". Each given file opens with the board's fields of its issue: its size,"
-                                + " what blocks it and what it waits on, which count as named. A"
-                                + " ready issue names no lacks and no why. why is one line of at"
-                                + " most "
-                                + HandedResults.MOST_WHY
-                                + " characters. No other member is named, and no text holds a"
-                                + " control or direction character"
-                        : ". The size is one of "
-                                + String.join(", ", StageResult.SIZES)
-                                + ". sizeWhy is one line of at most "
-                                + HandedResults.MOST_LINE
-                                + " characters. The plan has at most "
-                                + HandedResults.MOST_PLAN
-                                + " characters, a first- or second-level heading counted as ###; it"
-                                + " stands under the issue's own Plan section, so its headings start at"
-                                + " ### and may go deeper, a first- or second-level one outside a code"
-                                + " block is saved as ###, and each code block opens with three"
-                                + " backticks and a plain language name and closes with three backticks"
-                                + " alone. toBeChecked and findings are lists of at most "
-                                + HandedResults.MOST_ITEMS
-                                + " items, each item one line of at most "
-                                + HandedResults.MOST_ITEM
-                                + " characters that does not start with #; a line break in an item is"
-                                + " saved as a space, and a longer item is split at its sentence ends,"
-                                + " a sentence starting with # kept with the one before it, while a"
-                                + " list that grows past "
-                                + HandedResults.MOST_ITEMS
-                                + " items or a sentence longer than an item is refused. No text holds a"
-                                + " control or direction character, nor a line break outside the plan"
-                                + " and the items";
+                ". Each given file opens with the board's fields of its issue: its size, what blocks"
+                        + " it and what it waits on, which count as named. A ready issue names no"
+                        + " lacks and no why. why is one line of at most "
+                        + HandedResults.MOST_WHY
+                        + " characters. No other member is named, and no text holds a control or"
+                        + " direction character";
         return "\n\nThis stage hands back its result; the planner saves it and moves the issues."
                 + " Read each issue as the planner holds it now from its given file, read only,"
                 + " in Porelo's given directory: "

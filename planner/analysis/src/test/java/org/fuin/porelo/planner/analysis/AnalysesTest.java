@@ -273,6 +273,39 @@ class AnalysesTest {
         assertThat(analyses.accepted(id)).as("accepted once all read revision 2").isTrue();
     }
 
+    // Harm: the analysis is accepted with a part in an issue's plan that neither the order nor an
+    // approved design names, or the person's choice about it is lost and the part built anyway.
+    @Test
+    void aScopeFindingHoldsTheAcceptanceUntilItsQuestionIsAnsweredAndTheChoiceIsWritten() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id, "porelo", Fakes.result(1, "ASKING", Fakes.scopeFinding("f1", "q1")));
+
+        assertThatThrownBy(() -> analyses.accept(id))
+                .as("refused while the SCOPE finding's question is open")
+                .isInstanceOfSatisfying(
+                        AnalysisRefusal.class,
+                        refusal ->
+                                assertThat(refusal.reasons())
+                                        .as("the finding and its question")
+                                        .containsExactly(
+                                                "The finding porelo/f1 blocks.",
+                                                "The question porelo/q1 to you is open."));
+        assertThat(analyses.view(id).questions().getFirst().question().finding())
+                .as("the view names the finding the question carries")
+                .isEqualTo("f1");
+
+        analyses.answerQuestions(id, List.of(new QuestionAnswer("porelo/q1", "a", null)));
+        analyses.accept(id);
+
+        assertThat(analyses.accepted(id)).as("answering the question settles the finding").isTrue();
+        assertThat(fakes.writes.done)
+                .as("the chosen choice under the issue's Operator decisions")
+                .containsExactly(
+                        "decision o/porelo#11 Keep the setting? Drop it: Build only the order.");
+    }
+
     // Harm: an analysis is accepted while a question is still open.
     @Test
     void theAcceptanceIsRefusedWhileAQuestionToThePersonOrBetweenAgentsIsOpen() {
@@ -1081,6 +1114,67 @@ class AnalysesTest {
                                 assertThat(code(thrown))
                                         .as("refused as accepted")
                                         .isEqualTo(AnalysisRefusal.Code.ACCEPTED));
+    }
+
+    // Harm: the accepted Acceptance never reaches the issue's Acceptance section, or an analysis
+    // that gave none empties the section the issue already has.
+    @Test
+    void acceptingWritesAnIssuesAcceptanceAndLeavesAMissingOneUnwritten() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"Do it.\",\"size\":\"M\",\"estimate\":90,\"acceptance\":\"The test passes.\"},"
+                                + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"P.\",\"size\":\"S\",\"estimate\":10}]"));
+        analyses.acceptAll(id);
+        fakes.allGive(analyses, id, 1);
+
+        analyses.accept(id);
+
+        assertThat(fakes.writes.acceptances)
+                .as("the given Acceptance written, the missing one read as missing")
+                .containsExactly(
+                        java.util.Map.entry("o/porelo#11", "The test passes."),
+                        java.util.Map.entry("o/porelo#13", "missing"));
+    }
+
+    // Harm: an issue whose text cannot take its analysis refuses the acceptance after the other
+    // issues were written, so half of what the person accepted stands and the analysis is open.
+    @Test
+    void anIssueThatCannotTakeItsAnalysisRefusesTheAcceptanceWithNothingWritten() {
+        final String id = fakes.started(analyses);
+        fakes.allGive(analyses, id, 1);
+        analyses.resultGiven(
+                id,
+                "porelo",
+                Fakes.result(
+                        1,
+                        "RUNNING",
+                        "\"issues\":[{\"id\":\"p1\",\"issue\":\"o/porelo#11\",\"plan\":\"A.\",\"size\":\"M\",\"estimate\":90},"
+                                + "{\"id\":\"p2\",\"issue\":\"o/porelo#13\",\"plan\":\"B.\",\"size\":\"S\",\"estimate\":10}]"));
+        analyses.acceptAll(id);
+        fakes.allGive(analyses, id, 1);
+        fakes.writes.unfit = "o/porelo#13";
+
+        final AnalysisRefusal refused =
+                org.assertj.core.api.Assertions.catchThrowableOfType(
+                        AnalysisRefusal.class, () -> analyses.accept(id));
+
+        assertThat(refused.code()).as("refused").isEqualTo(AnalysisRefusal.Code.NOT_ACCEPTABLE);
+        assertThat(refused.reasons()).as("naming the issue").containsExactly("o/porelo#13");
+        assertThat(fakes.writes.checked)
+                .as("both issues checked at once, before any write")
+                .singleElement()
+                .satisfies(
+                        each ->
+                                assertThat(each.keySet())
+                                        .containsExactlyInAnyOrder("o/porelo#11", "o/porelo#13"));
+        assertThat(fakes.writes.done).as("nothing written").isEmpty();
+        assertThat(analyses.accepted(id)).as("the analysis is not accepted").isFalse();
     }
 
     // Harm: an analysis the agent changed after the person accepted it is written unread, or one
