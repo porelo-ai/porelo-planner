@@ -743,3 +743,25 @@ key under which Porelo lists the task. A certificate proves only the task's name
 an ended one. So Porelo is asked at each such call, and a list that cannot be read refuses the call. The right
 `decide` is the planner's own and is judged by the planner alone, since what a plan's deputy may answer is known only
 where the plan is kept. Whether the task may call the operation at all is Porelo's to say and is asked apart.
+
+## Porelo says which operations a task may call
+
+What a task was granted stands in Porelo's record and in the project's file, so the planner keeps no copy and asks at
+each call, with the check of the signature. It names the operation itself, from its own description, since a name the
+task sent could be another than the one that is served. A path that could be read as two operations is refused rather
+than put right. An older Porelo drops a member it does not know and answers for the signature alone, which reads as a
+yes; so its contract's version is asked before each call, and not once at the start, as Porelo may be replaced while
+the planner runs. The cost is one more short call over the socket for each call of a task. The two are
+separate calls, so a Porelo replaced between them by an older one answers the second for the signature alone; that
+moment is accepted, since only an administrator of the computer can replace Porelo.
+
+## A plan's watch counts only the silence the planner saw
+
+A task is named as stalled only for time in which the planner followed Porelo's list without a gap. Porelo gives no
+time for a held item or a landing, so the planner times each change as it sees it; after its own start, a suspend or a
+lost connection it cannot tell silence from a sign it missed. The clock then begins anew, so a stalled task is named
+later rather than a working one wrongly. A task that waits for the person or for Porelo is not silent, and its clock
+begins anew when the wait ends.
+
+Refused starts are counted in the work record as the run is written, since a refusal is read again at each pass and
+after each restart. The watch itself is computed at each read and kept nowhere.

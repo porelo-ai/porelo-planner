@@ -260,7 +260,9 @@ public final class AccessFilter implements Filter {
             return;
         }
         // Before the body is read: an operation closed to tasks costs neither a read nor Porelo.
-        if (!operations.open(request.getMethod(), request.getRequestURI())) {
+        final AgentOperation operation =
+                operations.named(request.getMethod(), request.getRequestURI());
+        if (operation == null) {
             LOG.info("A task's call of an operation not offered to agents was refused");
             problem(
                     response,
@@ -318,12 +320,27 @@ public final class AccessFilter implements Filter {
         }
         final TaskVerifier.Verdict verdict;
         try {
-            verdict = verifier.verify(named.project(), form, signed.signature());
+            verdict = verifier.verify(named.project(), form, signed.signature(), operation);
         } finally {
             verifications.release();
         }
         if (verdict instanceof final TaskVerifier.Refused refused) {
             notCertified(response, named.project(), refused.reason());
+            return;
+        }
+        if (verdict instanceof final TaskVerifier.NotGranted refused) {
+            LOG.info(
+                    "The task {} was refused {}: its grant does not allow it",
+                    LogText.of(named.name()),
+                    refused.operation());
+            problem(
+                    response,
+                    HttpServletResponse.SC_FORBIDDEN,
+                    "OperationNotGranted",
+                    "The task may not call "
+                            + refused.operation()
+                            + ": its grant does not allow it.",
+                    Map.of("operation", refused.operation()));
             return;
         }
         final TaskPrincipal caller = ((TaskVerifier.Certified) verdict).caller();

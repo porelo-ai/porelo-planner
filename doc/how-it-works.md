@@ -324,6 +324,16 @@ What it answers:
     signature, with an `Authorization` header or another `Host`, more than 60 s off the planner's clock, with a nonce
     already taken, and a call over either socket with a body larger than 1056672 bytes. That is the longest title and
     text a request takes, 1,000 and 262,144 characters, with their JSON; a call may take fewer. `GET /run` over `planner.sock` answers `404`.
+  - **What a task may call is Porelo's to say, at each call.** With the signature the planner names the operation by
+    the name its description gives it and whether it reads or writes, as `x-mcp-access` marks it. An operation the
+    task's grant does not allow is refused with `403` `OperationNotGranted`, which names it, before any store is
+    reached. Reading the description is no operation and only proves who signed.
+  - **An operation is known by the path as it was sent.** Where a path fits two operations, the one the planner serves
+    counts. A path that encodes a character which needs no encoding, or a slash, a backslash or a control character, is
+    refused with `403` `NotForAgents`, as is every operation the description does not mark for agents or whose path
+    names no project; Porelo is not asked then.
+  - **A Porelo that does not judge grants lets no task through.** Before each call the planner asks Porelo for the
+    versions of its contracts, and below TaskCertificates 1.2 it refuses the call with `401`.
   - **The run is new on every start**, the mock mode's too.
 
 - **`GET /health` names the planner the window talks to**: its status, the package version (`x.y.z` or

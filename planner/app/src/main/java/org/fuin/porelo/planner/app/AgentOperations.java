@@ -6,17 +6,20 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.fuin.porelo.contracts.daemon.common.ToolAccess;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The operations a task may call: those the description the planner was built with marks {@code
- * x-mcp: true} whose path names a project, and reading the description itself, matched by method
- * and raw path before a request's body is read.
+ * x-mcp: true} with one access whose path names a project, and reading the description itself,
+ * matched by method and raw path before a request's body is read.
  */
 final class AgentOperations {
 
@@ -38,11 +41,40 @@ final class AgentOperations {
      */
     private static final String SEGMENT = "[^/?#;]+";
 
-    /** Each open operation, as its method, a space and a pattern of its raw path. */
-    private final List<Pattern> open;
+    /** The member that says whether an operation reads or writes. */
+    private static final String ACCESS = "x-mcp-access";
 
-    private AgentOperations(final List<Pattern> open) {
-        this.open = List.copyOf(open);
+    /** A percent sign that begins no encoded character. */
+    private static final Pattern MALFORMED = Pattern.compile("%(?![0-9A-Fa-f]{2})");
+
+    /**
+     * An encoded character that needs no encoding, or one that a path can be read differently by: a
+     * control character, a slash or a backslash.
+     */
+    private static final Pattern DISGUISED =
+            Pattern.compile(
+                    "%(?:[01][0-9A-F]|7F|2[DEF]|3[0-9]|4[1-9A-F]|5[0-9AC]|5F|6[1-9A-F]|7[0-9A]|7E)",
+                    Pattern.CASE_INSENSITIVE);
+
+    /** A segment that names the path itself or the one above it. */
+    private static final Pattern RELATIVE = Pattern.compile("(?:^|/)\\.{1,2}(?:/|$)");
+
+    /**
+     * One operation of the description.
+     *
+     * @param path its method, a space and a pattern of its raw path
+     * @param parameters how many parameters its path has
+     * @param open the operation, or {@code null} for one that is closed to tasks
+     */
+    private record Described(Pattern path, int parameters, @Nullable AgentOperation open) {}
+
+    /**
+     * Every operation, the closed ones too, so none is taken for an open one its path also fits.
+     */
+    private final List<Described> operations;
+
+    private AgentOperations(final List<Described> operations) {
+        this.operations = List.copyOf(operations);
     }
 
     /**
@@ -73,31 +105,48 @@ final class AgentOperations {
      * @return Them.
      */
     static AgentOperations of(final JsonNode description) {
-        final List<Pattern> open = new ArrayList<>();
-        open.add(Pattern.compile(Pattern.quote(DESCRIPTION)));
+        final List<Described> operations = new ArrayList<>();
         final Iterator<Map.Entry<String, JsonNode>> paths = description.path("paths").fields();
         while (paths.hasNext()) {
             final Map.Entry<String, JsonNode> path = paths.next();
+            final int parameters = (int) PARAMETER.matcher(path.getKey()).results().count();
             final Iterator<Map.Entry<String, JsonNode>> items = path.getValue().fields();
             while (items.hasNext()) {
                 final Map.Entry<String, JsonNode> item = items.next();
-                final JsonNode marker = item.getValue().get(MARKER);
-                // Only the boolean true opens an operation; a reason or anything else closes it.
-                // An operation whose path names no project stays closed to tasks: a task's
-                // certificate is held to its project, which such a path never names, so it would
-                // read every project's items. The person's own MCP still offers it.
-                if (marker != null
-                        && marker.isBoolean()
-                        && marker.booleanValue()
-                        && path.getKey().contains(PROJECT)) {
-                    open.add(
-                            Pattern.compile(
-                                    Pattern.quote(item.getKey().toUpperCase(Locale.ROOT) + " ")
-                                            + template(path.getKey())));
-                }
+                operations.add(
+                        new Described(
+                                Pattern.compile(
+                                        Pattern.quote(item.getKey().toUpperCase(Locale.ROOT) + " ")
+                                                + template(path.getKey())),
+                                parameters,
+                                opened(path.getKey(), item.getValue())));
             }
         }
-        return new AgentOperations(open);
+        return new AgentOperations(operations);
+    }
+
+    /** The operation as a task may call it, or {@code null} where the description closes it. */
+    private static @Nullable AgentOperation opened(final String path, final JsonNode operation) {
+        final JsonNode marker = operation.path(MARKER);
+        final String name = operation.path("operationId").asText();
+        final ToolAccess access =
+                switch (operation.path(ACCESS).asText()) {
+                    case "read" -> ToolAccess.READ;
+                    case "write" -> ToolAccess.WRITE;
+                    default -> null;
+                };
+        // Only the boolean true opens an operation; a reason or anything else closes it. An
+        // operation whose path names no project stays closed to tasks: a task's certificate is
+        // held to its project, which such a path never names, so it would read every project's
+        // items. The person's own MCP still offers it. One without a name or an access is closed,
+        // since Porelo could not be asked for it.
+        return marker.isBoolean()
+                        && marker.booleanValue()
+                        && path.contains(PROJECT)
+                        && !name.isEmpty()
+                        && access != null
+                ? new AgentOperation(name, access)
+                : null;
     }
 
     private static String template(final String path) {
@@ -112,14 +161,34 @@ final class AgentOperations {
     }
 
     /**
-     * Whether a task may call an operation.
+     * The operation of a task's request: where a path fits several, the one with the fewest
+     * parameters, as the planner serves it. A path spelled in a way that could be served as another
+     * than it reads is closed.
      *
      * @param method The request's method.
      * @param path The raw path as sent, without its query.
-     * @return Whether it is open to tasks.
+     * @return It, or {@code null} for one that is closed to tasks.
      */
-    boolean open(final String method, final String path) {
-        final String operation = method + " " + path;
-        return open.stream().anyMatch(pattern -> pattern.matcher(operation).matches());
+    @Nullable AgentOperation named(final String method, final String path) {
+        final String asked = method + " " + path;
+        if (DESCRIPTION.equals(asked)) {
+            return AgentOperation.DESCRIPTION;
+        }
+        if (MALFORMED.matcher(path).find()
+                || DISGUISED.matcher(path).find()
+                || RELATIVE.matcher(path).find()) {
+            return null;
+        }
+        final List<Described> fitting =
+                operations.stream()
+                        .filter(operation -> operation.path().matcher(asked).matches())
+                        .sorted(Comparator.comparingInt(Described::parameters))
+                        .toList();
+        if (fitting.isEmpty()
+                || fitting.size() > 1
+                        && fitting.get(0).parameters() == fitting.get(1).parameters()) {
+            return null;
+        }
+        return fitting.getFirst().open();
     }
 }

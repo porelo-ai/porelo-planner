@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import org.fuin.porelo.contracts.daemon.common.ToolAccess;
 import org.junit.jupiter.api.Test;
 
 /** The operations a task may call, read from the description the planner was built with. */
@@ -29,6 +30,8 @@ class AgentOperationsTest {
                     "GET /projects/{project}/plans/{plan}/events",
                     "GET /projects/{project}/plans/{plan}/report",
                     "GET /projects/{project}/plans/{plan}/variants",
+                    "GET /projects/{project}/plans/{plan}/watch",
+                    "GET /projects/{project}/plans/{plan}/work",
                     "GET /projects/{project}/saves/{save}",
                     "GET /projects/{project}/search",
                     "GET /projects/{project}/stories",
@@ -46,7 +49,9 @@ class AgentOperationsTest {
                     "POST /projects/{project}/issues/{issue}/comments",
                     "POST /projects/{project}/items",
                     "POST /projects/{project}/items/{item}/refresh",
+                    "POST /projects/{project}/plans/{plan}/issues/{issue}/needs-you",
                     "POST /projects/{project}/plans/{plan}/preview",
+                    "POST /projects/{project}/plans/{plan}/tasks/{task}/report",
                     "POST /projects/{project}/query",
                     "POST /projects/{project}/query/plans",
                     "POST /projects/{project}/refresh",
@@ -68,12 +73,7 @@ class AgentOperationsTest {
     void theOpenOperationsAreExactlyTheseAndEveryOneCarriesItsMark() throws Exception {
         // Harm: a mark changed or left out in the contract opens an operation of the person's to
         // every task, or closes one a task works with.
-        final JsonNode description;
-        try (var in =
-                AgentOperationsTest.class.getResourceAsStream(
-                        "/" + DescriptionController.RESOURCE)) {
-            description = new ObjectMapper().readTree(in);
-        }
+        final JsonNode description = description();
         final List<String> open = new ArrayList<>();
         final List<String> unmarked = new ArrayList<>();
         for (final var path : description.path("paths").properties()) {
@@ -86,7 +86,7 @@ class AgentOperationsTest {
                 if (!mark.asText().equals("true") && !mark.asText().matches("false \\S.*")) {
                     unmarked.add(verb + " " + path.getKey());
                 }
-                if (operations.open(verb, path.getKey().replaceAll("\\{[^}]+\\}", "x"))) {
+                if (open(verb, path.getKey().replaceAll("\\{[^}]+\\}", "x"))) {
                     open.add(verb + " " + path.getKey());
                 }
             }
@@ -100,38 +100,135 @@ class AgentOperationsTest {
     @Test
     void theOperationsMarkedForAgentsAndTheDescriptionAreOpen() {
         // Harm: a task refused an operation its tools offer cannot do its work.
-        assertThat(operations.open("POST", "/projects/walk357/states")).as("moveIssues").isTrue();
-        assertThat(operations.open("POST", "/projects/walk357/changes")).isTrue();
-        assertThat(operations.open("POST", "/projects/walk357/issues")).as("createIssue").isTrue();
-        assertThat(operations.open("GET", "/projects/walk357/issues/porelo-planner%231"))
+        assertThat(open("POST", "/projects/walk357/states")).as("moveIssues").isTrue();
+        assertThat(open("POST", "/projects/walk357/changes")).isTrue();
+        assertThat(open("POST", "/projects/walk357/issues")).as("createIssue").isTrue();
+        assertThat(open("GET", "/projects/walk357/issues/porelo-planner%231"))
                 .as("getIssue, its id encoded")
                 .isTrue();
-        assertThat(operations.open("POST", "/projects/walk357/issues/porelo-planner%231/comments"))
-                .isTrue();
-        assertThat(operations.open("GET", "/openapi")).as("the description").isTrue();
+        assertThat(open("POST", "/projects/walk357/issues/porelo-planner%231/comments")).isTrue();
+        assertThat(open("GET", "/openapi")).as("the description").isTrue();
     }
 
     @Test
     void everyOtherOperationIsClosed() {
         // Harm: a task that may name a repository, save the window's moves or reach the mock could
         // act as the person, or as the planner's own flow.
-        assertThat(operations.open("GET", "/projects")).as("getProjects").isFalse();
-        assertThat(operations.open("GET", "/plans"))
+        assertThat(open("GET", "/projects")).as("getProjects").isFalse();
+        assertThat(open("GET", "/plans"))
                 .as("listPlans, which names no project to hold a task's certificate to")
                 .isFalse();
-        assertThat(operations.open("POST", "/projects/walk357/moves")).as("saveMoves").isFalse();
-        assertThat(operations.open("GET", "/projects/walk357/events")).isFalse();
-        assertThat(operations.open("GET", "/health")).isFalse();
-        assertThat(operations.open("PUT", "/log/level")).isFalse();
-        assertThat(operations.open("POST", "/mock/reset")).isFalse();
-        assertThat(operations.open("DELETE", "/projects/walk357/states"))
-                .as("another method")
-                .isFalse();
-        assertThat(operations.open("POST", "/projects/walk357/states/x"))
-                .as("a longer path")
-                .isFalse();
-        assertThat(operations.open("POST", "/projects//states")).as("an empty segment").isFalse();
-        assertThat(operations.open("POST", "/projects/a/b/states")).as("two segments").isFalse();
-        assertThat(operations.open("GET", "/nothing")).as("no operation").isFalse();
+        assertThat(open("POST", "/projects/walk357/moves")).as("saveMoves").isFalse();
+        assertThat(open("GET", "/projects/walk357/events")).isFalse();
+        assertThat(open("GET", "/health")).isFalse();
+        assertThat(open("PUT", "/log/level")).isFalse();
+        assertThat(open("POST", "/mock/reset")).isFalse();
+        assertThat(open("DELETE", "/projects/walk357/states")).as("another method").isFalse();
+        assertThat(open("POST", "/projects/walk357/states/x")).as("a longer path").isFalse();
+        assertThat(open("POST", "/projects//states")).as("an empty segment").isFalse();
+        assertThat(open("POST", "/projects/a/b/states")).as("two segments").isFalse();
+        assertThat(open("GET", "/nothing")).as("no operation").isFalse();
+    }
+
+    @Test
+    void anOperationIsNamedWithItsAccessAndTheDescriptionIsNone() {
+        // Harm: Porelo judges a write as a read, so a task granted reading alone changes the board.
+        assertThat(operations.named("GET", "/projects/walk357/stories/ST1"))
+                .isEqualTo(new AgentOperation("getStory", ToolAccess.READ));
+        assertThat(operations.named("PUT", "/projects/walk357/issues/a%231/fields"))
+                .isEqualTo(new AgentOperation("setIssueFields", ToolAccess.WRITE));
+        assertThat(operations.named("POST", "/projects/walk357/query"))
+                .as("a question that is sent as a POST")
+                .isEqualTo(new AgentOperation("queryTracker", ToolAccess.READ));
+        assertThat(operations.named("GET", "/openapi")).isEqualTo(AgentOperation.DESCRIPTION);
+    }
+
+    @Test
+    void aPathOfTwoOperationsIsNamedByTheOneThatIsServed() {
+        // Harm: a task granted getStory alone reads what another operation answers.
+        assertThat(operations.named("GET", "/projects/walk357/stories/finished"))
+                .isEqualTo(new AgentOperation("listFinishedStories", ToolAccess.READ));
+        for (final String spelled :
+                List.of(
+                        "/projects/walk357/stories/%66inished",
+                        "/projects/walk357/%73tories/ST1",
+                        "/projects/walk357/stories/..",
+                        "/projects/walk357/stories/%2e%2E",
+                        "/projects/walk357/stories/a%2Fb",
+                        "/projects/walk357/stories/a%5Cb",
+                        "/projects/walk357/stories/a%00",
+                        "/projects/walk357/stories/finished;x",
+                        "/projects/walk357/stories/finished;x=1",
+                        "/projects/walk357;x/stories/finished",
+                        "/projects/walk357/stories/finished/",
+                        "/projects/walk357/stories/ST1/",
+                        "/projects/walk357/stories/%zz")) {
+            assertThat(operations.named("GET", spelled)).as("the path %s", spelled).isNull();
+        }
+    }
+
+    @Test
+    void anOperationWithoutOneAccessIsClosed() throws Exception {
+        // Harm: an operation the contract forgot to mark is asked of Porelo as less than it does.
+        final AgentOperations marked =
+                AgentOperations.of(
+                        new ObjectMapper()
+                                .readTree(
+                                        """
+                                        {"paths": {
+                                          "/projects/{project}/a": {"get":
+                                            {"operationId": "a", "x-mcp": true}},
+                                          "/projects/{project}/b": {"get":
+                                            {"operationId": "b", "x-mcp": true, "x-mcp-access": "all"}},
+                                          "/projects/{project}/c": {"get":
+                                            {"x-mcp": true, "x-mcp-access": "read"}},
+                                          "/projects/{project}/d": {"get":
+                                            {"operationId": "d", "x-mcp": true, "x-mcp-access": "read"}},
+                                          "/projects/{project}/{any}": {"get":
+                                            {"operationId": "e", "x-mcp": true, "x-mcp-access": "read"}},
+                                          "/projects/{project}/f": {"get":
+                                            {"operationId": "f", "x-mcp": "false for the person"}}}}
+                                        """));
+        for (final String closed : List.of("a", "b", "c", "f")) {
+            assertThat(marked.named("GET", "/projects/p/" + closed))
+                    .as("%s, also where another operation's path fits", closed)
+                    .isNull();
+        }
+        assertThat(marked.named("GET", "/projects/p/d"))
+                .isEqualTo(new AgentOperation("d", ToolAccess.READ));
+    }
+
+    @Test
+    void everyMarkedOperationHasOneAccessAndNoGetWrites() throws Exception {
+        // Harm: a grant of reading that covers a write, or a read no grant of reading covers.
+        int marked = 0;
+        for (final var path : description().path("paths").properties()) {
+            for (final var method : path.getValue().properties()) {
+                final JsonNode operation = method.getValue();
+                if (!operation.path("x-mcp").asText().equals("true")) {
+                    continue;
+                }
+                marked++;
+                assertThat(operation.path("x-mcp-access").asText())
+                        .as("the access of %s", operation.path("operationId").asText())
+                        .isIn(
+                                method.getKey().equals("get")
+                                        ? List.of("read")
+                                        : List.of("read", "write"));
+            }
+        }
+        assertThat(marked).as("the operations marked").isPositive();
+    }
+
+    private boolean open(final String method, final String path) {
+        return operations.named(method, path) != null;
+    }
+
+    private static JsonNode description() throws java.io.IOException {
+        try (var in =
+                AgentOperationsTest.class.getResourceAsStream(
+                        "/" + DescriptionController.RESOURCE)) {
+            return new ObjectMapper().readTree(in);
+        }
     }
 }

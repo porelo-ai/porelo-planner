@@ -111,10 +111,10 @@ deputy: {retries: 1}
 
 **A task acts on a plan only by the offer the planner started it for.** The planner looks up the key under which Porelo
 lists the calling task, never its name alone, and takes role and plan from the offer that task works for now; a task
-that runs again for a rework keeps its first key and works for the rework's offer. A task of
-another plan, one started by hand and one whose offer ended, was stopped or was taken back are refused with `NotThisPlan`, one whose role lacks the
-right with `NeedsRight`, and while Porelo's list cannot be read every such call is refused with `TasksUnreadable`. The
-person's calls are not judged so.
+that runs again for a rework keeps its first key and works for the rework's offer. A task of another plan, one started
+by hand and one whose offer ended, was stopped or was taken back are refused with `NotThisPlan`, one whose role lacks
+the right with `NeedsRight`, and while Porelo's list cannot be read every such call is refused with `TasksUnreadable`.
+The person's calls are not judged so.
 
 ## What fails the load
 

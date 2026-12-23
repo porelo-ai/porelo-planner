@@ -153,6 +153,20 @@ class PoreloConnectionTest {
                             "c".repeat(64))));
             answers(
                     server,
+                    org.fuin.porelo.contracts.daemon.taskcontrol.Operation.INFO,
+                    Map.of(
+                            "vendor",
+                            "",
+                            "product",
+                            "",
+                            "version",
+                            "",
+                            "url",
+                            "",
+                            "contracts",
+                            List.of(Map.of("contract", "TaskCertificates", "version", "1.2"))));
+            answers(
+                    server,
                     org.fuin.porelo.contracts.daemon.taskcertificates.Operation.VERIFY_SIGNATURE,
                     (Map.of("principal", "task:one:a", "project", "one", "task", "a")));
 
@@ -166,7 +180,13 @@ class PoreloConnectionTest {
                                     .complete())
                     .as("the review")
                     .isTrue();
-            assertThat(new PoreloTaskVerifier(calls).verify("one", new byte[] {1}, new byte[] {2}))
+            assertThat(
+                            new PoreloTaskVerifier(calls)
+                                    .verify(
+                                            "one",
+                                            new byte[] {1},
+                                            new byte[] {2},
+                                            AgentOperation.DESCRIPTION))
                     .as("the signature")
                     .isEqualTo(new TaskVerifier.Certified(new TaskPrincipal("one", "a")));
         }

@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.fuin.porelo.contracts.daemon.common.ToolAccess;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -44,6 +45,8 @@ class AccessFilterTaskTest {
 
     private final List<byte[]> forms = new ArrayList<>();
 
+    private final List<AgentOperation> operations = new ArrayList<>();
+
     private TaskVerifier.Verdict verdict;
 
     private AccessFilter filter;
@@ -59,8 +62,9 @@ class AccessFilterTaskTest {
                 new AccessFilter(
                         run,
                         Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
-                        (project, form, signature) -> {
+                        (project, form, signature, operation) -> {
                             asked.add(project);
+                            operations.add(operation);
                             forms.add(form);
                             assertThat(signature)
                                     .isEqualTo(
@@ -138,7 +142,7 @@ class AccessFilterTaskTest {
                 new AccessFilter(
                         TaskVectors.run(vector.at("/otherRun/runHex").asString()),
                         Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
-                        (project, form, signature) -> {
+                        (project, form, signature, operation) -> {
                             forms.add(form);
                             return new TaskVerifier.Refused("signature does not verify");
                         },
@@ -203,6 +207,44 @@ class AccessFilterTaskTest {
         assertThat(new String(request.getInputStream().readAllBytes(), StandardCharsets.UTF_8))
                 .as("the body left unread")
                 .isEqualTo(sent.get("body").asString());
+    }
+
+    @Test
+    void anOperationTheTasksGrantDoesNotAllowIsRefusedByItsNameAndNothingIsHandedOn()
+            throws Exception {
+        // Harm: a task granted reading alone changes an issue.
+        verdict = new TaskVerifier.NotGranted("setIssueFields");
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        final Chain chain = new Chain();
+        filter.doFilter(request("PUT", "/projects/walk357/issues/a%231/fields"), response, chain);
+        assertThat(chain.bodies).as("nothing handed on").isEmpty();
+        assertThat(operations)
+                .as("what Porelo is asked")
+                .containsExactly(new AgentOperation("setIssueFields", ToolAccess.WRITE));
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(problem(response).get("type").asString())
+                .isEqualTo("urn:porelo-planner:OperationNotGranted");
+        assertThat(problem(response).at("/parameters/operation").asString())
+                .isEqualTo("setIssueFields");
+    }
+
+    @Test
+    void aReadIsAskedByItsNameAndAnotherSpellingOfAnotherOperationIsNotAskedAtAll()
+            throws Exception {
+        // Harm: a task granted getStory alone reads the finished stories by an encoded path.
+        final Chain chain = new Chain();
+        filter.doFilter(
+                request("GET", "/projects/walk357/stories/ST1"),
+                new MockHttpServletResponse(),
+                chain);
+        assertThat(operations).containsExactly(new AgentOperation("getStory", ToolAccess.READ));
+        assertThat(chain.bodies).hasSize(1);
+
+        final MockHttpServletResponse spelled = new MockHttpServletResponse();
+        filter.doFilter(request("GET", "/projects/walk357/stories/%66inished"), spelled, chain);
+        assertThat(spelled.getStatus()).isEqualTo(403);
+        assertThat(asked).as("Porelo asked for the first alone").hasSize(1);
+        assertThat(chain.bodies).as("handed on, the first alone").hasSize(1);
     }
 
     @Test
@@ -316,6 +358,7 @@ class AccessFilterTaskTest {
         filter.doFilter(request, response, chain);
         assertThat(response.getStatus()).isEqualTo(200);
         assertThat(asked).containsExactly("walk357");
+        assertThat(operations).as("no operation").containsExactly(AgentOperation.DESCRIPTION);
         assertThat(chain.callers).containsExactly(new Caller("task:walk357:coord"));
     }
 
@@ -394,7 +437,7 @@ class AccessFilterTaskTest {
                 new AccessFilter(
                         run,
                         Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
-                        (project, form, signature) -> {
+                        (project, form, signature, operation) -> {
                             entered.countDown();
                             try {
                                 release.await(30, TimeUnit.SECONDS);

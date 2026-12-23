@@ -5,11 +5,14 @@ import java.util.Base64;
 import java.util.Set;
 import org.fuin.porelo.contracts.daemon.common.CheckImpossible;
 import org.fuin.porelo.contracts.daemon.taskcertificates.Operation;
+import org.fuin.porelo.contracts.daemon.taskcertificates.RequestKind;
 import org.fuin.porelo.contracts.daemon.taskcertificates.ServiceNotSigned;
 import org.fuin.porelo.contracts.daemon.taskcertificates.SignatureRefused;
 import org.fuin.porelo.contracts.daemon.taskcertificates.TaskCertificatesClient;
+import org.fuin.porelo.contracts.daemon.taskcertificates.ToolNotGranted;
 import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureAnswer;
 import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureRequest;
+import org.fuin.porelo.planner.app.porelo.ServedContracts;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
@@ -50,6 +53,8 @@ final class PoreloTaskVerifier implements TaskVerifier {
 
     private final PoreloCalls calls;
 
+    private final ServedContracts contracts;
+
     /**
      * Asks over porelod's socket.
      *
@@ -57,10 +62,15 @@ final class PoreloTaskVerifier implements TaskVerifier {
      */
     PoreloTaskVerifier(final PoreloCalls calls) {
         this.calls = calls;
+        this.contracts = new ServedContracts(calls);
     }
 
     @Override
-    public Verdict verify(final String project, final byte[] form, final byte[] signature) {
+    public Verdict verify(
+            final String project,
+            final byte[] form,
+            final byte[] signature,
+            final AgentOperation operation) {
         if (form.length > MOST_FORM) {
             return new Refused("The request is larger than " + MOST_FORM + " bytes");
         }
@@ -71,11 +81,16 @@ final class PoreloTaskVerifier implements TaskVerifier {
                         project,
                         base64.encodeToString(form),
                         base64.encodeToString(signature),
-                        null,
-                        null,
-                        null);
+                        operation.name(),
+                        operation.name() == null ? RequestKind.NONE : RequestKind.TOOL,
+                        operation.access());
         final VerifySignatureAnswer answer;
         try {
+            // An older Porelo drops the operation and answers for the signature alone.
+            if (!contracts.from("TaskCertificates", 1, 2)) {
+                return new Refused(
+                        CANNOT + "this computer's Porelo does not judge what a task may call");
+            }
             answer =
                     calls.call(
                             Operation.VERIFY_SIGNATURE,
@@ -84,7 +99,7 @@ final class PoreloTaskVerifier implements TaskVerifier {
                                     new TaskCertificatesClient(porelod)
                                             .verifySignature(request, limits));
         } catch (final PoreloCalls.Refusal refused) {
-            return refused(refused);
+            return refused(refused, operation);
         } catch (final TaskRecords.Unanswered unanswered) {
             return new Refused(CANNOT + line(unanswered.getMessage()));
         }
@@ -94,8 +109,15 @@ final class PoreloTaskVerifier implements TaskVerifier {
                 : new Certified(caller);
     }
 
-    /** Only SignatureRefused judges the signature; any other error is a check not made. */
-    private static Refused refused(final PoreloCalls.Refusal refused) {
+    /**
+     * Only SignatureRefused judges the signature and only ToolNotGranted the grant; any other error
+     * is a check not made.
+     */
+    private static Verdict refused(
+            final PoreloCalls.Refusal refused, final AgentOperation operation) {
+        if (refused.answer() instanceof ToolNotGranted && operation.name() != null) {
+            return new NotGranted(operation.name());
+        }
         if (refused.answer() instanceof SignatureRefused judged) {
             final String told =
                     REASONS.contains(judged.reason())
