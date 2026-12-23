@@ -17,7 +17,11 @@ for, and how to install it, are on the [overview](index.md).
   without a measured state or a review state. A blocker sent back to building gets no link back.
 - **In a running plan a blocker frees an issue only in review**: an issue whose `Plan` field names a plan keeps its
   blocked-by link when the blocker's building ends, and loses it in the save that moves the blocker into the review
-  state or a closed one.
+  state, a later one that counts as built, or a closed one.
+- **A blocker counts as built** in the review state, in an open state after it that the workflow measures and in which
+  nobody works, such as Finishing, and in a closed state: the same in a draft, in a running plan and in the work
+  proposal. An open state after review that is not measured, such as Rework, does not count, since what stands there was
+  sent back.
 - **Only the reading's answer or the person moves an issue past a reading**: a reading state is the state of each
   work rule whose role reads, such as Reading in the carried rules. A task's move of an issue out of one to a later
   state of the workflow, as its destination or a state it passes, is refused as PersonOnly, as its move into a closed
@@ -482,24 +486,25 @@ baselines and forecasts are kept per story, and per issue of no story.
   into the task of those blockers. The task names its issues in the order of their blockers, and its order says which
   comes after which, so its agent builds each on the work before it and no sub-agent works one beside its blocker. They
   share one start, one key and one end; each is read by itself, and the later one waits for no review of the earlier.
-  The blocked-by link stands until the blocker stands in review, and holds neither the task's start nor a reading or a
+  The blocked-by link stands until the blocker counts as built, and holds neither the task's start nor a reading or a
   rework. An issue keeps waiting as below where it also waits for anything outside that task, where the release does not
   order its blocker, as one a person works, where the blockers form a cycle, where only one of the two was built before
   or each in another task, since a rework goes to the task that built it, and where it or its blocker is a sub-issue
   with a task of its own. An offer judged anew before its start is void where an issue of it waits for anything else by
   then, a blocker named since the release included; its issues then wait in the run, each for a task of its own. After a
-  task that failed, the person starts each of its issues again, the blocked one once its blocker stands in review. Only
-  a release does this: a Start from the board that names a blocked issue is refused.
+  task that failed, the person starts each of its issues again, the blocked one once its blocker counts as built. Only a
+  release does this: a Start from the board that names a blocked issue is refused.
 - **Any other issue of the plan that only a blocker or a wait holds back waits in its run.** The order offers the
   story's other issues and keeps the waiting ones as held back in the same run; where all of them wait, the run is made
-  with no offer. Waiting is not built, and asks nobody. Once every blocker stands in review or is closed, and the
-  tracker answers that everything outside the board the issue waits on is done, the planner offers the issue in that run
-  by itself, and it draws its key from the plan's stock; after a restart too. An issue held
-  for any other reason, such as a warning on it, one a person works or one in another state, has its order refused.
+  with no offer. Waiting is not built, and asks nobody. Once every blocker counts as built, and the tracker answers that
+  everything outside the board the issue waits on is done, the planner offers the issue in that run by itself, and it
+  draws its key from the plan's stock; after a restart too. An issue held for any other reason, such as a warning on it,
+  one a person works or one in another state, has its order refused.
   - The run keeps which issues each waiting issue waited for and which of them it saw done, since the link is gone once
-    the blocker is done. It looks after each save and each read of the tracker. A blocker sent back from review before
-    the Start of the issue's task is sent holds the issue again; a blocker the person takes off the issue before it was
-    done holds it no more. A blocker deleted from the board holds the issue until its link is taken off.
+    the blocker is done. It looks after each save and each read of the tracker. A blocker sent back to a state where it
+    no longer counts as built before the Start of the issue's task is sent holds the issue again; a blocker the person
+    takes off the issue before it was done holds it no more. A blocker deleted from the board holds the issue until its
+    link is taken off.
   - Where one issue of a task not started yet is no longer the plan's, as its `Plan` field was cleared or someone else
     took it up, the offer is void and the task's other issues wait in the run, each for a task of its own.
   - A sub-issue the plan lists that waits for its own issue, directly or through others, is placed after that issue, as
@@ -565,7 +570,7 @@ baselines and forecasts are kept per story, and per issue of no story.
   deleted - the planner clears the field on each issue of its scope that is not built, at the person's end and at each
   pass over
   the project's offers, looking up the ended plans' own issues only, and reading the board only while an ended plan
-  is left that it has not cleared since it started; a built issue (in Review or later, or closed but not rejected)
+  is left that it has not cleared since it started; an issue that counts as built and is not rejected
   keeps the field, and a field that names another host or plan is never touched.
 - **Every change is an event** with its revision, time, maker, reason code and text, the rule where one applies, its
   subject and what changed: each start, end, stop, gate wait, landing, attention and save of a run of the plan, the

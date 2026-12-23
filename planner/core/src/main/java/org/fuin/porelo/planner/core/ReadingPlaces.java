@@ -630,7 +630,7 @@ final class ReadingPlaces {
                 .anyMatch(blocker -> run.seenDone().contains(blocker) && open(board, blocker));
     }
 
-    /** Whether the board holds an issue that is neither in review nor closed. */
+    /** Whether the board holds an issue that is not done, by {@link Blockers#doneStates}. */
     private static boolean open(final Board board, final String id) {
         return board.issue(id).filter(i -> !WorkProposal.blockerDone(board, i)).isPresent();
     }

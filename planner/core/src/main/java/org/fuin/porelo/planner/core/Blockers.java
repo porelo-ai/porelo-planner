@@ -8,6 +8,7 @@ import java.util.Set;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Wait;
+import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 
 /** Judges on the board alone what an issue waits on and which of it is done. */
@@ -17,9 +18,9 @@ public final class Blockers {
 
     /**
      * What holds an issue back from work, in a person's words: each blocker on the board that
-     * stands neither in the review state, where its builder calls it finished, nor in a closed
-     * state, or that the board lacks, and each wait outside the board not known to be done; empty
-     * when nothing does. A blocker sent back from review to rework holds again.
+     * stands in no state {@link #doneStates} names, or that the board lacks, and each wait outside
+     * the board not known to be done; empty when nothing does. A blocker sent back from review to
+     * rework holds again.
      *
      * @param board the board
      * @param issue the issue
@@ -59,33 +60,26 @@ public final class Blockers {
     }
 
     /**
-     * The states a blocker stands in once it is done: the closed ones and the review state.
+     * The states a blocker stands in once it is done: the review state, every open state after it
+     * the workflow measures and in which nobody works, and the closed ones. A state after review
+     * that is not measured, such as one for work sent back, does not count: what waits there is
+     * built again.
      *
      * @param board the board
      * @return the states
      */
     public static Set<String> doneStates(final Board board) {
-        final Set<String> done = new java.util.HashSet<>(board.workflow().closed());
-        StoryState.of(board.workflow(), List.of()).ifPresent(rule -> done.add(rule.review()));
-        return done;
-    }
-
-    /**
-     * The states an issue stands in once it is built: the review state, every open state after it
-     * in which nobody works, and the closed ones. A blocker in one of them stands against no draft.
-     *
-     * @param board the board
-     * @return the states
-     */
-    public static Set<String> builtStates(final Board board) {
-        final Set<String> built = new java.util.HashSet<>(board.workflow().closed());
-        StoryState.of(board.workflow(), List.of())
+        final Workflow workflow = board.workflow();
+        final Set<String> done = new java.util.HashSet<>(workflow.closed());
+        StoryState.of(workflow, List.of())
                 .ifPresent(
-                        rule ->
-                                board.workflow().states().stream()
-                                        .filter(rule::reviewOrLater)
-                                        .forEach(built::add));
-        return built;
+                        rule -> {
+                            done.add(rule.review());
+                            workflow.measured().stream()
+                                    .filter(rule::reviewOrLater)
+                                    .forEach(done::add);
+                        });
+        return done;
     }
 
     /**

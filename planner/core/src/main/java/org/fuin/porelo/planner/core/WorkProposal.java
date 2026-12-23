@@ -573,9 +573,9 @@ public record WorkProposal(
     }
 
     /**
-     * Whether a blocker on the board no longer holds the issues it blocks: it stands in a closed
-     * state, or in the review state, where its builder calls it finished. With no review state in
-     * the workflow, only a closed state counts.
+     * Whether a blocker on the board no longer holds the issues it blocks: it stands in a state
+     * {@link Blockers#doneStates} names. With no review state in the workflow, only a closed state
+     * counts.
      *
      * @param board the board
      * @param blocker the blocker, an issue of the board

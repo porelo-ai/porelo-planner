@@ -1431,6 +1431,23 @@ class WorkProposalTest {
     }
 
     @Test
+    void aBlockerInAMeasuredStateAfterReviewFreesTheIssueInTheProposalToo() {
+        // Harm: an issue a draft calls free is never offered, as its blocker already went past
+        // review.
+        final Board board = reviewed(waiting(board(), "BB1", List.of("AA1"), List.of()));
+
+        assertThat(
+                        offered(
+                                WorkProposal.propose(
+                                        with(board, Map.of("AA1", "Finishing")),
+                                        rules(WorkRule.Per.REPOSITORY),
+                                        "ST1",
+                                        "Building")))
+                .as("offered once its blocker is past review")
+                .contains("BB1");
+    }
+
+    @Test
     void aBlockerInReviewStillHoldsWhereTheWorkflowHasNoReviewState() {
         // Harm: a workflow that names no review state frees an issue by a state's name alone.
         final Board board = waiting(board(), "BB1", List.of("AA1"), List.of());
@@ -1564,10 +1581,11 @@ class WorkProposalTest {
                                         "Building",
                                         "Review",
                                         "Rework",
+                                        "Finishing",
                                         "Finished"),
                                 board.workflow().phases(),
                                 board.workflow().closed(),
-                                List.of("Building", "Review", "Finished"))
+                                List.of("Building", "Review", "Finishing", "Finished"))
                         .marked(List.of("Building"), "Review"),
                 board.stories(),
                 board.issues(),

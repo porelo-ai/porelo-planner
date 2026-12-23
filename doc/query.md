@@ -61,7 +61,8 @@ the operation's own. Whether a task works an issue is asked of `queryPlans`: `of
 `stateSince` is the time the issue entered its state, as its store knows it: the GitHub store reads it from the project's Status value, and a store that cannot tell, such as the Git and local stores, answers null, so `WHERE stateSince < '2026-11-01T00:00:00Z'` never matches such an issue.
 
 `SHOW COLUMNS FROM view` lists the columns with their types and whether they may be null. A first open blocker is the
-first of the issue's blockers that is not done; a blocker in review counts as done.
+first of the issue's blockers that is not done; a blocker in review counts as done, as does one in a later
+state that counts as built.
 
 `offers` lists the runs by their start and then each run's offers in the order the run holds them.
 

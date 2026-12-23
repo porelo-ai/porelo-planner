@@ -54,12 +54,13 @@ class PlanMarksTest {
                                     "Backlog",
                                     "Implementing",
                                     "Review",
+                                    "Rework",
                                     "Finishing",
                                     "Done",
                                     "Rejected"),
                             List.of(),
                             List.of("Done", "Rejected"),
-                            List.of("Implementing", "Review"))
+                            List.of("Implementing", "Review", "Finishing"))
                     .marked(List.of("Implementing"), "Review");
 
     /**
@@ -378,6 +379,21 @@ class PlanMarksTest {
 
         assertThat(cleared).containsExactly("AA1", "AA2", "AA5");
         assertThat(queue.plans()).containsExactly(Map.of("AA1", "", "AA2", "", "AA5", ""));
+    }
+
+    @Test
+    void anEndedPlanFreesAnIssueSentBackToReworkAndKeepsItsFieldOnOnePastReview() {
+        // Harm: the mark of a plan that is over hides from a draft that nobody works its blocker.
+        final Board board = board(issue("AA1", "Rework", MARK), issue("AA2", "Finishing", MARK));
+
+        final List<String> cleared =
+                marks(new HeldStore(board), new Groups())
+                        .clearEnded(
+                                plans(
+                                        "plan-2",
+                                        () -> plan("plan-2", PlanState.ENDED, "AA1", "AA2")));
+
+        assertThat(cleared).containsExactly("AA1");
     }
 
     @Test

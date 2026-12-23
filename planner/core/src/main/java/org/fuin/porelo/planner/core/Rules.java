@@ -21,7 +21,7 @@ public final class Rules {
     private Rules() {}
 
     /**
-     * Answers the live blockers not known to be done, neither closed nor in review, including
+     * Answers the live blockers not known to be done, by {@link Blockers#doneStates}, including
      * outside waits.
      */
     public static List<String> openBlockers(final Dependencies dependencies, final String issue) {

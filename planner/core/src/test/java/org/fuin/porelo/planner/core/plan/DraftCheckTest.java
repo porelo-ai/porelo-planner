@@ -29,10 +29,16 @@ class DraftCheckTest {
     /** Backlog is the state before the first measured one, Implementing. */
     private static final Workflow WORKFLOW =
             new Workflow(
-                            List.of("Backlog", "Implementing", "Review", "Finishing", "Done"),
+                            List.of(
+                                    "Backlog",
+                                    "Implementing",
+                                    "Review",
+                                    "Rework",
+                                    "Finishing",
+                                    "Done"),
                             List.of(),
                             List.of("Done"),
-                            List.of("Implementing", "Review"))
+                            List.of("Implementing", "Review", "Finishing"))
                     .marked(List.of("Implementing"), "Review");
 
     static Board board(final Issue... issues) {
@@ -346,5 +352,64 @@ class DraftCheckTest {
                 DraftCheck.check(draft(new Scope.Entry("AA1", "ST1")), board, HOST, true);
 
         assertThat(checks).as("built, whatever comes after").isEmpty();
+    }
+
+    @Test
+    void aBlockerSentBackToReworkIsNamedAsADependencyOutside() {
+        // Harm: a release starts an issue on work the person's review sent back.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null, "RW1"),
+                        issue("RW1", "Rework", null, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(draft(new Scope.Entry("AA1", "ST1")), board, HOST, true);
+
+        assertThat(checks)
+                .extracting(DraftCheck.Check::kind, DraftCheck.Check::names)
+                .containsExactly(tuple(Kind.DEPENDENCY_OUTSIDE, "RW1"));
+    }
+
+    @Test
+    void aRunningPlanHoldsAnIssueBackForTheSameBlockersAsADraft() {
+        // Harm: a released issue waits for good on a blocker the draft called built.
+        for (final PlanState state : List.of(PlanState.DRAFT, PlanState.RUNNING)) {
+            assertThat(heldBack(state, "Finishing")).as("%s, blocker built", state).isFalse();
+            assertThat(heldBack(state, "Rework")).as("%s, blocker sent back", state).isTrue();
+        }
+    }
+
+    /** Whether a plan in a state holds AA1 back while its blocker outside the plan stands so. */
+    private static boolean heldBack(final PlanState state, final String blocker) {
+        final Plan draft = draft(new Scope.Entry("AA1", "ST1"));
+        final Plan plan =
+                new Plan(
+                        draft.id(),
+                        state,
+                        draft.revision(),
+                        draft.started(),
+                        draft.scope(),
+                        draft.bounds(),
+                        draft.inputs(),
+                        List.of(),
+                        Map.of(),
+                        Map.of(),
+                        List.of(),
+                        null);
+        return PlanFacts.facts(
+                        plan,
+                        new org.fuin.porelo.planner.core.work.Snapshot(
+                                1, Map.of(), Map.of(), Map.of()),
+                        board(
+                                issue("AA1", "Backlog", 30.0, null, "BL1"),
+                                issue("BL1", blocker, null, null)),
+                        HOST,
+                        Map.of())
+                .items()
+                .stream()
+                .filter(item -> item.issue().equals("AA1"))
+                .findFirst()
+                .orElseThrow()
+                .held();
     }
 }

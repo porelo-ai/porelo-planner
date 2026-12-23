@@ -16,9 +16,9 @@ import org.fuin.porelo.planner.store.Writes;
  * The blocked-by links a group of moves removes: a blocker frees the issues it blocks once its
  * building ends, so work on them can start without waiting for the blocker's reading, its rework or
  * the person's review. An issue a running plan holds, as its {@code Plan} field on the board says,
- * keeps the link until the blocker stands in review or is closed, since nobody is there to take its
- * work back when the reading sends the blocker back. A blocker sent back to building gets no link
- * back.
+ * keeps the link until the blocker is done, as {@link Blockers#doneStates} says, since nobody is
+ * there to take its work back when the reading sends the blocker back. A blocker sent back to
+ * building gets no link back.
  */
 public final class FreedBlockers {
 
@@ -27,9 +27,9 @@ public final class FreedBlockers {
     /**
      * One command per board issue that names, among its blockers, an issue whose building the
      * writes end, by the workflow alone, or, for an issue a running plan holds, one the writes move
-     * into the review state or a closed one: the same blockers without those, judged on the blocked
-     * issue's version. No other move changes a link, and a workflow without a building or a review
-     * state removes none.
+     * into a state {@link Blockers#doneStates} names: the same blockers without those, judged on
+     * the blocked issue's version. No other move changes a link, and a workflow without a building
+     * or a review state removes none.
      *
      * @param board the board the moves were judged on
      * @param writes what the group writes

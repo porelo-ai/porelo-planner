@@ -50,7 +50,7 @@ final class IssueChecks {
         this.held = held;
         this.backlog =
                 StoryState.of(board.workflow(), List.of()).map(StoryState::backlog).orElse(null);
-        this.built = Blockers.builtStates(board);
+        this.built = Blockers.doneStates(board);
     }
 
     /**

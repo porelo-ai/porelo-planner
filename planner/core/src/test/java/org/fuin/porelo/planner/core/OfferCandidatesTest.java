@@ -99,6 +99,47 @@ class OfferCandidatesTest extends WorkRunSupport {
                 .anySatisfy(c -> assertThat(c.offered().task().issues()).containsExactly("AA2"));
     }
 
+    // Harm: an issue waits for good on a blocker past review, or is built on work sent back.
+    @Test
+    void aWaitingIssueIsFreeOnceItsBlockerPassesReviewAndHeldAgainByARework() {
+        final Fixture f = heldBack();
+        final org.fuin.porelo.planner.store.Board base = f.store.current;
+        final org.fuin.porelo.planner.store.Workflow given = base.workflow();
+        final java.util.List<String> states = new java.util.ArrayList<>(given.states());
+        states.addAll(states.indexOf("Review") + 1, java.util.List.of("Rework", "Finishing"));
+        f.store.current =
+                new org.fuin.porelo.planner.store.Board(
+                        base.revision(),
+                        new org.fuin.porelo.planner.store.Workflow(
+                                        states,
+                                        given.phases(),
+                                        given.closed(),
+                                        java.util.List.of(
+                                                "Building", "Reading", "Review", "Finishing"))
+                                .marked(given.working(), given.review()),
+                        base.stories(),
+                        base.issues(),
+                        base.repositories());
+        f.order();
+        f.store.current = moved(f.store.current, "AA1", "Finishing");
+        f.run.freed();
+        assertThat(
+                        OfferStarts.waiting(
+                                        f.run.snapshot(), f.store.board(), f.store.work, Set.of())
+                                .candidates())
+                .as("free: its blocker is past review")
+                .anySatisfy(c -> assertThat(c.offered().task().issues()).containsExactly("AA2"));
+
+        f.store.current = moved(f.store.current, "AA1", "Rework");
+
+        assertThat(
+                        OfferStarts.waiting(
+                                        f.run.snapshot(), f.store.board(), f.store.work, Set.of())
+                                .candidates())
+                .as("held: its blocker was sent back")
+                .noneSatisfy(c -> assertThat(c.offered().task().issues()).containsExactly("AA2"));
+    }
+
     // Harm: an agent no work rule offers any more still starts, because the offer was made before
     // the rules changed.
     @Test

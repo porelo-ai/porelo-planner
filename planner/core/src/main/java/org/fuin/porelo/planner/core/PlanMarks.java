@@ -599,16 +599,18 @@ final class PlanMarks {
     }
 
     /**
-     * Whether an issue is built: it stands in the review state or later, a closed state that is not
-     * a rejection included; with no rule from the workflow, in its first closed state alone.
+     * Whether an issue is built: it stands in a state {@link Blockers#doneStates} names that is not
+     * a rejection; with no rule from the workflow, in its first closed state alone.
      */
     private static final class Built {
 
         private final Workflow workflow;
+        private final java.util.Set<String> done;
         private final @Nullable StoryState rule;
 
         Built(final Board board) {
             this.workflow = board.workflow();
+            this.done = Blockers.doneStates(board);
             final List<String> closed = workflow.closed();
             this.rule =
                     StoryState.of(
@@ -620,7 +622,7 @@ final class PlanMarks {
         boolean test(final String state) {
             final @Nullable StoryState given = rule;
             if (given != null) {
-                return given.reviewOrLater(state);
+                return done.contains(state) && given.reviewOrLater(state);
             }
             return !workflow.closed().isEmpty() && workflow.closed().getFirst().equals(state);
         }

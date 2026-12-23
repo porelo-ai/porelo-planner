@@ -619,11 +619,11 @@ still open is left to Porelo's Start, which refuses one that has ended, so the p
 An issue of the plan that only a blocker or a wait holds back does not refuse its story's order: it waits in the run and
 starts in it, since a person releases a plan once and nobody is there to order the rest of it later. A person's Start
 that names a blocked issue is still refused, as the person is there to choose again. In a plan the blocker frees the
-issue in review, not at the end of its building as on a board without a plan: its reading may still send it back, and
-nobody would be there to stop the work built on it. The issue's `Plan` field decides which of the two holds, so every
-save is judged by the board alone, a person's and an agent's too, and by a planner on another computer alike. The
-run keeps what each issue waited for, since the board no longer says it once the link is gone and the plan's log names
-the plan's own issues alone, never a blocker outside it.
+issue once it counts as built, not at the end of its building as on a board without a plan: its reading may still send
+it back, and nobody would be there to stop the work built on it. The issue's `Plan` field decides which of the two
+holds, so every save is judged by the board alone, a person's and an agent's too, and by a planner on another computer
+alike. The run keeps what each issue waited for, since the board no longer says it once the link is gone and the plan's
+log names the plan's own issues alone, never a blocker outside it.
 
 ## A plan's release gives an issue and its blocker to one task
 

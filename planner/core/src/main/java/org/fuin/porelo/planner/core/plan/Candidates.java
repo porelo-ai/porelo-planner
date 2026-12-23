@@ -80,7 +80,7 @@ public final class Candidates {
         }
         final Set<String> refused = refused(board, reasons);
         final Set<String> found = parts.isEmpty() ? reasons.keySet() : found(board, index, parts);
-        final Set<String> built = Blockers.builtStates(board);
+        final Set<String> built = Blockers.doneStates(board);
         final List<Candidate> candidates = new ArrayList<>();
         reasons.forEach(
                 (id, open) -> {

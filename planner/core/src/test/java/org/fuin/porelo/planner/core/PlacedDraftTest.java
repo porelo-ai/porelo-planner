@@ -298,14 +298,12 @@ class PlacedDraftTest {
         final Workflow workflow = source.workflow();
         final List<String> states = new ArrayList<>(workflow.states());
         states.add(states.indexOf("Review") + 1, "Finishing");
+        final List<String> measured = new ArrayList<>(workflow.measured());
+        measured.add("Finishing");
         f.store.current =
                 new Board(
                         source.revision(),
-                        new Workflow(
-                                        states,
-                                        workflow.phases(),
-                                        workflow.closed(),
-                                        workflow.measured())
+                        new Workflow(states, workflow.phases(), workflow.closed(), measured)
                                 .marked(workflow.working(), workflow.review()),
                         source.stories(),
                         issues,

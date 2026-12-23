@@ -153,6 +153,37 @@ class FreedBlockersTest {
         assertThat(freed(reading, "Finished")).as("closed").containsExactly("AA2");
     }
 
+    @Test
+    void anIssueARunningPlanHoldsLosesItsLinkOnceTheBlockerPassesReviewAndNotByARework() {
+        // Harm: the issue waits for good on a blocker past review, or starts on work sent back.
+        final Board building = marked(later(board()), "AA2");
+        final Board rework =
+                marked(
+                        WorkRunSupport.changed(later(board()), "AA1", i -> i.withState("Rework")),
+                        "AA2");
+
+        assertThat(freed(building, "Finishing")).as("straight past review").contains("AA2");
+        assertThat(freed(rework, "Finishing")).as("out of rework").containsExactly("AA2");
+        assertThat(freed(building, "Rework")).as("into rework").doesNotContain("AA2");
+    }
+
+    /** The board with an unmeasured and a measured open state after review. */
+    private static Board later(final Board board) {
+        final Workflow given = board.workflow();
+        final List<String> states = new java.util.ArrayList<>(given.states());
+        states.addAll(states.indexOf("Review") + 1, List.of("Rework", "Finishing"));
+        return with(
+                board,
+                new Workflow(
+                        states,
+                        given.phases(),
+                        given.closed(),
+                        List.of("Building", "Reading", "Review", "Finishing"),
+                        given.boxes(),
+                        given.working(),
+                        given.review()));
+    }
+
     /** The issues that lose their link to AA1 when it moves into the state. */
     private static List<String> freed(final Board board, final String to) {
         return FreedBlockers.of(board, new Writes(Map.of("AA1", to), Map.of()), "g", 0).stream()
