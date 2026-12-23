@@ -196,6 +196,7 @@ public class AnalysisService {
     public AnalysisStarted start(final String project, final String id) {
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.MADE) {
+            requireTools(project, view);
             requireKeys(project, view, fromNow(project, null));
         }
         refused(project, id, () -> analyses(project).start(id));
@@ -329,6 +330,7 @@ public class AnalysisService {
         final AnalysisView view = view(project, id);
         if (view.state() == AnalysisView.State.RUNNING
                 || view.state() == AnalysisView.State.STOPPED) {
+            requireTools(project, view);
             requireKeys(project, view, fromNow(project, null));
         }
         refused(project, id, () -> analyses(project).again(id));
@@ -351,6 +353,7 @@ public class AnalysisService {
                 && hours >= 1
                 && hours <= 168
                 && tokensPerIssue >= 1) {
+            requireTools(project, view);
             requireKeys(project, view, fromNow(project, hours));
         }
         refused(project, id, () -> analyses(project).extend(id, hours, tokensPerIssue));
@@ -397,6 +400,19 @@ public class AnalysisService {
     }
 
     // -- The release and the keys --
+
+    /** Refuses a start while the project does not release the tools of a role of its agents. */
+    private void requireTools(final String project, final AnalysisView view) {
+        final Work work = work(project);
+        final List<Role> roles = new ArrayList<>();
+        for (final Agent agent : agents(view)) {
+            final @Nullable Role role = role(work, agent.role());
+            if (role != null) {
+                roles.add(role);
+            }
+        }
+        projects.tools().roles(project, roles);
+    }
 
     /**
      * Refuses a start while the stock's keys left cannot be drawn one by each agent to start: each

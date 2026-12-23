@@ -48,6 +48,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /** Work use cases over the endpoint fixtures' store behavior, without HTTP. */
 class WorkServiceTest {
@@ -178,6 +180,88 @@ class WorkServiceTest {
     }
 
     @Test
+    void anOrderWhoseRoleNamesAToolNotReleasedIsRefusedBeforeItsFindingsAreWritten() {
+        // Harm: the person's findings land on an issue, or its run stands, for work whose task
+        // Porelo will refuse.
+        final List<String> written = new java.util.ArrayList<>();
+        final Map<String, WorkRule> rules =
+                new java.util.LinkedHashMap<>(
+                        Roles.withTools(store.work, "Reworking", "planner").rules());
+        final WorkRule rework = rules.get("Reworking");
+        // A rework from outside its reading takes the person's findings.
+        rules.put(
+                "Reworking",
+                new WorkRule(
+                        List.of("Backlog"),
+                        rework.done(),
+                        rework.then(),
+                        rework.blocked(),
+                        rework.per(),
+                        rework.modes(),
+                        rework.order(),
+                        rework.models(),
+                        rework.role()));
+        store.work = new Work(rules, List.of());
+        projects.tools(
+                new org.fuin.porelo.planner.core.ToolCheck(
+                        (project, tools) ->
+                                new org.fuin.porelo.planner.core.porelo.ToolReleases.Answer
+                                        .NotReleased("planner", "access write")));
+
+        assertThatThrownBy(
+                        () ->
+                                service.orderStoryWork(
+                                        "project",
+                                        "ST1",
+                                        () ->
+                                                new WorkService.StartBody(
+                                                        new PlanRequests.Request(
+                                                                "project",
+                                                                "ST1",
+                                                                "Reworking",
+                                                                "AGENT",
+                                                                Basis.of(store.board()),
+                                                                null,
+                                                                1,
+                                                                null,
+                                                                null,
+                                                                null,
+                                                                null,
+                                                                "The findings."),
+                                                        null),
+                                        (given, project, issue, seen, edit) -> {
+                                            written.add(issue);
+                                            throw new AssertionError("findings were written");
+                                        }))
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("ToolNotReleased");
+                            assertThat(refused.parameters())
+                                    .isEqualTo(
+                                            Map.of(
+                                                    "role",
+                                                    store.work
+                                                            .rules()
+                                                            .get("Reworking")
+                                                            .role()
+                                                            .name(),
+                                                    "server",
+                                                    "planner",
+                                                    "entry",
+                                                    "access write"));
+                            assertThat(Refusal.work(refused).status())
+                                    .isEqualTo(org.springframework.http.HttpStatus.CONFLICT);
+                        });
+
+        assertThat(written).as("no findings").isEmpty();
+        assertThat(projects.work("project").snapshot().runs()).as("no run").isEmpty();
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the issue where it was")
+                .isEqualTo("Backlog");
+    }
+
+    @Test
     void anOrderAndItsPlansAreJudgedByWhatPoreloDescribesAsThePlannerIsWired(
             @TempDir final java.nio.file.Path state) {
         // Harm: the planner is put together without the reader of Porelo's functions, so every
@@ -204,6 +288,26 @@ class WorkServiceTest {
                                 List.of());
                     }
                 };
+        wire(porelo, state);
+
+        assertThatThrownBy(
+                        () ->
+                                service.orderStoryWork(
+                                        "project",
+                                        "ST1",
+                                        start(Basis.of(store.board())),
+                                        WorkService.FindingsWrite.NONE))
+                .isInstanceOfSatisfying(
+                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        refused -> {
+                            assertThat(refused.name()).isEqualTo("FunctionsNotOffered");
+                            assertThat(refused.parameters())
+                                    .containsEntry("functions", List.of("Gate"));
+                        });
+    }
+
+    /** Puts the planner's projects together as its configuration does, over a Porelo. */
+    private void wire(final ScriptedPorelo porelo, final java.nio.file.Path state) {
         final var absent =
                 new org.springframework.beans.factory.support.DefaultListableBeanFactory();
         changes.close();
@@ -238,6 +342,79 @@ class WorkServiceTest {
                         Duration.ofHours(1),
                         Executors.newSingleThreadScheduledExecutor());
         service = new WorkService(projects, changes);
+    }
+
+    // Harm: the planner is put together without the question for a role's tools, or believes a
+    // Porelo that dropped them, so work stands whose task lacks what its role names.
+    @ParameterizedTest
+    @CsvSource({"1.3, planner, access read", "1.2,,"})
+    void anOrderWithToolsIsJudgedByPoreloAsThePlannerIsWired(
+            final String version,
+            final @Nullable String server,
+            final @Nullable String entry,
+            @TempDir final java.nio.file.Path state) {
+        final List<String> asked = new java.util.concurrent.CopyOnWriteArrayList<>();
+        wire(
+                new ScriptedPorelo() {
+                    @Override
+                    public Map<String, Object> call(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Duration limit) {
+                        asked.add(method);
+                        return switch (method) {
+                            case "Info" ->
+                                    Map.of(
+                                            "contracts",
+                                            List.of(
+                                                    Map.of(
+                                                            "contract",
+                                                            "TaskControl",
+                                                            "version",
+                                                            version)));
+                            case "CanStart" -> {
+                                if (server == null) {
+                                    yield Map.of("ready", true, "outcome", "READY");
+                                }
+                                throw refusal(
+                                        method,
+                                        "StartRuleBroken",
+                                        Map.of(
+                                                "rule",
+                                                "toolNotReleased",
+                                                "detail",
+                                                server + " " + entry));
+                            }
+                            default ->
+                                    Map.of(
+                                            "functions",
+                                            org
+                                                    .fuin
+                                                    .porelo
+                                                    .planner
+                                                    .core
+                                                    .porelo
+                                                    .NeededFunctions
+                                                    .EVERY_RUN
+                                                    .stream()
+                                                    .toList());
+                        };
+                    }
+                },
+                state);
+        // The wired planner reads its rules from the project's file; here they are the test's own.
+        final org.fuin.porelo.planner.core.ToolCheck wired = projects.tools();
+        changes.close();
+        projects.forgetAll();
+        serve();
+        store.work = Roles.withTools(store.work, "Building", "planner");
+        projects.tools(wired);
+        final Map<String, Object> named = new java.util.LinkedHashMap<>();
+        named.put("role", store.work.rules().get("Building").role().name());
+        if (server != null) {
+            named.put("server", server);
+            named.put("entry", entry);
+        }
 
         assertThatThrownBy(
                         () ->
@@ -247,12 +424,15 @@ class WorkServiceTest {
                                         start(Basis.of(store.board())),
                                         WorkService.FindingsWrite.NONE))
                 .isInstanceOfSatisfying(
-                        org.fuin.porelo.planner.core.WorkRefusal.class,
+                        WorkRefusal.class,
                         refused -> {
-                            assertThat(refused.name()).isEqualTo("FunctionsNotOffered");
-                            assertThat(refused.parameters())
-                                    .containsEntry("functions", List.of("Gate"));
+                            assertThat(refused.name()).isEqualTo("ToolNotReleased");
+                            assertThat(refused.parameters()).isEqualTo(named);
                         });
+        assertThat(asked).contains("Info").doesNotContain("Start");
+        assertThat(store.board().issue("AA1").orElseThrow().state())
+                .as("the issue where it was")
+                .isEqualTo("Backlog");
     }
 
     @Test

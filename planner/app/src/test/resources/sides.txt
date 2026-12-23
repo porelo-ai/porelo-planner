@@ -163,6 +163,7 @@ app.ReleaseNotes tracker
 app.ReportReading planner
 app.ResultValues tracker
 app.RoleReader planner
+app.RoleTools planner
 app.RuleNodes planner
 app.RunController wiring
 app.RunnerQueues tracker
@@ -287,6 +288,7 @@ core.RunSaves planner
 core.RunStops planner
 core.SaveOutcomes tracker
 core.SearchIndex tracker
+core.ServerTools planner
 core.SharedTask planner
 core.ShownRun planner
 core.StageMetrics planner
@@ -308,6 +310,7 @@ core.TaskReport planner
 core.TaskReports planner
 core.TaskRole planner
 core.TaskRuns planner
+core.ToolCheck planner
 core.Velocity planner
 core.VelocitySamples planner
 core.Work planner

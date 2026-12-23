@@ -21,6 +21,8 @@ import org.fuin.porelo.planner.app.porelo.PoreloTaskResults;
 import org.fuin.porelo.planner.app.porelo.PoreloTaskStops;
 import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.app.porelo.StartsOverCalls;
+import org.fuin.porelo.planner.app.porelo.ToolStarts;
+import org.fuin.porelo.planner.app.porelo.ToolSupport;
 import org.fuin.porelo.planner.core.RestartWatch;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.ReworkPlaces;
@@ -227,11 +229,13 @@ public class PoreloConfiguration {
                 new OfferStarter(
                         projects,
                         work,
-                        new StartsOverCalls(
-                                calls,
-                                lookup(calls, projects, factors),
-                                factors.polling(StartsOverCalls.PAUSE),
-                                taskRuns(calls, projects, factors)),
+                        new ToolStarts(
+                                new StartsOverCalls(
+                                        calls,
+                                        lookup(calls, projects, factors),
+                                        factors.polling(StartsOverCalls.PAUSE),
+                                        taskRuns(calls, projects, factors)),
+                                new ToolSupport(calls)),
                         lookup(calls, projects, factors),
                         work.stockEnds(),
                         new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),

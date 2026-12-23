@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.jspecify.annotations.Nullable;
 
@@ -47,6 +48,7 @@ public final class AnalysisTasks implements AgentTasks {
     public static final Duration CALL = Duration.ofSeconds(60);
 
     private final PoreloCalls calls;
+    private final ToolSupport support;
     private final String project;
     private final String machine;
     private final Function<String, @Nullable Role> roles;
@@ -71,6 +73,7 @@ public final class AnalysisTasks implements AgentTasks {
             final Supplier<Set<String>> takingNoModel,
             final PlanListService.Records records) {
         this.calls = calls;
+        this.support = new ToolSupport(calls);
         this.project = project;
         this.machine = machine;
         this.roles = roles;
@@ -80,9 +83,16 @@ public final class AnalysisTasks implements AgentTasks {
 
     @Override
     public Task start(final Start start) {
+        // Looked up once: the rules may change before the start is sent.
+        final Role named = role(start.agent());
+        final @Nullable String lacking = named.tools().isEmpty() ? null : support.lacking();
+        if (lacking != null) {
+            throw new TaskRecords.Unanswered(
+                    String.valueOf(WorkRefusal.toolsNotJudged(named.name(), lacking).getMessage()));
+        }
         final String callerKey = "planner/analysis/" + start.analysis() + "/" + UUID.randomUUID();
         final StartAnswer answer;
-        final StartRequest request = request(start, callerKey);
+        final StartRequest request = request(start, named, callerKey);
         try {
             answer =
                     calls.call(
@@ -130,8 +140,22 @@ public final class AnalysisTasks implements AgentTasks {
                 : "\n" + org.fuin.porelo.planner.core.work.StartRefusal.words(words);
     }
 
+    private Role role(final Agent agent) {
+        final @Nullable Role role = roles.apply(agent.role());
+        if (role == null) {
+            throw new IllegalStateException(
+                    "The agent "
+                            + agent.name()
+                            + " names the role "
+                            + agent.role()
+                            + ", which the"
+                            + " work rules do not define.");
+        }
+        return role;
+    }
+
     /** What Start is called with for one agent. */
-    StartRequest request(final Start start, final String callerKey) {
+    StartRequest request(final Start start, final Role role, final String callerKey) {
         final Agent agent = start.agent();
         final StartRequest.Builder request =
                 StartRequest.builder()
@@ -158,18 +182,9 @@ public final class AnalysisTasks implements AgentTasks {
         } else {
             request.allRepositories(true);
         }
-        final @Nullable Role role = roles.apply(agent.role());
-        if (role == null) {
-            throw new IllegalStateException(
-                    "The agent "
-                            + agent.name()
-                            + " names the role "
-                            + agent.role()
-                            + ", which the"
-                            + " work rules do not define.");
-        }
         return request.rights(DaemonWords.rights(role.rights()))
                 .projectServices(role.projectServices())
+                .toolGrants(DaemonWords.grants(role))
                 .build();
     }
 

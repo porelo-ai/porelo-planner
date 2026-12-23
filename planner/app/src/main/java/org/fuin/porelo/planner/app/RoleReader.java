@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 final class RoleReader {
 
     private static final Set<String> ROLE_KEYS =
-            Set.of("end", "workspace", "rights", "readLanded", "projectServices");
+            Set.of("end", "workspace", "rights", "readLanded", "projectServices", "tools");
 
     /** The name the person at the machine goes by, so no task's role may take it. */
     private static final String OPERATOR = "operator";
@@ -80,7 +80,8 @@ final class RoleReader {
                         flag(node, "readLanded", false),
                         // Another task's work is read without the services, which would lead out.
                         flag(node, "projectServices", workspace != Role.Workspace.FOREIGN),
-                        rights(node));
+                        rights(node),
+                        RoleTools.of(node));
         final List<Role.Broken> broken = role.broken();
         if (!broken.isEmpty()) {
             throw new Fault(
@@ -96,7 +97,7 @@ final class RoleReader {
     private static String words(final Role.Broken broken) {
         return switch (broken) {
             case FOREIGN_WORK_LEADS_OUT ->
-                    "another task's work with the project's services or push";
+                    "another task's work with the project's services, push or tools";
             case FOREIGN_WORK_NAMES_NO_RIGHTS -> "another task's work with no right at all";
             case REJECT_WITH_PUSH -> "reject together with push";
             case REJECT_OVER_OWN_WORK -> "reject without another task's work";

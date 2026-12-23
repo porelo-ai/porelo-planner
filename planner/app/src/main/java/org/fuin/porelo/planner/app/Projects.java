@@ -118,6 +118,10 @@ public final class Projects implements WorkProjects, TrackerListener {
     private volatile org.fuin.porelo.planner.core.porelo.OfferedFunctions functions =
             org.fuin.porelo.planner.core.porelo.OfferedFunctions.UNSAID;
 
+    /** What judges the tools of the roles that work uses, unasked until given. */
+    private volatile org.fuin.porelo.planner.core.ToolCheck tools =
+            org.fuin.porelo.planner.core.ToolCheck.UNASKED;
+
     /** The time the planner did not run before this start, or null where none is known. */
     private volatile org.fuin.porelo.planner.core.plan.@Nullable PlannerAbsence absence;
 
@@ -1101,6 +1105,20 @@ public final class Projects implements WorkProjects, TrackerListener {
      */
     void offeredFunctions(final org.fuin.porelo.planner.core.porelo.OfferedFunctions offered) {
         functions = offered;
+    }
+
+    /**
+     * Gives what judges the tools of the roles that work uses.
+     *
+     * @param check the check
+     */
+    void tools(final org.fuin.porelo.planner.core.ToolCheck check) {
+        tools = check;
+    }
+
+    @Override
+    public org.fuin.porelo.planner.core.ToolCheck tools() {
+        return tools;
     }
 
     /** Moves on what accepted analyses left waiting; a failure is told, and tried again later. */

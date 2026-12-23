@@ -41,6 +41,7 @@
     "workspace": "own",
     "readLanded": [],
     "projectServices": true,
+    "toolGrants": [],
     "rights": [
       "push",
       "reply"
@@ -99,6 +100,7 @@
       "a1"
     ],
     "projectServices": true,
+    "toolGrants": [],
     "rights": [
       "report"
     ],
@@ -148,6 +150,7 @@
     "workspace": "own",
     "readLanded": [],
     "projectServices": true,
+    "toolGrants": [],
     "rights": [
       "reply"
     ],

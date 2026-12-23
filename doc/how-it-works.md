@@ -491,6 +491,16 @@ baselines and forecasts are kept per story, and per issue of no story.
   Start for one of its inputs, the functions are read anew, as Porelo may have been exchanged meanwhile, and the offer
   waits only where one is missing. A Describe that fails or does not answer in time says nothing: it holds and refuses
   nothing, and the planner's log says why, once for each change. The starts of an analysis are not checked.
+- **Work starts only with tools the project releases.** Each start names exactly the tools its role names in the work
+  rules, and none for a role that names none, so no task takes the project's whole release by default. Before an order
+  writes a finding or a run, before a release writes a mark, and before an analysis starts, is started again or is
+  extended, the planner asks Porelo's CanStart once for each different role with tools the work uses: the one ordered
+  and those of the readings and reworks after it, or those of the analysis's agents. It is refused as ToolNotReleased
+  for the first role whose tools are not released, or were not judged because Porelo does not find the project's file,
+  does not answer or is too old to judge them. Anything else that stands against a start, such as a missing credential,
+  is not judged there. Each start of a role with tools, an analysis's agents included, asks once more whether Porelo is
+  new enough, since an older one drops the tools and gives all the project releases. A file changed afterwards is judged
+  by Start itself, and the issue asks the person as for any refused start.
 - **The release gives an issue and its blockers to one task where all of them go there**: an issue whose every open
   blocker is among the issues the release orders for the same story and repository, directly or through each other, goes
   into the task of those blockers. The task names its issues in the order of their blockers, and its order says which

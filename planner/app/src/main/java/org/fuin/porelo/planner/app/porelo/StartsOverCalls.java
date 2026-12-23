@@ -349,6 +349,7 @@ public final class StartsOverCalls implements PoreloStarts {
                         .steps(offer.more())
                         .result(task.result())
                         .goesOnIn(offer.goesOnIn())
+                        .toolGrants(DaemonWords.grants(role))
                         .place(task.place() == null ? null : DaemonWords.place(task.place()));
         if (role != null) {
             request.rights(DaemonWords.rights(role.rights()))

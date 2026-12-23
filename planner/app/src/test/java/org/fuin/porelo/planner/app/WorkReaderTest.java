@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.ServerTools;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.Risk;
@@ -265,8 +266,8 @@ class WorkReaderTest {
     void aRoleAtAnotherTasksWorkHoldingPushFailsWithTheRoleAndTheRulesItBreaks() {
         refusedTester(
                 "{end: points, workspace: foreign, rights: [push, reply]}",
-                "breaks foreignWorkLeadsOut (another task's work with the project's services or"
-                        + " push), pushWithoutOwnWork (push outside own work), pushNeedsEnd (push with"
+                "breaks foreignWorkLeadsOut (another task's work with the project's services,"
+                        + " push or tools), pushWithoutOwnWork (push outside own work), pushNeedsEnd (push with"
                         + " an end that pushes no work), pointsNeedThreads (points without openThreads"
                         + " and without reject)");
     }
@@ -278,8 +279,8 @@ class WorkReaderTest {
         broken.put(
                 "{end: findings, workspace: foreign, projectServices: true,"
                         + " rights: [openThreads, report]}",
-                "breaks foreignWorkLeadsOut (another task's work with the project's services or"
-                        + " push)");
+                "breaks foreignWorkLeadsOut (another task's work with the project's services,"
+                        + " push or tools)");
         broken.put(
                 "{end: points, workspace: foreign, rights: []}",
                 "breaks foreignWorkNamesNoRights (another task's work with no right at all),"
@@ -394,7 +395,7 @@ class WorkReaderTest {
                 .as("the role's fault, then the rule's")
                 .containsExactly(
                         "stories/work.yml: role tester: breaks foreignWorkLeadsOut (another task's"
-                                + " work with the project's services or push), pushWithoutOwnWork"
+                                + " work with the project's services, push or tools), pushWithoutOwnWork"
                                 + " (push outside own work), pushNeedsEnd (push with an end that"
                                 + " pushes no work), findingsNeedThreads (findings at another task's"
                                 + " work without openThreads), endNeedsReport (an end that reports"
@@ -436,6 +437,110 @@ class WorkReaderTest {
                     "{end: findings, workspace: foreign, rights: [report], " + key + "}",
                     "unknown key '" + key.substring(0, key.indexOf(':')) + "'");
         }
+    }
+
+    /** The reader's tools as the work rules write them, in a role that is sound otherwise. */
+    private static String reading(final String tools) {
+        return "{end: findings, workspace: own, readLanded: true, rights: [report], tools: "
+                + tools
+                + "}";
+    }
+
+    // Harm: a task gets other tools than its role names, or a kind of them is lost on the way.
+    @Test
+    void aRolesToolsAreReadServerByServer() {
+        final Work work =
+                WorkReader.read(
+                        offering(
+                                "tester",
+                                reading(
+                                        "{planner: {access: read}, search: {tools: [find, open],"
+                                                + " patterns: ['get.*'], access: write, resources:"
+                                                + " {names: [index], patterns: ['docs/.*']},"
+                                                + " prompts: {names: [ask]}, sampling: true}}")));
+
+        assertThat(work.faults()).as("no fault").isEmpty();
+        assertThat(work.roles().get("tester").tools())
+                .as("each server's tools, in the file's order")
+                .containsExactly(
+                        new ServerTools(
+                                "planner",
+                                List.of(),
+                                List.of(),
+                                ServerTools.Access.READ,
+                                ServerTools.Names.NONE,
+                                ServerTools.Names.NONE,
+                                false),
+                        new ServerTools(
+                                "search",
+                                List.of("find", "open"),
+                                List.of("get.*"),
+                                ServerTools.Access.WRITE,
+                                new ServerTools.Names(List.of("index"), List.of("docs/.*")),
+                                new ServerTools.Names(List.of("ask"), List.of()),
+                                true));
+        assertThat(work.rules().get("Building").role().tools())
+                .as("the rule offers the role with them")
+                .hasSize(2);
+        assertThat(work.roles().get("author").tools())
+                .as("a role that names none gets none")
+                .isEmpty();
+    }
+
+    // Harm: a task that reads another task's work carries it out through a tool it calls.
+    @Test
+    void aRoleAtAnotherTasksWorkNamingToolsFailsAndOneThatReadsLandedWorkAtItsOwnKeepsThem() {
+        for (final String server : List.of("planner", "outside")) {
+            refusedTester(
+                    "{end: findings, workspace: foreign, rights: [openThreads, report], tools: {"
+                            + server
+                            + ": {access: read}}}",
+                    "breaks foreignWorkLeadsOut (another task's work with the project's services,"
+                            + " push or tools)");
+        }
+
+        final Work own = WorkReader.read(offering("tester", reading("{planner: {access: read}}")));
+        assertThat(own.faults()).as("no fault").isEmpty();
+        assertThat(own.roles().get("tester").tools()).as("its tools kept").hasSize(1);
+    }
+
+    // Harm: a slip in a role's tools is passed over, so its tasks get more or less than was meant.
+    @Test
+    void aRolesToolsOfAnotherFormFailTheRoleWithTheirFault() {
+        refusedTester(reading("[planner]"), "tools is no mapping of server to its tools");
+        refusedTester(
+                reading("{' ': {access: read}}"), "tools names a service or server without a name");
+        refusedTester(reading("{planner: read}"), "tools of planner is no mapping");
+        refusedTester(reading("{planner: }"), "tools of planner is no mapping");
+        refusedTester(reading("{planner: {}}"), "tools of planner names nothing");
+        refusedTester(reading("{planner: {sampling: false}}"), "tools of planner names nothing");
+        refusedTester(reading("{planner: {acces: read}}"), "tools of planner: unknown key 'acces'");
+        refusedTester(
+                reading("{planner: {access: admin}}"),
+                "tools of planner: access 'admin' is neither read nor write");
+        refusedTester(
+                reading("{planner: {access: read, tools: []}}"),
+                "tools of planner: tools is an empty list");
+        refusedTester(
+                reading("{planner: {patterns: [' ']}}"),
+                "tools of planner: patterns holds an empty entry");
+        refusedTester(
+                reading("{planner: {tools: [getStory, getStory]}}"),
+                "tools of planner: tools names 'getStory' twice");
+        refusedTester(
+                reading("{planner: {tools: getStory}}"),
+                "tools of planner: tools is no list of names");
+        refusedTester(
+                reading("{planner: {resources: [index]}}"),
+                "tools of planner: resources is no mapping");
+        refusedTester(
+                reading("{planner: {resources: {}}}"), "tools of planner: resources names nothing");
+        refusedTester(
+                reading("{planner: {prompts: {access: read}}}"),
+                "tools of planner: prompts: unknown key 'access'");
+        refusedTester(
+                reading("{planner: {sampling: maybe}}"),
+                "tools of planner: sampling is neither true nor false");
     }
 
     // Prevents a role that leaves out how it ends, where it works or what it may do from being

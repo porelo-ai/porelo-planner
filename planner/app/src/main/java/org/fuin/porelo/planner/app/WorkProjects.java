@@ -111,6 +111,15 @@ public interface WorkProjects {
     Installation.Fact installationForPlans();
 
     /**
+     * What judges the tools of the roles that work uses.
+     *
+     * @return the check, which refuses every role that names tools until one is given
+     */
+    default org.fuin.porelo.planner.core.ToolCheck tools() {
+        return org.fuin.porelo.planner.core.ToolCheck.UNASKED;
+    }
+
+    /**
      * The planner's own host id, which with a plan's id names the plan's mark in an issue's field
      * Plan.
      *

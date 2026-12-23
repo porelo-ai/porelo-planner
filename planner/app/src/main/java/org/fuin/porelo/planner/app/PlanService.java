@@ -944,7 +944,8 @@ public class PlanService {
      * @param given the end and tokens the person released it with
      * @return the plan as it started, with what became of each order
      * @throws WorkRefusal {@code NoPlan} for a plan the project does not hold or one that is no
-     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code DraftNotReady}
+     *     draft, {@code PlanChanged} when the revision is not the one seen, {@code ToolNotReleased}
+     *     for a role its orders use whose tools the project does not release, {@code DraftNotReady}
      *     while a check is open, also one a mark refused as changed opens on the board read after
      *     it, such as another plan holding the issue, {@code InvalidSettings} for an end or tokens
      *     it cannot take, {@code HomeserverBeingRemoved} while the homeserver is being taken out,
@@ -961,6 +962,16 @@ public class PlanService {
         try {
             final WorkRun work = projects.work(project);
             final Plans draft = plans(project, id);
+            final org.fuin.porelo.planner.core.plan.Plan judged = draft.draft(project);
+            // A draft changed since is refused as that by the release itself.
+            if (judged.revision() == seen) {
+                projects.tools()
+                        .release(
+                                project,
+                                work.rules().current(),
+                                projects.store(project).board(),
+                                judged.scope());
+            }
             asked = true;
             released = work.releases().release(draft, seen, given, project);
         } catch (final PlanStore.Unavailable unwritten) {

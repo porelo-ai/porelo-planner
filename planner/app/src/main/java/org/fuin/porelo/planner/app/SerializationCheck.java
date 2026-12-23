@@ -39,6 +39,7 @@ import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReviewOpen;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.ServerTools;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -362,7 +363,16 @@ final class SerializationCheck {
                     Role.Workspace.OWN,
                     false,
                     true,
-                    List.of(Role.Right.PUSH, Role.Right.REPLY));
+                    List.of(Role.Right.PUSH, Role.Right.REPLY),
+                    List.of(
+                            new ServerTools(
+                                    "sample",
+                                    List.of("getSample"),
+                                    List.of("list.*"),
+                                    ServerTools.Access.READ,
+                                    new ServerTools.Names(List.of("sample"), List.of("sample/.*")),
+                                    new ServerTools.Names(List.of("ask"), List.of("ask.*")),
+                                    true)));
 
     /** A role that reads another task's work at its place and gives points there. */
     static final Role READING =

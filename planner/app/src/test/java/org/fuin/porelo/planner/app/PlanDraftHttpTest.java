@@ -562,6 +562,38 @@ class PlanDraftHttpTest {
     }
 
     @Test
+    void aReleaseWhoseRoleNamesAToolNotReleasedIsRefusedAndChangesNothingThenGoesOnceItIs()
+            throws Exception {
+        // Harm: a plan runs whose tasks Porelo refuses one by one, or a refused release leaves a
+        // mark or half a plan behind.
+        rules = Roles.withTools(RULES, "Building", "planner");
+        final java.util.concurrent.atomic.AtomicReference<
+                        org.fuin.porelo.planner.core.porelo.ToolReleases.Answer>
+                answer =
+                        new java.util.concurrent.atomic.AtomicReference<>(
+                                new org.fuin.porelo.planner.core.porelo.ToolReleases.Answer
+                                        .NotReleased("planner", "access read"));
+        projects.tools(
+                new org.fuin.porelo.planner.core.ToolCheck((project, tools) -> answer.get()));
+        final JsonNode made = json(create(ONE), 200);
+        final String id = made.path("id").asString();
+        final long seen = made.path("revision").asLong();
+        final Board before = board;
+
+        refusedAndUnchanged(id, seen, 409, "ToolNotReleased", kinds(id), before);
+        assertThat(json(release(id, seen), 409).path("parameters").path("entry").asString())
+                .as("the entry")
+                .isEqualTo("access read");
+        assertThat(json(release(id, seen + 1), 409).path("title").asString())
+                .as("a draft changed since is told as that")
+                .isEqualTo("PlanChanged");
+
+        answer.set(new org.fuin.porelo.planner.core.porelo.ToolReleases.Answer.Released());
+        json(release(id, seen), 200);
+        assertThat(listed("RUNNING")).as("released").containsExactly(id);
+    }
+
+    @Test
     void aReleaseWhileTheHomeserverIsBeingRemovedIsRefusedAndChangesNothingThenGoesOnceItIsBack()
             throws Exception {
         // Harm: a plan starts whose agents lose the homeserver they write to each other over, or

@@ -1227,6 +1227,7 @@ class PoreloTaskRecordsTest {
                           "rights": ["push", "reply"],
                           "readLanded": [],
                           "projectServices": true,
+                          "toolGrants": [],
                           "unknownExtra": {"ignored": true},
                           "toolCalls": [
                             {"task": "t-1", "tool": "Bash", "kind": "shell",

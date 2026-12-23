@@ -9,6 +9,8 @@ public final class WorkRefusal extends RuntimeException {
     private static final String PLANS_NEED_HOMESERVER =
             "Plans need the Matrix homeserver on this computer.";
 
+    private static final String TOOL_NOT_RELEASED = "ToolNotReleased";
+
     private static final long serialVersionUID = 1L;
     private final String name;
     private final Map<String, Object> parameters;
@@ -516,6 +518,58 @@ public final class WorkRefusal extends RuntimeException {
                 "FunctionsNotOffered",
                 words,
                 Map.of("project", project, "functions", List.copyOf(missing)));
+    }
+
+    /**
+     * Refuses work of a role that names a tool the project does not release, before anything of it
+     * is written or started.
+     *
+     * @param role the role's name
+     * @param server the service or outside MCP server the role names
+     * @param entry the first entry not released, as Porelo names it, or null where the project does
+     *     not list the server
+     * @return the refusal
+     */
+    public static WorkRefusal toolNotReleased(
+            final String role,
+            final String server,
+            final @org.jspecify.annotations.Nullable String entry) {
+        return entry == null
+                ? new WorkRefusal(
+                        TOOL_NOT_RELEASED,
+                        "The role "
+                                + role
+                                + " names tools of "
+                                + server
+                                + ", which the project does not list.",
+                        Map.of("role", role, "server", server))
+                : new WorkRefusal(
+                        TOOL_NOT_RELEASED,
+                        "The role "
+                                + role
+                                + " names of "
+                                + server
+                                + " what the project does not release: "
+                                + entry
+                                + ".",
+                        Map.of("role", role, "server", server, "entry", entry));
+    }
+
+    /**
+     * Refuses work of a role whose tools Porelo did not judge, naming no server.
+     *
+     * @param role the role's name
+     * @param reason why they were not judged
+     * @return the refusal
+     */
+    public static WorkRefusal toolsNotJudged(final String role, final String reason) {
+        return new WorkRefusal(
+                TOOL_NOT_RELEASED,
+                "Whether the project releases the tools of the role "
+                        + role
+                        + " was not judged: "
+                        + reason,
+                Map.of("role", role));
     }
 
     /**

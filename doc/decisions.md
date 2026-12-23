@@ -765,3 +765,12 @@ begins anew when the wait ends.
 
 Refused starts are counted in the work record as the run is written, since a refusal is read again at each pass and
 after each restart. The watch itself is computed at each read and kept nowhere.
+
+## A role names its tasks' tools, and Porelo judges them
+
+A role's tools stand in the work rules in the form of a release in the project's file, so a person learns one form. The
+planner checks that form alone: reading a pattern or the release a second time here could answer otherwise than Porelo
+does at the start. A role that names no tools gives none, since the project's whole release would be the widest grant
+for the role that says least. Whether the project releases them is asked before anything is written, for the readings and
+reworks too, since a plan runs while nobody watches and would else stop at its first reading. No answer is refused as
+not judged, never taken as a yes.

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.analysis.Agent;
 import org.fuin.porelo.planner.analysis.AgentTasks;
+import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.junit.jupiter.api.Test;
@@ -24,11 +25,21 @@ class AnalysisTasksTest {
                     List.of(Role.Right.REPLY));
 
     private static AnalysisTasks tasks(final Map<String, Object> reply) {
+        return tasks(new FakeCalls(method -> reply), ROLE);
+    }
+
+    private static AnalysisTasks tasks(final FakeCalls calls, final Role reader) {
+        return tasks(calls, () -> reader);
+    }
+
+    private static AnalysisTasks tasks(
+            final org.fuin.porelo.planner.app.PoreloCalls calls,
+            final java.util.function.Supplier<Role> reader) {
         return new AnalysisTasks(
-                new FakeCalls(method -> reply),
+                calls,
                 "project",
                 "machine-a",
-                role -> ROLE,
+                role -> reader.get(),
                 java.util.Set::of,
                 (name, since) -> List.of());
     }
@@ -81,7 +92,8 @@ class AnalysisTasksTest {
     // no agent of the analysis ever works.
     @Test
     void eachAgentsStartOpensItsAttendedSessionAtOnce() {
-        final Map<String, Object> asked = tasks(Map.of()).request(start(), "key").toDocument();
+        final Map<String, Object> asked =
+                tasks(Map.of()).request(start(), ROLE, "key").toDocument();
 
         assertThat(asked)
                 .as("an agent's task whose session starts at once")
@@ -119,5 +131,78 @@ class AnalysisTasksTest {
                                 assertThat(failed.getMessage())
                                         .doesNotContain("\u001b", "\u202e")
                                         .contains("bad"));
+    }
+
+    // Harm: an analysis's agent gets everything the project releases, since its role names no tools
+    // and the start says nothing of them, or other tools than its role names.
+    @Test
+    void anAgentWhoseRoleNamesNoToolsIsStartedWithAnEmptyListOfThem() {
+        assertThat(tasks(Map.of()).request(start(), ROLE, "key").toDocument())
+                .containsEntry("toolGrants", List.of());
+    }
+
+    // Harm: an analysis's agent gets other tools than its role names.
+    @Test
+    void anAgentIsStartedWithExactlyItsRolesTools() {
+        assertThat(
+                        tasks(new FakeCalls(method -> Map.of()), Tools.role(Tools.NAMED))
+                                .request(start(), Tools.role(Tools.NAMED), "key")
+                                .toDocument())
+                .containsEntry("toolGrants", Tools.SENT);
+    }
+
+    // Harm: an older Porelo drops the role's tools and gives the agent all the project releases.
+    @Test
+    void anAgentWithToolsIsStartedOnlyByAPoreloThatJudgesThem() {
+        final java.util.concurrent.atomic.AtomicReference<String> version =
+                new java.util.concurrent.atomic.AtomicReference<>("1.2");
+        final FakeCalls calls =
+                new FakeCalls(
+                        method ->
+                                method.equals("Info")
+                                        ? Tools.info(version.get())
+                                        : Map.of("container", "box-1"));
+        final AnalysisTasks tasks = tasks(calls, Tools.role(Tools.NAMED));
+
+        assertThatThrownBy(() -> tasks.start(start()))
+                .isInstanceOf(TaskRecords.Unanswered.class)
+                .hasMessageContaining("author")
+                .hasMessageContaining("1.3");
+        assertThat(calls.asked).noneMatch(asked -> asked.startsWith("Start "));
+
+        version.set("1.3");
+        assertThat(tasks.start(start()).name()).isEqualTo("box-1");
+    }
+
+    // Harm: the work rules gain tools for the role while its agent is started, so they go to a
+    // Porelo
+    // that was never asked whether it judges them and that drops them.
+    @Test
+    void theRoleAskedAboutIsTheOneTheAgentIsStartedWith() {
+        final java.util.Deque<Role> now =
+                new java.util.ArrayDeque<>(List.of(Tools.role(List.of()), Tools.role(Tools.NAMED)));
+        final Map<String, Object> asked = new java.util.concurrent.ConcurrentHashMap<>();
+        final AnalysisTasks tasks =
+                tasks(
+                        new ScriptedPorelo() {
+                            @Override
+                            public Map<String, Object> call(
+                                    final String method,
+                                    final Map<String, Object> parameters,
+                                    final java.time.Duration limit) {
+                                asked.put(method, parameters);
+                                return method.equals("Info")
+                                        ? Tools.info("1.2")
+                                        : Map.of("container", "box-1");
+                            }
+                        },
+                        () -> now.size() > 1 ? now.pop() : now.getFirst());
+
+        tasks.start(start());
+
+        assertThat(asked).doesNotContainKey("Info");
+        assertThat(asked.get("Start"))
+                .asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.MAP)
+                .containsEntry("toolGrants", List.of());
     }
 }

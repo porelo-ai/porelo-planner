@@ -107,4 +107,49 @@ final class Roles {
                 task.again(),
                 place);
     }
+
+    /** The role with the access read of a server among its tools. */
+    static Role withTools(final Role role, final String server) {
+        return new Role(
+                role.name(),
+                role.end(),
+                role.workspace(),
+                role.readLanded(),
+                role.projectServices(),
+                role.rights(),
+                List.of(
+                        new org.fuin.porelo.planner.core.ServerTools(
+                                server,
+                                List.of(),
+                                List.of(),
+                                org.fuin.porelo.planner.core.ServerTools.Access.READ,
+                                org.fuin.porelo.planner.core.ServerTools.Names.NONE,
+                                org.fuin.porelo.planner.core.ServerTools.Names.NONE,
+                                false)));
+    }
+
+    /** The rules whose role at a working state names a server's tools, at each of its states. */
+    static org.fuin.porelo.planner.core.Work withTools(
+            final org.fuin.porelo.planner.core.Work work, final String state, final String server) {
+        final Role named = work.rules().get(state).role();
+        final java.util.Map<String, org.fuin.porelo.planner.core.WorkRule> rules =
+                new java.util.LinkedHashMap<>(work.rules());
+        rules.replaceAll(
+                (each, rule) ->
+                        rule.role().equals(named)
+                                ? new org.fuin.porelo.planner.core.WorkRule(
+                                        rule.from(),
+                                        rule.done(),
+                                        rule.then(),
+                                        rule.blocked(),
+                                        rule.per(),
+                                        rule.modes(),
+                                        rule.order(),
+                                        rule.models(),
+                                        rule.risks(),
+                                        rule.result(),
+                                        withTools(named, server))
+                                : rule);
+        return new org.fuin.porelo.planner.core.Work(rules, List.of());
+    }
 }

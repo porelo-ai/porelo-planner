@@ -284,6 +284,7 @@ public class WorkService {
         final Start begun = PlanRequests.start(request);
         // Before the findings, so a machine that cannot carry the work writes nothing of it.
         given.work().requireFunctions(project, story, begun, request.to());
+        projects.tools().order(project, given.work().rules().current(), request.to());
         if (request.findings() != null) {
             // The findings are written to the tracker before the order: a start the installation
             // would refuse writes none of them first.

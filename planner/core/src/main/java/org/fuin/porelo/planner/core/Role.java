@@ -20,6 +20,8 @@ import java.util.Optional;
  * @param projectServices whether a task of the role has the project's services
  * @param rights the role's actions and judgments in one list, in Porelo's order; empty for a role
  *     holding no right
+ * @param tools what a task of the role gets of the project's services and outside MCP servers, one
+ *     entry a server; empty for a role whose tasks get none, never the project's whole release
  */
 public record Role(
         String name,
@@ -27,7 +29,8 @@ public record Role(
         Workspace workspace,
         boolean readLanded,
         boolean projectServices,
-        List<Right> rights) {
+        List<Right> rights,
+        List<ServerTools> tools) {
 
     /** Longest name of a role. */
     public static final int LONGEST = 64;
@@ -175,7 +178,7 @@ public record Role(
      * StartRuleBroken} with the same word, or one the planner keeps for how a task ends.
      */
     public enum Broken {
-        /** A role at another task's work holds the project's services or {@code push}. */
+        /** A role at another task's work holds the project's services, {@code push} or tools. */
         FOREIGN_WORK_LEADS_OUT("foreignWorkLeadsOut"),
         /** A role at another task's work names no right at all. */
         FOREIGN_WORK_NAMES_NO_RIGHTS("foreignWorkNamesNoRights"),
@@ -268,6 +271,27 @@ public record Role(
                             + " characters or holds a control or format character");
         }
         rights = ordered(rights);
+        tools = List.copyOf(tools);
+    }
+
+    /**
+     * A role whose tasks get no tool of the project's servers.
+     *
+     * @param name the role's name
+     * @param end how a task of the role ends
+     * @param workspace the kind of the role's workspace
+     * @param readLanded whether a task of the role also reads forwarded work
+     * @param projectServices whether a task of the role has the project's services
+     * @param rights the role's actions and judgments
+     */
+    public Role(
+            final String name,
+            final End end,
+            final Workspace workspace,
+            final boolean readLanded,
+            final boolean projectServices,
+            final List<Right> rights) {
+        this(name, end, workspace, readLanded, projectServices, rights, List.of());
     }
 
     private static List<Right> ordered(final Collection<Right> rights) {
@@ -379,7 +403,7 @@ public record Role(
         final List<Broken> broken = new ArrayList<>();
         final boolean foreign = readsAnothersWork();
         final boolean push = holds(Right.PUSH);
-        if (foreign && (projectServices || push)) {
+        if (foreign && (projectServices || push || !tools.isEmpty())) {
             broken.add(Broken.FOREIGN_WORK_LEADS_OUT);
         }
         if (foreign && rights.isEmpty()) {

@@ -743,6 +743,7 @@ class StartsOverCallsTest {
                                 assertThat(p)
                                         .doesNotContainKeys("repository", "readOnly")
                                         .containsEntry("allRepositories", true)
+                                        .containsEntry("toolGrants", List.of())
                                         .containsEntry("rights", List.of("report")));
     }
 
@@ -1134,5 +1135,88 @@ class StartsOverCallsTest {
     @Test
     void theSameExitCodeForAnotherReasonAsksThePerson() {
         assertThat(unreachable(75, "agent_refused")).isInstanceOf(PoreloStarts.Refusal.Other.class);
+    }
+
+    // Harm: a task gets everything the project releases, since its role names no tools and the
+    // start
+    // says nothing of them, or other tools than its role names, brought back as well as new.
+    @ParameterizedTest
+    @CsvSource({"false,", "true,", "false, repo-1", "true, repo-1"})
+    void eachStartNamesExactlyItsRolesToolsAndNoneAsAnEmptyList(
+            final boolean named, final @Nullable String rerun) {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+        final PoreloStarts.Offer plain =
+                offer(null, "UNATTENDED", Tools.role(named ? Tools.NAMED : List.of()));
+
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(
+                        new PoreloStarts.Offer(
+                                plain.project(), plain.offered(), rerun, 240, true, null, null));
+
+        assertThat(calls.asked)
+                .singleElement()
+                .satisfies(
+                        p ->
+                                assertThat(p)
+                                        .containsEntry(
+                                                "toolGrants", named ? Tools.SENT : List.of()));
+    }
+
+    // Harm: an older Porelo drops a role's tools and gives its task all the project releases, or
+    // work without tools no longer starts there.
+    @ParameterizedTest
+    @CsvSource({"1.2, true, false", "1.3, true, true", "1.2, false, true"})
+    void aStartWithToolsGoesOnlyToAPoreloThatJudgesThem(
+            final String version, final boolean named, final boolean started) {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+
+        final PoreloStarts.Outcome outcome =
+                new ToolStarts(
+                                new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)),
+                                new ToolSupport(new FakeCalls(method -> Tools.info(version))))
+                        .start(
+                                offer(
+                                        null,
+                                        "UNATTENDED",
+                                        Tools.role(named ? Tools.NAMED : List.of())));
+
+        assertThat(calls.asked).as("the starts sent").hasSize(started ? 1 : 0);
+        if (started) {
+            assertThat(outcome).isEqualTo(new PoreloStarts.Outcome.Started("repo-1"));
+            return;
+        }
+        assertThat(((PoreloStarts.Outcome.Refused) outcome).refusal())
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Refusal.Other.class,
+                        refusal -> {
+                            assertThat(refusal.name()).isEqualTo("ToolNotReleased");
+                            assertThat(refusal.detail()).contains("author", "1.3");
+                        });
+    }
+
+    // Harm: a Porelo that is down for a moment turns work into a refusal the person must answer.
+    @Test
+    void aPoreloThatDoesNotSayWhetherItJudgesToolsGetsNoStartAndNoRefusalIsMade() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+
+        for (final FakeCalls unsaid :
+                List.of(
+                        FakeCalls.silent(),
+                        new FakeCalls(
+                                method -> {
+                                    throw ScriptedPorelo.refusal(method, "Unavailable", Map.of());
+                                }))) {
+            assertThat(
+                            new ToolStarts(
+                                            new StartsOverCalls(
+                                                    calls, NO_RUN, Duration.ofMillis(5)),
+                                            new ToolSupport(unsaid))
+                                    .start(offer(null, "UNATTENDED", Tools.role(Tools.NAMED))))
+                    .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+        }
+        assertThat(calls.asked).isEmpty();
     }
 }

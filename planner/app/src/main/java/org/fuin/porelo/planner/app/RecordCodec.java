@@ -153,6 +153,13 @@ final class RecordCodec {
                 }
             }
         }
+        // A role written before roles named tools names none; one whose tools are null stays
+        // refused, so a list lost is never taken for none.
+        for (final JsonNode role : tree.path("runs").findValues("role")) {
+            if (role instanceof ObjectNode kept && !kept.has("tools")) {
+                kept.putArray("tools");
+            }
+        }
         for (final JsonNode run : tree.path("runs")) {
             if (run instanceof ObjectNode object && !object.has("plan")) {
                 object.putNull("plan");

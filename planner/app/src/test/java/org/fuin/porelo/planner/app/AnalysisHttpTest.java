@@ -319,6 +319,46 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void aStartAnExtensionAndAnalyzeAgainWithAToolNotReleasedAreEachRefusedAndStartNothing()
+            throws Exception {
+        // Harm: agents start with fewer tools than their role names, or fail one by one, and the
+        // person is asked to release keys for a start that is refused.
+        final Role analyst = Roles.withTools(Roles.ANALYST, "planner");
+        final String made = madeId();
+        final String stopped = stoppedByTime();
+        final int startsBefore = asked("Start").size();
+        rules =
+                new Work(
+                        Roles.withTools(RULES, "In analysis", "planner").rules(),
+                        List.of(),
+                        Map.of("analyst", analyst),
+                        null,
+                        new Work.AnalysisRules(
+                                null, null, new Work.Lane(analyst, "claude", "opus"), List.of()));
+        keysLeft.set(0);
+        projects.tools(
+                new org.fuin.porelo.planner.core.ToolCheck(
+                        (project, tools) ->
+                                new org.fuin.porelo.planner.core.porelo.ToolReleases.Answer
+                                        .NotReleased("planner", null)));
+
+        for (final JsonNode refused :
+                List.of(
+                        json(post(ANALYSES + "/" + made + "/start", ""), 409),
+                        json(
+                                post(
+                                        ANALYSES + "/" + stopped + "/extend",
+                                        "{\"hours\":2,\"tokensPerIssue\":5}"),
+                                409),
+                        json(post(ANALYSES + "/" + stopped + "/again", ""), 409))) {
+            assertThat(refused.path("title").asString()).isEqualTo("ToolNotReleased");
+            assertThat(refused.path("parameters").path("role").asString()).isEqualTo("analyst");
+            assertThat(refused.path("parameters").path("server").asString()).isEqualTo("planner");
+        }
+        assertThat(asked("Start")).as("no Start").hasSize(startsBefore);
+    }
+
+    @Test
     void extendAfterABoundStartsInTheSameChatAndRemovesNothing() throws Exception {
         // Harm: an extension loses the chat's history, or a removal retires the chat's name.
         final String id = stoppedByTime();

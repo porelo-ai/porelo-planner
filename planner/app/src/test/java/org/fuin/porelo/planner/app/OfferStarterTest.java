@@ -97,9 +97,11 @@ class OfferStarterTest {
         }
     }
 
+    private Store store;
+
     @BeforeEach
     void serve() {
-        final Store store = new Store();
+        store = new Store();
         projects = TestProjects.of(Openers.ruled(() -> store, () -> store.work));
         projects.put("project", "https://example.org/store.git", null);
         changes =
@@ -746,6 +748,102 @@ class OfferStarterTest {
     }
 
     @Test
+    void theWiredStarterSendsNoStartWithToolsToAPoreloThatWouldDropThem() throws Exception {
+        // Harm: the bean is built without the guard, so an older Porelo gives the task all the
+        // project releases.
+        final List<String> methods = new java.util.concurrent.CopyOnWriteArrayList<>();
+        final Map<String, Object> none =
+                Map.of(
+                        "startsHeld",
+                        List.of(),
+                        "usageReached",
+                        List.of(),
+                        "deputy",
+                        Map.of("state", "NONE"));
+        final PoreloCalls calls =
+                new ScriptedPorelo() {
+                    @Override
+                    public Map<String, Object> call(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final Duration limit) {
+                        methods.add(method);
+                        return switch (method) {
+                            case "Info" ->
+                                    Map.of(
+                                            "contracts",
+                                            List.of(
+                                                    Map.of(
+                                                            "contract",
+                                                            "TaskControl",
+                                                            "version",
+                                                            "1.2")));
+                            case "List" -> none;
+                            case "Limits" -> Map.of();
+                            default ->
+                                    throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
+                                            "echo marker");
+                        };
+                    }
+
+                    @Override
+                    public void follow(
+                            final String method,
+                            final Map<String, Object> parameters,
+                            final java.util.function.Predicate<Map<String, Object>> reply) {
+                        methods.add(method);
+                        reply.test(method.equals("Start") ? Map.of("container", "box-1") : none);
+                        throw new org.fuin.porelo.planner.core.TaskRecords.Unanswered(
+                                "echo marker");
+                    }
+                };
+        store.work = Roles.withTools(store.work, "Building", "planner");
+        projects.tools(
+                new org.fuin.porelo.planner.core.ToolCheck(
+                        (project, tools) ->
+                                new org.fuin.porelo.planner.core.porelo.ToolReleases.Answer
+                                        .Released()));
+        final org.springframework.beans.factory.support.DefaultListableBeanFactory beans =
+                new org.springframework.beans.factory.support.DefaultListableBeanFactory();
+        final TaskWatch watch =
+                new TaskWatch(
+                        calls,
+                        (project, since) -> List.of(),
+                        Set::of,
+                        project -> true,
+                        project -> {},
+                        (keys, anew) -> {},
+                        line -> {},
+                        Duration.ofMillis(5),
+                        Duration.ofMillis(20));
+        beans.registerSingleton("taskWatch", watch);
+        watch.start();
+        eventually(watch::answeredOnce);
+        final OfferStarter wired =
+                new PoreloConfiguration()
+                        .offerStarter(
+                                calls,
+                                projects,
+                                service,
+                                changes,
+                                Duration.ofMinutes(3),
+                                beans.getBeanProvider(org.fuin.porelo.wire.LimitFactors.class),
+                                beans.getBeanProvider(TaskWatch.class),
+                                beans.getBeanProvider(
+                                        org.fuin.porelo.planner.app.mock.MockMode.class),
+                                (project, since) -> List.of());
+        try {
+            order(service, "UNATTENDED");
+            eventually(() -> methods.contains("Info") || methods.contains("Start"));
+
+            assertThat(methods).contains("Info").doesNotContain("Start");
+        } finally {
+            wired.close();
+            watch.close();
+        }
+    }
+
+    @Test
     void aStarterIsClosedInTheSameStepAsTheIdleCheckSoNoLaterChangeStartsAPass() throws Exception {
         // Harm: a change between the check and the end starts a pass that calls Start while the
         // planner's context closes.
@@ -942,7 +1040,7 @@ class OfferStarterTest {
     private static final class Store implements PlanningStore {
         private final Board current;
 
-        private final Work work;
+        private volatile Work work;
 
         Store() {
             final WorkRule build =

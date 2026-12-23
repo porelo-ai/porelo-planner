@@ -54,7 +54,8 @@
    "reply"
   ],
   "readLanded": [],
-  "projectServices": true
+  "projectServices": true,
+  "toolGrants": []
  },
  {
   "task": "porelo-uc-other",
@@ -103,6 +104,7 @@
    "reply"
   ],
   "readLanded": [],
-  "projectServices": true
+  "projectServices": true,
+  "toolGrants": []
  }
 ]

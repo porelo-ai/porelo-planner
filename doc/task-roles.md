@@ -22,6 +22,8 @@ the planner hands it only the parts.
 - **`projectServices`**: whether the task has the project's services; when absent, `true`, except at `foreign`, where
   it is `false`.
 - **`rights`**: a list of Porelo's words, and `decide`, the planner's own. No role loads with an empty list.
+- **`tools`**: what the role's tasks may call of the project's services and outside MCP servers, as
+  [the tools of a role](#the-tools-of-a-role) shows; when absent, nothing.
 
 `end`, `workspace` and `rights` are required. Where a role's findings go:
 
@@ -89,6 +91,33 @@ work:
 | tester | findings | foreign | no | openThreads, report |
 | screener | points | foreign | no | reply, openThreads, reject |
 
+## The tools of a role
+
+The optional key `tools` names, for a service the project's file lists as signed or an outside MCP server it names,
+what the role's tasks get of it, with the keys of a release in the project's file:
+
+```yaml
+  reader: {end: findings, workspace: own, readLanded: true, rights: [report], tools: {planner: {access: read}}}
+```
+
+- **`tools`** lists tools by name, **`patterns`** by regular expressions that match the whole name, and **`access`**,
+  `read` or `write`, takes every tool the service gives that access.
+- **`resources`** and **`prompts`** each take `names` and `patterns`; **`sampling: true`** lets the server ask the
+  task's model for an answer.
+- **A role without `tools` gives its tasks no tool**, never all the project releases. The discussion of an idea gets
+  none either.
+- **A role at another task's work names no tools**: a call could lead that work out, as the project's services could.
+- **The project has to release what a role names**, by name or by pattern where the role names a tool so. Under a
+  release by `access` alone a tool named is refused, so a project that gives a plan's deputy its operations lists them
+  by name beside `access: read`.
+
+The planner checks the form alone; what a pattern matches and what the project releases is Porelo's to judge. Before
+work is ordered, a plan is released or an analysis is started, again or extended, the planner asks Porelo about each
+role with tools the work uses, those of its readings and reworks among them. What the project does not release refuses
+the call as `ToolNotReleased`, naming the role, the server and the first entry not released, or the server alone where
+the project does not list it. Where Porelo did not judge the tools, the refusal names the role and says why. A project's
+file changed later is judged again at each start, and an issue whose start is refused asks the person.
+
 ## A plan's deputy
 
 A role with the right `decide` is that of a plan's deputy, which answers in its own plan what is a deputy's to answer.
@@ -128,6 +157,9 @@ of its faults.
 - A rule whose state the workflow does not mark: `not marked working in stories/workflow.yml`.
 - A role named `operator` in any case: `the name operator is taken by the person at the machine`.
 - A role without one of its parts: `end is missing`, `workspace is missing`, `rights is missing`.
+- A role's `tools` of another form: `tools is no mapping of server to its tools`, or `tools of <server>` with its fault:
+  `is no mapping`, `names nothing`, an unknown key, an empty list or entry, an entry named twice, or
+  `access '<word>' is neither read nor write`.
 - An unknown word: `unknown key '<key>'`, `end '<word>' is none of push, findings, points and result`,
   `workspace '<word>' is none of own, foreign, readOnly, allRepositories and none`, `right '<word>' is none of push,
   reply, openThreads, resolveThreads, start, stop, done, report, reject and decide`.
@@ -141,7 +173,7 @@ of its faults.
 
 | Word | The role holds |
 |---|---|
-| `foreignWorkLeadsOut` | another task's work with the project's services or push |
+| `foreignWorkLeadsOut` | another task's work with the project's services, push or tools |
 | `foreignWorkNamesNoRights` | another task's work with no right at all |
 | `rejectWithPush` | reject together with push |
 | `rejectOverOwnWork` | reject without another task's work |

@@ -898,6 +898,9 @@ public class StoreConfiguration {
                         factors.machines(Projects.WAIT));
         projects.offeredFunctions(
                 new org.fuin.porelo.planner.app.porelo.OfferedFunctionsOverCalls(calls));
+        projects.tools(
+                new org.fuin.porelo.planner.core.ToolCheck(
+                        new org.fuin.porelo.planner.app.porelo.ToolReleasesOverCalls(calls)));
         return projects;
     }
 

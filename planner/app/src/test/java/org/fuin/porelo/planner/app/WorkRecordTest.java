@@ -512,6 +512,44 @@ class WorkRecordTest {
     }
 
     @Test
+    void aRecordWrittenBeforeRolesNamedToolsOpensWithNoneAndNoToolsAtAllAreNotNone()
+            throws Exception {
+        // Harm: an upgrade makes a running story's record unreadable, or a list lost from it is
+        // taken for a role that names none.
+        writeTaskRecord("box");
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final var document = json.readTree(Files.readString(file));
+        final List<ObjectNode> roles =
+                document.findValues("role").stream().map(ObjectNode.class::cast).toList();
+        assertThat(roles)
+                .as("the reference record holds roles, each with its tools")
+                .isNotEmpty()
+                .allSatisfy(role -> assertThat(role.path("tools").isArray()).isTrue());
+        roles.forEach(role -> role.remove("tools"));
+        Files.writeString(file, json.writeValueAsString(document));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            final Run restored =
+                    records.open("project", "https://example.org/store.git", null)
+                            .locked(session -> session.read().runs().values().iterator().next());
+            assertThat(restored.offers().getFirst().arguments().role().tools())
+                    .as("no tools")
+                    .isEmpty();
+            roles.forEach(role -> role.putNull("tools"));
+            Files.writeString(file, json.writeValueAsString(document));
+            // The record is read once, at open, so it is opened anew to read the change.
+            records.forget("project");
+            assertThatThrownBy(
+                            () ->
+                                    records.open("project", "https://example.org/store.git", null)
+                                            .locked(session -> session.read()))
+                    .as("tools that are null are refused")
+                    .isInstanceOf(WorkRefusal.class);
+        }
+    }
+
+    @Test
     void aKeptMissingForgeAccessReadsWithItsRightAndAForgedOneDoesNot() throws Exception {
         // Harm: a refusal told again for another forge or right than the store's, so the window
         // hands the person's token on for an address a changed record slipped in.
