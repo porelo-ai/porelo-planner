@@ -8,6 +8,7 @@ import 'dart:typed_data';
 
 import '../shared/client.dart';
 import '../shared/http/planner_connection.dart';
+import '../shared/http/planner_trace.dart';
 import '../shared/seconds.dart';
 import 'planner_source.dart';
 
@@ -45,10 +46,19 @@ class PlansWatch implements PlansFollowing {
 
   Future<void> _run() async {
     var wait = connection.backoff;
+    var again = false;
     while (!_ended) {
       try {
-        final response = await _open();
-        if (await _follow(response)) wait = connection.backoff;
+        final brought = PlannerSpan.stream(
+          'getPlansEvents',
+          watch: 'plans/watch',
+          again: again,
+          open: _open,
+          follow: _follow,
+          failure: (error) => error is _Final ? error.refusal : error,
+        );
+        again = true;
+        if (await brought) wait = connection.backoff;
       } on _Final catch (last) {
         if (_ended) return;
         close();
@@ -87,7 +97,7 @@ class PlansWatch implements PlansFollowing {
   }
 
   /// Opens the stream; a refusal is thrown as the reads throw it.
-  Future<HttpClientResponse> _open() async {
+  Future<HttpClientResponse> _open(PlannerSpan span) async {
     final HttpClientResponse response;
     try {
       response = await () async {
@@ -120,6 +130,7 @@ class PlansWatch implements PlansFollowing {
       throw PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}');
     }
     final status = response.statusCode;
+    span.answered(status);
     String? type;
     try {
       type = response.headers.contentType?.mimeType;

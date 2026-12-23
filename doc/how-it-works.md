@@ -1161,8 +1161,8 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 
 ### The log
 
-- **One line per entry** - time, level, class and words, never a stack trace: the start, each board read with the
-  faults it left out, each save, the tasks offered and each task's report, refused calls by their kind, and at DEBUG
+- **One line per entry** - time, level, trace and span id, class and words, never a stack trace: the start, each board
+  read with the faults it left out, each save, the tasks offered and each task's report, refused calls by their kind, and at DEBUG
   each Git call by its subcommand, duration and scrubbed failure.
 - **Every value from a repository, Git or the window** has its control characters replaced and is cut to 200
   characters, so no value starts a line of its own.
@@ -1175,6 +1175,18 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **The folders**: `porelo/`, which other parts of Porelo share, may be readable by others but not writable by the
   group or others; `logs/` is the account's alone, and a start refuses one that is not, naming it.
 - **The file is opened only once the planner holds its one-planner lock.**
+
+### The telemetry
+
+Spans, measures and log lines go to an OpenTelemetry collector over OTLP/HTTP; `doc/decisions.md` says what never
+leaves.
+
+| Environment | What happens |
+|---|---|
+| nothing set | sent to `http://127.0.0.1:4318` once a collector answers there, silent until then |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | sent there from the start; one warning per start when nothing takes it |
+| `OTEL_SDK_DISABLED=true` | nothing is sent or looked for |
+| `OTEL_SDK_DISABLED=false` | sent from the start, as with an endpoint |
 
 ## How it is built
 

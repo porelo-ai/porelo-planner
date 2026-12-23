@@ -9,12 +9,10 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.util.Set;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.web.servlet.HandlerMapping;
 
 /**
  * Logs one line per HTTP call that proved itself: the operation's route and numbers alone, so it
@@ -29,13 +27,23 @@ final class CallLog implements Filter {
 
     private static final Logger LOG = LoggerFactory.getLogger(CallLog.class);
 
-    /** What stands for a call no route answers, or a method none has. */
-    private static final String NONE = "unknown";
+    /** Takes how long each part of a call took. */
+    @FunctionalInterface
+    interface Parts {
 
-    private static final Set<String> METHODS =
-            Set.of("GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS");
+        /**
+         * Takes one part of one call.
+         *
+         * @param route the call's route
+         * @param part the part
+         * @param nanos how long it took
+         */
+        void took(String route, CallPhases.Part part, long nanos);
+    }
 
     private final LongSupplier nanos;
+
+    private final Parts parts;
 
     /**
      * Makes the log.
@@ -43,7 +51,18 @@ final class CallLog implements Filter {
      * @param nanos a monotonic clock in nanoseconds, as {@link System#nanoTime()}
      */
     CallLog(final LongSupplier nanos) {
+        this(nanos, (route, part, took) -> {});
+    }
+
+    /**
+     * Makes the log.
+     *
+     * @param nanos a monotonic clock in nanoseconds, as {@link System#nanoTime()}
+     * @param parts takes how long each part of a call took
+     */
+    CallLog(final LongSupplier nanos, final Parts parts) {
         this.nanos = nanos;
+        this.parts = parts;
     }
 
     @Override
@@ -62,15 +81,14 @@ final class CallLog implements Filter {
             chain.doFilter(request, response);
             answered = true;
         } finally {
-            final String method = http.getMethod();
-            final Object route = http.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+            final String route = CallRoute.of(http);
             LOG.info(
                     "Call {} {} answered {}: {}",
-                    METHODS.contains(method) ? method : NONE,
-                    // The catch-all of the static resources matches what no operation answers.
-                    route == null || "/**".equals(route) ? NONE : route,
+                    CallRoute.method(http),
+                    route,
                     answered ? ((HttpServletResponse) response).getStatus() : 500,
                     phases.end());
+            phases.times().forEach((part, took) -> parts.took(route, part, took));
         }
     }
 }

@@ -8,6 +8,7 @@ import 'package:porelo_contracts_wire/wire.dart';
 import '../client.dart';
 import '../seconds.dart';
 import 'planner_connection.dart';
+import 'planner_trace.dart';
 import 'planning_json.dart';
 
 /// The way of the generated Planner client to the planner of one [PlannerConnection], and the only file of the screen
@@ -42,9 +43,16 @@ class PlannerWire {
     try {
       answer = await make(exchange);
     } on Object catch (error, stack) {
-      Error.throwWithStackTrace(exchange.refusalOf(error), stack);
+      final refusal = exchange.refusalOf(error);
+      exchange.ended(refusal);
+      Error.throwWithStackTrace(refusal, stack);
     }
-    if (!exchange.typed || revision != null && revision(answer).trim().isEmpty) throw exchange.misshapen;
+    if (!exchange.typed || revision != null && revision(answer).trim().isEmpty) {
+      final misshapen = exchange.misshapen;
+      exchange.ended(misshapen);
+      throw misshapen;
+    }
+    exchange.ended();
     return answer;
   }
 
@@ -80,6 +88,7 @@ class _Exchange implements Transport {
   Duration _waited = Duration.zero;
   HttpClientRequest? _request;
   StreamSubscription<List<int>>? _reading;
+  PlannerSpan? _span;
   final _answer = Completer<WireResponse>();
 
   // The answer as it came. The package's errors carry neither its type and its text nor the status of a success.
@@ -99,7 +108,8 @@ class _Exchange implements Transport {
     _waited = _wait ?? (request.method == 'GET' ? _connection.timeout : _connection.writeTimeout);
     final timer = Timer(_waited, () => _giveUp(TimeoutException(null)));
     unawaited(request.left.then((_) => _giveUp(const HttpException('the caller left'))));
-    unawaited(_ask(request));
+    final span = _span = PlannerSpan.of(request.call, method: request.method);
+    unawaited(span.run(() => _ask(request)));
     try {
       return await _answer.future;
     } finally {
@@ -143,6 +153,7 @@ class _Exchange implements Transport {
   void _take(HttpClientResponse response, Uint8List bytes) {
     if (_answer.isCompleted) return;
     _status = response.statusCode;
+    _span?.answered(_status);
     _bytes = bytes;
     final headers = <String, String>{};
     response.headers.forEach((name, values) => headers[name] = values.join(', '));
@@ -153,6 +164,9 @@ class _Exchange implements Transport {
     }
     _answer.complete(WireResponse(_status, headers, Stream.value(bytes)));
   }
+
+  /// Ends the span of the request, with [refusal] as a failure; a call that sent none has no span.
+  void ended([Object? refusal]) => _span?.end(refusal);
 
   /// Ends the call with [why] and closes its socket.
   void _giveUp(Object why, [StackTrace? stack]) {

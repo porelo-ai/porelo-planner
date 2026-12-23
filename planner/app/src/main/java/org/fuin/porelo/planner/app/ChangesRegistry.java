@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -379,7 +380,10 @@ public final class ChangesRegistry implements AutoCloseable {
                             () -> {
                                 store.reloadAsked();
                                 try {
-                                    polled(project, store.refresh());
+                                    Traces.passing(
+                                                    "planner.reload",
+                                                    () -> polled(project, store.refresh()))
+                                            .run();
                                     readEnded(project, store, true, null);
                                 } catch (final RuntimeException e) {
                                     readEnded(project, store, true, e);
@@ -406,7 +410,10 @@ public final class ChangesRegistry implements AutoCloseable {
                 .start(
                         () -> {
                             try {
-                                polled(project, known.changes().poll());
+                                Traces.passing(
+                                                "planner.reload",
+                                                () -> polled(project, known.changes().poll()))
+                                        .run();
                                 readEnded(project, known.changes(), true, null);
                             } catch (final RuntimeException e) {
                                 readEnded(project, known.changes(), true, e);
@@ -823,7 +830,10 @@ public final class ChangesRegistry implements AutoCloseable {
 
     private void poll(final String project, final Changes changes) {
         try {
-            polled(project, changes.pollOnSchedule());
+            Traces.poll(
+                    () -> {
+                        polled(project, changes.pollOnSchedule());
+                    });
             readEnded(project, changes, false, null);
         } catch (final StoreException.NoForgeAccess refused) {
             readEnded(project, changes, false, refused);

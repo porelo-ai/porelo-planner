@@ -18,12 +18,14 @@ import java.util.stream.Collectors;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
 /**
  * Only the board's index looks items up across the whole board: a class that walks {@link
  * Board#issues()} or {@link Board#stories()} does so once per answer or change, and is named here
  * with why.
  */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class BoardWalksTest {
 
     private static final String PLANNER = "org.fuin.porelo.planner.";
@@ -94,7 +96,10 @@ class BoardWalksTest {
                             "store.tracker.ReadDependencies",
                             "lays the tracker's read over it once"));
 
-    private static final JavaClasses PLANNER_CLASSES =
+    /**
+     * Let go of with the class, since it is large and every test of the module shares one memory.
+     */
+    private final JavaClasses imports =
             new ClassFileImporter()
                     .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                     // A module's test jar on this class path holds test classes too.
@@ -112,10 +117,10 @@ class BoardWalksTest {
     // would, and the window waits on every read.
     @Test
     void onlyTheIndexLooksItemsUpAcrossTheWholeBoard() {
-        assertThat(PLANNER_CLASSES.contain(BoardIndex.class))
+        assertThat(imports.contain(BoardIndex.class))
                 .as("the store's classes are imported")
                 .isTrue();
-        assertThat(PLANNER_CLASSES.contain(PLANNER + "core.views.Lookup"))
+        assertThat(imports.contain(PLANNER + "core.views.Lookup"))
                 .as("the core's classes are imported")
                 .isTrue();
 
@@ -132,7 +137,7 @@ class BoardWalksTest {
                 .because(
                         "a story's issues and an issue's stories are found through the board's"
                                 + " index, built once per board")
-                .check(PLANNER_CLASSES);
+                .check(imports);
     }
 
     // Harm: a class that no longer walks the board but stays on the list lets a per-item walk
@@ -140,7 +145,7 @@ class BoardWalksTest {
     @Test
     void theListNamesExactlyTheClassesThatStillWalkTheBoard() {
         final Set<String> walking =
-                PLANNER_CLASSES.stream()
+                imports.stream()
                         .filter(type -> !type.isEquivalentTo(BoardIndex.class))
                         .filter(
                                 type ->

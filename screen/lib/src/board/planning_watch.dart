@@ -13,6 +13,7 @@ import '../shared/seconds.dart';
 import '../shared/http/planning_json.dart';
 import 'board_json.dart';
 import '../shared/http/planner_http.dart';
+import '../shared/http/planner_trace.dart';
 import 'tracker_source.dart';
 import '../shared/planning_load.dart';
 
@@ -251,10 +252,21 @@ class PlannerWatch {
   }
 
   /// Opens the stream once and follows it until it ends.
-  Future<_Connection> _connect() async {
-    final response = await _open();
-    return _follow(response);
+  Future<_Connection> _connect() {
+    final again = _opened;
+    _opened = true;
+    return PlannerSpan.stream(
+      'getEvents',
+      watch: 'board/watch',
+      again: again,
+      open: _open,
+      follow: _follow,
+      failure: (error) => error is _Lost ? error.refusal : error,
+    );
   }
+
+  /// Whether the stream was opened before.
+  bool _opened = false;
 
   /// Whether opening the stream again may mend [refusal]: a window that does not offer the connection at all never
   /// will.
@@ -263,7 +275,7 @@ class PlannerWatch {
       const {'PlannerUnreachable', 'TimedOut', 'Http503', 'Http504', 'Unreachable'}.contains(refusal.name);
 
   /// Opens the stream; a refusal is thrown as the reads throw it, a lost connection as [_Lost].
-  Future<HttpClientResponse> _open() async {
+  Future<HttpClientResponse> _open(PlannerSpan span) async {
     if (_ended) throw const _Lost(_cancelled);
     // An earlier attempt's request is let go of and never aborted by this one's timeout.
     _request = null;
@@ -307,6 +319,7 @@ class PlannerWatch {
       throw _Lost(PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}'));
     }
     final status = response.statusCode;
+    span.answered(status);
     String? type;
     try {
       type = response.headers.contentType?.mimeType;

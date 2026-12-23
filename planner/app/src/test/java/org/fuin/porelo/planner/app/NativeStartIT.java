@@ -534,6 +534,64 @@ class NativeStartIT {
         }
     }
 
+    @Test
+    void theNativeExecutableSendsASpanAMeasureAndALineOfOneTrace(@TempDir final Path dir)
+            throws Exception {
+        // Harm: an exporter the image lacks metadata for sends nothing, and only an operator who
+        // looks for a trace finds out.
+        final Path executable = Path.of(System.getProperty("planner.executable", "missing"));
+        final Path runtime = RuntimeDirectories.create();
+        final Path output = Files.createTempFile("porelo-planner-telemetry", ".log");
+        try (CollectorStandIn collector = CollectorStandIn.serve();
+                FixtureProject project = FixtureProject.serve(dir)) {
+            final ProcessBuilder builder =
+                    new ProcessBuilder(executable.toString())
+                            .redirectErrorStream(true)
+                            .redirectOutput(output.toFile());
+            builder.environment().clear();
+            builder.environment().putAll(project.environment());
+            builder.environment().put("XDG_RUNTIME_DIR", runtime.toString());
+            builder.environment().put(TelemetrySwitch.ENDPOINT, collector.address().toString());
+            final Process planner = builder.start();
+            try {
+                final RuntimeDirectories.Address address = addressWithin(runtime, planner, output);
+                assertThat(call(address, "GET", "/health", null)).startsWith("200 ");
+            } finally {
+                // Its stop sends what is left.
+                stop(planner);
+            }
+            final String wrote = Files.readString(output);
+            assertThat(collector.spans("GET /health"))
+                    .as("the span; it wrote:%n%s", wrote)
+                    .hasSize(1);
+            final var trace = collector.spans("GET /health").getFirst().getTraceId();
+            assertThat(collector.lines())
+                    .as("the call's line in that trace")
+                    .anySatisfy(
+                            line -> {
+                                assertThat(line.getBody().getStringValue())
+                                        .startsWith("Call {} {}");
+                                assertThat(line.getTraceId()).isEqualTo(trace);
+                            });
+            assertThat(collector.measures())
+                    .as("the call's duration, whose example names that trace")
+                    .anySatisfy(
+                            measure -> {
+                                assertThat(measure.getName()).isEqualTo(TelemetryMeasures.CALL);
+                                assertThat(measure.getUnit()).isEqualTo("s");
+                                assertThat(measure.getHistogram().getDataPointsList())
+                                        .flatExtracting(point -> point.getExemplarsList())
+                                        .anySatisfy(
+                                                example ->
+                                                        assertThat(example.getTraceId())
+                                                                .isEqualTo(trace));
+                            });
+        } finally {
+            Files.deleteIfExists(output);
+            RuntimeDirectories.delete(runtime);
+        }
+    }
+
     private static boolean health(final RuntimeDirectories.Address address, final String holds)
             throws Exception {
         for (int i = 0; i < 100; i++) {

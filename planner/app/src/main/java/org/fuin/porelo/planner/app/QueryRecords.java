@@ -7,6 +7,7 @@ import java.util.List;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.VelocitySamples;
 import org.fuin.porelo.planner.core.views.Records;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -54,7 +55,10 @@ final class QueryRecords {
                         of(project)::read,
                         store::board,
                         Clock.systemUTC(),
-                        command -> Thread.ofVirtual().name("velocity-read").start(command),
+                        command ->
+                                Thread.ofVirtual()
+                                        .name("velocity-read")
+                                        .start(Traces.passing("planner.velocity", command)),
                         every,
                         why ->
                                 LOG.warn(

@@ -16,6 +16,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -130,7 +131,9 @@ final class LentLogin {
         try {
             final String path = check.checked(value);
             quoted(path);
-            return new LentLogin(path, null, new HashMap<>(environment), limits);
+            final Map<String, String> handed = new HashMap<>(environment);
+            handed.keySet().removeAll(GitCall.TRACE);
+            return new LentLogin(path, null, handed, limits);
         } catch (final IllegalStateException | IllegalArgumentException | UncheckedIOException e) {
             final String why = ScrubbedText.of(e.getMessage());
             LOG.warn("Porelo's executable is refused, no login is lent: {}", LogText.of(why));
@@ -194,6 +197,17 @@ final class LentLogin {
      */
     String token(final String address, final String name, final Duration limit) {
         final URI uri = https(address, name);
+        return Traces.during(
+                Traces.Kind.TOKEN,
+                "porelo vault credential",
+                step -> {
+                    step.says(Traces.Fact.HOST, uri.getHost());
+                    return asked(uri, address, name, limit);
+                });
+    }
+
+    private String asked(
+            final URI uri, final String address, final String name, final Duration limit) {
         if (executable == null) {
             throw refused(
                     name,
@@ -218,6 +232,7 @@ final class LentLogin {
                         "get");
         builder.environment().clear();
         builder.environment().putAll(environment);
+        builder.environment().putAll(Traces.environment());
         final Process process;
         try {
             process = builder.start();

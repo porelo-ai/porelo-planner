@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskReports;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -169,7 +170,7 @@ public final class ReportReading implements AutoCloseable {
 
     private void loop(final String project) {
         while (true) {
-            once(project);
+            Traces.passing("planner.reports", () -> once(project)).run();
             // Ends unless another read was asked for meanwhile, which runs now.
             final Boolean again =
                     running.computeIfPresent(project, (p, state) -> state ? false : null);

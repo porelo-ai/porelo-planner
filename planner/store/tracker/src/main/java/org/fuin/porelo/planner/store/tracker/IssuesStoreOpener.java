@@ -279,9 +279,14 @@ public final class IssuesStoreOpener implements TrackedStores {
                     BoardTurns.Rank.CALLER,
                     () -> {
                         final IssueTracker tracker = opened();
+                        final String name = view.getClass().getSimpleName();
                         return CallPhases.tracker(
-                                view.getClass().getSimpleName(),
-                                () -> tracker.read(view, progress));
+                                name,
+                                () ->
+                                        AdapterCalls.read(
+                                                name,
+                                                instance.getHost(),
+                                                () -> tracker.read(view, progress)));
                     });
         }
 
@@ -292,7 +297,12 @@ public final class IssuesStoreOpener implements TrackedStores {
                     () -> {
                         final IssueTracker tracker = opened();
                         return CallPhases.tracker(
-                                "execute", () -> tracker.execute(batches, within));
+                                "execute",
+                                () ->
+                                        AdapterCalls.execute(
+                                                instance.getHost(),
+                                                batches,
+                                                () -> tracker.execute(batches, within)));
                     });
         }
     }

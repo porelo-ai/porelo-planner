@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.app.porelo.StartsHoldsOverCalls;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -247,11 +248,11 @@ final class TaskWatch implements AutoCloseable {
                         LOG.info("porelod's tasks are followed");
                     }
                     seen.accept(reply);
-                    rows.take(
-                            now,
+                    final Account account =
                             new Account(
                                     StartsHoldsOverCalls.held(reply.startsHeld()),
-                                    StartsHoldsOverCalls.usage(reply.usageReached())));
+                                    StartsHoldsOverCalls.usage(reply.usageReached()));
+                    Traces.passing("planner.task_watch", () -> rows.take(now, account)).run();
                     return !closed;
                 });
     }
@@ -380,7 +381,7 @@ final class TaskWatch implements AutoCloseable {
     private void looks(final String task, final String project, final Instant since) {
         try {
             for (int i = 0; i < MOST_LOOKS && !closed; i++) {
-                if (ended(task, project, since)) {
+                if (Traces.pass("planner.task_look", () -> ended(task, project, since))) {
                     tell(project);
                     return;
                 }

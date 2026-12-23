@@ -6,6 +6,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -129,7 +130,7 @@ final class HoldRefresh {
                 if (!wait.isZero()) {
                     pause.sleep(wait);
                 }
-                parts.forEach(this::refreshed);
+                Traces.passing("planner.hold", () -> parts.forEach(this::refreshed)).run();
             }
         } catch (final InterruptedException closing) {
             Thread.currentThread().interrupt();

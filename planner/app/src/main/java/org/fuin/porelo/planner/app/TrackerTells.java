@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -61,7 +62,10 @@ final class TrackerTells {
     /** Delivers on a thread of each project's own, started while it has something to tell. */
     static TrackerTells aside() {
         return new TrackerTells(
-                tells -> Thread.ofVirtual().name("planner-tracker-tells").start(tells));
+                tells ->
+                        Thread.ofVirtual()
+                                .name("planner-tracker-tells")
+                                .start(Traces.passing("planner.tells", tells)));
     }
 
     /** Delivers on the thread that tells. */

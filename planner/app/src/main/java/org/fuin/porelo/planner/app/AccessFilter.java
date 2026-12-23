@@ -396,6 +396,7 @@ public final class AccessFilter implements Filter {
             final String detail,
             final Map<String, ?> parameters)
             throws IOException {
+        CallOutcome.refused(name);
         final Map<String, Object> problem = new LinkedHashMap<>();
         problem.put("type", RefusalAnswers.TYPE + name);
         problem.put("title", name);

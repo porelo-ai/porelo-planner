@@ -228,4 +228,29 @@ class CallLogTest {
                 .contains("answered 500", "took 5 us", "pace 0 in 0 us")
                 .matches(LINE);
     }
+
+    @Test
+    void theLogThePlannerRunsMeasuresEachPartByItsRoute() throws Exception {
+        // Harm: a slow call's log line names its part, and no dashboard shows it.
+        final var measures = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        final MockHttpServletRequest request = request("PUT");
+        request.setAttribute(Caller.ATTRIBUTE, Caller.WINDOW);
+
+        new StoreConfiguration()
+                .callLog(measures)
+                .getFilter()
+                .doFilter(
+                        request,
+                        new MockHttpServletResponse(),
+                        (asked, answered) -> CallPhases.during(CallPhases.Part.FILES, () -> true));
+
+        assertThat(
+                        measures.find(TelemetryMeasures.PART)
+                                .tag(TelemetryKeys.PART, CallPhases.Part.FILES.key())
+                                .tagKeys(TelemetryKeys.ROUTE)
+                                .timers())
+                .as("the part's measure")
+                .singleElement()
+                .satisfies(part -> assertThat(part.count()).isEqualTo(1));
+    }
 }

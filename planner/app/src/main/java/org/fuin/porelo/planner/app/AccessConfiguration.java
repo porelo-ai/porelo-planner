@@ -169,8 +169,8 @@ public class AccessConfiguration {
     }
 
     /**
-     * The access check, ahead of everything else, on every dispatch: the socket a call came
-     * through, its one Host, and a task's signature, which Porelo judges.
+     * The access check, ahead of everything but the call's span, on every dispatch: the socket a
+     * call came through, its one Host, and a task's signature, which Porelo judges.
      *
      * @param run The planner's run, which a task's signature names.
      * @param mode present only in the mock mode, which reaches no Porelo and lets no task in
@@ -189,7 +189,7 @@ public class AccessConfiguration {
         registration.addUrlPatterns("/*");
         registration.setDispatcherTypes(
                 DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
         return registration;
     }
 
@@ -211,7 +211,7 @@ public class AccessConfiguration {
                                         .services(java.time.Duration.ofMinutes(2))));
         registration.addUrlPatterns("/projects/*");
         registration.setDispatcherTypes(DispatcherType.REQUEST);
-        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 1);
+        registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 2);
         return registration;
     }
 }

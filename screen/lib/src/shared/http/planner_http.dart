@@ -9,6 +9,7 @@ import '../client.dart';
 import '../planning_limits.dart';
 import '../seconds.dart';
 import 'planner_link.dart';
+import 'planner_trace.dart';
 import 'planning_json.dart';
 
 /// One answer of the planner to [callPlanner].
@@ -49,64 +50,82 @@ Future<PlannerAnswer> callPlanner(
 }) async {
   final limit = timeout ?? limits.servicesOf(PlannerHttp.defaultTimeout);
   final link = PlannerLink(open, machine: machine, timeout: limit);
+  // Before the span begins, since a body that cannot be written would leave it open.
   final body = json == null ? null : utf8.encode(jsonEncode(json));
+  final span = PlannerSpan.at(method, segments);
   HttpClientRequest? request;
   var timedOut = false;
-  try {
-    final (response, bytes) = await () async {
-      final opened = await link.open(
-        method,
-        Uri(pathSegments: segments),
-        body: body,
-        type: body == null ? null : 'application/json',
-        headers: const {HttpHeaders.acceptHeader: 'application/json, application/problem+json'},
-      );
-      // A request opened after the call gave up writes nothing, and its socket is destroyed.
-      if (timedOut) {
-        opened.abort();
-        throw TimeoutException(null);
-      }
-      request = opened;
-      final response = await opened.close();
-      final bytes = BytesBuilder(copy: false);
-      if (response.contentLength > maxBody) {
-        await response.listen(null).cancel();
-        throw PlanningRefusal('AnswerTooLarge', const {}, 'the planner answered more than $maxBody bytes');
-      }
-      await for (final chunk in response) {
-        bytes.add(chunk);
-        if (bytes.length > maxBody) {
+  return span.around(() async {
+    try {
+      final (response, bytes) = await () async {
+        final opened = await link.open(
+          method,
+          Uri(pathSegments: segments),
+          body: body,
+          type: body == null ? null : 'application/json',
+          headers: const {HttpHeaders.acceptHeader: 'application/json, application/problem+json'},
+        );
+        // A request opened after the call gave up writes nothing, and its socket is destroyed.
+        if (timedOut) {
+          opened.abort();
+          throw TimeoutException(null);
+        }
+        request = opened;
+        final response = await opened.close();
+        span.answered(response.statusCode);
+        final bytes = BytesBuilder(copy: false);
+        if (response.contentLength > maxBody) {
+          await response.listen(null).cancel();
           throw PlanningRefusal('AnswerTooLarge', const {}, 'the planner answered more than $maxBody bytes');
         }
+        await for (final chunk in response) {
+          bytes.add(chunk);
+          if (bytes.length > maxBody) {
+            throw PlanningRefusal('AnswerTooLarge', const {}, 'the planner answered more than $maxBody bytes');
+          }
+        }
+        return (response, bytes.takeBytes());
+      }().timeout(limit);
+      String? type;
+      try {
+        type = response.headers.contentType?.mimeType;
+      } on HttpException {
+        type = null;
       }
-      return (response, bytes.takeBytes());
-    }().timeout(limit);
-    String? type;
-    try {
-      type = response.headers.contentType?.mimeType;
-    } on HttpException {
-      type = null;
+      return PlannerAnswer(response.statusCode, type, bytes);
+    } on TimeoutException {
+      timedOut = true;
+      request?.abort();
+      throw PlanningRefusal(
+        request == null ? 'PlannerUnreachable' : 'TimedOut',
+        const {},
+        'the planner did not answer within ${secondsOf(limit)} s',
+      );
+    } on SocketException catch (error) {
+      throw PlanningRefusal(
+        'PlannerUnreachable',
+        const {},
+        'the planner cannot be reached: ${error.osError?.message ?? error.message}',
+      );
+    } on HttpException catch (error) {
+      throw PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}');
+    } finally {
+      link.close();
     }
-    return PlannerAnswer(response.statusCode, type, bytes);
-  } on TimeoutException {
-    timedOut = true;
-    request?.abort();
-    throw PlanningRefusal(
-      request == null ? 'PlannerUnreachable' : 'TimedOut',
-      const {},
-      'the planner did not answer within ${secondsOf(limit)} s',
-    );
-  } on SocketException catch (error) {
-    throw PlanningRefusal(
-      'PlannerUnreachable',
-      const {},
-      'the planner cannot be reached: ${error.osError?.message ?? error.message}',
-    );
-  } on HttpException catch (error) {
-    throw PlanningRefusal('PlannerUnreachable', const {}, 'the planner cannot be reached: ${error.message}');
-  } finally {
-    link.close();
+  }, refused: _refusalIn);
+}
+
+/// The refusal [answer] is, or null where the planner did as asked; the caller gets the answer either way.
+PlanningRefusal? _refusalIn(PlannerAnswer answer) {
+  if (answer.status < 400) return null;
+  try {
+    if (answer.type == 'application/problem+json') {
+      if (PlanningJson.problem(PlanningJson.object(answer.body)) case final refusal?) return refusal;
+    }
+  } on PlanningRefusal {
+    // A refusal that cannot be read is told by its status.
   }
+  return PlanningRefusal('Http${answer.status}', const {});
 }
 
 /// What the reading of the planner's event streams shares: the link that opens them, their limits and the refusal a

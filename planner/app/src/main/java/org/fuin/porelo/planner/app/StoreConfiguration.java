@@ -112,23 +112,25 @@ public class StoreConfiguration {
         final org.springframework.boot.web.servlet.FilterRegistrationBean<BoardWaits> registration =
                 new org.springframework.boot.web.servlet.FilterRegistrationBean<>(new BoardWaits());
         registration.addUrlPatterns("/projects/*");
-        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 3);
         return registration;
     }
 
     /**
      * Logs where the time of each call went, inside the token check, so a call it refuses writes no
-     * line.
+     * line, and measures each part of it.
      *
+     * @param measures takes how long each part took
      * @return its registration
      */
     @Bean
-    public org.springframework.boot.web.servlet.FilterRegistrationBean<CallLog> callLog() {
+    public org.springframework.boot.web.servlet.FilterRegistrationBean<CallLog> callLog(
+            final io.micrometer.core.instrument.MeterRegistry measures) {
         final org.springframework.boot.web.servlet.FilterRegistrationBean<CallLog> registration =
                 new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
-                        new CallLog(System::nanoTime));
+                        new CallLog(System::nanoTime, new PartMeasures(measures)));
         registration.addUrlPatterns("/*");
-        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1);
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
         return registration;
     }
 
@@ -143,7 +145,7 @@ public class StoreConfiguration {
                 new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
                         new SaveHolds(System::nanoTime));
         registration.addUrlPatterns("/projects/*");
-        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 3);
         return registration;
     }
 
@@ -162,7 +164,7 @@ public class StoreConfiguration {
                         new org.springframework.boot.web.servlet.FilterRegistrationBean<>(
                                 new PlanNoteHolds(projects));
         registration.addUrlPatterns("/projects/*");
-        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 2);
+        registration.setOrder(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 3);
         return registration;
     }
 
@@ -455,7 +457,8 @@ public class StoreConfiguration {
                         true,
                         PrivateFiles.Kind.RUNTIME,
                         steps);
-        return new InstalledIssueTrackers(name, catalog, sockets.resolve(name + ".sock"), limits);
+        return new InstalledIssueTrackers(
+                name, catalog, sockets.resolve(name + ".sock"), limits, ClientSpans.adapter());
     }
 
     /**

@@ -794,3 +794,25 @@ round, a question of Porelo's, or what a person stopped, moved or took in hand. 
 and plan by the work rules, since a task that fails each time would otherwise start without end, and the counts are
 kept in the work record, as the plan's log is trimmed. Its answers are written to the record alone and start nothing:
 the plan places the work as it places any other, so its holds and bounds stay in force.
+
+## The planner traces every call and exports only to a local collector
+
+Each call, poll, save and pass of a loop is a span, with the calls to the tracker's adapter, porelod, git and the token
+helper under it. They leave over OTLP to a collector on this computer, or to the one OTEL_EXPORTER_OTLP_ENDPOINT names.
+With nothing said the planner looks for a collector by one connection at its start and every 60 seconds, and is silent
+until one answers; OTEL_SDK_DISABLED switches it off or on. The adapter is started with the same two variables, so what
+is off for the planner is off for it.
+
+A call over the person's socket goes on with the trace it names. A task chooses what it sends, so its call begins a
+trace of its own that is only linked, by the two ids alone. Work no call waits for begins a trace of its own as well.
+
+Only the keys and measures of the one list all of Porelo's parts share leave: a filter around the exporters drops every
+other one, the words of a failure and whatever a link carries, since a span's processor can take nothing off a span. A
+log line leaves as its fixed template, without its values, which may repeat a tracker's or git's words.
+
+The parts of Spring Boot's support that send are the planner's own beans, which Spring does not close: the SDK's
+shutdown waits for a collector that does not answer, so the stop sends what is left for at most half a second. The
+measures leave on a thread of their own for the same reason, since Spring closes their registry whatever the bean says.
+
+The caller waits for no span: a stream's ends when the stream is open, and a followed list of porelod's with its first
+answer.

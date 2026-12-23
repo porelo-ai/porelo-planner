@@ -11,6 +11,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -448,7 +449,7 @@ final class RunnerQueues implements ProjectQueues {
         private void resumed() {
             final boolean ended;
             try {
-                ended = runner.resume(atOpen);
+                ended = Traces.pass("planner.resume", () -> runner.resume(atOpen));
             } catch (final RuntimeException closed) {
                 // Drained before it began, or the outbox closed: the next open runs what waits.
                 LOG.warn(

@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.time.Duration;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.slf4j.Logger;
@@ -100,7 +101,10 @@ class AnalysisConfiguration {
                                     while (!Thread.currentThread().isInterrupted()) {
                                         try {
                                             Thread.sleep(every);
-                                            analyses.tick(projects.names());
+                                            Traces.passing(
+                                                            "planner.analyses",
+                                                            () -> analyses.tick(projects.names()))
+                                                    .run();
                                         } catch (final InterruptedException stopped) {
                                             return;
                                         } catch (final RuntimeException failed) {

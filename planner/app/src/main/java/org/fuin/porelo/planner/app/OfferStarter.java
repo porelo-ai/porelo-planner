@@ -38,6 +38,7 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -406,7 +407,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 // A pass that fails is asked again after the pause, never taken as done.
                 boolean waiting = true;
                 try {
-                    waiting = pass(project) == OfferStarts.Next.AGAIN;
+                    waiting =
+                            Traces.pass("planner.offers", () -> pass(project))
+                                    == OfferStarts.Next.AGAIN;
                 } catch (final RuntimeException failed) {
                     LOG.warn(
                             "The offers of project {} were not started: {}",

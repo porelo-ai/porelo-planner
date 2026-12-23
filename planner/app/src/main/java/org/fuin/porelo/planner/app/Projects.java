@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandQueue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.DefaultFile;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -330,7 +331,9 @@ public final class Projects implements WorkProjects, TrackerListener {
         if (pause == null) {
             step.run();
         } else {
-            Thread.ofVirtual().name("planner-work-aside").start(step);
+            Thread.ofVirtual()
+                    .name("planner-work-aside")
+                    .start(Traces.passing("planner.work", step));
         }
     }
 
@@ -939,7 +942,8 @@ public final class Projects implements WorkProjects, TrackerListener {
                                 lane.later.set(false);
                             }
                             if (!stopping) {
-                                told(project, null, true);
+                                Traces.passing("planner.work", () -> told(project, null, true))
+                                        .run();
                             }
                         });
         return other;

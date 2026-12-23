@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Started;
 import org.fuin.porelo.planner.core.work.Waits;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
@@ -359,7 +360,7 @@ public final class PlaceWatch implements AutoCloseable {
         try {
             while (true) {
                 try {
-                    readAll(project);
+                    Traces.passing("planner.places", () -> readAll(project)).run();
                 } catch (final RuntimeException e) {
                     LOG.warn(
                             "Reading where the work of project {} waits failed: {}",

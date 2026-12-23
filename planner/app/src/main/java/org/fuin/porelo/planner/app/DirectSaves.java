@@ -54,6 +54,8 @@ final class DirectSaves implements CommandQueue, HeldSaves {
 
     private final KeptKeys keys;
 
+    private final SaveSteps steps = new SaveSteps();
+
     /** The board the store holds, read for where a group's items come from. */
     private final Supplier<Board> board;
 
@@ -171,7 +173,7 @@ final class DirectSaves implements CommandQueue, HeldSaves {
             synchronized (ended) {
                 open = Set.copyOf(items);
             }
-            final CommandOutcome outcome = write.apply(group);
+            final CommandOutcome outcome = steps.written(group.id(), () -> write.apply(group));
             final List<Command> stand =
                     switch (outcome) {
                         case CommandOutcome.Done _ -> group.commands();

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:porelo_block/porelo_block.dart';
 
 import '../client.dart';
+import 'planner_trace.dart';
 
 /// Opens one new socket to the planner, such as [BlockConnection.open].
 typedef PlannerOpen = Future<Socket> Function();
@@ -111,6 +112,7 @@ class PlannerLink {
     for (final MapEntry(:key, :value) in headers.entries) {
       request.headers.set(key, value);
     }
+    PlannerSpan.name(request);
     if (type != null) request.headers.set(HttpHeaders.contentTypeHeader, type);
     if (body != null) {
       request.contentLength = body.length;

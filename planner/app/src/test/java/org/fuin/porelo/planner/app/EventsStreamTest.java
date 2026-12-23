@@ -1157,7 +1157,7 @@ class EventsStreamTest {
     }
 
     /** A project's real store with the registry that follows it, closed with the test. */
-    private record Followed(Projects projects, ChangesRegistry changes) implements AutoCloseable {
+    record Followed(Projects projects, ChangesRegistry changes) implements AutoCloseable {
 
         static Followed of(final FixtureProject project) {
             final Projects projects =

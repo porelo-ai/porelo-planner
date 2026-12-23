@@ -16,3 +16,6 @@ from `GET /run`.
 
 How long the saves of the busiest day wait, how that is replayed and the figures measured:
 [Measuring the busiest day's saves](src/measure/README.md).
+
+It traces each call, poll, save and background pass and sends spans, measures and log lines to an OpenTelemetry
+collector; [how it works](../../doc/how-it-works.md#the-telemetry) names the environment variables.

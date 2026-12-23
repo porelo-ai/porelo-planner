@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.time.Duration;
 import org.fuin.porelo.planner.core.porelo.PoreloProjects;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -69,7 +70,7 @@ final class ProjectFollow implements AutoCloseable {
                                 // A list after the close would open a project nothing closes.
                                 return false;
                             }
-                            rule.apply(list);
+                            Traces.passing("planner.projects", () -> rule.apply(list)).run();
                             return !closed;
                         });
                 why = "porelod ended the list of projects";

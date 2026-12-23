@@ -15,6 +15,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.files.Seconds;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -114,6 +115,28 @@ public final class GitRunner {
             final @Nullable Path directory,
             final boolean noneFoundIsEmpty,
             final byte @Nullable [] input) {
+        return Traces.during(
+                Traces.Kind.GIT,
+                "git " + subcommand(call),
+                step -> {
+                    final String host = CloneHost.named(call.arguments());
+                    if (host != null) {
+                        step.says(Traces.Fact.HOST, host);
+                    }
+                    try {
+                        return timed(call, directory, noneFoundIsEmpty, input);
+                    } catch (final GitFailure e) {
+                        step.failed(e.kind().name());
+                        throw e;
+                    }
+                });
+    }
+
+    private byte[] timed(
+            final GitCall call,
+            final @Nullable Path directory,
+            final boolean noneFoundIsEmpty,
+            final byte @Nullable [] input) {
         final long start = System.nanoTime();
         try {
             final byte[] out = runOnce(call, directory, noneFoundIsEmpty, input);
@@ -160,6 +183,7 @@ public final class GitRunner {
         final ProcessBuilder builder = new ProcessBuilder(call.arguments());
         builder.environment().clear();
         builder.environment().putAll(call.environment());
+        builder.environment().putAll(Traces.environment());
         if (directory != null) {
             builder.directory(directory.toFile());
         }

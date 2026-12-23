@@ -1,0 +1,2 @@
+title: The planner traces its calls, polls, saves and background work, measures their durations and sends both with its log lines to an OpenTelemetry collector once one answers on this computer, without any text of an issue, a request or a failure.
+type: added

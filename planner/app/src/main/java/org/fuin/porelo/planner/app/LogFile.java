@@ -36,9 +36,21 @@ public final class LogFile implements AutoCloseable {
     /** The logger the file takes its lines from, with every logger below it. */
     static final String LOGGER = "org.fuin.porelo.planner";
 
-    /** One line: when, how grave, which class, what; never a stack trace. */
+    /** Where a line's trace id is kept while it is written. */
+    static final String TRACE_ID = "trace_id";
+
+    /** Where a line's span id is kept while it is written. */
+    static final String SPAN_ID = "span_id";
+
+    /**
+     * One line: when, how grave, in which trace and span, which class, what; never a stack trace.
+     */
     private static final String PATTERN =
-            "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level %logger{0} - %msg%n%nopex";
+            "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{"
+                    + TRACE_ID
+                    + ":--} %X{"
+                    + SPAN_ID
+                    + ":--}] %logger{0} - %msg%n%nopex";
 
     private final @Nullable Path path;
 

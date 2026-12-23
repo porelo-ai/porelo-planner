@@ -9,6 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.planner.store.git.ScrubbedText;
 import org.jspecify.annotations.Nullable;
@@ -96,7 +97,9 @@ final class PlannedProjects implements ProjectRule.Plans {
         final Planned entry = new Planned(repository);
         planned.put(name, entry);
         final Thread thread =
-                Thread.ofVirtual().name("planned-project").unstarted(() -> opened(name, entry));
+                Thread.ofVirtual()
+                        .name("planned-project")
+                        .unstarted(Traces.passing("planner.open", () -> opened(name, entry)));
         entry.thread = thread;
         threads.add(thread);
         thread.start();

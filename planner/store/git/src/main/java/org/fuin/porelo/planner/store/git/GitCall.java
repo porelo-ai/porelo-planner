@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -31,6 +32,12 @@ public record GitCall(List<String> arguments, Map<String, String> environment) {
      */
     private static final List<String> KEPT =
             List.of("GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM");
+
+    /**
+     * What names the trace a program goes on with: never the one the planner itself was started in,
+     * only its own step's, which is set as the program starts.
+     */
+    static final Set<String> TRACE = Set.of("TRACEPARENT", "TRACESTATE");
 
     /** Copies the lists. */
     public GitCall {
@@ -114,6 +121,7 @@ public record GitCall(List<String> arguments, Map<String, String> environment) {
     private static Map<String, String> environment(
             final Map<String, String> inherited, final Duration connectTimeout) {
         final Map<String, String> variables = new TreeMap<>(inherited);
+        variables.keySet().removeAll(TRACE);
         // Any other GIT_ variable can point Git at another repository, program or configuration.
         variables
                 .keySet()

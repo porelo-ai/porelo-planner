@@ -35,6 +35,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -167,13 +168,14 @@ public final class StartsOverCalls implements PoreloStarts {
         Thread.ofVirtual()
                 .name("start-read")
                 .start(
-                        () -> {
-                            try {
-                                answer.complete(read(offer, request, run));
-                            } catch (final Throwable failed) {
-                                answer.completeExceptionally(failed);
-                            }
-                        });
+                        Traces.carrying(
+                                () -> {
+                                    try {
+                                        answer.complete(read(offer, request, run));
+                                    } catch (final Throwable failed) {
+                                        answer.completeExceptionally(failed);
+                                    }
+                                }));
         try {
             while (true) {
                 try {

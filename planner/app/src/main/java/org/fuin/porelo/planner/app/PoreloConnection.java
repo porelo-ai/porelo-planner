@@ -16,6 +16,7 @@ import org.fuin.porelo.contracts.http.HttpClient;
 import org.fuin.porelo.contracts.http.Limits;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 
@@ -57,10 +58,19 @@ final class PoreloConnection implements PoreloCalls {
     @Override
     public <A extends WireRecord> A call(
             final ContractOperation operation, final Duration limit, final Ask<A> ask) {
+        return ClientSpans.porelod(operation, step -> called(operation, limit, ask, step));
+    }
+
+    private <A extends WireRecord> A called(
+            final ContractOperation operation,
+            final Duration limit,
+            final Ask<A> ask,
+            final Traces.Step step) {
         try (CallPhases.Span under = CallPhases.begin(CallPhases.Part.PORELO);
                 HttpClient porelod = connected()) {
             return ask.of(porelod, Limits.within(limits.services(limit)));
         } catch (final ContractException refused) {
+            step.failed(ClientSpans.word(refused.error()));
             throw new Refusal(operation, refused);
         } catch (final IOException | RuntimeException ex) {
             throw ex instanceof TaskRecords.Unanswered told ? told : unreachable(operation, ex);
@@ -70,16 +80,28 @@ final class PoreloConnection implements PoreloCalls {
     @Override
     public <A extends WireRecord> void follow(
             final ContractOperation operation, final Follow<A> follow, final Predicate<A> reply) {
+        final FirstAnswer first = new FirstAnswer(ClientSpans.following(operation));
         try (HttpClient porelod = connected()) {
             final A last =
-                    follow.of(porelod, Limits.none(), answered -> reply.test(answered.value()));
+                    follow.of(
+                            porelod,
+                            Limits.none(),
+                            answered -> {
+                                first.came();
+                                return reply.test(answered.value());
+                            });
+            first.came();
             if (last != null) {
                 reply.test(last);
             }
         } catch (final ContractException refused) {
+            first.failed(ClientSpans.word(refused.error()));
             throw new Refusal(operation, refused);
         } catch (final IOException | RuntimeException ex) {
+            first.failed(ex.getClass().getSimpleName());
             throw ex instanceof TaskRecords.Unanswered told ? told : unreachable(operation, ex);
+        } finally {
+            first.came();
         }
     }
 
@@ -91,7 +113,8 @@ final class PoreloConnection implements PoreloCalls {
             throw new IllegalStateException("porelod's socket is a link");
         }
         return HttpClient.of(
-                new HttpClient.Settings(socket, limits.services(CONNECT), this::ownPeer));
+                new HttpClient.Settings(socket, limits.services(CONNECT), this::ownPeer),
+                ClientSpans.told());
     }
 
     /** Refuses a listener of another account, judged on the open connection. */

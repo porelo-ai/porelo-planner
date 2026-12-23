@@ -198,6 +198,34 @@ class OfferStarterTest {
     }
 
     @Test
+    void eachPassIsATraceOfItsOwnWhoeverAskedForIt() throws Exception {
+        // Harm: every later pass is taken into the trace of the one call that woke the loop.
+        try (CollectorStandIn collector = CollectorStandIn.serve();
+                TelemetryRig rig = TelemetryRig.sendingTo(collector.address())) {
+            final io.opentelemetry.api.trace.Span call =
+                    rig.tracer().spanBuilder("the call").startSpan();
+            try (io.opentelemetry.context.Scope under = call.makeCurrent()) {
+                order(service, "UNATTENDED");
+                starter.changed("project");
+            } finally {
+                call.end();
+            }
+            eventually(
+                    () -> {
+                        rig.flush();
+                        return collector.spans("planner.offers").size() > 1;
+                    });
+
+            final var traces =
+                    collector.spans("planner.offers").stream()
+                            .map(pass -> pass.getTraceId())
+                            .toList();
+            assertThat(traces).as("the passes").doesNotHaveDuplicates();
+            assertThat(traces).doesNotContain(collector.spans("the call").getFirst().getTraceId());
+        }
+    }
+
+    @Test
     void anOrderWithThePersonIsAPressedStartDrawingFromItsOwnStock() {
         // Harm: a With you order is never started, as pressed was false everywhere.
         starts.then(new PoreloStarts.Outcome.Started("box-1"));

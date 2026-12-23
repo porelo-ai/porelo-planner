@@ -18,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 
 class LogFileTest {
 
@@ -56,6 +57,27 @@ class LogFileTest {
         assertThat(Files.readAllLines(file, StandardCharsets.UTF_8))
                 .as("the lines of two entries")
                 .hasSize(2);
+    }
+
+    @Test
+    void aLineOfASpanNamesItsTraceAndSpanAndAnyOtherNone() throws Exception {
+        // Harm: a line in the file cannot be found in the trace it was written in.
+        final Path directory = directory();
+        try (LogFile log = LogFile.open(directory, FILES, 1 << 20, 3)) {
+            LOG.info("outside");
+            MDC.put(LogFile.TRACE_ID, "a1");
+            MDC.put(LogFile.SPAN_ID, "b2");
+            try {
+                LOG.info("inside");
+            } finally {
+                MDC.remove(LogFile.TRACE_ID);
+                MDC.remove(LogFile.SPAN_ID);
+            }
+        }
+        assertThat(Files.readAllLines(directory.resolve("planner.log"), StandardCharsets.UTF_8))
+                .satisfiesExactly(
+                        line -> assertThat(line).endsWith(" [- -] LogFileTest - outside"),
+                        line -> assertThat(line).endsWith(" [a1 b2] LogFileTest - inside"));
     }
 
     @Test

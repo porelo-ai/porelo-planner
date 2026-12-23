@@ -10,11 +10,16 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
 /** The app reaches the query language and the model's views only by their public boundary. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class QueryLayeringTest {
 
-    private static final JavaClasses APP =
+    /**
+     * Let go of with the class, since it is large and every test of the module shares one memory.
+     */
+    private final JavaClasses imports =
             new ClassFileImporter()
                     .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                     .importPackages("org.fuin.porelo.planner.app");
@@ -43,7 +48,7 @@ class QueryLayeringTest {
     // workings, so the language could no longer change behind its boundary.
     @Test
     void theAppUsesOnlyTheBoundaryTypesOfTheLanguageAndTheViews() {
-        assertThat(APP.contain("org.fuin.porelo.planner.app.TrackerQueryController"))
+        assertThat(imports.contain("org.fuin.porelo.planner.app.TrackerQueryController"))
                 .as("the app's classes are imported")
                 .isTrue();
 
@@ -62,6 +67,6 @@ class QueryLayeringTest {
                                                                 .startsWith(
                                                                         "org.fuin.porelo.planner.core.views"))
                                                 && !ALLOWED.contains(target.getName())))
-                .check(APP);
+                .check(imports);
     }
 }

@@ -22,6 +22,7 @@ import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.porelo.PlanStarts;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -128,7 +129,7 @@ final class PlanDeputyService implements AutoCloseable {
             try {
                 final @Nullable PlanDeputies deputies = deputies(project);
                 if (deputies != null) {
-                    deputies.look();
+                    Traces.passing("planner.deputies", deputies::look).run();
                 }
             } catch (final RuntimeException failed) {
                 LOG.warn(

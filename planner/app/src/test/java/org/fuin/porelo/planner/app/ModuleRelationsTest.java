@@ -30,6 +30,7 @@ import org.fuin.porelo.planner.store.files.FilePlanStore;
 import org.fuin.porelo.planted.Unlisted;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -38,6 +39,7 @@ import org.w3c.dom.NodeList;
  * Each module's main code uses only its own Porelo packages and those of the Porelo modules its pom
  * declares directly. The app declares every other module, so its test class path holds them all.
  */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class ModuleRelationsTest {
 
     private static final Path ROOT = Path.of("../..");
@@ -182,7 +184,10 @@ class ModuleRelationsTest {
     // A test jar on the class path is test code too, though it lies outside a test-classes folder.
     private static final ImportOption NO_TEST_JARS = location -> !location.contains("-tests.jar");
 
-    private static final JavaClasses CLASSES = imported();
+    /**
+     * Let go of with the class, since it is large and every test of the module shares one memory.
+     */
+    private final JavaClasses imports = imported();
 
     // Harm: a module that reaches a package its pom does not name builds only because another
     // dependency brings it along, and breaks when that one changes.
@@ -192,7 +197,7 @@ class ModuleRelationsTest {
         new TreeMap<>(MODULES)
                 .forEach(
                         (folder, module) -> {
-                            var result = rule(module).evaluate(CLASSES);
+                            var result = rule(module).evaluate(imports);
                             if (result.hasViolation()) {
                                 violations.put(folder, result.getFailureReport().getDetails());
                             }
@@ -210,7 +215,7 @@ class ModuleRelationsTest {
                         .reduce((first, second) -> first.or(second))
                         .orElseThrow();
         var outside =
-                CLASSES.stream()
+                imports.stream()
                         .filter(resideInAPackage("org.fuin.porelo.planner.."))
                         .filter(not(own))
                         .map(type -> type.getName())
@@ -224,7 +229,7 @@ class ModuleRelationsTest {
     void theImportHoldsTheMainClassesOfEveryListedArtifact() {
         var empty =
                 HOLDS.entrySet().stream()
-                        .filter(entry -> CLASSES.stream().noneMatch(entry.getValue().predicate()))
+                        .filter(entry -> imports.stream().noneMatch(entry.getValue().predicate()))
                         .map(Map.Entry::getKey)
                         .collect(Collectors.toCollection(TreeSet::new));
         var missing =
@@ -234,7 +239,7 @@ class ModuleRelationsTest {
                                         Stream.concat(
                                                 holding.borrowed().stream(),
                                                 holding.lent().stream()))
-                        .filter(name -> !CLASSES.contain(name))
+                        .filter(name -> !imports.contain(name))
                         .collect(Collectors.toCollection(TreeSet::new));
 
         assertThat(empty).as("listed artifacts whose main classes the import lacks").isEmpty();
@@ -294,11 +299,11 @@ class ModuleRelationsTest {
     // so a use of it is judged by the wrong artifact's rule.
     @Test
     void eachWireClassBelongsToTheOneArtifactOfItsTopLevelClass() {
-        var wire = CLASSES.stream().filter(resideInAPackage("org.fuin.porelo.wire..")).toList();
+        var wire = imports.stream().filter(resideInAPackage("org.fuin.porelo.wire..")).toList();
         var wrong = new TreeMap<String, String>();
         for (var type : wire) {
             var owners = owners(type);
-            var topLevel = owners(CLASSES.get(type.getName().replaceFirst("\\$.*", "")));
+            var topLevel = owners(imports.get(type.getName().replaceFirst("\\$.*", "")));
             if (owners.size() != 1 || !owners.equals(topLevel)) {
                 wrong.put(type.getName(), owners + " beside its top-level class's " + topLevel);
             }

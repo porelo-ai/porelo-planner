@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
@@ -188,7 +189,7 @@ final class TaskFollower implements AutoCloseable {
                     inPass.add(project);
                 }
                 try {
-                    waiting = pass(project);
+                    waiting = Traces.pass("planner.tasks", () -> pass(project));
                 } catch (final RuntimeException failed) {
                     LOG.warn(
                             "The tasks of project {} were not followed: {}",

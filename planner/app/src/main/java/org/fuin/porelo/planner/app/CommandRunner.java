@@ -91,6 +91,8 @@ final class CommandRunner implements CommandQueue {
      */
     private final SaveOrder order = new SaveOrder(Integer.MAX_VALUE);
 
+    private final SaveSteps steps = new SaveSteps();
+
     /** When the worker tries a group again that could not run; guarded by the gate. */
     private final Map<String, Retry> retries = new HashMap<>();
 
@@ -297,6 +299,7 @@ final class CommandRunner implements CommandQueue {
             synchronized (gate) {
                 // Taken in the order of the outbox: no other group is queued between the two.
                 outbox.enqueue(group);
+                steps.queued(group.id());
                 final @Nullable String place = arrived.get();
                 if (place == null) {
                     order.admitKept(group.id(), names);
@@ -1484,6 +1487,7 @@ final class CommandRunner implements CommandQueue {
             return;
         }
         order.finished(group);
+        steps.ended(group);
         putBack.remove(group);
     }
 
@@ -1808,7 +1812,7 @@ final class CommandRunner implements CommandQueue {
             if (outbox.resultCutOff(group)) {
                 judgedAnew(group);
             }
-            final CommandOutcome outcome = run(group, answered, read);
+            final CommandOutcome outcome = steps.written(group, () -> run(group, answered, read));
             // Asked of the outbox, not of the answer: a save refused in one command may have the
             // others waiting, which keep its place as well as a whole save that waits.
             until = outbox.waitsUntil(group).orElse(null);

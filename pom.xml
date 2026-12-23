@@ -54,6 +54,8 @@
         <!-- The JSON schema validator the build tools' stories tests are written against. -->
         <json-schema-validator.version>1.5.9</json-schema-validator.version>
         <archunit.version>1.4.2</archunit.version>
+        <!-- The messages micrometer-registry-otlp of Spring Boot's version sends, in its own version. -->
+        <opentelemetry-proto.version>1.10.0-alpha</opentelemetry-proto.version>
         <!-- porelo's version of its native-image checks; the build tools publish older copies at higher versions. -->
         <porelo.checks.version>0.5.1-SNAPSHOT</porelo.checks.version>
         <!-- Every surefire and failsafe fork is capped, so several agents' test runs fit the host's memory together. -->
@@ -91,6 +93,11 @@
                 <version>${spring-boot.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.proto</groupId>
+                <artifactId>opentelemetry-proto</artifactId>
+                <version>${opentelemetry-proto.version}</version>
             </dependency>
             <dependency>
                 <groupId>com.networknt</groupId>

@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,6 +42,7 @@ class ForgeTokensTest {
             here=$(dirname "$0")
             printf '%s\\n' "$@" > "$here/arguments"
             cat > "$here/request"
+            printf '%s,%s' "$TRACEPARENT" "$TRACESTATE" > "$here/trace"
             case "$STAND_IN_MODE" in
               fail)
                 echo "the vault is shut, token $STAND_IN_TOKEN" >&2
@@ -344,5 +346,35 @@ class ForgeTokensTest {
                                 assertThat(missing.subject())
                                         .as("the origin, port included")
                                         .isEqualTo("https://forge.example:8443"));
+    }
+
+    @Test
+    void theHelperNeverGoesOnWithTheTraceThePlannerItselfWasStartedIn() throws IOException {
+        // Harm: Porelo's helper hangs its work in the trace of whoever started the planner.
+        final Map<String, String> person = person("answer");
+        person.put("TRACEPARENT", "inherited");
+        person.put("TRACESTATE", "inherited");
+        ForgeTokens.of(person).token(ORIGIN, "team");
+        assertThat(Files.readString(beside("trace"))).as("without a trace").isEqualTo(",");
+        final Traces.Tracer tracer =
+                (Traces.Tracer)
+                        java.lang.reflect.Proxy.newProxyInstance(
+                                Traces.Tracer.class.getClassLoader(),
+                                new Class<?>[] {Traces.Tracer.class},
+                                (proxy, method, given) ->
+                                        switch (method.getName()) {
+                                            case "environment" ->
+                                                    Map.of("TRACEPARENT", "the-trace");
+                                            case "begin" -> Traces.none();
+                                            case "carrying" -> given[0];
+                                            default -> null;
+                                        });
+        Traces.tracedBy(tracer);
+        try {
+            ForgeTokens.of(person).token(ORIGIN, "team");
+        } finally {
+            Traces.untraced(tracer);
+        }
+        assertThat(Files.readString(beside("trace"))).as("under a trace").isEqualTo("the-trace,");
     }
 }

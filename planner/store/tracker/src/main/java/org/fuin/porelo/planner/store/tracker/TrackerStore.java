@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenSource;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.issues.FieldNames;
@@ -235,7 +236,7 @@ public final class TrackerStore implements PlanningStore {
     private final Object loads = new Object();
 
     /** The store's own whole read for a reader with no board held; null before the first. */
-    private @Nullable CompletableFuture<Board> loading;
+    private @Nullable Awaited<Board> loading;
 
     /** When that read began, told while its reader tells no progress yet. */
     private Instant loadingSince = Instant.EPOCH;
@@ -291,7 +292,10 @@ public final class TrackerStore implements PlanningStore {
 
     /** Runs each read of the labels on a thread of its own. */
     static final Executor LABEL_READS =
-            task -> Thread.ofVirtual().name("planner-labels-read").start(task);
+            task ->
+                    Thread.ofVirtual()
+                            .name("planner-labels-read")
+                            .start(Traces.passing("planner.labels", task));
 
     /** Runs each read of the labels; another only as a test runs it at a point of its own. */
     private volatile Executor labelReads = LABEL_READS;
@@ -302,6 +306,13 @@ public final class TrackerStore implements PlanningStore {
      * asked for it whole on every poll.
      */
     private volatile @Nullable Instant wholeAgainAt;
+
+    /** A read others wait for, with its own place in its trace, so none is linked to another. */
+    private static final class Awaited<T> extends CompletableFuture<T> {
+
+        /** Where the read stands, or null while it has not begun or nobody traces it. */
+        private volatile @Nullable Object place;
+    }
 
     /** The whole reads of a board held that failed in a row, which the wait grows with. */
     private volatile int wholeFailures;
@@ -358,7 +369,7 @@ public final class TrackerStore implements PlanningStore {
     private final Object fold = new Object();
 
     /** The whole read under way beside the saves; null while none runs. */
-    private @Nullable CompletableFuture<Snapshot> inFlight;
+    private @Nullable Awaited<Snapshot> inFlight;
 
     /** What the saves since the whole read under way began touched, read again on its result. */
     private final List<Touched.Ids> pending = new ArrayList<>();
@@ -554,7 +565,7 @@ public final class TrackerStore implements PlanningStore {
      * @param wait how the call waits, or null for the whole read
      */
     private Board loaded(final PlanningStore.@Nullable BoardWait wait) {
-        final CompletableFuture<Board> read = firstRead();
+        final Awaited<Board> read = firstRead();
         try (CallPhases.Span under = CallPhases.begin(CallPhases.Part.BOARD)) {
             if (wait == null) {
                 return read.get();
@@ -583,6 +594,8 @@ public final class TrackerStore implements PlanningStore {
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StoreException.Busy(config.own());
+        } finally {
+            Traces.waitedFor(read.place);
         }
     }
 
@@ -600,13 +613,15 @@ public final class TrackerStore implements PlanningStore {
      * meanwhile is answered without a read; a read that ended with a refusal no caller waited for
      * answers it to the next caller once, and only the caller after that begins a read anew.
      */
-    private CompletableFuture<Board> firstRead() {
+    private Awaited<Board> firstRead() {
         synchronized (loads) {
             final Snapshot held = snapshot;
             if (held != null) {
-                return CompletableFuture.completedFuture(served(held.board()));
+                final Awaited<Board> done = new Awaited<>();
+                done.complete(served(held.board()));
+                return done;
             }
-            final CompletableFuture<Board> running = loading;
+            final Awaited<Board> running = loading;
             if (running != null && !running.isDone()) {
                 return running;
             }
@@ -615,7 +630,7 @@ public final class TrackerStore implements PlanningStore {
                 return running;
             }
             refuseRetired();
-            final CompletableFuture<Board> mine = new CompletableFuture<>();
+            final Awaited<Board> mine = new Awaited<>();
             loading = mine;
             failureTold = false;
             loadingSince = Instant.now();
@@ -625,7 +640,14 @@ public final class TrackerStore implements PlanningStore {
                             .start(
                                     () -> {
                                         try {
-                                            mine.complete(CallHold.outside(this::firstBoard));
+                                            mine.complete(
+                                                    Traces.pass(
+                                                            "planner.first_board",
+                                                            () -> {
+                                                                mine.place = Traces.here();
+                                                                return CallHold.outside(
+                                                                        this::firstBoard);
+                                                            }));
                                         } catch (final RuntimeException | Error e) {
                                             mine.completeExceptionally(e);
                                         } finally {
@@ -1121,6 +1143,7 @@ public final class TrackerStore implements PlanningStore {
     private Board polled() {
         final Pace pace = parts.probe().pace();
         if (pace.hold() == null) {
+            Traces.polled(Traces.Branch.SERVED);
             try {
                 final Board read =
                         readAlone(
@@ -1142,6 +1165,7 @@ public final class TrackerStore implements PlanningStore {
                 }
             }
         }
+        Traces.polled(Traces.Branch.WAITED);
         final Snapshot current = snapshot;
         if (current == null) {
             throw new StoreException.Unreachable(
@@ -2357,6 +2381,8 @@ public final class TrackerStore implements PlanningStore {
                 final Snapshot lists = looked;
                 final Snapshot held = lists == null ? null : listsHeld(current, lists, lookBegan);
                 if (held != null) {
+                    Traces.polled(Traces.Branch.LOOK);
+                    Traces.laid(changed(current, held));
                     confirmedAt(lookAt, held);
                     return held;
                 }
@@ -2398,6 +2424,7 @@ public final class TrackerStore implements PlanningStore {
         final Instant at = parts.reader().now();
         final Instant again = wholeAgainAt;
         if (again != null && at.isBefore(again)) {
+            Traces.polled(Traces.Branch.WAITED);
             return current;
         }
         try {
@@ -2674,6 +2701,22 @@ public final class TrackerStore implements PlanningStore {
         }
     }
 
+    /** How many items of a board are other ones than, or not in, the board before it. */
+    private static int changed(final Snapshot before, final Snapshot now) {
+        int changed = 0;
+        for (final var item : now.raw().entrySet()) {
+            if (before.raw().get(item.getKey()) != item.getValue()) {
+                changed++;
+            }
+        }
+        for (final String item : before.raw().keySet()) {
+            if (!now.raw().containsKey(item)) {
+                changed++;
+            }
+        }
+        return changed;
+    }
+
     /**
      * Reads the whole project beside the saves, so a save goes to the tracker at once against the
      * board held; what the saves meanwhile touched is read again on top of the result before it
@@ -2688,11 +2731,12 @@ public final class TrackerStore implements PlanningStore {
             final ProjectConfig now, final boolean whole, final WholeRead why) {
         // Its caller's turn is given up: the read may wait for one that needs a turn itself, and
         // the saves made beside it go in between its calls.
+        Traces.polled(Traces.Branch.WHOLE);
         return parts.turns().aside(() -> parts.turns().reading(() -> wholeRead(now, whole, why)));
     }
 
     private Snapshot wholeRead(final ProjectConfig now, final boolean whole, final WholeRead why) {
-        final CompletableFuture<Snapshot> running;
+        final Awaited<Snapshot> running;
         synchronized (fold) {
             running = inFlight;
         }
@@ -2745,15 +2789,15 @@ public final class TrackerStore implements PlanningStore {
     /** The whole read itself, run by the read that leads it while it holds the reads. */
     private Snapshot wholeLeading(
             final ProjectConfig now, final boolean whole, final WholeRead why) {
-        final CompletableFuture<Snapshot> mine;
+        final Awaited<Snapshot> mine;
         final boolean began;
         synchronized (fold) {
-            final CompletableFuture<Snapshot> running = inFlight;
+            final Awaited<Snapshot> running = inFlight;
             began = running == null;
             if (running != null) {
                 mine = running;
             } else {
-                mine = new CompletableFuture<>();
+                mine = new Awaited<>();
                 inFlight = mine;
                 pending.clear();
             }
@@ -2762,6 +2806,22 @@ public final class TrackerStore implements PlanningStore {
             // A reader waits for the read it joins as long as the tracker keeps answering it.
             return awaitRead(mine, saving());
         }
+        return Traces.during(
+                Traces.Kind.WHOLE_READ,
+                "planner.whole_read",
+                step -> {
+                    step.says(Traces.Fact.REASON, why.name().toLowerCase(java.util.Locale.ROOT));
+                    step.says(Traces.Fact.REPOSITORY, config.own());
+                    mine.place = Traces.here();
+                    return ledWhole(now, whole, why, mine);
+                });
+    }
+
+    private Snapshot ledWhole(
+            final ProjectConfig now,
+            final boolean whole,
+            final WholeRead why,
+            final Awaited<Snapshot> mine) {
         final long started = System.nanoTime();
         final java.time.Instant since = java.time.Instant.now();
         LOG.info("Reading the board whole: {}", why.words);
@@ -2893,7 +2953,7 @@ public final class TrackerStore implements PlanningStore {
      * Waits for the whole read under way: a save as long as it waits for the store, a reader until
      * the read ends, which its own silence limit bounds.
      */
-    private Snapshot awaitRead(final CompletableFuture<Snapshot> read, final boolean save) {
+    private Snapshot awaitRead(final Awaited<Snapshot> read, final boolean save) {
         try (CallPhases.Span wait = CallPhases.begin(CallPhases.Part.BOARD)) {
             return save ? read.get(lockWait.toMillis(), TimeUnit.MILLISECONDS) : read.get();
         } catch (final TimeoutException e) {
@@ -2906,6 +2966,8 @@ public final class TrackerStore implements PlanningStore {
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StoreException.Busy(config.own());
+        } finally {
+            Traces.waitedFor(read.place);
         }
     }
 
@@ -2967,33 +3029,32 @@ public final class TrackerStore implements PlanningStore {
             return;
         }
         try {
-            looks.execute(
-                    () -> {
-                        try {
-                            // Its own hold, so a failure's words are scrubbed of the token it took.
-                            CallHold.noting(
-                                    () -> {
-                                        final long began = order.begin();
-                                        final Snapshot laid = parts.probe().look(fresh);
-                                        if (laid != null && laid != fresh) {
-                                            // A delta laid on the board still held moves the
-                                            // token to it, so the next look asks from there and
-                                            // not from before the save.
-                                            listsHeld(fresh, laid, began);
-                                        }
-                                        return null;
-                                    });
-                        } catch (final RuntimeException e) {
-                            // The next look then sees the change and reads whole, as before.
-                            LOG.info(
-                                    "The change check after a read failed: {}",
-                                    e.getClass().getSimpleName());
-                        }
-                    });
+            looks.execute(Traces.passing("planner.look", () -> look(fresh)));
         } catch (final RuntimeException e) {
             LOG.info(
                     "The change check after a read was not started: {}",
                     e.getClass().getSimpleName());
+        }
+    }
+
+    /** The look itself, on the thread it was handed to. */
+    private void look(final Snapshot fresh) {
+        try {
+            // Its own hold, so a failure's words are scrubbed of the token it took.
+            CallHold.noting(
+                    () -> {
+                        final long began = order.begin();
+                        final Snapshot laid = parts.probe().look(fresh);
+                        if (laid != null && laid != fresh) {
+                            // A delta laid on the board still held moves the token to it, so the
+                            // next look asks from there and not from before the save.
+                            listsHeld(fresh, laid, began);
+                        }
+                        return null;
+                    });
+        } catch (final RuntimeException e) {
+            // The next look then sees the change and reads whole, as before.
+            LOG.info("The change check after a read failed: {}", e.getClass().getSimpleName());
         }
     }
 

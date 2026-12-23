@@ -55,6 +55,15 @@ public final class CallPhases {
         Part(final String name) {
             this.name = name;
         }
+
+        /**
+         * Answers the part's name as a trace and a measure carry it.
+         *
+         * @return the name, its words joined by an underscore
+         */
+        public String key() {
+            return name.replace(' ', '_');
+        }
     }
 
     /** How the methods of a forge client or of an issues service that write begin. */
@@ -93,6 +102,7 @@ public final class CallPhases {
     private final Map<Part, Long> times = new EnumMap<>(Part.class);
     private final Map<Part, Integer> counts = new EnumMap<>(Part.class);
     private final Deque<Part> under = new ArrayDeque<>();
+    private final Deque<Traces.Step> steps = new ArrayDeque<>();
     private final Map<String, Operation> operations = new LinkedHashMap<>();
     private long settled;
     private int lanes;
@@ -200,6 +210,7 @@ public final class CallPhases {
             synchronized (phases) {
                 phases.ended(part, waited);
             }
+            Traces.took(part.key(), waited);
         }
     }
 
@@ -251,14 +262,15 @@ public final class CallPhases {
     static Runnable carrying(final Runnable task) {
         final CallPhases phases = OPEN.get();
         if (phases == null) {
-            return task;
+            return Traces.carrying(task);
         }
+        final Runnable traced = Traces.carrying(task);
         return () -> {
             final @Nullable CallPhases before = OPEN.get();
             OPEN.set(phases);
             phases.lanes(1);
             try {
-                task.run();
+                traced.run();
             } finally {
                 phases.lanes(-1);
                 if (before == null) {
@@ -330,6 +342,15 @@ public final class CallPhases {
         return line.append(", own work ").append(whole - named).append(" us").toString();
     }
 
+    /**
+     * Answers how long each part took, once the phases have ended.
+     *
+     * @return the time in nanoseconds of each part the call had
+     */
+    public synchronized Map<Part, Long> times() {
+        return Map.copyOf(times);
+    }
+
     private static long micros(final long nanos) {
         return TimeUnit.NANOSECONDS.toMicros(nanos);
     }
@@ -351,6 +372,9 @@ public final class CallPhases {
         counts.merge(part, 1, Integer::sum);
         if (Thread.currentThread() == owner) {
             under.push(part);
+            final Traces.Step step = Traces.begin(Traces.Kind.PART, part.key());
+            step.says(Traces.Fact.PART, part.key());
+            steps.push(step);
         } else if (part == Part.PACE) {
             pacing++;
         }
@@ -360,6 +384,7 @@ public final class CallPhases {
         settle();
         if (Thread.currentThread() == owner) {
             under.pop();
+            steps.pop().close();
         } else if (part == Part.PACE) {
             pacing--;
         }

@@ -411,4 +411,28 @@ class AdapterTrackerHttpTest {
                 .allMatch(kind -> kind.equals("ChangedSince") || kind.equals("Unlisted"));
         assertTokenNowhere();
     }
+
+    @Test
+    void theMeasureOfTheHeldCommandsCountsWhatTheProjectsHold() throws Exception {
+        // Harm: saves nobody sent lie for days, and the dashboard says there are none.
+        board();
+        serve();
+        final var measures = new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
+        new TelemetryConfiguration()
+                .heldMeasure(
+                        measures,
+                        new org.springframework.beans.factory.support.StaticListableBeanFactory(
+                                        Map.of("projects", projects.tracker()))
+                                .getBeanProvider(TrackerProjects.class))
+                .afterSingletonsInstantiated();
+        final var held = measures.get(TelemetryMeasures.HELD).gauge();
+        assertThat(held.value()).as("before a save").isZero();
+        read("/projects/alpha/stories");
+        tracker.unknownOutcome(command -> command.startsWith("MoveTo "));
+
+        final JsonNode save = ended(move());
+
+        assertThat(save.path("state").asText()).as("the save: %s", save).isEqualTo("HELD");
+        assertThat(held.value()).as("its one command held").isEqualTo(1);
+    }
 }

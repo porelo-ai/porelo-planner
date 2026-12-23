@@ -11,12 +11,17 @@ import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 import tools.jackson.databind.ObjectMapper;
 
 /** No page class serializes a whole candidate page to measure it. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PageMeasureTest {
 
-    private static final JavaClasses PLANNER =
+    /**
+     * Let go of with the class, since it is large and every test of the module shares one memory.
+     */
+    private final JavaClasses imports =
             new ClassFileImporter()
                     .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
                     // A module's test jar on this class path holds test classes too.
@@ -53,9 +58,9 @@ class PageMeasureTest {
     // items, so a long page of large items takes seconds and the window's read times out.
     @Test
     void noPageClassSerializesAWholeCandidateToMeasureIt() {
-        assertThat(PLANNER.contain(PageReads.class)).as("the page code is imported").isTrue();
+        assertThat(imports.contain(PageReads.class)).as("the page code is imported").isTrue();
         assertThat(
-                        PLANNER.get(PageReads.class).getMethodCallsFromSelf().stream()
+                        imports.get(PageReads.class).getMethodCallsFromSelf().stream()
                                 .filter(PageMeasureTest::serializes)
                                 .map(call -> call.getOrigin().getName())
                                 .distinct()
@@ -72,6 +77,6 @@ class PageMeasureTest {
                 .because(
                         "a page measures each item once and its envelope once, never a whole"
                                 + " candidate")
-                .check(PLANNER);
+                .check(imports);
     }
 }

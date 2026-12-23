@@ -28,12 +28,14 @@ import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
 
 /**
  * Every main class stands on one side - tracker, planner, neutral or wiring - and uses only the
  * sides its own may use. {@code sides.txt} assigns the classes; {@code side-breaches.txt} holds the
  * uses that still break the direction, and only gets shorter.
  */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SidesTest {
 
     private static final String ROOT = "org.fuin.porelo.planner.";
@@ -64,7 +66,10 @@ class SidesTest {
                     "a row counts the runs' asks and the tracker's held saves; the tracker is"
                             + " handed its own held saves alone");
 
-    private static final JavaClasses CLASSES = imported(location -> false);
+    /**
+     * Let go of with the class, since it is large and every test of the module shares one memory.
+     */
+    private final JavaClasses imports = imported(location -> false);
 
     private enum Side {
         TRACKER,
@@ -86,7 +91,7 @@ class SidesTest {
     // neither can be changed or shown alone; a breach that is gone must not come back unseen.
     @Test
     void theUsesAgainstTheDirectionAreExactlyTheFrozenOnes() throws IOException {
-        var found = breaches(CLASSES, assigned());
+        var found = breaches(imports, assigned());
         Files.write(FOUND, found);
 
         assertThat(found)
@@ -100,7 +105,7 @@ class SidesTest {
     @Test
     void everyClassHasOneLineAndEveryLineAClass() throws IOException {
         var assigned = assigned();
-        var classes = names(CLASSES);
+        var classes = names(imports);
 
         assertThat(classes.stream().filter(name -> line(name, assigned) == null))
                 .as("main classes %s assigns to no side", SIDES)
@@ -124,7 +129,7 @@ class SidesTest {
     @Test
     void theImportHoldsEveryModuleAndEverySide() throws IOException {
         var assigned = assigned();
-        var classes = names(CLASSES);
+        var classes = names(imports);
 
         assertThat(classes)
                 .as("main classes of every module")
@@ -178,7 +183,7 @@ class SidesTest {
     // direction shows; one that returns nothing asks as well, since it refuses by throwing.
     @Test
     void thePlannerFillsNoInterfaceOfTheTrackerButTheListener() throws IOException {
-        assertThat(filled(CLASSES, assigned()))
+        assertThat(filled(imports, assigned()))
                 .as("the tracker's interfaces and abstract classes the planner's side implements")
                 .isEmpty();
     }
@@ -186,7 +191,7 @@ class SidesTest {
     // Harm: the wiring hands the tracker a supplier or a callback that reaches a run or a plan.
     @Test
     void theWiringHandsTheTrackerNothingThatReachesThePlanner() throws IOException {
-        var found = wired(CLASSES, assigned());
+        var found = wired(imports, assigned());
         Files.write(ASKED, found);
 
         assertThat(found)
@@ -198,11 +203,11 @@ class SidesTest {
     // by it.
     @Test
     void oneClassAloneTellsTheListener() {
-        assertThat(CLASSES.stream().filter(type -> type.getSimpleName().equals(LISTENER)))
+        assertThat(imports.stream().filter(type -> type.getSimpleName().equals(LISTENER)))
                 .as("the interface %s", LISTENER)
                 .hasSize(1);
         assertThat(
-                        CLASSES.stream()
+                        imports.stream()
                                 .filter(
                                         type ->
                                                 type.getMethodCallsFromSelf().stream()

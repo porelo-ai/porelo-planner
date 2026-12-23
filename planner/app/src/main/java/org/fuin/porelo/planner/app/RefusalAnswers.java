@@ -161,6 +161,7 @@ public abstract class RefusalAnswers {
         } else {
             log.info("Refused a call: {} ({})", name, status.value());
         }
+        CallOutcome.refused(name);
         final ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setType(URI.create(TYPE + name));
         problem.setTitle(name);

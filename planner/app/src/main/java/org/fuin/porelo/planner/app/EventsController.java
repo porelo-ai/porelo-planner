@@ -13,6 +13,7 @@ import java.util.concurrent.TimeoutException;
 import org.fuin.porelo.planner.core.Changes;
 import org.fuin.porelo.planner.store.ReadProgress;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -111,13 +112,14 @@ public class EventsController {
         Thread.ofVirtual()
                 .name("events-first-" + name)
                 .start(
-                        () -> {
-                            try {
-                                first.complete(follow.subscribe());
-                            } catch (final RuntimeException e) {
-                                first.completeExceptionally(e);
-                            }
-                        });
+                        Traces.carrying(
+                                () -> {
+                                    try {
+                                        first.complete(follow.subscribe());
+                                    } catch (final RuntimeException e) {
+                                        first.completeExceptionally(e);
+                                    }
+                                }));
         Changes.@Nullable Subscription ready = null;
         try {
             ready = first.get(AT_ONCE.toMillis(), TimeUnit.MILLISECONDS);
