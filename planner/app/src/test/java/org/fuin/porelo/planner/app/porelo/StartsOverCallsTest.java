@@ -785,6 +785,26 @@ class StartsOverCallsTest {
                 .isEqualTo(workspace == Role.Workspace.ALL_REPOSITORIES ? null : "repo");
     }
 
+    // Harm: Porelo refuses a start that names a right it does not know, so no deputy ever starts.
+    @Test
+    void aDeputysStartNamesPorelosRightsWithoutDecide() {
+        final Role deputy =
+                new Role(
+                        "deputy",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(Role.Right.REPORT, Role.Right.DECIDE));
+        final Stream calls = new Stream();
+        calls.replies = List.of(Map.of("container", "repo-1"));
+
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(offer(null, "UNATTENDED", deputy));
+
+        assertThat(calls.asked.getFirst()).containsEntry("rights", List.of("report"));
+    }
+
     // Harm: an agent that takes no model is ordered one and Porelo refuses every start of it.
     @Test
     void anAgentPoreloSaysTakesNoModelStartsWithoutTheOrderedModel() {

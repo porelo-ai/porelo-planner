@@ -414,6 +414,46 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses a task's call on a plan it was not started for.
+     *
+     * @param plan the plan the call names
+     * @return the refusal
+     */
+    public static WorkRefusal notThisPlan(final String plan) {
+        return new WorkRefusal(
+                "NotThisPlan",
+                "The calling task works for no part of this plan.",
+                Map.of("plan", plan));
+    }
+
+    /**
+     * Refuses a task's call on a plan while Porelo's list of tasks cannot be read, so what the task
+     * was started for is not known.
+     *
+     * @return the refusal
+     */
+    public static WorkRefusal tasksUnreadable() {
+        return new WorkRefusal(
+                "TasksUnreadable",
+                "Porelo's list of tasks cannot be read, so the calling task cannot be judged; try"
+                        + " again.",
+                Map.of());
+    }
+
+    /**
+     * Refuses a task's call its role lacks the right for.
+     *
+     * @param right the word of the right the operation needs
+     * @return the refusal
+     */
+    public static WorkRefusal needsRight(final String right) {
+        return new WorkRefusal(
+                "NeedsRight",
+                "The role of the calling task does not hold the right this operation needs.",
+                Map.of("right", right));
+    }
+
+    /**
      * Refuses a plan operation on a computer without the Matrix homeserver.
      *
      * @param project the project's name

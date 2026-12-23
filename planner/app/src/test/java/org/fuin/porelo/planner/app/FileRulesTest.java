@@ -78,6 +78,13 @@ class FileRulesTest {
     }
 
     @Test
+    void theDeputysRulesStayWhileTheVaultIsLocked() {
+        // Harm: with a locked vault a plan's deputy gets a retry its project forbids.
+        file.set(new DefaultFile(REPOSITORIES, FILE + "deputy: {retries: 0}\n", null, false));
+        assertThat(rules.current().deputy().retries()).isZero();
+    }
+
+    @Test
     void aProjectWithoutTheFileTakesTheRulesThePlannerCarriesWithoutAFault() {
         // Harm: a project that never wrote the file can start no work.
         file.set(new DefaultFile(REPOSITORIES, null, null, true));

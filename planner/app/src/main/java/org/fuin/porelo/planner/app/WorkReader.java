@@ -1,5 +1,13 @@
 package org.fuin.porelo.planner.app;
 
+import static org.fuin.porelo.planner.app.RoleReader.offered;
+import static org.fuin.porelo.planner.app.RoleReader.roles;
+import static org.fuin.porelo.planner.app.RuleNodes.known;
+import static org.fuin.porelo.planner.app.RuleNodes.optional;
+import static org.fuin.porelo.planner.app.RuleNodes.shown;
+import static org.fuin.porelo.planner.app.RuleNodes.strings;
+import static org.fuin.porelo.planner.app.RuleNodes.text;
+
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamReadFeature;
@@ -7,14 +15,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import org.fuin.porelo.planner.app.RuleNodes.Fault;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
@@ -62,26 +69,10 @@ final class WorkReader {
 
     private static final Set<String> RISK_KEYS = Set.of("models", "effort");
 
-    private static final Set<String> ROLE_KEYS =
-            Set.of("end", "workspace", "rights", "readLanded", "projectServices");
-
-    /** The name the person at the machine goes by, so no task's role may take it. */
-    private static final String OPERATOR = "operator";
-
     /** Longest part of a parser's message a fault quotes. */
     private static final int MESSAGE = 200;
 
     private WorkReader() {}
-
-    /** A field that cannot be read; it drops its rule. */
-    private static final class Fault extends Exception {
-
-        private static final long serialVersionUID = 1L;
-
-        Fault(final String message) {
-            super(message, null, false, false);
-        }
-    }
 
     /**
      * Reads the roles and the rules.
@@ -136,7 +127,8 @@ final class WorkReader {
                 faults,
                 roles,
                 plan(root.get("plan"), repositories, faults),
-                analysis(root.get("analysis"), roles, refused, faults));
+                analysis(root.get("analysis"), roles, refused, faults),
+                DeputyReader.read(root.get("deputy"), faults));
     }
 
     /**
@@ -533,167 +525,6 @@ final class WorkReader {
         return owners;
     }
 
-    /**
-     * Reads every role into {@code roles}, and the name of each one that cannot be read into {@code
-     * refused} with its fault, so a rule offering it says why it is dropped.
-     */
-    private static void roles(
-            final @Nullable JsonNode node,
-            final Map<String, Role> roles,
-            final Set<String> refused,
-            final List<String> faults) {
-        if (node == null || node.isNull()) {
-            return;
-        }
-        if (!node.isObject()) {
-            faults.add(FILE + ": roles is no mapping of name to role");
-            return;
-        }
-        node.fields()
-                .forEachRemaining(
-                        entry -> {
-                            try {
-                                roles.put(entry.getKey(), role(entry.getKey(), entry.getValue()));
-                            } catch (final Fault | IllegalArgumentException e) {
-                                refused.add(entry.getKey());
-                                faults.add(
-                                        FILE
-                                                + ": role "
-                                                + shown(entry.getKey())
-                                                + ": "
-                                                + e.getMessage());
-                            }
-                        });
-    }
-
-    /** A role's name as a fault shows it: the name itself only where it is a sound one. */
-    private static String shown(final String name) {
-        return WorkRule.sound(name) && name.length() <= Role.LONGEST ? name : "(an unsound name)";
-    }
-
-    private static Role role(final String name, final JsonNode node) throws Fault {
-        if (OPERATOR.equalsIgnoreCase(name)) {
-            throw new Fault("the name " + OPERATOR + " is taken by the person at the machine");
-        }
-        if (!node.isObject()) {
-            throw new Fault("is no mapping");
-        }
-        known(node, ROLE_KEYS);
-        final Role.End end = end(text(node, "end"));
-        final Role.Workspace workspace = workspace(text(node, "workspace"));
-        final Role role =
-                new Role(
-                        name,
-                        end,
-                        workspace,
-                        flag(node, "readLanded", false),
-                        // Another task's work is read without the services, which would lead out.
-                        flag(node, "projectServices", workspace != Role.Workspace.FOREIGN),
-                        rights(node));
-        final List<Role.Broken> broken = role.broken();
-        if (!broken.isEmpty()) {
-            throw new Fault(
-                    "breaks "
-                            + broken.stream()
-                                    .map(rule -> rule.word() + " (" + words(rule) + ")")
-                                    .collect(Collectors.joining(", ")));
-        }
-        return role;
-    }
-
-    /** A rule broken in plain words, beside its word, for the person who wrote the role. */
-    private static String words(final Role.Broken broken) {
-        return switch (broken) {
-            case FOREIGN_WORK_LEADS_OUT ->
-                    "another task's work with the project's services or push";
-            case FOREIGN_WORK_NAMES_NO_RIGHTS -> "another task's work with no right at all";
-            case REJECT_WITH_PUSH -> "reject together with push";
-            case REJECT_OVER_OWN_WORK -> "reject without another task's work";
-            case PUSH_WITHOUT_OWN_WORK -> "push outside own work";
-            case END_NEEDS_PUSH -> "an end that pushes work without push";
-            case PUSH_NEEDS_END -> "push with an end that pushes no work";
-            case POINTS_NEED_ANOTHERS_WORK ->
-                    "an end that gives points without another task's work";
-            case REJECT_NEEDS_POINTS -> "reject with an end that gives no points";
-            case FINDINGS_NEED_THREADS -> "findings at another task's work without openThreads";
-            case FOREIGN_WORK_NEEDS_READING ->
-                    "another task's work with an end that neither reports findings nor gives"
-                            + " points";
-            case FINDINGS_NEED_LANDED_WORK -> "findings in its answer without readLanded";
-            case READ_LANDED_NEEDS_WORKSPACE ->
-                    "readLanded at readOnly, allRepositories or none, which hold no landed work";
-            case POINTS_NEED_THREADS -> "points without openThreads and without reject";
-            case END_NEEDS_REPORT ->
-                    "an end that reports findings or hands back a result without report";
-        };
-    }
-
-    private static Role.End end(final String end) throws Fault {
-        return switch (end) {
-            case "push" -> Role.End.PUSHES_WORK;
-            case "findings" -> Role.End.REPORTS_FINDINGS;
-            case "points" -> Role.End.GIVES_POINTS;
-            case "result" -> Role.End.HANDS_BACK_RESULT;
-            default ->
-                    throw new Fault(
-                            "end '" + end + "' is none of push, findings, points and result");
-        };
-    }
-
-    private static Role.Workspace workspace(final String word) throws Fault {
-        return Role.Workspace.of(word)
-                .orElseThrow(
-                        () ->
-                                new Fault(
-                                        "workspace '"
-                                                + word
-                                                + "' is none of "
-                                                + oneOf(
-                                                        Arrays.stream(Role.Workspace.values())
-                                                                .map(Role.Workspace::word)
-                                                                .toList())));
-    }
-
-    private static List<Role.Right> rights(final JsonNode node) throws Fault {
-        final List<Role.Right> rights = new ArrayList<>();
-        for (final String word : strings(node, "rights", "rights")) {
-            rights.add(
-                    Role.Right.of(word)
-                            .orElseThrow(
-                                    () ->
-                                            new Fault(
-                                                    "right '"
-                                                            + word
-                                                            + "' is none of "
-                                                            + oneOf(
-                                                                    Arrays.stream(
-                                                                                    Role.Right
-                                                                                            .values())
-                                                                            .map(Role.Right::word)
-                                                                            .toList()))));
-        }
-        return rights;
-    }
-
-    /** Porelo's words in its order, the last joined by "and", for a fault that lists them. */
-    private static String oneOf(final List<String> words) {
-        return String.join(", ", words.subList(0, words.size() - 1))
-                + " and "
-                + words.get(words.size() - 1);
-    }
-
-    private static boolean flag(final JsonNode node, final String key, final boolean absent)
-            throws Fault {
-        final JsonNode value = node.get(key);
-        if (value == null || value.isNull()) {
-            return absent;
-        }
-        if (!value.isBoolean()) {
-            throw new Fault(key + " is neither true nor false");
-        }
-        return value.booleanValue();
-    }
-
     private static WorkRule rule(
             final JsonNode node,
             final Map<String, Role> roles,
@@ -755,29 +586,6 @@ final class WorkReader {
         return name;
     }
 
-    /** The role a rule offers, which the roles must define and which must have loaded. */
-    private static Role offered(
-            final String name, final Map<String, Role> roles, final Set<String> refused)
-            throws Fault {
-        final Role role = roles.get(name);
-        if (role != null) {
-            return role;
-        }
-        throw new Fault(
-                refused.contains(name)
-                        ? "role '" + name + "' did not load"
-                        : "role '" + name + "' is not defined under roles");
-    }
-
-    private static void known(final JsonNode node, final Set<String> keys) throws Fault {
-        for (final var names = node.fieldNames(); names.hasNext(); ) {
-            final String name = names.next();
-            if (!keys.contains(name)) {
-                throw new Fault("unknown key '" + name + "'");
-            }
-        }
-    }
-
     /** A rule's risks, each read whole or failing with the risk's name. */
     private static Map<Risk, WorkRule.ForRisk> risks(final JsonNode node) throws Fault {
         final JsonNode value = node.get("risks");
@@ -836,44 +644,6 @@ final class WorkReader {
             case "repository" -> WorkRule.Per.REPOSITORY;
             default -> throw new Fault("per '" + per + "' is neither story nor repository");
         };
-    }
-
-    private static String text(final JsonNode node, final String key) throws Fault {
-        final String value = optional(node, key);
-        if (value == null) {
-            throw new Fault(key + " is missing");
-        }
-        return value;
-    }
-
-    private static @Nullable String optional(final JsonNode node, final String key) throws Fault {
-        final JsonNode value = node.get(key);
-        if (value == null || value.isNull()) {
-            return null;
-        }
-        if (!value.isTextual()) {
-            throw new Fault(key + " is no text");
-        }
-        return value.textValue();
-    }
-
-    private static List<String> strings(final JsonNode node, final String key, final String what)
-            throws Fault {
-        final JsonNode value = node.get(key);
-        if (value == null) {
-            throw new Fault(key + " is missing");
-        }
-        if (!value.isArray()) {
-            throw new Fault(key + " is no list of " + what);
-        }
-        final List<String> result = new ArrayList<>();
-        for (final JsonNode item : value) {
-            if (!item.isTextual()) {
-                throw new Fault(key + " is no list of " + what);
-            }
-            result.add(item.textValue());
-        }
-        return result;
     }
 
     private static Map<String, String> models(final JsonNode node) throws Fault {

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.Work;
 import org.junit.jupiter.api.Test;
 
@@ -162,5 +163,43 @@ class WorkReaderPlanTest {
                 .asString()
                 .contains("unknown step kind 'CODE_REVIEW'");
         assertThat(work.rules()).as("the rules still load").containsKey("Implementing");
+    }
+
+    @Test
+    void theDeputysRetriesAreReadAndOneHoldsWithoutThem() {
+        // Harm: a project that forbids retries gets one all the same.
+        assertThat(WorkReader.read(RULES).deputy())
+                .as("without the key")
+                .isEqualTo(new DeputyRules(1));
+        assertThat(WorkReader.read(RULES + "deputy: {}\n").deputy())
+                .as("without retries")
+                .isEqualTo(new DeputyRules(1));
+        for (final int retries : new int[] {0, 3}) {
+            final Work work = WorkReader.read(RULES + "deputy: {retries: " + retries + "}\n");
+            assertThat(work.deputy()).isEqualTo(new DeputyRules(retries));
+            assertThat(work.faults()).as("the faults").isEmpty();
+        }
+    }
+
+    @Test
+    void aWrongDeputySectionIsALoadFaultAndTheBuiltInRetryHolds() {
+        // Harm: a bound the person mistyped is dropped unseen, or hides every rule of the file.
+        for (final String wrong :
+                java.util.List.of(
+                        "deputy: {retries: 4}",
+                        "deputy: {retries: -1}",
+                        "deputy: {retries: 1.5}",
+                        "deputy: {retries: many}",
+                        "deputy: {retry: 1}",
+                        "deputy: often")) {
+            final Work work = WorkReader.read(RULES + wrong + "\n");
+            assertThat(work.deputy()).as(wrong).isEqualTo(new DeputyRules(1));
+            assertThat(work.faults())
+                    .as(wrong)
+                    .singleElement()
+                    .asString()
+                    .startsWith("stories/work.yml: deputy: ");
+            assertThat(work.rules()).as("the rules beside " + wrong).hasSize(1);
+        }
     }
 }

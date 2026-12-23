@@ -104,8 +104,9 @@ public record Role(
     }
 
     /**
-     * What a task may do, Porelo's fixed words in Porelo's order: the actions at its place, the
-     * rights of its own endpoint and the one judgment. What each allows is Porelo's to say.
+     * What a task may do. All but {@link #DECIDE} are Porelo's fixed words in Porelo's order: the
+     * actions at its place, the rights of its own endpoint and the one judgment. What each of those
+     * allows is Porelo's to say; {@link #DECIDE} is the planner's own, and Porelo never hears it.
      */
     public enum Right {
         /** Push work to the gate. */
@@ -125,7 +126,9 @@ public record Role(
         /** Hand back a result. */
         REPORT("report"),
         /** Reject the waiting push that is its place, the only judgment. */
-        REJECT("reject");
+        REJECT("reject"),
+        /** Answer in its own plan what a plan's deputy may; the planner alone judges it. */
+        DECIDE("decide");
 
         private final String word;
 
@@ -143,10 +146,19 @@ public record Role(
         }
 
         /**
-         * Answers the right Porelo's word names.
+         * Whether the right is one of Porelo's, which its Start takes and its records name.
+         *
+         * @return false for the planner's own
+         */
+        public boolean porelos() {
+            return this != DECIDE;
+        }
+
+        /**
+         * Answers the right a word of the work rules names.
          *
          * @param word the word
-         * @return the right, or empty for a word Porelo does not have
+         * @return the right, or empty for a word that names none
          */
         public static Optional<Right> of(final String word) {
             for (final Right right : values()) {
@@ -195,7 +207,15 @@ public record Role(
         /** A role gives points and can neither open a thread nor reject. */
         POINTS_NEED_THREADS("pointsNeedThreads"),
         /** A role that reports findings or hands back a result holds no {@code report}. */
-        END_NEEDS_REPORT("endNeedsReport");
+        END_NEEDS_REPORT("endNeedsReport"),
+        /** A role holds {@code decide} together with {@code push}. */
+        DECIDE_WITH_PUSH("decideWithPush"),
+        /** A role holds {@code decide} together with {@code start}. */
+        DECIDE_WITH_START("decideWithStart"),
+        /** A role holds {@code decide} and hands back no result. */
+        DECIDE_NEEDS_RESULT("decideNeedsResult"),
+        /** A role holds {@code decide} and has a workspace. */
+        DECIDE_WITH_WORKSPACE("decideWithWorkspace");
 
         private final String word;
 
@@ -408,6 +428,20 @@ public record Role(
         }
         if ((reportsFindings() || handsBackResult()) && !holds(Right.REPORT)) {
             broken.add(Broken.END_NEEDS_REPORT);
+        }
+        if (holds(Right.DECIDE)) {
+            if (push) {
+                broken.add(Broken.DECIDE_WITH_PUSH);
+            }
+            if (holds(Right.START)) {
+                broken.add(Broken.DECIDE_WITH_START);
+            }
+            if (!handsBackResult()) {
+                broken.add(Broken.DECIDE_NEEDS_RESULT);
+            }
+            if (workspace != Workspace.NONE) {
+                broken.add(Broken.DECIDE_WITH_WORKSPACE);
+            }
         }
         return List.copyOf(broken);
     }

@@ -219,6 +219,8 @@ class WorkFramesTest {
                 false,
                 false,
                 IssueWork.AttentionWords.NONE,
-                List.of());
+                List.of(),
+                null,
+                null);
     }
 }

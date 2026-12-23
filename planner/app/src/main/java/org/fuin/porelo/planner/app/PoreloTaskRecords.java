@@ -400,7 +400,7 @@ public final class PoreloTaskRecords implements TaskRecords {
          */
         private void parts() {
             for (final String right : most(record.rights(), "rights")) {
-                if (Role.Right.of(right).isEmpty()) {
+                if (Role.Right.of(right).filter(Role.Right::porelos).isEmpty()) {
                     throw refused("rights", "names a right that is none of Porelo's");
                 }
             }

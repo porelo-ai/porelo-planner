@@ -7,6 +7,7 @@ analysis.* planner
 app.AccessConfiguration wiring
 app.AccessFilter neutral
 app.AdapterTrackers tracker
+app.AgentOperation neutral
 app.AgentOperations neutral
 app.AgentReadsController tracker
 app.AgentTexts planner
@@ -54,6 +55,7 @@ app.CommandOutbox tracker
 app.CommandQueues tracker
 app.CommandRunner tracker
 app.CorrectionService tracker
+app.DeputyReader planner
 app.DescriptionController wiring
 app.DirectSaves tracker
 app.DraftAnalysesOver planner
@@ -110,6 +112,7 @@ app.PageReads tracker
 app.PendingBoard tracker
 app.PersonOnly tracker
 app.PlaceWatch planner
+app.PlanCallers planner
 app.PlanChanges planner
 app.PlanController planner
 app.PlanEventsController wiring
@@ -159,6 +162,8 @@ app.RefusalAnswers neutral
 app.ReleaseNotes tracker
 app.ReportReading planner
 app.ResultValues tracker
+app.RoleReader planner
+app.RuleNodes planner
 app.RunController wiring
 app.RunnerQueues tracker
 app.SaveHolds tracker
@@ -222,6 +227,7 @@ core.BuildStarts planner
 core.Changes tracker
 core.Choice planner
 core.Corrections tracker
+core.DeputyRules planner
 core.Draft planner
 core.DraftAnalyses planner
 core.DraftRefusals planner
@@ -300,6 +306,7 @@ core.TaskRecord planner
 core.TaskRecords planner
 core.TaskReport planner
 core.TaskReports planner
+core.TaskRole planner
 core.TaskRuns planner
 core.Velocity planner
 core.VelocitySamples planner

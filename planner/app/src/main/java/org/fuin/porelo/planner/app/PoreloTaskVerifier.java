@@ -70,7 +70,10 @@ final class PoreloTaskVerifier implements TaskVerifier {
                         SERVICE,
                         project,
                         base64.encodeToString(form),
-                        base64.encodeToString(signature));
+                        base64.encodeToString(signature),
+                        null,
+                        null,
+                        null);
         final VerifySignatureAnswer answer;
         try {
             answer =

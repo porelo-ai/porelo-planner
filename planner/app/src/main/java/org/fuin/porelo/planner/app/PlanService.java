@@ -1226,7 +1226,8 @@ public class PlanService {
                         plan.calibration().plans()),
                 plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
                         ? null
-                        : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()));
+                        : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()),
+                null);
     }
 
     private static PlanPlacement placement(

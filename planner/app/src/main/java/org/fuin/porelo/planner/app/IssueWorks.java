@@ -99,7 +99,9 @@ final class IssueWorks {
                 // A run that raised the issue is this planner's, whatever its offers say.
                 !raised && lost(board, held, issue),
                 raised && progress != null ? progress.reason() : "NONE",
-                progress == null ? null : WorkAnswers.findings(progress.findings()));
+                progress == null ? null : WorkAnswers.findings(progress.findings()),
+                null,
+                null);
     }
 
     /**

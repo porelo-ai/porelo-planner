@@ -21,7 +21,7 @@ the planner hands it only the parts.
   `.git`, so landed work cannot be read there.
 - **`projectServices`**: whether the task has the project's services; when absent, `true`, except at `foreign`, where
   it is `false`.
-- **`rights`**: a list of Porelo's words. No role loads with an empty list.
+- **`rights`**: a list of Porelo's words, and `decide`, the planner's own. No role loads with an empty list.
 
 `end`, `workspace` and `rights` are required. Where a role's findings go:
 
@@ -89,6 +89,33 @@ work:
 | tester | findings | foreign | no | openThreads, report |
 | screener | points | foreign | no | reply, openThreads, reject |
 
+## A plan's deputy
+
+A role with the right `decide` is that of a plan's deputy, which answers in its own plan what is a deputy's to answer.
+The planner alone judges `decide` and never names it to Porelo. Such a role hands back a result, so it holds
+`report`, has no workspace, and holds neither `push` nor `start`:
+
+```yaml
+  deputy: {end: result, workspace: none, rights: [report, decide]}
+```
+
+The optional key `deputy` of `stories/work.yml` bounds what it may repeat:
+
+```yaml
+deputy: {retries: 1}
+```
+
+- **`retries`** is how often the deputy may have an issue started again, and as often offered for rework, in one plan
+  before the issue is the person's: 0 to 3, and 1 when absent. A wrong value or an unknown key is a fault of the load,
+  and 1 holds.
+
+**A task acts on a plan only by the offer the planner started it for.** The planner looks up the key under which Porelo
+lists the calling task, never its name alone, and takes role and plan from the offer that task works for now; a task
+that runs again for a rework keeps its first key and works for the rework's offer. A task of
+another plan, one started by hand and one whose offer ended, was stopped or was taken back are refused with `NotThisPlan`, one whose role lacks the
+right with `NeedsRight`, and while Porelo's list cannot be read every such call is refused with `TasksUnreadable`. The
+person's calls are not judged so.
+
 ## What fails the load
 
 A file that is missing, is no YAML or has no `work` mapping leaves no rule, with one fault. Otherwise a role or a
@@ -103,14 +130,14 @@ of its faults.
 - A role without one of its parts: `end is missing`, `workspace is missing`, `rights is missing`.
 - An unknown word: `unknown key '<key>'`, `end '<word>' is none of push, findings, points and result`,
   `workspace '<word>' is none of own, foreign, readOnly, allRepositories and none`, `right '<word>' is none of push,
-  reply, openThreads, resolveThreads, start, stop, done, report and reject`.
+  reply, openThreads, resolveThreads, start, stop, done, report, reject and decide`.
 - Checked against the workflow, a rule: `the role '<name>' <end>, so the rule names blocked`,
   `the rule names blocked, and the role '<name>' <end>`, `blocked '<state>' is no work on what was found: its role
   '<name>' <end>` when the role at `blocked` pushes no work, `the role '<name>' <end>, so the rule names no then`,
   `then '<state>' reads no work: its role '<name>' <end>`, and `a rule with a result names no then and no blocked`.
 - A rule a role breaks: `breaks <word> (<plain words>)`, naming every rule broken. The first five words are
   [Porelo's own rules](https://porelo-ai.github.io/core/rights/#the-rules-porelo-keeps-itself), which its Start
-  would refuse; the planner adds the other ten.
+  would refuse; the planner adds the other fourteen.
 
 | Word | The role holds |
 |---|---|
@@ -129,6 +156,10 @@ of its faults.
 | `findingsNeedLandedWork` | findings in its answer without readLanded |
 | `readLandedNeedsWorkspace` | readLanded at `readOnly`, `allRepositories` or `none`, which hold no landed work |
 | `pointsNeedThreads` | points without openThreads and without reject |
+| `decideWithPush` | decide together with push |
+| `decideWithStart` | decide together with start |
+| `decideNeedsResult` | decide with an end that hands back no result |
+| `decideWithWorkspace` | decide with a workspace |
 
 ## Where a task works
 

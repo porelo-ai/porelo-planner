@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
 final class ListedTasks {
 
     /** How long the list may take, before the factor {@code services}. */
-    private static final Duration LIMIT = Duration.ofSeconds(30);
+    static final Duration LIMIT = Duration.ofSeconds(30);
 
     /**
      * One listed task.

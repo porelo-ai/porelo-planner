@@ -333,11 +333,40 @@ class WorkReaderTest {
                 "{end: result, workspace: none, rights: [done]}",
                 "breaks endNeedsReport (an end that reports findings or hands back a result"
                         + " without report)");
-        assertThat(broken).as("the broken roles' reference set").hasSize(14);
+        broken.put(
+                "{end: push, workspace: own, rights: [push, decide]}",
+                "breaks decideWithPush (decide together with push), decideNeedsResult (decide with"
+                        + " an end that hands back no result), decideWithWorkspace (decide with a"
+                        + " workspace)");
+        broken.put(
+                "{end: result, workspace: none, rights: [start, report, decide]}",
+                "breaks decideWithStart (decide together with start)");
+        broken.put(
+                "{end: result, workspace: readOnly, rights: [report, decide]}",
+                "breaks decideWithWorkspace (decide with a workspace)");
+        broken.put(
+                "{end: result, workspace: none, rights: [decide]}",
+                "breaks endNeedsReport (an end that reports findings or hands back a result"
+                        + " without report)");
+        assertThat(broken).as("the broken roles' reference set").hasSize(18);
         assertThat(Arrays.stream(Role.Broken.values()).map(Role.Broken::word))
                 .as("every rule a role can break is among them")
                 .allMatch(word -> broken.values().stream().anyMatch(fault -> fault.contains(word)));
         broken.forEach(WorkReaderTest::refusedTester);
+    }
+
+    // Prevents a project from being unable to give its plans a deputy.
+    @Test
+    void aDeputysRoleHoldingDecideLoads() {
+        final Work work =
+                WorkReader.read(
+                        offering(
+                                "author",
+                                "{end: result, workspace: none, rights: [report, decide]}"));
+        assertThat(work.faults()).as("no fault").isEmpty();
+        assertThat(work.roles().get("tester").rights().stream().map(Role.Right::word))
+                .as("the deputy's rights")
+                .containsExactly("report", "decide");
     }
 
     // Prevents one role that did not load from hiding the rules and roles that did.
@@ -385,11 +414,11 @@ class WorkReaderTest {
         refusedTester(
                 "{end: findings, workspace: foreign, rights: [report, approve]}",
                 "right 'approve' is none of push, reply, openThreads, resolveThreads, start, stop,"
-                        + " done, report and reject");
+                        + " done, report, reject and decide");
         refusedTester(
                 "{end: findings, workspace: foreign, rights: [Report]}",
                 "right 'Report' is none of push, reply, openThreads, resolveThreads, start, stop,"
-                        + " done, report and reject");
+                        + " done, report, reject and decide");
     }
 
     // Prevents a role from carrying credentials, a clearance or an upstream into a task, which a

@@ -30,6 +30,7 @@ What holds and why: one row per decision, and its full text below.
 | Store | [The tracker never asks the planner](#the-tracker-never-asks-the-planner) |
 | Store | [A tracker that cannot keep a save says whether it stands](#a-tracker-that-cannot-keep-a-save-says-whether-it-stands) |
 | Work | [Plan throughput is frozen from ordinary finished rounds](#plan-throughput-is-frozen-from-ordinary-finished-rounds) |
+| Access | [A task acts on a plan by its offer, not by its name](#a-task-acts-on-a-plan-by-its-offer-not-by-its-name) |
 
 ## A store takes a change at once
 
@@ -734,3 +735,11 @@ and journal retention. The ending write and journal recovery keep a missing resu
 Writes hold the project's work-record lock and atomically replace a forced, owner-only file with the latest 50
 results by end time and id. Reading every line fails closed on malformed data. Old snapshots without measurement
 fields keep uncalibrated estimates and no invented first promise.
+
+## A task acts on a plan by its offer, not by its name
+
+Which plan a calling task belongs to and what it may decide there, the planner reads from its own offer, found by the
+key under which Porelo lists the task. A certificate proves only the task's name, and a later task may bear the name of
+an ended one. So Porelo is asked at each such call, and a list that cannot be read refuses the call. The right
+`decide` is the planner's own and is judged by the planner alone, since what a plan's deputy may answer is known only
+where the plan is kept. Whether the task may call the operation at all is Porelo's to say and is asked apart.

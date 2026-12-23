@@ -16,13 +16,16 @@ import org.jspecify.annotations.Nullable;
  *     rule offers among them
  * @param plan the bounds the work rules give a new plan, or null when they name none
  * @param analysis what the work rules give an analysis of stories, or null where no rules were read
+ * @param deputy what the work rules say of a plan's deputy, the built-in rules where they say
+ *     nothing
  */
 public record Work(
         Map<String, WorkRule> rules,
         List<String> faults,
         Map<String, Role> roles,
         @Nullable PlanBounds plan,
-        @Nullable AnalysisRules analysis) {
+        @Nullable AnalysisRules analysis,
+        DeputyRules deputy) {
 
     /**
      * What the work rules give an analysis of stories.
@@ -88,6 +91,24 @@ public record Work(
             throw new IllegalArgumentException(
                     "The role '" + role.name() + "' reads no main alone, read only");
         }
+    }
+
+    /**
+     * Rules that say nothing of a plan's deputy.
+     *
+     * @param rules the rules
+     * @param faults the faults
+     * @param roles the roles
+     * @param plan the bounds of a new plan, or null
+     * @param analysis what the work rules give an analysis, or null
+     */
+    public Work(
+            final Map<String, WorkRule> rules,
+            final List<String> faults,
+            final Map<String, Role> roles,
+            final @Nullable PlanBounds plan,
+            final @Nullable AnalysisRules analysis) {
+        this(rules, faults, roles, plan, analysis, DeputyRules.BUILT_IN);
     }
 
     /**
