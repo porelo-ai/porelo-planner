@@ -731,7 +731,7 @@ void main() {
     test('counts a window that sends no step in time as not having answered, and lets the person try again', () async {
       final host = FakeBlockHost();
       final keys = _keys(BlockKeyCertifier(host, silence: () => const Duration(milliseconds: 20)), machine: 'm1');
-      host.certifying = (machine, project, purpose, count, until) => StreamController<BlockCertifyEvent>().stream;
+      host.certifying = (machine, project, purpose, count, until, release) => StreamController<BlockCertifyEvent>().stream;
       _taken(keys);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       final plan = keys.planOf(_src, 'demo', 'r2')!;

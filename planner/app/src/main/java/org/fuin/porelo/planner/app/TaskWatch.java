@@ -73,6 +73,8 @@ final class TaskWatch implements AutoCloseable {
 
     private final Duration longest;
 
+    private final Consumer<WatchAnswer> seen;
+
     private volatile boolean answers;
 
     private volatile boolean answeredOnce;
@@ -108,6 +110,45 @@ final class TaskWatch implements AutoCloseable {
             final Consumer<String> limitsLine,
             final Duration first,
             final Duration longest) {
+        this(
+                calls,
+                records,
+                followed,
+                known,
+                changed,
+                listed,
+                limitsLine,
+                first,
+                longest,
+                answer -> {});
+    }
+
+    /**
+     * A watch that also hands on each whole list as it came.
+     *
+     * @param calls the calls to porelod
+     * @param records the task records, where a vanished task's end is looked for
+     * @param followed the projects windows follow, told of on each new connection
+     * @param known whether the planner was given a project; no other's is read
+     * @param changed told of each known project whose tasks changed
+     * @param listed takes the keys of the tasks of each whole list by their project
+     * @param limitsLine told of the limits line on each new connection
+     * @param first the first pause
+     * @param longest the longest pause
+     * @param seen takes each whole list before anything else is told of it
+     */
+    TaskWatch(
+            final PoreloCalls calls,
+            final TaskRecords records,
+            final Supplier<Set<String>> followed,
+            final Predicate<String> known,
+            final Consumer<String> changed,
+            final BiConsumer<Map<String, Set<String>>, Boolean> listed,
+            final Consumer<String> limitsLine,
+            final Duration first,
+            final Duration longest,
+            final Consumer<WatchAnswer> seen) {
+        this.seen = seen;
         this.calls = calls;
         this.records = records;
         this.followed = followed;
@@ -205,6 +246,7 @@ final class TaskWatch implements AutoCloseable {
                         answeredOnce = true;
                         LOG.info("porelod's tasks are followed");
                     }
+                    seen.accept(reply);
                     rows.take(
                             now,
                             new Account(

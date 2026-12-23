@@ -237,7 +237,7 @@ class SideHost implements BlockHost {
     String purpose,
     int count,
     DateTime until, {
-    BlockRelease? release,
+    required BlockRelease release,
   }) => _window.certify(machine, project, purpose, count, until, release: release);
 
   @override

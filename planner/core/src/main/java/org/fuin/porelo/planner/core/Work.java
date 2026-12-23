@@ -18,6 +18,8 @@ import org.jspecify.annotations.Nullable;
  * @param analysis what the work rules give an analysis of stories, or null where no rules were read
  * @param deputy what the work rules say of a plan's deputy, the built-in rules where they say
  *     nothing
+ * @param watch what the work rules say of the watch of a plan's tasks, the built-in rules where
+ *     they say nothing
  */
 public record Work(
         Map<String, WorkRule> rules,
@@ -25,7 +27,8 @@ public record Work(
         Map<String, Role> roles,
         @Nullable PlanBounds plan,
         @Nullable AnalysisRules analysis,
-        DeputyRules deputy) {
+        DeputyRules deputy,
+        WatchRules watch) {
 
     /**
      * What the work rules give an analysis of stories.
@@ -94,7 +97,7 @@ public record Work(
     }
 
     /**
-     * Rules that say nothing of a plan's deputy.
+     * Rules that say nothing of a plan's deputy and of the watch.
      *
      * @param rules the rules
      * @param faults the faults
@@ -108,7 +111,7 @@ public record Work(
             final Map<String, Role> roles,
             final @Nullable PlanBounds plan,
             final @Nullable AnalysisRules analysis) {
-        this(rules, faults, roles, plan, analysis, DeputyRules.BUILT_IN);
+        this(rules, faults, roles, plan, analysis, DeputyRules.BUILT_IN, WatchRules.BUILT_IN);
     }
 
     /**

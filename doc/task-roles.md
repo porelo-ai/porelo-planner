@@ -138,6 +138,16 @@ deputy: {retries: 1}
   before the issue is the person's: 0 to 3, and 1 when absent. A wrong value or an unknown key is a fault of the load,
   and 1 holds.
 
+The optional key `watch` bounds how long a task of a running plan may be silent before the plan's watch names it
+`STALLED`:
+
+```yaml
+watch: {factor: 3}
+```
+
+- **`factor`** is how many times its issues' estimates together a task may show no sign of work: 1 to 10, and 3 when
+  absent. A wrong value or an unknown key is a fault of the load, and 3 holds.
+
 **A task acts on a plan only by the offer the planner started it for.** The planner looks up the key under which Porelo
 lists the calling task, never its name alone, and takes role and plan from the offer that task works for now; a task
 that runs again for a rework keeps its first key and works for the rework's offer. A task of another plan, one started

@@ -68,7 +68,13 @@ final class FileRules implements ProjectRules {
         final List<String> faults = new ArrayList<>(work.faults());
         faults.add(UNCHECKED);
         return new Work(
-                work.rules(), faults, work.roles(), work.plan(), work.analysis(), work.deputy());
+                work.rules(),
+                faults,
+                work.roles(),
+                work.plan(),
+                work.analysis(),
+                work.deputy(),
+                work.watch());
     }
 
     /** The fault of work rules read from a default branch that could not be checked. */

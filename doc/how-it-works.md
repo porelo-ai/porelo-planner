@@ -912,6 +912,21 @@ baselines and forecasts are kept per story, and per issue of no story.
   - Pages are under 60,000 JSON characters, each at least one whole entry; the last also names the tokens the plan's
     tasks used and each story's ends, and where these do not fit beside its entries, the last entries follow with them
     on a further page.
+- **`GET /projects/{project}/plans/{plan}/watch`** answers what stands still in one running plan, computed at each call:
+  its tasks at work without the plan's deputy, each with the last sign of its work, and the findings. It changes
+  nothing. An ended plan answers empty lists. The person reads any plan's, a task its own plan's alone.
+  - **`STALLED`**: a task showed no sign of work for longer than its issues' estimates together times the factor of the
+    work rules. A sign is its start, its last report, a change of its held or landed items, or the end of a wait. No
+    task is stalled while it waits for the person or for Porelo: with an item held or at the gate, a question, a host
+    restart it has not come back from, or its agent's usage limit. Nor is one whose report cannot be read, nor one with
+    an issue without an estimate, which says so in `noEstimate`.
+  - **Silence is counted only while the planner sees Porelo's tasks.** Its own start begins the count anew, and so does
+    a gap of more than two minutes: a suspend, a jump of the clock or a lost connection to porelod.
+  - **`ROUNDS_EXCEEDED`**: an issue stopped with all its reading rounds used up; one stopped in an earlier round is
+    none.
+  - **`STARTS_REFUSED`**: a start of an issue was refused once more than the retries the work rules give the plan's
+    deputy. Each try counts once in the work record, however often its refusal is read, and a start that succeeds
+    clears the count.
 - **`PUT /projects/{project}/plans/{plan}/report/read`** marks the report as read up to a revision. The mark stands in
   the plan's file, only moves forward, and is no event, so the plan's revision stays; a revision above the plan's is
   refused as InvalidInput. A task's signed call is refused.

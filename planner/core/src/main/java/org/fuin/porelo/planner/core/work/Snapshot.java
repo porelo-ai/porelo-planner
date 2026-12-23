@@ -24,6 +24,8 @@ import org.fuin.porelo.planner.store.PlanStore;
  * @param markings the marks being written of drafts whose release is tried, by plan id
  * @param moves how far the runs have read the ended saves
  * @param builds the last build of each issue, by issue, whatever became of the run that offered it
+ * @param refusedStarts how often the starts of an issue were refused in its plan since one
+ *     succeeded, by issue
  */
 public record Snapshot(
         long generation,
@@ -35,7 +37,8 @@ public record Snapshot(
         Map<String, List<PlanStore.Line>> planEvents,
         Map<String, Marking> markings,
         MovesRead moves,
-        Map<String, IssueBuild> builds) {
+        Map<String, IssueBuild> builds,
+        Map<String, RefusedStarts> refusedStarts) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -51,6 +54,7 @@ public record Snapshot(
         planEvents = Map.copyOf(kept);
         markings = Map.copyOf(markings);
         builds = Map.copyOf(builds);
+        refusedStarts = Map.copyOf(refusedStarts);
         java.util.Objects.requireNonNull(moves);
     }
 
@@ -72,6 +76,7 @@ public record Snapshot(
                 Map.of(),
                 Map.of(),
                 MovesRead.NONE,
+                Map.of(),
                 Map.of());
     }
 
@@ -93,7 +98,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /** A snapshot that follows no offer's reports and has taken none. */
@@ -123,7 +129,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /**
@@ -144,7 +151,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /**
@@ -166,7 +174,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /**
@@ -191,7 +200,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /**
@@ -211,7 +221,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /**
@@ -232,7 +243,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /** A snapshot of runs and handed-in ideas without a handed-in result. */
@@ -266,7 +278,8 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
     }
 
     /**
@@ -287,6 +300,29 @@ public record Snapshot(
                 planEvents,
                 markings,
                 moves,
-                builds);
+                builds,
+                refusedStarts);
+    }
+
+    /**
+     * This record with other counts of refused starts, all else kept; the generation is the
+     * caller's to raise as for every write.
+     *
+     * @param refusedStarts the refused starts of each issue, by issue
+     * @return the record
+     */
+    public Snapshot withRefusedStarts(final Map<String, RefusedStarts> refusedStarts) {
+        return new Snapshot(
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds,
+                refusedStarts);
     }
 }

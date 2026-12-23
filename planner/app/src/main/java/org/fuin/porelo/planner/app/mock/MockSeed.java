@@ -163,6 +163,13 @@ public final class MockSeed {
                         null,
                         reviewer,
                         reading.repository()));
-        return new Work(rules, work.faults(), work.roles(), work.plan());
+        return new Work(
+                rules,
+                work.faults(),
+                work.roles(),
+                work.plan(),
+                work.analysis(),
+                work.deputy(),
+                work.watch());
     }
 }

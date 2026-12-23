@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.fuin.porelo.planner.core.DeputyRules;
+import org.fuin.porelo.planner.core.WatchRules;
 import org.fuin.porelo.planner.core.Work;
 import org.junit.jupiter.api.Test;
 
@@ -199,6 +200,44 @@ class WorkReaderPlanTest {
                     .singleElement()
                     .asString()
                     .startsWith("stories/work.yml: deputy: ");
+            assertThat(work.rules()).as("the rules beside " + wrong).hasSize(1);
+        }
+    }
+
+    @Test
+    void theWatchsFactorIsReadAndThreeHoldsWithoutIt() {
+        // Harm: a project whose tasks work long in silence has them stopped all the same.
+        assertThat(WorkReader.read(RULES).watch())
+                .as("without the key")
+                .isEqualTo(new WatchRules(3));
+        assertThat(WorkReader.read(RULES + "watch: {}\n").watch())
+                .as("without a factor")
+                .isEqualTo(new WatchRules(3));
+        for (final int factor : new int[] {1, 10}) {
+            final Work work = WorkReader.read(RULES + "watch: {factor: " + factor + "}\n");
+            assertThat(work.watch()).isEqualTo(new WatchRules(factor));
+            assertThat(work.faults()).as("the faults").isEmpty();
+        }
+    }
+
+    @Test
+    void aWrongWatchSectionIsALoadFaultAndTheBuiltInFactorHolds() {
+        // Harm: a bound the person mistyped is dropped unseen, or hides every rule of the file.
+        for (final String wrong :
+                java.util.List.of(
+                        "watch: {factor: 0}",
+                        "watch: {factor: 11}",
+                        "watch: {factor: 2.5}",
+                        "watch: {factor: many}",
+                        "watch: {times: 3}",
+                        "watch: often")) {
+            final Work work = WorkReader.read(RULES + wrong + "\n");
+            assertThat(work.watch()).as(wrong).isEqualTo(new WatchRules(3));
+            assertThat(work.faults())
+                    .as(wrong)
+                    .singleElement()
+                    .asString()
+                    .startsWith("stories/work.yml: watch: ");
             assertThat(work.rules()).as("the rules beside " + wrong).hasSize(1);
         }
     }

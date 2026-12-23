@@ -74,6 +74,13 @@ final class RecordValidation {
                         });
         // The build itself refuses what no build holds.
         doc.builds().keySet().forEach(Ids::issue);
+        // A count below one is refused by the refused starts themselves.
+        doc.refusedStarts()
+                .forEach(
+                        (issue, refused) -> {
+                            Ids.issue(issue);
+                            planId(refused.plan());
+                        });
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(

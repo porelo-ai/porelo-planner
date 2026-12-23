@@ -85,6 +85,13 @@ class FileRulesTest {
     }
 
     @Test
+    void theWatchsRulesStayWhileTheVaultIsLocked() {
+        // Harm: with a locked vault a task is stopped before the factor its project gives.
+        file.set(new DefaultFile(REPOSITORIES, FILE + "watch: {factor: 7}\n", null, false));
+        assertThat(rules.current().watch().factor()).isEqualTo(7);
+    }
+
+    @Test
     void aProjectWithoutTheFileTakesTheRulesThePlannerCarriesWithoutAFault() {
         // Harm: a project that never wrote the file can start no work.
         file.set(new DefaultFile(REPOSITORIES, null, null, true));

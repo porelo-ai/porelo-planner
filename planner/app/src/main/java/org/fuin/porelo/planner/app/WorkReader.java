@@ -128,7 +128,8 @@ final class WorkReader {
                 roles,
                 plan(root.get("plan"), repositories, faults),
                 analysis(root.get("analysis"), roles, refused, faults),
-                DeputyReader.read(root.get("deputy"), faults));
+                DeputyReader.read(root.get("deputy"), faults),
+                WatchReader.read(root.get("watch"), faults));
     }
 
     /**

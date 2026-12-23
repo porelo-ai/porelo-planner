@@ -383,4 +383,29 @@ class TaskWatchTest {
                 null,
                 null);
     }
+
+    @Test
+    void eachWholeListIsHandedOnBeforeAnythingIsToldOfIt() throws Exception {
+        // Harm: a plan's watch judges a task by the list before the one that says it works.
+        final BlockingQueue<Integer> seen = new LinkedBlockingQueue<>();
+        final TaskWatch handing =
+                new TaskWatch(
+                        calls,
+                        (project, since) -> kept,
+                        () -> Set.of(),
+                        project -> true,
+                        project -> told.add(project + " after " + seen.size()),
+                        (keys, anew) -> {},
+                        lines::add,
+                        Duration.ofMillis(5),
+                        Duration.ofMillis(20),
+                        answer -> seen.add(answer.tasks().size()));
+        try (handing) {
+            handing.start();
+            replies.add(list(row("a", "one", "reports", 0)));
+            assertThat(next()).isEqualTo("one after 1");
+            replies.add(list(row("a", "one", "reports", 1)));
+            assertThat(next()).isEqualTo("one after 2");
+        }
+    }
 }

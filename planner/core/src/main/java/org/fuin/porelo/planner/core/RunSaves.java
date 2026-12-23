@@ -1814,7 +1814,12 @@ final class RunSaves {
         return snapshot.withRuns(snapshot.generation() + 1, runs)
                 .withBuilds(
                         IssueBuilds.after(
-                                snapshot.builds(), snapshot.runs().get(RunKeys.of(run)), run));
+                                snapshot.builds(), snapshot.runs().get(RunKeys.of(run)), run))
+                .withRefusedStarts(
+                        RefusalCounts.after(
+                                snapshot.refusedStarts(),
+                                snapshot.runs().get(RunKeys.of(run)),
+                                run));
     }
 
     static Offer offer(final NextStep.Planned planned, final String story) {

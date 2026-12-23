@@ -40,6 +40,7 @@ import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.RefusedStarts;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -1255,6 +1256,54 @@ class WorkRecordTest {
                 Map.of(),
                 List.of(),
                 List.of());
+    }
+
+    @Test
+    void theRefusedStartsAreReadBackAndARecordWithoutThemOpensWithNone() throws Exception {
+        // Harm: after a restart a start refused again counts as the first, or a record written
+        // before the refusals were counted is unreadable.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final Map<String, RefusedStarts> counts = Map.of("AA1", new RefusedStarts("plan-a", 2));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                final Snapshot now = session.read();
+                                session.write(
+                                        now.withRefusedStarts(counts)
+                                                .withGeneration(now.generation() + 1));
+                                return null;
+                            });
+            records.forget("project");
+            assertThat(refusedStarts(records)).as("read back as written").isEqualTo(counts);
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var kept = (ObjectNode) document.path("refusedStarts").path("AA1");
+            for (final Map.Entry<String, Object> wrong :
+                    List.<Map.Entry<String, Object>>of(
+                            Map.entry("count", 0), Map.entry("plan", "../plan"))) {
+                final var sound = kept.deepCopy();
+                kept.putPOJO(wrong.getKey(), wrong.getValue());
+                Files.writeString(file, json.writeValueAsString(document));
+                records.forget("project");
+                assertThatThrownBy(() -> refusedStarts(records))
+                        .as("a wrong %s is refused", wrong.getKey())
+                        .isInstanceOf(WorkRefusal.class);
+                kept.setAll(sound);
+            }
+            document.remove("refusedStarts");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(refusedStarts(records)).as("an older record holds none").isEmpty();
+        }
+    }
+
+    private static Map<String, RefusedStarts> refusedStarts(final WorkRecord records) {
+        return records.open("project", "https://example.org/store.git", null)
+                .latest()
+                .refusedStarts();
     }
 
     private static Map<String, IssueBuild> builds(final WorkRecord records) {

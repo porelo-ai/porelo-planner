@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.core.work.Marking;
 import org.fuin.porelo.planner.core.work.MovesRead;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PlanIds;
+import org.fuin.porelo.planner.core.work.RefusedStarts;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -264,7 +265,8 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, List<PlanStore.Line>> planEvents,
             Map<String, Marking> markings,
             MovesRead moves,
-            Map<String, IssueBuild> builds) {}
+            Map<String, IssueBuild> builds,
+            Map<String, RefusedStarts> refusedStarts) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";
@@ -1333,7 +1335,12 @@ public final class WorkRecord implements AutoCloseable {
                     written.planEvents(),
                     laid(seen.markings(), now.markings(), written.markings(), false),
                     MovesRead.merged(now.moves(), seen.moves(), written.moves()),
-                    laid(seen.builds(), now.builds(), written.builds(), false));
+                    laid(seen.builds(), now.builds(), written.builds(), false),
+                    laid(
+                            seen.refusedStarts(),
+                            now.refusedStarts(),
+                            written.refusedStarts(),
+                            false));
         }
 
         /**

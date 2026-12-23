@@ -115,6 +115,7 @@ app.PlaceWatch planner
 app.PlanCallers planner
 app.PlanChanges planner
 app.PlanController planner
+app.PlanDeputyController planner
 app.PlanEventsController wiring
 app.PlanFileCodec planner
 app.PlanListController planner
@@ -127,6 +128,7 @@ app.PlanResultCodec planner
 app.PlanService planner
 app.PlanUsages planner
 app.PlanVelocities planner
+app.PlanWatchService planner
 app.PlannedProjects wiring
 app.PlannedProjectsConfiguration wiring
 app.PlannerApplication wiring
@@ -200,6 +202,8 @@ app.UnforeseenLog neutral
 app.UnitReload neutral
 app.UnknownOutcomes tracker
 app.VariantAnswers planner
+app.WatchBeats planner
+app.WatchReader planner
 app.WorkAnswers planner
 app.WorkCommands wiring
 app.WorkFacts planner
@@ -269,6 +273,7 @@ core.ProjectRules planner
 core.ReadingChoices planner
 core.ReadingCycle planner
 core.ReadingPlaces planner
+core.RefusalCounts planner
 core.RefusedEventResave planner
 core.ReportIntake planner
 core.ReportTaking planner
@@ -313,6 +318,7 @@ core.TaskRuns planner
 core.ToolCheck planner
 core.Velocity planner
 core.VelocitySamples planner
+core.WatchRules planner
 core.Work planner
 core.WorkEnds planner
 core.WorkOrder planner
@@ -347,6 +353,7 @@ core.views.RunLookup planner
 core.views.RunRows planner
 core.views.StoryRows tracker
 core.views.TrackerViews tracker
+core.watch.* planner
 core.work.* planner
 core.work.SaveFailure tracker
 store.AgedHold neutral

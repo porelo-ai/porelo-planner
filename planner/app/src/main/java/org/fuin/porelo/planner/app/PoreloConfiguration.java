@@ -12,6 +12,8 @@ import java.util.function.Supplier;
 import org.fuin.porelo.contracts.base.WireRecord;
 import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.app.porelo.ListedKeys;
+import org.fuin.porelo.planner.app.porelo.ListedSigns;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.app.porelo.PoreloLiveTasks;
@@ -32,7 +34,11 @@ import org.fuin.porelo.planner.core.TaskRuns;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
+import org.fuin.porelo.planner.core.watch.LastSigns;
+import org.fuin.porelo.planner.core.watch.ObservedTime;
+import org.fuin.porelo.planner.core.watch.TaskSigns;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
@@ -115,6 +121,7 @@ public class PoreloConfiguration {
      * @param reports read after a change
      * @param places read after a change
      * @param features told which tasks are there, which tells whether a plan's task is gone
+     * @param signs takes what each list says of the tasks, for the plans' watch
      * @param base a state directory given instead of the account's
      * @param files the start's files
      * @param limits the factors
@@ -130,6 +137,7 @@ public class PoreloConfiguration {
             final TaskFollower follower,
             final OfferStarter starter,
             final FeatureHolder features,
+            final TaskSigns signs,
             @Value("${planner.state.base:}") final String base,
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
@@ -148,7 +156,70 @@ public class PoreloConfiguration {
                 features::listed,
                 new KeptLimits(files, System.getenv(), base)::take,
                 factors.polling(TaskWatch.FIRST_PAUSE),
-                factors.polling(TaskWatch.LONGEST_PAUSE));
+                factors.polling(TaskWatch.LONGEST_PAUSE),
+                answer -> signs.listed(ListedSigns.rows(answer)));
+    }
+
+    /**
+     * What porelod's list last said of the tasks, for the plans' watch.
+     *
+     * @return the signs, none before the first list
+     */
+    @Bean
+    TaskSigns taskSigns() {
+        return new TaskSigns(Clock.systemUTC());
+    }
+
+    /**
+     * Since when the tasks are seen without a gap, beginning with the planner's own start.
+     *
+     * @return the time
+     */
+    @Bean
+    ObservedTime observedTime() {
+        return new ObservedTime(Clock.systemUTC());
+    }
+
+    /**
+     * Notes that the tasks are seen, on a fixed pace, as a longer one would read as a gap.
+     *
+     * @param watch the watch that follows them
+     * @param observed where it is noted
+     * @return the beats, begun with the watch
+     */
+    @Bean(destroyMethod = "close")
+    WatchBeats watchBeats(final TaskWatch watch, final ObservedTime observed) {
+        return new WatchBeats(watch::answers, observed, WatchBeats.EVERY);
+    }
+
+    /**
+     * The watch of each plan.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param signs what the list last said of the tasks
+     * @param observed since when it is seen without a gap
+     * @return the service
+     */
+    @Bean
+    PlanWatchService planWatchService(
+            final PoreloCalls calls,
+            final Projects projects,
+            final TaskSigns signs,
+            final ObservedTime observed) {
+        return new PlanWatchService(
+                projects,
+                new PlanCallers(new ListedKeys(calls)),
+                new LastSigns(
+                        signs,
+                        observed,
+                        new PoreloTaskReports(calls),
+                        why ->
+                                LOG.warn(
+                                        "A task is not judged as stalled, as its last report"
+                                                + " cannot be read: {}",
+                                        LogText.of(why))),
+                Clock.systemUTC());
     }
 
     /**
@@ -313,16 +384,18 @@ public class PoreloConfiguration {
      * Begins the watch once the planner serves, so no read of it delays the start.
      *
      * @param watch the watch
+     * @param beats note that the watch goes on
      * @param mode present only in the mock mode, which watches nothing
      * @return the listener
      */
     @Bean
     ApplicationListener<ApplicationReadyEvent> taskWatchStart(
-            final TaskWatch watch, final ObjectProvider<MockMode> mode) {
+            final TaskWatch watch, final WatchBeats beats, final ObjectProvider<MockMode> mode) {
         final boolean mock = mode.getIfAvailable() != null;
         return event -> {
             if (!mock) {
                 watch.start();
+                beats.start();
             }
         };
     }
