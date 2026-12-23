@@ -723,7 +723,7 @@ class ProjectWorkHttpTest {
                         },
                         StartsHolds.Held.None::new,
                         () -> !used.get().isEmpty(),
-                        (project, since) -> used.get())) {
+                        (project, since) -> answered(used.get()))) {
             release(starter, "ST1");
             final String first = offerOf("ST1");
             used.set(List.of(record(first).withTokens(700_000_000L)));
@@ -770,7 +770,7 @@ class ProjectWorkHttpTest {
                         offer -> new PoreloStarts.Outcome.Started("box-1"),
                         StartsHolds.Held.None::new,
                         () -> !used.get().isEmpty(),
-                        (project, since) -> used.get())) {
+                        (project, since) -> answered(used.get()))) {
             release(starter, "ST1");
             final String first = offerOf("ST1");
             used.set(List.of(record(first).withTokens(700_000_000L)));
@@ -854,6 +854,14 @@ class ProjectWorkHttpTest {
                 null,
                 null,
                 offer);
+    }
+
+    /** The records once the test gave some; before, no answer, as Porelo's read has none then. */
+    private static List<TaskRecord> answered(final List<TaskRecord> records) {
+        if (records.isEmpty()) {
+            throw new TaskRecords.Unanswered("no answer yet");
+        }
+        return records;
     }
 
     /** A starter over the project's runs with the Start and holds given, handed the orders. */
