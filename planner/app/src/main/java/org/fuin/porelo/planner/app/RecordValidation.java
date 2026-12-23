@@ -14,6 +14,7 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -81,6 +82,7 @@ final class RecordValidation {
                             Ids.issue(issue);
                             planId(refused.plan());
                         });
+        doc.deputy().forEach(DeputyItem::checked);
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(

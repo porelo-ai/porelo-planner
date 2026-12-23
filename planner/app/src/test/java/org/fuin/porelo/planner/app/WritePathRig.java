@@ -415,6 +415,18 @@ final class WritePathRig implements AutoCloseable {
         return projects.work(PROJECT);
     }
 
+    /** The answers to what a plan's issues ask, judged by the callers and the placements given. */
+    NeedsYouAnswers needsYou(
+            final PlanCallers callers,
+            final java.util.function.Function<
+                            String,
+                            org.fuin.porelo.planner.core.porelo.PlacedOffers.@org.jspecify
+                                    .annotations.Nullable
+                            Decision>
+                    placed) {
+        return new NeedsYouAnswers(projects, changes, callers, placed);
+    }
+
     /** The ids of the saves held for the person, the newest last. */
     List<String> heldSaves() {
         final List<String> ids = new ArrayList<>();

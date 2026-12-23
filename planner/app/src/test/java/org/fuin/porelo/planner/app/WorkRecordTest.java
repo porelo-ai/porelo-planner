@@ -35,6 +35,7 @@ import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -1304,6 +1305,60 @@ class WorkRecordTest {
         return records.open("project", "https://example.org/store.git", null)
                 .latest()
                 .refusedStarts();
+    }
+
+    @Test
+    void aDeputysAnswerIsReadBackAndARecordWithoutAnswersOpens() throws Exception {
+        // Harm: a restart gives the deputy its tries back, so work that fails each time starts for
+        // ever, and the person no longer sees what was answered; or an upgrade makes a record
+        // written before answers were kept unreadable.
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final Map<String, DeputyItem> items =
+                Map.of(
+                        "plan-a/AA1",
+                        new DeputyItem(4, Map.of("RETRY_START", 1), null)
+                                .answered(
+                                        new DeputyItem.Last(
+                                                "RETURN_TO_WORKING",
+                                                "2026-01-01T00:00:00Z",
+                                                "It was the network.",
+                                                "FAILED",
+                                                "deputy",
+                                                "00000000-0000-0000-0000-000000000009",
+                                                "v1",
+                                                "4",
+                                                12,
+                                                true)));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                final Snapshot now = session.read();
+                                session.write(
+                                        now.withDeputy(items).withGeneration(now.generation() + 1));
+                                return null;
+                            });
+            records.forget("project");
+            assertThat(answers(records)).as("read back as written").isEqualTo(items);
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var kept = (ObjectNode) document.path("deputy").path("plan-a/AA1");
+            kept.put("asked", -1);
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThatThrownBy(() -> answers(records))
+                    .as("an entry the planner never writes is refused")
+                    .isInstanceOf(WorkRefusal.class);
+            document.remove("deputy");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(answers(records)).as("an older record keeps none").isEmpty();
+        }
+    }
+
+    private static Map<String, DeputyItem> answers(final WorkRecord records) {
+        return records.open("project", "https://example.org/store.git", null).latest().deputy();
     }
 
     private static Map<String, IssueBuild> builds(final WorkRecord records) {

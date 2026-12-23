@@ -53,7 +53,8 @@ final class RecordCodec {
                 doc.markings(),
                 doc.moves(),
                 doc.builds(),
-                doc.refusedStarts());
+                doc.refusedStarts(),
+                doc.deputy());
     }
 
     // A parser's own words can quote the record's content, so they are never passed on.
@@ -118,6 +119,10 @@ final class RecordCodec {
         // A record written before refused starts were counted holds none.
         if (tree instanceof ObjectNode root && !root.has("refusedStarts")) {
             root.putObject("refusedStarts");
+        }
+        // A record written before a plan's deputy answered keeps no answer.
+        if (tree instanceof ObjectNode root && !root.has("deputy")) {
+            root.putObject("deputy");
         }
         // A build kept before a new task could go on in its pull request awaits none.
         for (final JsonNode build : tree.path("builds")) {
@@ -399,7 +404,8 @@ final class RecordCodec {
                                     snapshot.markings(),
                                     snapshot.moves(),
                                     snapshot.builds(),
-                                    snapshot.refusedStarts()));
+                                    snapshot.refusedStarts(),
+                                    snapshot.deputy()));
             if (bytes.length > WorkRecord.MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");
             }

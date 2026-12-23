@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanWrites;
 import org.fuin.porelo.planner.core.plan.PlannerAbsence;
 import org.fuin.porelo.planner.core.porelo.Installation;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
@@ -434,10 +435,14 @@ final class PlanRecording implements WorkRun.Record {
      * keeping what the plan's notes learn once the write stands.
      */
     private Snapshot withEvents(
-            final Snapshot before, final Snapshot after, final boolean saved, final Written done) {
-        if (after == before) {
-            return after;
+            final Snapshot before,
+            final Snapshot changed,
+            final boolean saved,
+            final Written done) {
+        if (changed == before) {
+            return changed;
         }
+        final Snapshot after = DeputyItems.settled(before, changed);
         // Only a plan a run names, before or after, can change by a write of the runs; a write of
         // runs of no plan writes as without the homeserver.
         final Set<String> ids = named(before);
@@ -468,8 +473,14 @@ final class PlanRecording implements WorkRun.Record {
             return after;
         }
         final Map<String, List<PlanStore.Line>> lines = new LinkedHashMap<>(after.planEvents());
+        final Snapshot numbered;
         try {
-            final Maker maker = setup.makers().maker(before, written(before, after));
+            // An answer names its maker itself: the deputy's task works for no run of the story.
+            final DeputyItem.@Nullable Last answer = DeputyItems.given(before, after);
+            final Maker maker =
+                    answer == null
+                            ? setup.makers().maker(before, written(before, after))
+                            : PlanWrites.answerer(answer);
             // Refused before it stands: a deputy's or an assistant's write says why.
             PlanReasons.given(maker, setup.makers().reason(before), PlanReasons.SAVED);
             final Map<String, Plan> current = new LinkedHashMap<>();
@@ -518,6 +529,7 @@ final class PlanRecording implements WorkRun.Record {
                         }
                         lines.put(id, pending);
                     });
+            numbered = DeputyItems.numbered(after, current, made);
         } catch (final UnsupportedOperationException noPlan) {
             // A record that keeps no plan writes as it did before plans were kept.
             return after;
@@ -533,7 +545,7 @@ final class PlanRecording implements WorkRun.Record {
                                     + failed.getMessage());
             return after;
         }
-        return lines.equals(after.planEvents()) ? after : after.withPlanEvents(lines);
+        return lines.equals(after.planEvents()) ? numbered : numbered.withPlanEvents(lines);
     }
 
     /**

@@ -601,6 +601,16 @@ baselines and forecasts are kept per story, and per issue of no story.
   the log says why. A deputy's or an assistant's write that names no reason code is refused as ReasonMissing before
   it stands. The events and the plan's file name ids of runs and offers, never a container, machine, task label, path
   or account.
+- **An answer in the person's place is kept with the work record**, by plan and issue: how often the deputy gave each
+  answer, and the last one with its time, its words and the reason the issue had asked for. The plan's events are
+  trimmed, so neither is read from them. Who calls, whether the plan runs and is not held, the versions seen and
+  whether the answer fits are judged in the hold of the record that writes the answer, and every refusal leaves the
+  record as it was. The item's mark is new each time the issue asks anew or a task of it moves on, so an answer to
+  what no longer stands is refused with `ItemMoved`. The same answer of the same caller on the same versions counts
+  once and names the revision of the first. The answer stands until the next one or until the issue asks anew; the
+  counts stay as long as a run of the plan does. Each answer is one event ATTENTION_ANSWERED per issue it answers for,
+  whose maker is the deputy's task by its role and offer and whose reason is the answer with the words given; one that
+  leaves the issue to the person closes nothing in the plan's report.
 - **The rule of an event is the work rule its change was judged by**, named by its working state: a run's order into a
   plan and the plan a Start makes name the state they start, and the save that takes an offer's issues into work names
   the state it takes them to. A move by a call or on the tracker, a person's own decision, a hold and an end are judged

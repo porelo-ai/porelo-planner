@@ -49,6 +49,7 @@ public final class WorkRun implements RefusedEventResave {
     private final MoveReactions reactions;
     private final StageResults results;
     private final ReadingChoices choices;
+    private final DeputyAnswers deputy;
     private final GiveBacks giveBacks;
     private final @Nullable PlanRecording recording;
     private final @Nullable PlanMarks marks;
@@ -238,6 +239,7 @@ public final class WorkRun implements RefusedEventResave {
                         p -> new RunSaves(p, store, rules, record, told, queue));
         this.results = new StageResults(store, record, told, parts.saves, metrics);
         this.choices = new ReadingChoices(store, rules, parts.saves);
+        this.deputy = new DeputyAnswers(store, rules, parts.saves, clock, recording);
         this.itemSaves = new ItemSaves(store, queue);
         this.ideas = new IdeaReports(store, record, clock, queue);
         this.giveBacks = new GiveBacks(parts, store, record, told);
@@ -448,6 +450,15 @@ public final class WorkRun implements RefusedEventResave {
      */
     public void looked(final org.fuin.porelo.planner.store.@Nullable Board read) {
         reactions.looked(read);
+    }
+
+    /**
+     * The answers given in place of the person to what a plan's issues ask.
+     *
+     * @return them
+     */
+    public DeputyAnswers deputy() {
+        return deputy;
     }
 
     /**

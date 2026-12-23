@@ -614,7 +614,7 @@ final class MoveReactions implements WorkRun.Record {
     }
 
     /** The same offer with no refusal of its Start standing on it. */
-    private static Offer withoutStartRefusal(final Offer offer) {
+    static Offer withoutStartRefusal(final Offer offer) {
         return new Offer(
                 offer.id(),
                 offer.arguments(),

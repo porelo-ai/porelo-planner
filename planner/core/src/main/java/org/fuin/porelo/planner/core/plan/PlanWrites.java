@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Run;
@@ -28,6 +29,9 @@ public final class PlanWrites {
 
     /** The member of a moved end that names the revision of the event that moved it. */
     static final String MOVED_BY = "movedBy";
+
+    /** The member of an answered attention that names the answer given in the person's place. */
+    public static final String ANSWER = "answer";
 
     private static final String STARTED = "STARTED";
     private static final String ENDED = "ENDED";
@@ -381,6 +385,22 @@ public final class PlanWrites {
             final NextStep.@Nullable Progress then =
                     was == null ? null : was.issues().get(issue.getKey());
             final Map<String, String> change = Map.of("run", run.id(), "story", run.story());
+            final DeputyItem.@Nullable Last answer =
+                    DeputyItem.given(DeputyItem.key(out.id(), issue.getKey()), earlier, written);
+            if (answer != null) {
+                // Told where the issue goes on asking too, as one left to the person does.
+                final Map<String, String> given = new LinkedHashMap<>(change);
+                given.put("was", answer.askedFor());
+                given.put(ANSWER, answer.answer());
+                out.add(
+                        EventKind.ATTENTION_ANSWERED,
+                        answerer(answer),
+                        new Reason(answer.answer(), answer.reason()),
+                        null,
+                        issue.getKey(),
+                        given);
+                continue;
+            }
             if (now.needsYou()
                     && (then == null || !then.needsYou() || !then.reason().equals(now.reason()))) {
                 out.add(
@@ -422,6 +442,18 @@ public final class PlanWrites {
                             "items",
                             Integer.toString(pending.items().size())));
         }
+    }
+
+    /**
+     * Who gave an answer: the deputy's task by its role and offer, else the person.
+     *
+     * @param answer the answer
+     * @return the maker
+     */
+    public static Maker answerer(final DeputyItem.Last answer) {
+        final @Nullable String role = answer.role();
+        final @Nullable String offer = answer.offer();
+        return role == null || offer == null ? Maker.PERSON : Maker.task(role, offer);
     }
 
     /**

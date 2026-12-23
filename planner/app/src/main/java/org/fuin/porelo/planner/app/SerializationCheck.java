@@ -347,7 +347,23 @@ final class SerializationCheck {
                                 "https://forge.example/sample/pull/7",
                                 false,
                                 "00000000-0000-0000-0000-000000000003")),
-                Map.of("AA1", new org.fuin.porelo.planner.core.work.RefusedStarts("plan-1", 1)));
+                Map.of("AA1", new org.fuin.porelo.planner.core.work.RefusedStarts("plan-1", 1)),
+                Map.of(
+                        "plan-1/AA1",
+                        new org.fuin.porelo.planner.core.work.DeputyItem(
+                                7,
+                                Map.of("RETRY_START", 1),
+                                new org.fuin.porelo.planner.core.work.DeputyItem.Last(
+                                        "RETRY_START",
+                                        "2026-07-25T10:00:00Z",
+                                        "The forge answers again.",
+                                        "START_REFUSED",
+                                        "deputy",
+                                        "00000000-0000-0000-0000-000000000006",
+                                        "1",
+                                        "7",
+                                        2,
+                                        true))));
     }
 
     /** The id of the author's rework a read of its kept push offered. */

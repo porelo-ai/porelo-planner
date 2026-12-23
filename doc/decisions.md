@@ -774,3 +774,12 @@ does at the start. A role that names no tools gives none, since the project's wh
 for the role that says least. Whether the project releases them is asked before anything is written, for the readings and
 reworks too, since a plan runs while nobody watches and would else stop at its first reading. No answer is refused as
 not judged, never taken as a yes.
+
+## A deputy holds, stops and repeats within a bound, and acts per plan
+
+A plan's deputy keeps a plan going while the person is away: it has done again what failed for a passing cause, and
+leaves the rest. It never decides what the person decides: a move to a finished state, a story's state, a used up
+round, a question of Porelo's, or what a person stopped, moved or took in hand. Each repetition is bounded per issue
+and plan by the work rules, since a task that fails each time would otherwise start without end, and the counts are
+kept in the work record, as the plan's log is trimmed. Its answers are written to the record alone and start nothing:
+the plan places the work as it places any other, so its holds and bounds stay in force.

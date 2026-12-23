@@ -101,6 +101,7 @@ app.MachineName neutral
 app.ManyFieldsRequests tracker
 app.MockHeldSaves wiring
 app.MoveService tracker
+app.NeedsYouAnswers planner
 app.OfferHandover planner
 app.OfferStarter planner
 app.OutboxFile tracker
@@ -233,6 +234,10 @@ core.Changes tracker
 core.Choice planner
 core.Corrections tracker
 core.DeputyRules planner
+core.DeputyAnswer planner
+core.DeputyAnswers planner
+core.DeputyItems planner
+core.DeputyJudge planner
 core.Draft planner
 core.DraftAnalyses planner
 core.DraftRefusals planner

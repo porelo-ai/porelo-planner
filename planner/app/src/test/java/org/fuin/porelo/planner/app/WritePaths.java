@@ -723,6 +723,35 @@ final class WritePaths {
                                 }
                             };
                         }));
+        // An answer in the person's place to a refused start of a plan, an offer at a time: it
+        // writes the work record alone, and the plan's next pass starts what is tried again.
+        all.add(
+                path(
+                        "an answer to what a plan's issue asks",
+                        "",
+                        "DeputyAnswers.answer",
+                        (rig, n) -> {
+                            final String plan = refusedPlan(rig, n);
+                            final NeedsYouAnswers answers =
+                                    rig.needsYou(
+                                            new PlanCallers((project, task) -> null),
+                                            project -> null);
+                            if (!asks(rig, plan, rig.issuesOf(storyOf(n)).getFirst())) {
+                                throw new AssertionError("No issue of the plan asks.");
+                            }
+                            return () -> {
+                                for (final String id : rig.issuesOf(storyOf(n))) {
+                                    if (asks(rig, plan, id)) {
+                                        answers.answer(
+                                                WritePathRig.PROJECT,
+                                                plan,
+                                                id,
+                                                retry(rig, plan, id),
+                                                Caller.WINDOW);
+                                    }
+                                }
+                            };
+                        }));
         // As above, each issue of the story blocked by an issue of another story in the draft, as
         // its analysis's agents set it: the blockers are written as one group after the marks.
         all.add(
@@ -1739,6 +1768,71 @@ final class WritePaths {
     /** The story of one issue or of four, or the one of that number. */
     static int storyOf(final int items) {
         return items == 1 ? 1 : items == 4 ? 2 : items;
+    }
+
+    /** Releases a plan of a story and has Porelo refuse each start; answers the plan's id. */
+    static String refusedPlan(final WritePathRig rig, final int n) throws Exception {
+        final String story = WritePathRig.story(storyOf(n));
+        rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
+        rig.givePlannable();
+        final Plan draft =
+                rig.work()
+                        .releases()
+                        .create(
+                                new Scope(
+                                        rig.issuesOf(storyOf(n)).stream()
+                                                .map(id -> new Scope.Entry(id, story))
+                                                .toList()),
+                                WritePathRig.PROJECT)
+                        .plan();
+        rig.call(
+                "POST",
+                "/plans/{plan}/release",
+                List.of(draft.id()),
+                "{\"seen\":{\"revision\":"
+                        + draft.revision()
+                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+        for (final var offer : planned(rig, draft.id()).offers()) {
+            rig.work()
+                    .report(
+                            "task-" + offer.id().substring(0, 8),
+                            org.fuin.porelo.planner.core.work.Report.refused(
+                                    offer.id(),
+                                    "workstation",
+                                    new org.fuin.porelo.planner.core.work.StartRefusal(
+                                            "ProviderUnreachable", Map.of(), "No answer.")));
+        }
+        return draft.id();
+    }
+
+    private static org.fuin.porelo.planner.core.work.Run planned(
+            final WritePathRig rig, final String plan) {
+        return rig.work().snapshot().runs().values().stream()
+                .filter(run -> plan.equals(run.plan()))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /** Whether an issue of a plan asks the person. */
+    static boolean asks(final WritePathRig rig, final String plan, final String issue) {
+        final var progress = planned(rig, plan).issues().get(issue);
+        return progress != null && progress.needsYou();
+    }
+
+    /** The answer that tries an issue's refused start again, on what stands now. */
+    static org.fuin.porelo.planner.core.DeputyAnswers.Asked retry(
+            final WritePathRig rig, final String plan, final String issue) {
+        return new org.fuin.porelo.planner.core.DeputyAnswers.Asked(
+                org.fuin.porelo.planner.core.DeputyAnswer.RETRY_START,
+                "The provider answers again.",
+                rig.board().issue(issue).orElseThrow().version().value(),
+                rig.work()
+                        .snapshot()
+                        .deputy()
+                        .getOrDefault(
+                                org.fuin.porelo.planner.core.work.DeputyItem.key(plan, issue),
+                                org.fuin.porelo.planner.core.work.DeputyItem.NONE)
+                        .mark());
     }
 
     private static String order(final WritePathRig rig, final String to, final int n) {

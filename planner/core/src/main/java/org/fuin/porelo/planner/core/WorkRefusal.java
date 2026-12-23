@@ -456,6 +456,95 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses an answer that does not fit what the issue asks.
+     *
+     * @param issue the issue
+     * @param reason what it asks for
+     * @param answer the answer
+     * @return the refusal
+     */
+    public static WorkRefusal notTheDeputys(
+            final String issue, final String reason, final String answer) {
+        return new WorkRefusal(
+                "NotTheDeputys",
+                "This answer does not fit what the issue asks.",
+                Map.of("issue", issue, "reason", reason, "answer", answer));
+    }
+
+    /**
+     * Refuses a deputy's answer to an issue only the person answers.
+     *
+     * @param issue the issue
+     * @param reason what it asks for
+     * @return the refusal
+     */
+    public static WorkRefusal personOnly(final String issue, final String reason) {
+        return new WorkRefusal(
+                "PersonOnly",
+                "Only the person answers what this issue asks.",
+                Map.of("issue", issue, "reason", reason));
+    }
+
+    /**
+     * Refuses an answer to an issue that is none of the plan's or asks nothing.
+     *
+     * @param issue the issue
+     * @return the refusal
+     */
+    public static WorkRefusal noSuchNeed(final String issue) {
+        return new WorkRefusal(
+                "NoSuchNeed",
+                "The issue is none of this plan's or asks nothing.",
+                Map.of("issue", issue));
+    }
+
+    /**
+     * Refuses an answer in a plan that starts nothing now.
+     *
+     * @param plan the plan
+     * @param state {@code HELD} or {@code ENDED}
+     * @return the refusal
+     */
+    public static WorkRefusal planNotRunning(final String plan, final String state) {
+        return new WorkRefusal(
+                "PlanNotRunning",
+                "The plan is " + state.toLowerCase(java.util.Locale.ROOT) + ".",
+                Map.of("plan", plan, "state", state));
+    }
+
+    /**
+     * Refuses an answer given on versions that no longer stand.
+     *
+     * @param issue the issue
+     * @param state where it stands now
+     * @param maker who made the last change of it the plan knows
+     * @param revision the plan's revision
+     * @return the refusal
+     */
+    public static WorkRefusal itemMoved(
+            final String issue, final String state, final String maker, final long revision) {
+        return new WorkRefusal(
+                "ItemMoved",
+                "The issue no longer stands as it was seen; read it again.",
+                Map.of("issue", issue, "state", state, "maker", maker, "revision", revision));
+    }
+
+    /**
+     * Refuses an answer the deputy gave for the issue as often as the work rules allow.
+     *
+     * @param issue the issue
+     * @param answer the answer
+     * @param most how often it may be given
+     * @return the refusal
+     */
+    public static WorkRefusal deputyLimit(final String issue, final String answer, final int most) {
+        return new WorkRefusal(
+                "DeputyLimit",
+                "The deputy gave this answer for the issue as often as it may.",
+                Map.of("issue", issue, "answer", answer, "most", most));
+    }
+
+    /**
      * Refuses a plan operation on a computer without the Matrix homeserver.
      *
      * @param project the project's name

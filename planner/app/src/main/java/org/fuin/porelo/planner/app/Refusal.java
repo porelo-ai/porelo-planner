@@ -74,6 +74,7 @@ public final class Refusal extends RuntimeException {
                             "TaskNotAnswered",
                             "NoPlan",
                             "NotThisPlan",
+                            "NoSuchNeed",
                             "NoVariant" ->
                             HttpStatus.NOT_FOUND;
                     case "WorkRunning",
@@ -83,6 +84,9 @@ public final class Refusal extends RuntimeException {
                             "ReworkNeedsFindings",
                             "TaskEventConflict",
                             "RunChanged",
+                            "PlanNotRunning",
+                            "ItemMoved",
+                            "DeputyLimit",
                             "PreviewChanged",
                             "PageChanged",
                             "SaveFromElsewhere",
@@ -105,7 +109,8 @@ public final class Refusal extends RuntimeException {
                             "InstallationUnreadable",
                             "TasksUnreadable" ->
                             HttpStatus.SERVICE_UNAVAILABLE;
-                    case "PlansNeedHomeserver", "NeedsRight" -> HttpStatus.FORBIDDEN;
+                    case "PlansNeedHomeserver", "NeedsRight", "NotTheDeputys", "PersonOnly" ->
+                            HttpStatus.FORBIDDEN;
                     case "IdeaRefused", "ResultRefused", "PageTooLarge", "MoveNotAllowed" ->
                             HttpStatus.UNPROCESSABLE_CONTENT;
                     case "NotOffered" -> HttpStatus.NOT_IMPLEMENTED;

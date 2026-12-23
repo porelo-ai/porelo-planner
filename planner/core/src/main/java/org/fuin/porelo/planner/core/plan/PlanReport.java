@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
+import org.fuin.porelo.planner.core.DeputyAnswer;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -266,7 +267,13 @@ public record PlanReport(
         for (final PlanEvent event : kept) {
             switch (event.kind()) {
                 case ATTENTION_RAISED -> asked.put(event.subject(), event);
-                case ATTENTION_ANSWERED, ATTENTION_LEFT -> asked.remove(event.subject());
+                case ATTENTION_ANSWERED -> {
+                    // An issue the deputy left to the person goes on asking.
+                    if (!DeputyAnswer.LEAVE.name().equals(event.change().get(PlanWrites.ANSWER))) {
+                        asked.remove(event.subject());
+                    }
+                }
+                case ATTENTION_LEFT -> asked.remove(event.subject());
                 case RUN_ORDERED -> {
                     if (event.change().containsKey(REFUSED)) {
                         refused.put(event.subject(), event);

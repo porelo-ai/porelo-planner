@@ -134,9 +134,30 @@ The optional key `deputy` of `stories/work.yml` bounds what it may repeat:
 deputy: {retries: 1}
 ```
 
-- **`retries`** is how often the deputy may have an issue started again, and as often offered for rework, in one plan
-  before the issue is the person's: 0 to 3, and 1 when absent. A wrong value or an unknown key is a fault of the load,
-  and 1 holds.
+- **`retries`** is how often the deputy may give each answer that has work done again (`RETRY_START`, `OFFER_REWORK`
+  and `RETURN_TO_WORKING`, each counted by itself) for an issue in one plan before the issue is the person's: 0 to 3,
+  and 1 when absent. A wrong value or an unknown key is a fault of the load, and 1 holds.
+
+**What the deputy may answer** goes by the reason the issue asks for; every reason not named here is the person's and
+is refused with `PersonOnly`, a used up round among them:
+
+| Reason | Answers |
+|---|---|
+| `START_REFUSED`, where Porelo refused the start | `RETRY_START`, `LEAVE` |
+| `BLOCKING_FINDINGS` | `OFFER_REWORK`, `LEAVE` |
+| `INVALID_FINDINGS` | `LEAVE` |
+| `FAILED` | `RETURN_TO_WORKING`, `LEAVE` |
+
+- **`RETRY_START`** takes the refusal off the offer, so the plan starts it again. It answers for every issue of the
+  offer, counts for each, and is refused where one of them is used up or the person's. A start of which nobody knows
+  whether it happened is the person's.
+- **`OFFER_REWORK`** sends a stopped reading to its rework with its findings, as the person's choice does.
+- **`RETURN_TO_WORKING`** offers the issue's work again in the state its failed task worked it in, with that task's
+  settings. The issue stands there still, so nothing is written to the tracker.
+- **`LEAVE`** leaves the issue to the person: it goes on asking, and the deputy answers it no more until it asks anew.
+- **The person's alone** is also an issue a person works, one that no longer stands where its task worked it, and one
+  of a run that was stopped or halted. `NEXT_STEP_UNAVAILABLE` is the person's whole, since the record does not tell a
+  step the run could not take from one that followed somebody's move.
 
 The optional key `watch` bounds how long a task of a running plan may be silent before the plan's watch names it
 `STALLED`:
