@@ -98,27 +98,42 @@ final class TelemetrySwitch implements AutoCloseable {
                 "true".equalsIgnoreCase(disabled)
                         ? Rule.OFF
                         : disabled.isEmpty() && named.isEmpty() ? Rule.ANSWERED : Rule.ON;
-        URI endpoint = LOCAL;
-        if (rule != Rule.OFF && !named.isEmpty()) {
-            final @Nullable URI read = address(named);
-            if (read == null) {
-                LOG.warn("{} names no http or https address: no telemetry is sent", ENDPOINT);
+        @Nullable URI endpoint = collector(environment);
+        if (endpoint == null) {
+            if (rule != Rule.OFF) {
+                LOG.warn("{} names no address that can be used: no telemetry is sent", ENDPOINT);
                 rule = Rule.OFF;
-            } else {
-                endpoint = read;
             }
+            endpoint = LOCAL;
         }
         return new TelemetrySwitch(rule, endpoint, limits.polling(AGAIN), limits.services(LOOK));
     }
 
+    /**
+     * Where settings lead to, without asking whether a collector answers there.
+     *
+     * @param settings the settings, by the names of their variables
+     * @return the collector's address, or null when they switch the telemetry off or name an
+     *     address that is refused, which is not said, since it may hold a key
+     */
+    static @Nullable URI collector(final Map<String, String> settings) {
+        if ("true".equalsIgnoreCase(settings.getOrDefault(DISABLED, "").strip())) {
+            return null;
+        }
+        final String named = settings.getOrDefault(ENDPOINT, "").strip();
+        return named.isEmpty() ? LOCAL : address(named);
+    }
+
+    /** Refuses what Porelo's telemetry library refuses, so an adapter sends where this does. */
     private static @Nullable URI address(final String named) {
         try {
             final URI read = new URI(named.endsWith("/") ? named.replaceFirst("/+$", "") : named);
             final boolean http =
-                    "http".equalsIgnoreCase(read.getScheme())
-                            || "https".equalsIgnoreCase(read.getScheme());
+                    "http".equals(read.getScheme()) || "https".equals(read.getScheme());
             return http
                             && read.getHost() != null
+                            && read.getPort() != 0
+                            && read.getPort() <= 65535
                             && read.getRawUserInfo() == null
                             && read.getRawQuery() == null
                             && read.getRawFragment() == null

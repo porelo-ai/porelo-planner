@@ -6,6 +6,7 @@
 analysis.* planner
 app.AccessConfiguration wiring
 app.AccessFilter neutral
+app.AdapterCollectorRule neutral
 app.AdapterTrackers tracker
 app.AgentOperation neutral
 app.AgentOperations neutral

@@ -6,10 +6,13 @@ import io.micrometer.tracing.TraceContext;
 import io.micrometer.tracing.otel.bridge.OtelPropagator;
 import io.micrometer.tracing.propagation.Propagator;
 import io.opentelemetry.api.trace.SpanContext;
+import io.opentelemetry.api.trace.TraceFlags;
+import io.opentelemetry.api.trace.TraceState;
 import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.ContextPropagators;
 import io.opentelemetry.context.propagation.TextMapGetter;
+import io.opentelemetry.sdk.trace.IdGenerator;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
@@ -76,6 +79,30 @@ final class SocketPropagator implements Propagator {
             }
         }
         return own;
+    }
+
+    /**
+     * Answers where a call stands whose span is not sent: in the trace it names over the person's
+     * socket and in one of its own otherwise, with a span id of its own.
+     *
+     * @param request the call
+     * @return the context it is served in
+     */
+    static Context unsent(final HttpServletRequest request) {
+        final @Nullable String named =
+                PlannerSocket.of(request) == PlannerSocket.PLANNER
+                        ? request.getHeader(TRACE_PARENT)
+                        : null;
+        final SpanContext sent = named == null ? SpanContext.getInvalid() : read(named);
+        final IdGenerator ids = IdGenerator.random();
+        return Context.root()
+                .with(
+                        io.opentelemetry.api.trace.Span.wrap(
+                                SpanContext.create(
+                                        sent.isValid() ? sent.getTraceId() : ids.generateTraceId(),
+                                        ids.generateSpanId(),
+                                        TraceFlags.getDefault(),
+                                        TraceState.getDefault())));
     }
 
     private static SpanContext read(final String named) {

@@ -3,6 +3,8 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
 import io.opentelemetry.proto.logs.v1.LogRecord;
 import io.opentelemetry.proto.metrics.v1.Metric;
 import io.opentelemetry.proto.trace.v1.Span;
@@ -11,6 +13,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +55,7 @@ class TelemetryExportTest {
     private static void answered(
             final TelemetryRig rig, final MockHttpServletRequest call, final FilterChain chain)
             throws Exception {
-        new CallSpans(rig.observations())
+        rig.calls()
                 .doFilter(
                         call,
                         new MockHttpServletResponse(),
@@ -241,6 +246,59 @@ class TelemetryExportTest {
             assertThat(ids)
                     .as("the ids of the outer span, once the inner one ended")
                     .containsExactly(hex(outer.getTraceId()), hex(outer.getSpanId()));
+        }
+    }
+
+    @Test
+    void aCallIsNotObservedWhileNothingIsSentAndItsLinesHaveIdsAllTheSame() throws Exception {
+        // Harm: every call of a planner without a collector is slower for what nobody takes, or
+        // its lines in the log file belong to no trace.
+        try (TelemetryRig rig =
+                TelemetryRig.with(
+                        new TelemetrySwitch(
+                                TelemetrySwitch.Rule.OFF,
+                                TelemetrySwitch.LOCAL,
+                                Duration.ofSeconds(60),
+                                Duration.ofSeconds(1)))) {
+            final List<String> observed = new ArrayList<>();
+            rig.observations()
+                    .observationConfig()
+                    .observationHandler(
+                            new ObservationHandler<Observation.Context>() {
+                                @Override
+                                public void onStart(final Observation.Context context) {
+                                    observed.add(context.getName());
+                                }
+
+                                @Override
+                                public boolean supportsContext(final Observation.Context context) {
+                                    return true;
+                                }
+                            });
+            final Map<PlannerSocket, String> traces = new EnumMap<>(PlannerSocket.class);
+            final List<String> spans = new ArrayList<>();
+            for (final PlannerSocket socket : PlannerSocket.values()) {
+                answered(
+                        rig,
+                        call(socket),
+                        (request, response) -> {
+                            traces.put(socket, String.valueOf(MDC.get(LogFile.TRACE_ID)));
+                            spans.add(String.valueOf(MDC.get(LogFile.SPAN_ID)));
+                        });
+                assertThat(MDC.get(LogFile.TRACE_ID)).as("after the call").isNull();
+            }
+
+            assertThat(traces.get(PlannerSocket.PLANNER)).as("the person's trace").isEqualTo(TRACE);
+            assertThat(traces.get(PlannerSocket.TASKS))
+                    .as("a task's own trace")
+                    .matches("[0-9a-f]{32}")
+                    .isNotEqualTo(TRACE);
+            assertThat(spans)
+                    .as("a span of each call's own")
+                    .doesNotHaveDuplicates()
+                    .doesNotContain(PARENT)
+                    .allMatch(span -> span.matches("[0-9a-f]{16}"));
+            assertThat(observed).as("observations").isEmpty();
         }
     }
 

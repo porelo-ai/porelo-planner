@@ -217,12 +217,14 @@ class TelemetryConfiguration {
      * Observes each call, around the access check.
      *
      * @param observations what takes the observations
+     * @param sending whether they are sent
      * @return its registration
      */
     @Bean
-    FilterRegistrationBean<CallSpans> callSpans(final ObservationRegistry observations) {
+    FilterRegistrationBean<CallSpans> callSpans(
+            final ObservationRegistry observations, final TelemetrySwitch sending) {
         final FilterRegistrationBean<CallSpans> registration =
-                new FilterRegistrationBean<>(new CallSpans(observations));
+                new FilterRegistrationBean<>(new CallSpans(observations, sending::on));
         registration.addUrlPatterns("/*");
         registration.setOrder(Ordered.HIGHEST_PRECEDENCE);
         return registration;

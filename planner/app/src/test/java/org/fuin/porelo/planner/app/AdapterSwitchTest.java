@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.issues.api.InstalledIssueTrackers;
@@ -48,6 +49,39 @@ class AdapterSwitchTest {
     void anAdapterOfAPlannerSwitchedOffIsSwitchedOff(@TempDir final Path directory)
             throws IOException, InterruptedException {
         // Harm: a person switches the planner's telemetry off, and its adapter goes on sending.
+        assertThat(
+                        noted(
+                                directory,
+                                Map.of(
+                                        TelemetrySwitch.DISABLED,
+                                        "true",
+                                        TelemetrySwitch.ENDPOINT,
+                                        "http://127.0.0.1:9")))
+                .isEqualTo("true \n");
+    }
+
+    @Test
+    void anAdapterSendsToTheCollectorThePlannerIsGiven(@TempDir final Path directory)
+            throws IOException, InterruptedException {
+        // Harm: the adapter is started switched off, and its spans are missing in every trace.
+        assertThat(noted(directory, Map.of(TelemetrySwitch.ENDPOINT, "http://127.0.0.1:9")))
+                .isEqualTo(" http://127.0.0.1:9\n");
+    }
+
+    @Test
+    void anAdapterNeverGetsACollectorsAddressThatHoldsAKey(@TempDir final Path directory)
+            throws IOException, InterruptedException {
+        // Harm: a password in the address reaches every adapter's environment.
+        assertThat(
+                        noted(
+                                directory,
+                                Map.of(TelemetrySwitch.ENDPOINT, "http://user:MARK@127.0.0.1:9")))
+                .isEqualTo("true \n");
+    }
+
+    /** What an adapter notes of its two variables, started by a process with the ones given. */
+    private static String noted(final Path directory, final Map<String, String> settings)
+            throws IOException, InterruptedException {
         final Path noted = directory.resolve("noted");
         final Path executable =
                 Files.createDirectory(directory.resolve("noting"))
@@ -66,14 +100,15 @@ class AdapterSwitchTest {
                                 Starting.class.getName(),
                                 directory.toString())
                         .inheritIO();
-        planner.environment().put(TelemetrySwitch.DISABLED, "true");
-        planner.environment().put(TelemetrySwitch.ENDPOINT, "http://127.0.0.1:9");
+        planner.environment().remove(TelemetrySwitch.DISABLED);
+        planner.environment().remove(TelemetrySwitch.ENDPOINT);
+        planner.environment().putAll(settings);
         final Process started = planner.start();
         try {
             assertThat(started.waitFor(60, TimeUnit.SECONDS)).as("it ended").isTrue();
         } finally {
             started.destroyForcibly();
         }
-        assertThat(noted).content().isEqualTo("true http://127.0.0.1:9\n");
+        return Files.readString(noted);
     }
 }

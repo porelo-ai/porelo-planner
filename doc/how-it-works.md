@@ -1215,6 +1215,11 @@ leaves.
 | `OTEL_SDK_DISABLED=true` | nothing is sent or looked for |
 | `OTEL_SDK_DISABLED=false` | sent from the start, as with an endpoint |
 
+An endpoint is an address with `http` or `https` in small letters, a host and, where it names one, a port from 1 to
+65535. One with a user, a query or a fragment, which may hold a key, is refused like any other that cannot be used:
+nothing is sent, and one warning says so without repeating it. The adapter is handed an endpoint only where the planner
+sends to it; for a refused one it is started switched off.
+
 ## How it is built
 
 - **One native executable**, built with GraalVM for any x86-64 CPU. Its parts are libraries compiled into it:

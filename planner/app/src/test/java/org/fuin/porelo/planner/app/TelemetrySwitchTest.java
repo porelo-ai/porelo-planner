@@ -20,7 +20,12 @@ import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /** When the planner sends, when it is silent, and that no collector holds its stop up. */
 class TelemetrySwitchTest {
@@ -119,6 +124,50 @@ class TelemetrySwitchTest {
                 .as("each said without repeating it")
                 .hasSize(4)
                 .allSatisfy(line -> assertThat(line).doesNotContain("MARK"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "http://MARK@127.0.0.1:%d",
+                "http://user:MARK@127.0.0.1:%d",
+                "http://127.0.0.1:%d?key=MARK",
+                "http://127.0.0.1:%d?MARK",
+                "http://127.0.0.1:%d#MARK",
+                "http://127.0.0.1:0/MARK",
+                "http://127.0.0.1:65536/MARK",
+                "HTTP://127.0.0.1:%d/MARK"
+            })
+    @ExtendWith(OutputCaptureExtension.class)
+    void anAddressThatMayHoldAKeyOrIsNoneIsUsedByNobodyAndNeverRepeated(
+            final String address, final CapturedOutput printed) throws Exception {
+        // Harm: a key in the address is sent, handed to an adapter or read in the log; or the
+        // planner sends where its adapters refuse to, so their spans are missing.
+        try (CollectorStandIn collector = CollectorStandIn.serve()) {
+            final Map<String, String> settings =
+                    Map.of(
+                            TelemetrySwitch.ENDPOINT,
+                            address.formatted(collector.address().getPort()));
+            final TelemetrySwitch asked = TelemetrySwitch.of(settings, LimitFactors.DEFAULT);
+            assertThat(asked.on()).as("sends").isFalse();
+            try (TelemetryRig rig = TelemetryRig.with(asked)) {
+                Traces.pass("a pass", () -> true);
+                rig.measures().timer(TelemetryMeasures.POLL).record(1, TimeUnit.MILLISECONDS);
+                rig.flush();
+            }
+            assertThat(collector.asked()).as("anything sent").isFalse();
+            assertThat(CollectorRuleTest.found().collector(settings))
+                    .as("what the adapters are handed")
+                    .isNull();
+        }
+        assertThat(aboutTelemetry()).as("what it said").hasSize(1);
+        assertThat(lines)
+                .as("every line")
+                .noneMatch(line -> line.getFormattedMessage().contains("MARK"));
+        assertThat(printed.getAll())
+                .as("what is printed")
+                .contains(TelemetrySwitch.ENDPOINT)
+                .doesNotContain("MARK");
     }
 
     private static String address(final Map<String, String> environment) {

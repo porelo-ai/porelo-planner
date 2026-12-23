@@ -85,6 +85,10 @@ final class TelemetryRig implements AutoCloseable {
         return context.getBean(ObservationRegistry.class);
     }
 
+    CallSpans calls() {
+        return new CallSpans(observations(), context.getBean(TelemetrySwitch.class)::on);
+    }
+
     MeterRegistry measures() {
         return context.getBean(MeterRegistry.class);
     }

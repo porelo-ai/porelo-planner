@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
+import io.opentelemetry.context.Scope;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
@@ -11,6 +12,7 @@ import jakarta.servlet.ServletResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.function.BooleanSupplier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.server.observation.ServerRequestObservationContext;
 
@@ -18,6 +20,9 @@ import org.springframework.http.server.observation.ServerRequestObservationConte
  * Observes each call around everything else, the access check too, so a refused call has its span
  * and its duration. Spring's own filter is not used: it holds an event stream's span open for as
  * long as the stream is, where this one ends it once the stream is open.
+ *
+ * <p>While nothing is sent a call is given its trace and span id alone, for its log lines: an
+ * observation nobody takes costs every call time.
  */
 final class CallSpans implements Filter {
 
@@ -27,13 +32,17 @@ final class CallSpans implements Filter {
 
     private final ObservationRegistry observations;
 
+    private final BooleanSupplier sending;
+
     /**
      * Makes the filter.
      *
      * @param observations what takes the observations
+     * @param sending whether what is observed is sent
      */
-    CallSpans(final ObservationRegistry observations) {
+    CallSpans(final ObservationRegistry observations, final BooleanSupplier sending) {
         this.observations = observations;
+        this.sending = sending;
     }
 
     @Override
@@ -44,6 +53,12 @@ final class CallSpans implements Filter {
                 || !(response instanceof HttpServletResponse answer)
                 || request.getDispatcherType() != DispatcherType.REQUEST) {
             chain.doFilter(request, response);
+            return;
+        }
+        if (!sending.getAsBoolean()) {
+            try (Scope named = SocketPropagator.unsent(call).makeCurrent()) {
+                chain.doFilter(request, response);
+            }
             return;
         }
         final ServerRequestObservationContext context =

@@ -74,7 +74,7 @@ class TelemetryCallsTest {
                                             step -> new TaskVerifier.Refused("MARKREASON")),
                             AgentOperations.described());
             final MockHttpServletResponse answer = new MockHttpServletResponse();
-            new CallSpans(rig.observations())
+            rig.calls()
                     .doFilter(
                             call,
                             answer,
@@ -122,7 +122,7 @@ class TelemetryCallsTest {
                                             Duration.ofSeconds(2),
                                             new TaskHelds()))
                             .setMessageConverters(AnswerMvc.converters())
-                            .addFilters(new CallSpans(rig.observations()))
+                            .addFilters(rig.calls())
                             .build()
                             .perform(get("/projects/alpha/events"))
                             .andReturn();

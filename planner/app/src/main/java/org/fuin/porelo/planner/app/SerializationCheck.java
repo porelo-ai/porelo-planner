@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
@@ -45,6 +46,7 @@ import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.wire.CollectorRule;
 import org.fuin.porelo.wire.LimitFactors;
 import org.fuin.porelo.wire.adapter.AdapterDirectory;
 import org.jspecify.annotations.Nullable;
@@ -54,8 +56,9 @@ import org.jspecify.annotations.Nullable;
  * type the image cannot bind is found by running the executable, not on a person's computer.
  *
  * <p>Each line names a type and how many values its written form holds, so the executable's answer
- * can be held to the JVM's: a value the image drops shows as a smaller count. The last line says
- * that the client of an adapter's issues loads, whose contract no class of the planner names.
+ * can be held to the JVM's: a value the image drops shows as a smaller count. The last lines say
+ * that the client of an adapter's issues loads, whose contract no class of the planner names, and
+ * that the rule for its telemetry is found, without which it is started switched off.
  */
 final class SerializationCheck {
 
@@ -80,11 +83,12 @@ final class SerializationCheck {
     private SerializationCheck() {}
 
     /**
-     * Writes and reads back every bound type, one line each, and loads the adapters' client.
+     * Writes and reads back every bound type, one line each, and loads the adapters' client and the
+     * rule for its telemetry.
      *
      * @param out where each type's line goes
      * @param err where each failure goes
-     * @return 0 when every type came back as it was written and the client loads, {@value #FAILED}
+     * @return 0 when every type came back as it was written and both load, {@value #FAILED}
      *     otherwise
      */
     static int run(final PrintStream out, final PrintStream err) {
@@ -116,6 +120,12 @@ final class SerializationCheck {
             out.println("InstalledIssueTrackers loads");
         } catch (final RuntimeException | LinkageError e) {
             err.println("InstalledIssueTrackers does not load: " + e);
+            failed = true;
+        }
+        if (ServiceLoader.load(CollectorRule.class).findFirst().isPresent()) {
+            out.println("CollectorRule loads");
+        } else {
+            err.println("CollectorRule is not found");
             failed = true;
         }
         return failed ? FAILED : 0;

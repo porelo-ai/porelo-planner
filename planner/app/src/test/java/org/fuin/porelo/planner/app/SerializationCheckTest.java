@@ -75,7 +75,7 @@ class SerializationCheckTest {
         assertThat(exit).as("every type read back").isZero();
         assertThat(lines.stream().map(line -> line.substring(0, line.indexOf(' '))).toList())
                 .as(
-                        "one line per own JSON type, the answers read by the contract, the adapters' client")
+                        "one line per own JSON type, the answers read by the contract, the adapters' client, its rule")
                 .containsExactlyElementsOf(
                         java.util.stream.Stream.concat(
                                         BoundTypes.OWN.stream().map(Class::getSimpleName),
@@ -83,7 +83,8 @@ class SerializationCheckTest {
                                                 "Plan",
                                                 "PlansList",
                                                 "TrackerProblemParameters",
-                                                "InstalledIssueTrackers"))
+                                                "InstalledIssueTrackers",
+                                                "CollectorRule"))
                                 .toList());
     }
 

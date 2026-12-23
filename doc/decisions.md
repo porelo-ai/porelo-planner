@@ -811,8 +811,12 @@ the plan places the work as it places any other, so its holds and bounds stay in
 Each call, poll, save and pass of a loop is a span, with the calls to the tracker's adapter, porelod, git and the token
 helper under it. They leave over OTLP to a collector on this computer, or to the one OTEL_EXPORTER_OTLP_ENDPOINT names.
 With nothing said the planner looks for a collector by one connection at its start and every 60 seconds, and is silent
-until one answers; OTEL_SDK_DISABLED switches it off or on. The adapter is started with the same two variables, so what
-is off for the planner is off for it.
+until one answers; OTEL_SDK_DISABLED switches it off or on. The adapter is started with the same two variables, judged
+by the planner's own rule, so what is off for the planner is off for it. An address with a user, a query or a fragment
+may hold a key: it is refused, never repeated and never handed on.
+
+While nothing is sent a call is given its trace and span id alone, which its log lines carry, and is not observed: an
+observation nobody takes would slow every call. Its duration is therefore measured only while the planner sends.
 
 A call over the person's socket goes on with the trace it names. A task chooses what it sends, so its call begins a
 trace of its own that is only linked, by the two ids alone. Work no call waits for begins a trace of its own as well.
