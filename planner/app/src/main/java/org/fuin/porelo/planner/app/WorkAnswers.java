@@ -728,6 +728,12 @@ public final class WorkAnswers {
     /** What the runs given know of an issue: the one at work on it, else the one read most. */
     static NextStep.@Nullable Progress progress(
             final java.util.Collection<Run> runs, final String issue) {
+        final @Nullable Run told = told(runs, issue);
+        return told == null ? null : told.issues().get(issue);
+    }
+
+    /** The run of those given an issue's work is told from, or null where none knows it. */
+    static @Nullable Run told(final java.util.Collection<Run> runs, final String issue) {
         return runs.stream()
                 .filter(r -> r.issues().containsKey(issue))
                 .min(
@@ -742,7 +748,6 @@ public final class WorkAnswers {
                                                                         .rounds())
                                                 .reversed())
                                 .thenComparing(Run::story))
-                .map(r -> Objects.requireNonNull(r.issues().get(issue)))
                 .orElse(null);
     }
 

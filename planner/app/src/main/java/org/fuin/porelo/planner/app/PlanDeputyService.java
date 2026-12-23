@@ -202,7 +202,7 @@ final class PlanDeputyService implements AutoCloseable {
     }
 
     /** How each plan of the project stands; one that is over or was never released is not named. */
-    private static Map<String, PlanDeputies.Standing> standing(final WorkRun work) {
+    static Map<String, PlanDeputies.Standing> standing(final WorkRun work) {
         final Map<String, PlanDeputies.Standing> standing = new HashMap<>();
         for (final Plans plans : work.allPlans()) {
             final @Nullable Plan plan;

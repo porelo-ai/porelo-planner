@@ -18,6 +18,8 @@ import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import org.fuin.porelo.planner.app.RequestBodiesCorpusTest.Calls;
+import org.fuin.porelo.planner.core.DeputyAnswer;
+import org.fuin.porelo.planner.core.DeputyAnswers;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -1005,6 +1007,32 @@ final class RequestBodiesCorpus {
         }
     }
 
+    /**
+     * An answer sent again: this computer runs no porelod, so its plans are held and take no first
+     * one.
+     */
+    private static Prepared answered(final Calls calls) throws Exception {
+        final String plan = plan(calls).path("id").asString();
+        final String offer = calls.world.planned(plan).offers().getFirst().id();
+        calls.ok("POST", calls.path("/tasks/build/events"), event(offer, "STARTED"));
+        final ObjectNode end = ended(offer, "Stuck");
+        member(end, "ended").put("finished", false).put("why", "echo marker").remove("outcome");
+        calls.ok("POST", calls.path("/tasks/build/events"), end);
+        final JsonNode need =
+                calls.read(calls.path("/plans/{}/work", plan)).path("needsYou").path(0);
+        final DeputyAnswers.Asked asked =
+                new DeputyAnswers.Asked(
+                        DeputyAnswer.LEAVE,
+                        "The person knows this.",
+                        need.at("/versions/issue").asString(),
+                        need.at("/versions/item").asString());
+        calls.world.answers(plan, ISSUE, asked);
+        return new Prepared(
+                calls.path("/plans/{}/issues/{}/needs-you", plan, ISSUE),
+                WritePathRig.needAnswer(asked),
+                null);
+    }
+
     private static ObjectNode inputs() {
         final ObjectNode inputs = JSON.createObjectNode();
         inputs.putArray("issueOrder").add(ISSUE);
@@ -1099,6 +1127,11 @@ final class RequestBodiesCorpus {
                             body.set("inputs", inputs());
                             return seen(body, plan);
                         }));
+        forms.add(
+                form(
+                        "answerNeedsYou",
+                        "POST " + plans + "/{plan}/issues/{issue}/needs-you",
+                        RequestBodiesCorpus::answered));
         forms.add(
                 form(
                         "takeVariant",

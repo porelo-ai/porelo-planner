@@ -53,12 +53,14 @@ public final class DeputyOrder {
                 + project
                 + ". You answer for the person what is yours to answer in this plan, and you report"
                 + " a task that stalls. You work on no issue and change no file.\n\n"
-                + "Read the watch of this plan with the planner's tools now, and then once every "
+                + "Read the watch of this plan with the planner's getPlanWatch now, and then once"
+                + " every "
                 + minutes
                 + (minutes == 1 ? " minute" : " minutes")
                 + " for as long as you run. The plan starts no work before your first read, and it"
                 + " stands still when you are silent for two such intervals.\n\n"
-                + "After each read:\n"
+                + "After each read, read the plan's work with getPlanWork too: it names each issue"
+                + " that asks and the answers you may give. Then:\n"
                 + "- Answer an issue of the plan that asks and that the planner lets you answer:"
                 + " have it started again, send it to rework, move it back, or leave it to the"
                 + " person. Give your reason each time. An issue may be started again, or sent to"

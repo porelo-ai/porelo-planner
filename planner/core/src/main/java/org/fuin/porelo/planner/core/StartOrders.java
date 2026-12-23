@@ -1312,7 +1312,7 @@ final class StartOrders {
                         || run.issues().entrySet().stream()
                                 .anyMatch(
                                         p ->
-                                                p.getValue().rounds().stopped()
+                                                ReportedTasks.readingStopped(p.getValue())
                                                         && !RunGuards.manual(board, p.getKey())))) {
             throw WorkRefusal.notAllowed(
                     story.state(), to, "The run needs attention before more work.");

@@ -123,8 +123,9 @@ file changed later is judged again at each start, and an issue whose start is re
 A role with the right `decide` is that of a plan's deputy, which answers in its own plan what is a deputy's to answer.
 The planner alone judges `decide` and never names it to Porelo. Such a role hands back a result, so it holds
 `report`, has no workspace, and holds neither `push` nor `start`. It names under `tools` the operations of the planner
-it works with: `getPlanWatch` by name or by an access, `answerNeedsYou` and `reportTask` by name or by `access: write`;
-a pattern does not count, and a role without one of them does not load:
+it works with: `getPlanWatch` and `getPlanWork` by name or by an access, `answerNeedsYou` and `reportTask` by name or by
+`access: write`; a pattern does not count, and a role without one of them does not load. `getPlanWatch` says what the
+plan's tasks do, `getPlanWork` which issues ask and what the deputy may answer to each:
 
 ```yaml
   deputy:
@@ -157,35 +158,52 @@ deputy: {retries: 1, interval: 10}
 A wrong value or an unknown key is a fault of the load, and the built-in values of both hold.
 
 **What the deputy may answer** goes by the reason the issue asks for; every reason not named here is the person's and
-is refused with `PersonOnly`, a used up round among them:
+is refused with `PersonOnly`:
 
 | Reason | Answers |
 |---|---|
 | `START_REFUSED`, where Porelo refused the start | `RETRY_START`, `LEAVE` |
 | `BLOCKING_FINDINGS` | `OFFER_REWORK`, `LEAVE` |
+| `ROUND_LIMIT` | `OFFER_REWORK`, `LEAVE` |
 | `INVALID_FINDINGS` | `LEAVE` |
 | `FAILED` | `RETURN_TO_WORKING`, `LEAVE` |
+| `UNPUSHED` | `RETURN_TO_WORKING`, `LEAVE` |
 
 - **`RETRY_START`** takes the refusal off the offer, so the plan starts it again. It answers for every issue of the
   offer, counts for each, and is refused where one of them is used up or the person's. A start of which nobody knows
-  whether it happened is the person's.
-- **`OFFER_REWORK`** sends a stopped reading to its rework with its findings, as the person's choice does.
+  whether it happened, and one the planner itself did not make, is the person's: no answer to it is taken, `LEAVE`
+  included.
+- **`OFFER_REWORK`** sends a stopped reading to its rework with its findings, as the person's choice does. Where the
+  rounds are used up it grants exactly one reading more, so `retries` bounds those too.
 - **`RETURN_TO_WORKING`** offers the issue's work again in the state its failed task worked it in, with that task's
-  settings. The issue stands there still, so nothing is written to the tracker.
+  settings. The issue stands there still, so nothing is written to the tracker. It grants no reading: a
+  reading that failed is read again with its counts as they were, while one is left; any other issue whose reading waits
+  for a choice is the person's.
+- **Work a task left unpushed goes on in that task**, whether it finished (`UNPUSHED`) or failed (`FAILED`); a failed
+  task that left none is followed by a new one, and a failed reading, which delivers its answer alone, is read again
+  whatever its checkout holds. `RETURN_TO_WORKING` keeps the ended task as the last build of every issue it worked and
+  offers them together, counted for each, so the same task starts again in its own work while it stands; once it is gone
+  the person is asked. It is the person's where one of those issues is used up, asks for something else or is the
+  person's, and where the task ran attended, since such a task takes no order.
 - **`LEAVE`** leaves the issue to the person: it goes on asking, and the deputy answers it no more until it asks anew.
+- **A plan that reached a usage bound of its own** starts nothing, so it takes `LEAVE` alone; every other answer is
+  refused with `PlanNotRunning` and counts nothing.
 - **The person's alone** is also an issue a person works, one that no longer stands where its task worked it, and one
   of a run that was stopped or halted. `NEXT_STEP_UNAVAILABLE` is the person's whole, since the record does not tell a
   step the run could not take from one that followed somebody's move.
 
 The optional key `watch` bounds how long a task of a running plan may be silent before the plan's watch names it
-`STALLED`:
+`STALLED`, and how many tasks the plan's deputy may have stopped:
 
 ```yaml
-watch: {factor: 3}
+watch: {factor: 3, stopsPerHour: 3}
 ```
 
 - **`factor`** is how many times its issues' estimates together a task may show no sign of work: 1 to 10, and 3 when
   absent. A wrong value or an unknown key is a fault of the load, and 3 holds.
+- **`stopsPerHour`** is how many tasks of one plan are stopped on the deputy's reports within an hour: 1 to 20, and 3
+  when absent. A report past it stops nothing and asks the person instead. A wrong value is a fault of the load, and 3
+  holds.
 
 **A task acts on a plan only by the offer the planner started it for.** The planner looks up the key under which Porelo
 lists the calling task, never its name alone, and takes role and plan from the offer that task works for now; a task
@@ -241,7 +259,7 @@ of its faults.
 | `decideWithStart` | decide together with start |
 | `decideNeedsResult` | decide with an end that hands back no result |
 | `decideWithWorkspace` | decide with a workspace |
-| `decideNeedsTools` | decide without the planner's getPlanWatch, answerNeedsYou and reportTask under tools |
+| `decideNeedsTools` | decide without the planner's getPlanWatch, getPlanWork, answerNeedsYou and reportTask under tools |
 
 ## Where a task works
 

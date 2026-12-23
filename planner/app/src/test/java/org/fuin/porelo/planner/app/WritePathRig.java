@@ -296,7 +296,17 @@ final class WritePathRig implements AutoCloseable {
                                                 projects::work,
                                                 new TaskHelds(),
                                                 QueryRecords.none())),
-                                new PlanController(new PlanService(projects, changes)))
+                                new PlanController(new PlanService(projects, changes)),
+                                new PlanAnswersController(
+                                        new PlanService(projects, changes),
+                                        new PlanWorkService(
+                                                projects,
+                                                new PlanCallers((project, task) -> null),
+                                                new TaskHelds(),
+                                                project -> null),
+                                        needsYou(
+                                                new PlanCallers((project, task) -> null),
+                                                project -> null)))
                         .setMessageConverters(AnswerMvc.converters())
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
@@ -443,7 +453,40 @@ final class WritePathRig implements AutoCloseable {
                                 needsYou(callers, placed)))
                 .setMessageConverters(AnswerMvc.converters())
                 .setControllerAdvice(new Problems(projects.tracker()))
+                .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                 .build();
+    }
+
+    /** Sends the person's answer to what an issue of a plan asks, which has to be taken. */
+    void answered(
+            final MockMvc served,
+            final String plan,
+            final String issue,
+            final org.fuin.porelo.planner.core.DeputyAnswers.Asked asked)
+            throws Exception {
+        final MockHttpServletResponse answer =
+                served.perform(
+                                MockMvcRequestBuilders.post(
+                                                "/projects/{project}/plans/{plan}/issues/{issue}/needs-you",
+                                                PROJECT,
+                                                plan,
+                                                issue)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .requestAttr(Caller.ATTRIBUTE, Caller.WINDOW)
+                                        .content(needAnswer(asked).toString()))
+                        .andReturn()
+                        .getResponse();
+        if (answer.getStatus() != 200) {
+            throw new AssertionError("The answer was not taken: " + answer.getContentAsString());
+        }
+    }
+
+    /** The body of an answer to what an issue of a plan asks. */
+    static ObjectNode needAnswer(final org.fuin.porelo.planner.core.DeputyAnswers.Asked asked) {
+        final ObjectNode body = JSON.createObjectNode();
+        body.put("answer", asked.answer().name()).put("reason", asked.reason());
+        body.putObject("seen").put("issue", asked.seenIssue()).put("item", asked.seenItem());
+        return body;
     }
 
     /** The ids of the saves held for the person, the newest last. */
@@ -657,8 +700,10 @@ final class WritePathRig implements AutoCloseable {
                                     state.state())
                             || org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD.equals(
                                     state.state());
-            // The worker's line is written once the group left it.
-            if (ended && projects.tracker().held(PROJECT).working(save).isEmpty()) {
+            // Its thread writes the save's line last, once the save ended and left it.
+            if (ended
+                    && projects.tracker().held(PROJECT).working(save).isEmpty()
+                    && saving() == null) {
                 return JSON.valueToTree(state);
             }
             if (System.nanoTime() - until > 0) {
@@ -856,68 +901,102 @@ final class WritePathRig implements AutoCloseable {
         records.close();
     }
 
-    private static final String DEPUTY = "00000000-0000-4000-8000-0000000000da";
+    /** The key of the deputy a plan is given by {@link #joinedByItsDeputy}. */
+    static final String DEPUTY = "00000000-0000-4000-8000-0000000000da";
 
     /** Has the first offer of a plan's run at work as "build", the plan's deputy beside it. */
     void atWorkBesideItsDeputy(final String plan) {
-        final var rule =
-                new org.fuin.porelo.planner.core.WorkRule(
-                        List.of("Backlog"),
-                        "Review",
-                        null,
-                        null,
-                        org.fuin.porelo.planner.core.WorkRule.Per.STORY,
-                        List.of("AGENT"),
-                        "Watch",
-                        Map.of("agent", "model"),
-                        Map.of(),
-                        org.fuin.porelo.planner.core.WorkRule.Result.ANALYSIS,
-                        new org.fuin.porelo.planner.core.Role(
-                                "deputy",
-                                org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
-                                org.fuin.porelo.planner.core.Role.Workspace.NONE,
-                                false,
-                                true,
-                                List.of(org.fuin.porelo.planner.core.Role.Right.DECIDE)));
+        joinedByItsDeputy(plan, true);
+    }
+
+    /** Has the deputy of a plan run beside the plan's work, which stays as it stands. */
+    void joinedByItsDeputy(final String plan) {
+        joinedByItsDeputy(plan, false);
+    }
+
+    /** Releases a plan of a story and has its deputy watch the plan's first task at work. */
+    String watchedPlan(final int story) throws Exception {
+        issuesOf(story).forEach(id -> tracker.estimated(id, 30));
+        givePlannable();
+        final org.fuin.porelo.planner.core.plan.Plan draft =
+                work().releases()
+                        .create(
+                                new org.fuin.porelo.planner.core.plan.Scope(
+                                        issuesOf(story).stream()
+                                                .map(
+                                                        id ->
+                                                                new org.fuin.porelo.planner.core
+                                                                        .plan.Scope.Entry(
+                                                                        id, story(story)))
+                                                .toList()),
+                                PROJECT)
+                        .plan();
+        call(
+                "POST",
+                "/plans/{plan}/release",
+                List.of(draft.id()),
+                "{\"seen\":{\"revision\":"
+                        + draft.revision()
+                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+        atWorkBesideItsDeputy(draft.id());
+        return draft.id();
+    }
+
+    /** The key of the first offer of a plan's own work. */
+    String firstOffer(final String plan) {
+        return planned(plan).offers().getFirst().id();
+    }
+
+    private void joinedByItsDeputy(final String plan, final boolean atWork) {
+        final var role =
+                new org.fuin.porelo.planner.core.Role(
+                        "deputy",
+                        org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
+                        org.fuin.porelo.planner.core.Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(
+                                org.fuin.porelo.planner.core.Role.Right.REPORT,
+                                org.fuin.porelo.planner.core.Role.Right.DECIDE));
         // The branch the project is given from once it can release a plan.
         records.open(PROJECT, StandInBoard.CLONE, "another")
                 .locked(
                         session -> {
                             final var read = session.read();
-                            final var run = planned(plan);
-                            final var first = run.offers().getFirst();
                             final var runs = new java.util.LinkedHashMap<>(read.runs());
-                            for (final var each :
-                                    List.of(
-                                            with(
-                                                    run,
-                                                    run.story(),
-                                                    started(first, first.id(), "build", null),
-                                                    run.issues()),
-                                            // The deputy works no issue, so it stands in none of
-                                            // their runs.
-                                            with(
-                                                    run,
-                                                    story(11),
-                                                    started(first, DEPUTY, "deputy", rule),
-                                                    Map.of()))) {
-                                runs.put(org.fuin.porelo.planner.core.work.RunKeys.of(each), each);
+                            if (atWork) {
+                                final var run = atWork(planned(plan));
+                                runs.put(org.fuin.porelo.planner.core.work.RunKeys.of(run), run);
                             }
-                            session.write(read.withRuns(read.generation() + 1, runs));
+                            final var now = java.time.Instant.now();
+                            session.write(
+                                    read.withRuns(read.generation() + 1, runs)
+                                            .withDeputies(
+                                                    Map.of(
+                                                            plan,
+                                                            org.fuin.porelo.planner.core.work
+                                                                    .PlanDeputy.NONE
+                                                                    .ordered(
+                                                                            new org.fuin.porelo
+                                                                                    .planner.core
+                                                                                    .work.PlanDeputy
+                                                                                    .Current(
+                                                                                    DEPUTY, role,
+                                                                                    now))
+                                                                    .running("deputy-box", now)
+                                                                    .called(now))));
                             return null;
                         });
     }
 
-    /** A run as another, of a story and with one offer. */
-    private static org.fuin.porelo.planner.core.work.Run with(
-            final org.fuin.porelo.planner.core.work.Run run,
-            final String story,
-            final org.fuin.porelo.planner.core.work.Offer offer,
-            final Map<String, org.fuin.porelo.planner.core.NextStep.Progress> issues) {
+    /** A run with its first offer alone, at work in the task "build". */
+    private static org.fuin.porelo.planner.core.work.Run atWork(
+            final org.fuin.porelo.planner.core.work.Run run) {
+        final var first = run.offers().getFirst();
         return new org.fuin.porelo.planner.core.work.Run(
                 run.id(),
                 run.plan(),
-                story,
+                run.story(),
                 run.to(),
                 run.mode(),
                 run.comment(),
@@ -926,8 +1005,22 @@ final class WritePathRig implements AutoCloseable {
                 run.issueReadingRounds(),
                 run.repositories(),
                 run.since(),
-                List.of(offer),
-                issues,
+                List.of(
+                        new org.fuin.porelo.planner.core.work.Offer(
+                                first.id(),
+                                first.arguments(),
+                                first.binding(),
+                                "STARTED",
+                                "build",
+                                "build-box",
+                                "workstation",
+                                java.time.Instant.now().toString(),
+                                null,
+                                "",
+                                List.of(),
+                                List.of(),
+                                null)),
+                run.issues(),
                 false,
                 false,
                 null,
@@ -938,45 +1031,34 @@ final class WritePathRig implements AutoCloseable {
 
     private org.fuin.porelo.planner.core.work.Run planned(final String plan) {
         return work().snapshot().runs().values().stream()
-                .filter(run -> plan.equals(run.plan()) && !run.story().equals(story(11)))
+                .filter(run -> plan.equals(run.plan()))
                 .findFirst()
                 .orElseThrow();
     }
 
-    /** An offer at work in a task; one under another rule works on no issue. */
-    private static org.fuin.porelo.planner.core.work.Offer started(
-            final org.fuin.porelo.planner.core.work.Offer of,
-            final String id,
-            final String task,
-            final org.fuin.porelo.planner.core.@org.jspecify.annotations.Nullable WorkRule rule) {
-        final var binding = of.binding();
-        return new org.fuin.porelo.planner.core.work.Offer(
-                id,
-                of.arguments(),
-                new org.fuin.porelo.planner.core.NextStep.Binding(
-                        binding.story(),
-                        binding.repository(),
-                        rule == null ? binding.issues() : List.of(),
-                        rule == null && binding.lead(),
-                        binding.state(),
-                        binding.mode(),
-                        rule == null ? binding.rule() : rule),
-                "STARTED",
-                task,
-                task + "-box",
-                "workstation",
-                java.time.Instant.now().toString(),
-                null,
-                "",
-                List.of(),
-                List.of(),
-                null);
-    }
-
     /** The operations of a plan's deputy, with a Porelo that stops each task it is asked to. */
     MockMvc reports() {
-        final PlanCallers callers = new PlanCallers((project, task) -> DEPUTY);
+        return deputyOperations(new PlanCallers((project, task) -> DEPUTY));
+    }
+
+    /** As {@link #reports}, with what the plan's issues ask, the calling task read as given. */
+    MockMvc deputyOperations(final PlanCallers callers) {
         final var system = java.time.Clock.systemUTC();
+        final java.util.function.Function<
+                        String, org.fuin.porelo.planner.core.porelo.PlacedOffers.Decision>
+                placed =
+                        project ->
+                                new org.fuin.porelo.planner.core.porelo.PlacedOffers.Decision(
+                                        List.of(),
+                                        List.of(),
+                                        List.of(),
+                                        new org.fuin.porelo.planner.core.porelo.PlanHolds.Reasons(
+                                                List.of(), false),
+                                        null,
+                                        false,
+                                        java.util.Set.of(),
+                                        Map.of(),
+                                        java.util.Set.of());
         final PlanWatchService watch =
                 new PlanWatchService(
                         projects,
@@ -998,6 +1080,9 @@ final class WritePathRig implements AutoCloseable {
                                 changes,
                                 callers,
                                 watch,
+                                new org.fuin.porelo.planner.core.deputy.LiveDeputy(
+                                        new org.fuin.porelo.planner.core.watch.ObservedTime(system),
+                                        system),
                                 () -> {},
                                 new org.fuin.porelo.planner.core.RunStops(
                                         (project, key) ->
@@ -1009,9 +1094,15 @@ final class WritePathRig implements AutoCloseable {
                                         (project, container) ->
                                                 new org.fuin.porelo.planner.core.porelo.TaskStops
                                                         .Outcome.Stopped()),
-                                project -> null,
+                                placed,
                                 project -> {}));
-        return MockMvcBuilders.standaloneSetup(served)
+        return MockMvcBuilders.standaloneSetup(
+                        served,
+                        new PlanAnswersController(
+                                new PlanService(projects, changes),
+                                new PlanWorkService(
+                                        projects, callers, new TaskHelds(), placed::apply),
+                                needsYou(callers, placed::apply)))
                 .setMessageConverters(AnswerMvc.converters())
                 .setControllerAdvice(new Problems(projects.tracker()))
                 .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))

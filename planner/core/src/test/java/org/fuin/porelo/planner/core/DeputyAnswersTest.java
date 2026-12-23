@@ -8,10 +8,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
@@ -23,20 +25,27 @@ import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
+import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
+import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.RefusedStarts;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.Start;
+import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.BeforeEach;
@@ -96,6 +105,12 @@ class DeputyAnswersTest {
 
     @BeforeEach
     void readyBoard() {
+        estimated();
+        released();
+    }
+
+    /** The fixture's board as a plan of it can be released. */
+    private void estimated() {
         final Board source = f.store.current;
         final Workflow workflow = source.workflow();
         f.store.current =
@@ -110,7 +125,6 @@ class DeputyAnswersTest {
                         source.stories(),
                         source.issues().stream().map(i -> with(i, i.worker())).toList(),
                         source.repositories());
-        released();
     }
 
     /** Starts over with a plan whose log keeps its last four events alone. */
@@ -150,6 +164,54 @@ class DeputyAnswersTest {
         asksNobody();
         start(offer, "again");
         assertThat(state()).as("the task started").isEqualTo("Building");
+    }
+
+    @Test
+    void aRefusalAfterTheDeputysRetryIsTheNextOneUntilAStartSucceeds() {
+        // Harm: each retry begins the count anew, so nobody ever sees that a start is refused
+        // again and again.
+        retries(2);
+        refusedStart();
+        for (int refusals = 1; refusals <= 2; refusals++) {
+            assertThat(f.record.value.refusedStarts())
+                    .as("refusals")
+                    .isEqualTo(Map.of("AA1", new RefusedStarts(PLAN, refusals)));
+            answers(DeputyAnswer.RETRY_START);
+            assertThat(f.record.value.refusedStarts())
+                    .as("the retry leaves the count")
+                    .isEqualTo(Map.of("AA1", new RefusedStarts(PLAN, refusals)));
+            if (refusals == 1) {
+                refusedStart();
+            }
+        }
+
+        start(offer(), "again");
+
+        assertThat(f.record.value.refusedStarts()).as("once it started").isEmpty();
+    }
+
+    @Test
+    void anIssueReturnedToItsWorkIsOfferedOnceAlsoAfterAStopOfThePlanner() {
+        // Harm: the planner stops after the deputy's answer, and two tasks build the issue, or
+        // none does.
+        failedBuild("build");
+        final DeputyAnswers.Asked asked = asked(DeputyAnswer.RETURN_TO_WORKING);
+        final DeputyAnswers.Given given = give(asked);
+        final Offer again = offer();
+
+        run = opened();
+        run.opened();
+        run.looked(f.store.board());
+        assertThat(give(asked)).as("sent again").isEqualTo(given);
+
+        assertThat(offer()).as("the one offer").isEqualTo(again);
+        start(again, "again");
+        run.looked(f.store.board());
+        assertThat(work().offers())
+                .extracting(Offer::status)
+                .as("the failed task and the one at work")
+                .containsExactly("ENDED", "STARTED");
+        asksNobody();
     }
 
     @Test
@@ -263,10 +325,38 @@ class DeputyAnswersTest {
 
     @Test
     void aStartNobodyKnowsTheFateOfIsThePersons() {
-        // Harm: a second task works beside one that did start.
-        refusedStart(OfferStarts.START_UNKNOWN);
+        // Harm: a second task works beside one that did start, or the deputy puts aside what
+        // only the person can look after.
+        for (final String name : List.of(OfferStarts.START_UNKNOWN, OfferStarts.NOT_STARTED)) {
+            startOver(64);
+            refusedStart(name);
 
-        refused("PersonOnly", DeputyAnswer.RETRY_START);
+            refused("PersonOnly", DeputyAnswer.RETRY_START);
+            refused("PersonOnly", DeputyAnswer.LEAVE);
+        }
+    }
+
+    @Test
+    void aPlanOverItsOwnBoundTakesOnlyThatAnItemIsLeft() {
+        // Harm: a retry is used up on a start the plan's bound holds back all the same, or an
+        // item nobody can work now cannot be left to the person.
+        failedBuild("build");
+        hold = DeputyAnswers.Hold.OVER_BOUND;
+        final DeputyAnswers.Asked asked = asked(DeputyAnswer.RETURN_TO_WORKING);
+        for (final DeputyAnswers.Caller each : List.<DeputyAnswers.Caller>of(caller, w -> null)) {
+            caller = each;
+            assertThatThrownBy(() -> give(asked))
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refusal -> {
+                                assertThat(refusal.name()).isEqualTo("PlanNotRunning");
+                                assertThat(refusal.parameters()).containsEntry("state", "HELD");
+                            });
+        }
+        assertThat(item().count("RETURN_TO_WORKING")).as("nothing is used up").isZero();
+
+        answers(DeputyAnswer.LEAVE);
+        assertThat(reason()).as("still asks").isEqualTo("FAILED");
     }
 
     @Test
@@ -314,6 +404,139 @@ class DeputyAnswersTest {
         stopped.stopped = true;
         put(stopped.freeze());
         refused("PersonOnly", DeputyAnswer.RETURN_TO_WORKING);
+    }
+
+    // ---- an issue that left for another story of the plan ----
+
+    @Test
+    void aRetryOfAStartWhoseIssueAnotherStorysRunTookUpStartsNoSecondTask() {
+        // Harm: two tasks build one issue, in the run of the story it left and in that of the one
+        // it joined.
+        released("AA2");
+        run.report(
+                "build", WorkRunSupport.refused(offer().id(), "ProviderUnreachable", "No answer"));
+        assertThat(reason()).isEqualTo(WorkRun.START_REFUSED);
+        final Offer left = offer();
+
+        stories(List.of(), List.of("AA2", "AA1"));
+        run.looked(f.store.board());
+        final Run joined = Objects.requireNonNull(f.record.value.runs().get("ST2@" + PLAN));
+        assertThat(joined.offers())
+                .as("the plan orders the issue into the story it joined by itself")
+                .noneMatch(each -> each.binding().issues().contains("AA1"));
+
+        order(new Start(joined.id(), null), "AA2", "AA1");
+        final Offer taken =
+                only(
+                        Objects.requireNonNull(f.record.value.runs().get("ST2@" + PLAN))
+                                .offers()
+                                .stream()
+                                .filter(each -> each.status().equals("OFFERED"))
+                                .filter(each -> each.binding().issues().contains("AA1"))
+                                .toList());
+        assertThat(run.take(taken.id())).isInstanceOf(OfferTakes.Take.Taken.class);
+        start(taken, "second");
+
+        answers(DeputyAnswer.RETRY_START);
+
+        assertThat(run.take(left.id()))
+                .as("the start tried again, as the plan's pass asks for it")
+                .isInstanceOf(OfferTakes.Take.Lost.class);
+        assertThat(f.record.value.runs().values())
+                .flatExtracting(Run::offers)
+                .filteredOn(each -> each.binding().issues().contains("AA1"))
+                .extracting(each -> each.status() + " " + each.binding().story())
+                .as("the issue's work")
+                .containsExactlyInAnyOrder("STARTED ST2", "VOID ST1");
+        asksNobody();
+    }
+
+    /** Releases the plan anew with a second story beside the first, each with one issue. */
+    private void released(final String second) {
+        f = new WorkRunSupport.Fixture();
+        record =
+                new PlannedRecord(
+                        f.record,
+                        codec,
+                        clock,
+                        new PlanStore.Retention(Duration.ofDays(7), 64, 16L * 1024 * 1024));
+        run = opened();
+        estimated();
+        final Board board = f.store.current;
+        final List<Issue> issues = new ArrayList<>(board.issues());
+        issues.add(
+                with(
+                        new Issue(
+                                second,
+                                "alpha",
+                                "Second",
+                                "Backlog",
+                                null,
+                                List.of(),
+                                null,
+                                null,
+                                "**What must be true.** Second."),
+                        Worker.AGENT));
+        f.store.current =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        board.stories(),
+                        issues,
+                        board.repositories());
+        stories(List.of("AA1"), List.of(second));
+        final PlanReleases.Draft draft =
+                run.releases()
+                        .create(
+                                new Scope(
+                                        List.of(
+                                                new Scope.Entry("AA1", "ST1"),
+                                                new Scope.Entry(second, "ST2"))),
+                                "project");
+        run.releases()
+                .release(
+                        Objects.requireNonNull(run.plans(PLAN)),
+                        draft.plan().revision(),
+                        new PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        "project");
+        for (final String id : List.of("AA1", second)) {
+            f.store.current =
+                    WorkRunSupport.changed(f.store.current, id, i -> i.withPlan("host-1/" + PLAN));
+        }
+        put(deputyRun(DEPUTY, PLAN, "DD1", DEPUTY_ROLE));
+    }
+
+    /** The board with two stories of the issues given. */
+    private void stories(final List<String> first, final List<String> second) {
+        final Board board = f.store.current;
+        f.store.current =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        List.of(
+                                new Story("ST1", "First", "Backlog", "High", null, first, "", null),
+                                new Story(
+                                        "ST2", "Second", "Backlog", "High", null, second, "",
+                                        null)),
+                        board.issues(),
+                        board.repositories());
+    }
+
+    private void order(final Start start, final String... issues) {
+        run.order(
+                "ST2",
+                "Building",
+                new WorkOrder.Decision(
+                        "AGENT",
+                        Basis.of(f.store.board()),
+                        null,
+                        "",
+                        null,
+                        null,
+                        List.of(issues),
+                        null),
+                start);
     }
 
     // ---- the bound ----
@@ -411,6 +634,36 @@ class DeputyAnswersTest {
                 .as("counted for the other issue of the offer")
                 .isEqualTo(1);
         assertThat(work().issues().get("AA2").needsYou()).as("it asks no more").isFalse();
+    }
+
+    @Test
+    void whatTheDeputyAnswersIsItsActForEachIssueAndNothingElseIs() {
+        // Harm: the plan's chart shows the deputy at rest while it decides, or shows the person's
+        // decision as the deputy's.
+        refusedStart();
+        put(together(work(), "AA1", "AA2"));
+        final DeputyAnswers.Asked asked = asked(DeputyAnswer.RETRY_START);
+        refused("NotTheDeputys", DeputyAnswer.OFFER_REWORK);
+        assertThat(acts()).as("after a refusal").isEmpty();
+
+        give(asked);
+        final List<PlanDeputy.Act> once =
+                List.of(
+                        PlanDeputy.Act.answer(now, "AA1", "RETRY_START"),
+                        PlanDeputy.Act.answer(now, "AA2", "RETRY_START"));
+        assertThat(acts()).containsExactlyInAnyOrderElementsOf(once);
+        give(asked);
+        assertThat(acts()).as("sent again").containsExactlyInAnyOrderElementsOf(once);
+
+        startOver(64);
+        caller = work -> null;
+        refusedStart();
+        answers(DeputyAnswer.RETRY_START);
+        assertThat(acts()).as("the person's answer").isEmpty();
+    }
+
+    private List<PlanDeputy.Act> acts() {
+        return DeputyRecord.of(f.record.value, PLAN).acts();
     }
 
     @Test
@@ -604,7 +857,10 @@ class DeputyAnswersTest {
     enum Asks {
         REFUSED,
         REFUSED_UNKNOWN,
+        REFUSED_NOT_STARTED,
         REFUSED_USED_UP,
+        REFUSED_WITH_A_PERSONS,
+        REFUSED_WITH_ONE_USED_UP,
         FAILED,
         FAILED_USED_UP,
         BLOCKING,
@@ -612,6 +868,7 @@ class DeputyAnswersTest {
         UNREADABLE_FINDINGS,
         LEFT,
         HELD,
+        OVER_BOUND,
         NO_PASS_YET,
         ENDED,
         PAST_ITS_END,
@@ -676,6 +933,8 @@ class DeputyAnswersTest {
                         Asks.REFUSED,
                         java.util.Set.of(DeputyAnswer.RETRY_START, DeputyAnswer.LEAVE))
                 .containsEntry(Asks.REFUSED_USED_UP, left)
+                .containsEntry(Asks.REFUSED_WITH_A_PERSONS, left)
+                .containsEntry(Asks.REFUSED_WITH_ONE_USED_UP, left)
                 .containsEntry(
                         Asks.FAILED,
                         java.util.Set.of(DeputyAnswer.RETURN_TO_WORKING, DeputyAnswer.LEAVE))
@@ -685,7 +944,15 @@ class DeputyAnswersTest {
                         java.util.Set.of(DeputyAnswer.OFFER_REWORK, DeputyAnswer.LEAVE))
                 .containsEntry(Asks.BLOCKING_USED_UP, left)
                 .containsEntry(Asks.UNREADABLE_FINDINGS, left)
+                .containsEntry(Asks.OVER_BOUND, left)
+                // The answer offers the work; its start waits for the blocker as any other does.
+                .containsEntry(
+                        Asks.BLOCKED,
+                        java.util.Set.of(DeputyAnswer.RETURN_TO_WORKING, DeputyAnswer.LEAVE))
+                .containsEntry(Asks.MOVED, left)
                 .doesNotContainKeys(
+                        Asks.REFUSED_UNKNOWN,
+                        Asks.REFUSED_NOT_STARTED,
                         Asks.LEFT,
                         Asks.HELD,
                         Asks.NO_PASS_YET,
@@ -732,6 +999,22 @@ class DeputyAnswersTest {
         switch (asks) {
             case REFUSED -> refusedStart();
             case REFUSED_UNKNOWN -> refusedStart(OfferStarts.START_UNKNOWN);
+            case REFUSED_NOT_STARTED -> refusedStart(OfferStarts.NOT_STARTED);
+            case REFUSED_WITH_A_PERSONS -> {
+                refusedStart();
+                put(together(work(), "AA1", "AA2"));
+                second(Worker.MANUAL);
+            }
+            case REFUSED_WITH_ONE_USED_UP -> {
+                refusedStart();
+                put(together(work(), "AA1", "AA2"));
+                second(Worker.AGENT);
+                final Map<String, DeputyItem> used = new LinkedHashMap<>(f.record.value.deputy());
+                used.put(
+                        DeputyItem.key(PLAN, "AA2"),
+                        new DeputyItem(1, Map.of(DeputyAnswer.RETRY_START.name(), 1), null));
+                items(used);
+            }
             case REFUSED_USED_UP -> {
                 retries(0);
                 refusedStart();
@@ -755,6 +1038,7 @@ class DeputyAnswersTest {
             case UNREADABLE_FINDINGS -> put(change(work(), "INVALID_FINDINGS"));
             case LEFT -> answers(DeputyAnswer.LEAVE);
             case HELD -> hold = DeputyAnswers.Hold.HELD;
+            case OVER_BOUND -> hold = DeputyAnswers.Hold.OVER_BOUND;
             case NO_PASS_YET -> hold = DeputyAnswers.Hold.UNKNOWN;
             case ENDED -> plans().end(plan().revision(), "project");
             case PAST_ITS_END -> now = plan().bounds().end();
@@ -772,9 +1056,31 @@ class DeputyAnswersTest {
             }
             case MANUAL -> issue(i -> with(i, Worker.MANUAL));
             case MOVED -> f.store.current = WorkRunSupport.moved(f.store.current, "AA1", "Backlog");
-            case BLOCKED -> issue(i -> blockedBy(i, List.of("AA2")));
+            case BLOCKED -> {
+                second(Worker.AGENT);
+                issue(i -> blockedBy(i, List.of("AA2")));
+            }
             default -> assertThat(asks).isEqualTo(Asks.FAILED);
         }
+    }
+
+    /** A second issue, not begun, which the fixture's board lacks. */
+    private void second(final Worker worker) {
+        final Board board = f.store.current;
+        final List<Issue> issues = new ArrayList<>(board.issues());
+        issues.add(
+                with(
+                        new Issue(
+                                "AA2", "alpha", "Second", "Backlog", null, List.of(), null, null,
+                                ""),
+                        worker));
+        f.store.current =
+                new Board(
+                        board.revision(),
+                        board.workflow(),
+                        board.stories(),
+                        issues,
+                        board.repositories());
     }
 
     private void issue(final java.util.function.UnaryOperator<Issue> change) {
@@ -800,9 +1106,22 @@ class DeputyAnswersTest {
 
     @Test
     void aReasonThatIsNoLineOfWordsIsRefused() {
-        // Harm: the plan loses the event of an answer it cannot write.
+        // Harm: the plan loses the event of an answer it cannot write, or a deputy's words show
+        // the person something else than what stands there.
         failedBuild("build");
-        for (final String reason : List.of(" ", "one\ntwo", "x".repeat(401))) {
+        for (final String reason :
+                List.of(
+                        " ",
+                        "one\ntwo",
+                        "one\rtwo",
+                        "one\ttwo",
+                        "one\u001b[2Jtwo",
+                        "one\u0085two",
+                        "one\u2028two",
+                        "one\u2029two",
+                        "one\u202etwo",
+                        "one\u2066two",
+                        "x".repeat(401))) {
             refused(
                     "InvalidSettings",
                     new DeputyAnswers.Asked(DeputyAnswer.LEAVE, reason, version(), item().mark()));
@@ -1233,5 +1552,288 @@ class DeputyAnswersTest {
                         issue.stateSince(),
                         issue.created())
                 .withPlan(issue.plan());
+    }
+
+    // ---- a used up round, and work left unpushed ----
+
+    /** Reads the issue until its rounds are used up, as a plan does with nobody asked. */
+    private void roundsUsed() {
+        built();
+        final Offer first = offer();
+        start(first, "reading-1");
+        end(first, "reading-1", WorkRunSupport.ended(BLOCKING));
+        reworkedAndRead("1");
+        assertThat(reason()).as("the last reading asks").isEqualTo("ROUND_LIMIT");
+    }
+
+    private void reworkedAndRead(final String at) {
+        final Offer rework = offer();
+        assertThat(rework.binding().state()).isEqualTo("Reworking");
+        start(rework, "rework-" + at);
+        end(rework, "rework-" + at, WorkRunSupport.ended("Reworked"));
+        final Offer reader = offer();
+        start(reader, "read-" + at);
+        end(reader, "read-" + at, WorkRunSupport.ended(BLOCKING));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 3})
+    void aUsedUpRoundGetsOneReworkAndOneReadingForEachAnswerTheRulesAllow(final int retries) {
+        // Harm: a plan stands still for the night at its last reading; or it reads and reworks one
+        // issue without end.
+        retries(retries);
+        roundsUsed();
+        for (int at = 0; at < retries; at++) {
+            final int rounds = progress().rounds().rounds();
+            answers(DeputyAnswer.OFFER_REWORK);
+            asksNobody();
+            assertThat(progress().rounds())
+                    .as("exactly one more reading")
+                    .isEqualTo(new ReadingCycle.Rounds(rounds, rounds + 1, false));
+            assertThat(offer().arguments().prompt()).contains("Preserve data");
+            reworkedAndRead("more-" + at);
+            assertThat(reason()).as("and no other").isEqualTo("ROUND_LIMIT");
+        }
+
+        limited(DeputyAnswer.OFFER_REWORK, retries);
+        run = opened();
+        limited(DeputyAnswer.OFFER_REWORK, retries);
+        answers(DeputyAnswer.LEAVE);
+    }
+
+    @Test
+    void aUsedUpRoundIsNoFailedTask() {
+        // Harm: the issue is worked again without the findings of its last reading.
+        roundsUsed();
+        refused("NotTheDeputys", DeputyAnswer.RETURN_TO_WORKING);
+    }
+
+    @Test
+    void aReturnToWorkingGrantsNoReading() {
+        // Harm: a failed task buys the issue a reading past the rounds the person allowed.
+        failedBuild("build");
+        final Draft draft = new Draft(work());
+        draft.progress.put(
+                "AA1",
+                new NextStep.Progress(
+                        new ReadingCycle.Rounds(2, 2, true),
+                        List.of(
+                                new WorkEnds.Finding(
+                                        1, WorkEnds.Severity.BLOCKING, null, null, "Preserve")),
+                        true,
+                        "FAILED",
+                        ""));
+        put(draft.freeze());
+
+        refused("PersonOnly", DeputyAnswer.RETURN_TO_WORKING);
+    }
+
+    /** Lets every rule run unattended, as the task that goes on has to. */
+    private void unattended() {
+        for (final Map.Entry<String, WorkRule> each :
+                List.copyOf(f.store.work.rules().entrySet())) {
+            final WorkRule rule = each.getValue();
+            f.store.work =
+                    NextStepTest.withRule(
+                            f.store.work,
+                            each.getKey(),
+                            new WorkRule(
+                                    rule.from(),
+                                    rule.done(),
+                                    rule.then(),
+                                    rule.blocked(),
+                                    rule.per(),
+                                    List.of("UNATTENDED"),
+                                    rule.order(),
+                                    rule.models(),
+                                    rule.role()));
+        }
+    }
+
+    private static Ended unpushed() {
+        return new Ended("2026-01-01T00:00:00Z", true, "", "Built", 2, List.of());
+    }
+
+    private void unpushedBuild(final String task) {
+        final Offer build = offer();
+        start(build, task);
+        end(build, task, unpushed());
+        assertThat(reason()).as("the work left behind asks").isEqualTo("UNPUSHED");
+    }
+
+    private void unattendedPlan() {
+        startOver(64);
+        final Run stood = work();
+        final Draft draft = new Draft(stood);
+        draft.offers.replaceAll(
+                offer -> !offer.status().equals("OFFERED") ? offer : unattendedOffer(offer));
+        put(draft.freeze());
+        unattended();
+    }
+
+    private static Offer unattendedOffer(final Offer offer) {
+        final WorkOrder.Task task = offer.arguments();
+        final NextStep.Binding binding = offer.binding();
+        return new Offer(
+                offer.id(),
+                new WorkOrder.Task(
+                        task.repository(),
+                        task.issues(),
+                        task.role(),
+                        task.agent(),
+                        task.model(),
+                        task.effort(),
+                        "UNATTENDED",
+                        task.prompt(),
+                        task.readLanded(),
+                        task.basis(),
+                        task.used()),
+                new NextStep.Binding(
+                        binding.story(),
+                        binding.repository(),
+                        binding.issues(),
+                        binding.lead(),
+                        binding.state(),
+                        "UNATTENDED",
+                        binding.rule()),
+                offer.status(),
+                offer.task(),
+                offer.containerId(),
+                offer.machine(),
+                offer.since(),
+                offer.ended(),
+                offer.fingerprint(),
+                offer.following(),
+                offer.deferred(),
+                offer.refusal());
+    }
+
+    @Test
+    void workLeftUnpushedIsKeptAsTheIssuesBuildInTheWriteThatAnswers() {
+        // Harm: the next start begins from main, and what the task built is built anew.
+        unattendedPlan();
+        final Offer build = offer();
+        unpushedBuild("build");
+        assertThat(f.record.value.builds()).as("no build before").doesNotContainKey("AA1");
+        final long before = f.record.value.generation();
+
+        answers(DeputyAnswer.RETURN_TO_WORKING);
+
+        asksNobody();
+        assertThat(f.record.value.generation()).as("one write").isEqualTo(before + 1);
+        assertThat(f.record.value.builds().get("AA1"))
+                .isEqualTo(
+                        new IssueBuild(
+                                build.id(),
+                                "build",
+                                build.binding().repository(),
+                                List.of(),
+                                null,
+                                false));
+        assertThat(offer().binding().state()).isEqualTo("Building");
+    }
+
+    @Test
+    void workLeftUnpushedGoesOnAsOftenAsTheRulesSay() {
+        // Harm: a task that never pushes is started without end.
+        unattendedPlan();
+        unpushedBuild("build");
+        answers(DeputyAnswer.RETURN_TO_WORKING);
+        unpushedBuild("build-again");
+        limited(DeputyAnswer.RETURN_TO_WORKING, 1);
+        run = opened();
+        limited(DeputyAnswer.RETURN_TO_WORKING, 1);
+    }
+
+    @Test
+    void workLeftUnpushedByATaskAPersonAttendedIsThePersons() {
+        // Harm: the answer is taken, yet the start is refused, since a task somebody attends takes
+        // no order; the person is asked again and told to begin from main.
+        unpushedBuild("build");
+        refused("PersonOnly", DeputyAnswer.RETURN_TO_WORKING);
+        answers(DeputyAnswer.LEAVE);
+    }
+
+    private static Ended failedLeaving() {
+        return new Ended("2026-01-01T00:00:00Z", false, "The agent stopped", "", 2, List.of());
+    }
+
+    @Test
+    void aFailedTaskThatLeftCommitsGoesOnOnlyWhereItCanTakeThem() {
+        // Harm: a new task begins from main and the commits of the failed one are lost, or the
+        // answer is taken for a task a person attended, which takes no order.
+        final Offer attended = offer();
+        start(attended, "build");
+        end(attended, "build", failedLeaving());
+        assertThat(reason()).isEqualTo("FAILED");
+        refused("PersonOnly", DeputyAnswer.RETURN_TO_WORKING);
+
+        unattendedPlan();
+        for (final String task : List.of("build", "build-again")) {
+            final Offer build = offer();
+            start(build, task);
+            end(build, task, failedLeaving());
+            if (task.equals("build")) {
+                answers(DeputyAnswer.RETURN_TO_WORKING);
+                assertThat(Objects.requireNonNull(f.record.value.builds().get("AA1")).task())
+                        .as("the task that goes on")
+                        .isEqualTo("build");
+            }
+        }
+        limited(DeputyAnswer.RETURN_TO_WORKING, 1);
+    }
+
+    @Test
+    void aFailedReadingThatLeftACommitInItsCheckoutIsReadAgain() {
+        // Harm: a reader's checkout is taken for work, so the reader is sent to build the issue,
+        // or the build's own task is forgotten.
+        unattendedPlan();
+        built();
+        final Map<String, IssueBuild> builds = f.record.value.builds();
+        final Offer reader = offer();
+        start(reader, "reading");
+        end(reader, "reading", failedLeaving());
+        assertThat(reason()).isEqualTo("FAILED");
+
+        answers(DeputyAnswer.RETURN_TO_WORKING);
+
+        asksNobody();
+        assertThat(offer().binding().state()).as("read again").isEqualTo("Reading");
+        assertThat(f.record.value.builds()).as("the issue's build").isEqualTo(builds);
+    }
+
+    private void crashedReading() {
+        built();
+        final Offer reader = offer();
+        start(reader, "reading");
+        end(reader, "reading", failed());
+        assertThat(reason()).isEqualTo("FAILED");
+        assertThat(progress().rounds().stopped()).as("its reading stopped").isTrue();
+    }
+
+    @Test
+    void aCrashedReadingReadAgainKeepsItsCounts() {
+        // Harm: each crash and its answer buy the issue a reading past those the person allowed.
+        crashedReading();
+        final ReadingCycle.Rounds before = progress().rounds();
+
+        answers(DeputyAnswer.RETURN_TO_WORKING);
+
+        assertThat(progress().rounds())
+                .isEqualTo(new ReadingCycle.Rounds(before.rounds(), before.roundsMost(), false));
+    }
+
+    @Test
+    void aCrashedReadingWithNoReadingLeftIsThePersons() {
+        // Harm: the deputy has an issue read past the readings the person allowed.
+        crashedReading();
+        final Draft draft = new Draft(work());
+        draft.progress.put(
+                "AA1",
+                new NextStep.Progress(
+                        new ReadingCycle.Rounds(2, 2, true), List.of(), true, "FAILED", ""));
+        put(draft.freeze());
+
+        refused("PersonOnly", DeputyAnswer.RETURN_TO_WORKING);
     }
 }

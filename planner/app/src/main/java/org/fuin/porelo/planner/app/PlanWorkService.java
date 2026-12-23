@@ -81,16 +81,17 @@ final class PlanWorkService {
                                                                         kept,
                                                                         plan,
                                                                         Role.Right.DECIDE),
-                                                        NeedsYouAnswers.hold(now)));
+                                                        NeedsYouAnswers.hold(now, plan)));
         final Board board = open.board();
         if (board == null) {
             return new PlanRunningWork(open.revision(), List.of(), List.of());
         }
+        final Snapshot planned = of(plan, open.work());
         final ProjectWorkReply reply =
                 ProjectWorks.of(
                         board,
                         work.rules().current(),
-                        of(plan, open.work()),
+                        planned,
                         helds.in(project),
                         Set.of(),
                         KeyStocks.unavailable(),
@@ -102,7 +103,10 @@ final class PlanWorkService {
         return new PlanRunningWork(
                 open.revision(),
                 reply.runs(),
-                reply.needsYou().stream()
+                // Asked of the runs, since the project's work tells what waits for a key by its
+                // plan and not by its issue.
+                planned.runs().values().stream()
+                        .flatMap(run -> ProjectWorks.needs(board, run, false).stream())
                         // An issue the board lost has no version to answer on.
                         .filter(need -> open.needs().containsKey(need.issue()))
                         .sorted(

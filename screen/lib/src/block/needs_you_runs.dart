@@ -2,17 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkNeed;
+import 'package:porelo_contracts_planner/planner.dart'
+    show IssueWork, PlanWork, PlanWorkTask, ProjectWorkNeed, ProjectWorkReply, StoryWork;
 
 import '../board/planning_board.dart';
 import '../plans/board_runs.dart';
+import '../plans/deputy_answer.dart';
 import '../plans/machine_plans.dart';
 import '../plans/plan_keys.dart';
 import '../plans/plan_read.dart';
 import '../plans/planner_source.dart';
 import '../plans/plans_place.dart';
 import '../plans/project_work.dart';
-import '../plans/story_work.dart';
+import '../plans/story_work.dart' hide StoryWork;
 import '../plans/ui/plan_keys_notice.dart';
 import '../plans/ui/story_work_attention.dart';
 import '../shared/reading.dart';
@@ -49,13 +51,18 @@ class NeedsYouWork extends NeedsYouPanel {
   BlockUrgency get urgency => switch ((row.issue, row.ended)) {
     (null, final ended?) when ended.finished == true && !ended.declaredStop => BlockUrgency.finishedWell,
     (null, _?) => BlockUrgency.finishedBadly,
+    _ when row.answered => BlockUrgency.answered,
     _ => BlockUrgency.waiting,
   };
 
   @override
   String get title => planningShown(
     '${row.issue?.id ?? row.story.id} — ${row.issue?.title ?? row.story.title}'
-    '${row.issue == null ? ': its work ended' : ' needs you'}',
+    '${row.issue == null
+        ? ': its work ended'
+        : row.answered
+        ? ' was answered by the deputy'
+        : ' needs you'}',
     multiline: false,
   );
 
@@ -72,6 +79,7 @@ class NeedsYouWork extends NeedsYouPanel {
     row.revision,
     row.reason,
     row.report,
+    row.answer,
     row.ended?.at,
     row.ended?.outcome,
     row.ended?.reason,
@@ -112,6 +120,7 @@ class NeedsYouProjectItem extends NeedsYouPanel {
     required super.since,
     required this.project,
     required this.item,
+    this.answer,
     required this.open,
   });
 
@@ -121,6 +130,12 @@ class NeedsYouProjectItem extends NeedsYouPanel {
   /// The item the project's work names.
   final ProjectWorkNeed item;
 
+  /// The last answer of the plan's deputy, or null.
+  final DeputyAnswer? answer;
+
+  /// Whether the plan's deputy answered the item, so nothing waits for the person.
+  bool get answered => answer?.left == false;
+
   /// Opens the item's story, or the issue of no story, on its own board.
   final VoidCallback open;
 
@@ -128,16 +143,17 @@ class NeedsYouProjectItem extends NeedsYouPanel {
   bool get _alone => item.story == item.issue;
 
   @override
-  String get title => planningShown('${item.issue} needs you', multiline: false);
+  String get title =>
+      planningShown('${item.issue} ${answered ? 'was answered by the deputy' : 'needs you'}', multiline: false);
 
   @override
   String get words => '${item.issue} ${item.story} ${item.reason} $project $provider';
 
   @override
-  BlockUrgency get urgency => BlockUrgency.waiting;
+  BlockUrgency get urgency => answered ? BlockUrgency.answered : BlockUrgency.waiting;
 
   @override
-  Object get shown => (id, machine, since, title, item.story, item.reason);
+  Object get shown => (id, machine, since, title, item.story, item.reason, answer);
 
   @override
   Widget build(BuildContext context) => SingleChildScrollView(
@@ -146,7 +162,8 @@ class NeedsYouProjectItem extends NeedsYouPanel {
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(planningShown('${item.issue}${_alone ? '' : ' · ${item.story}'} · $project on $provider')),
-        Text(planningShown(item.reason)),
+        Text(answered ? answer!.asked : planningShown(item.reason)),
+        if (answer case final answer?) ...[Text(answer.deed), Text(answer.why)],
         TextButton(onPressed: open, child: Text(_alone ? 'Open issue' : 'Open story')),
       ],
     ),
@@ -266,12 +283,11 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
 
   @override
   Iterable<NeedsYouPanel> said() sync* {
-    for (final entry in plans.needsYou) {
+    for (final entry in [...plans.needsYou, ...plans.answered]) {
       final board = entry.attention.board;
       // The plan's name comes from the plans read, asked for once where they do not name it yet.
-      if (entry.attention.report case final report? when report.plan == null) {
-        if (!plans.plans.reading && _plansAsked.add(entry.id)) scheduleMicrotask(plans.plans.read);
-      }
+      final PlanningAttention(:report, :answer) = entry.attention;
+      if (report != null && report.plan == null || answer != null && answer.plan == null) _askPlans(entry.id);
       yield NeedsYouWork(
         id: entry.id,
         machine: machineOf(entry.id, board),
@@ -290,9 +306,7 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
             .where((each) => each.project == board.project && each.id == asking.plan)
             .firstOrNull;
         // Its name and end come from the plans read, asked for once where they do not name it yet.
-        if (summary == null && !plans.plans.reading && _plansAsked.add(asking.plan)) {
-          scheduleMicrotask(plans.plans.read);
-        }
+        if (summary == null) _askPlans(asking.plan);
         yield NeedsYouPlan(
           id: id,
           machine: machineOf(id, board),
@@ -308,14 +322,16 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
         );
       }
     }
-    // A project not shown has the items its work read names, while its listed count says any.
+    // A project not shown has the items its work read names, those that wait only while its listed count says any.
     for (final board in boards.sources) {
-      if (board.live || boards.entryOf(board)?.needsYou == 0) continue;
+      if (board.live) continue;
       final work = plans.workOf(board)?.value;
       if (work is! ProjectWorkKnown) continue;
       final provider = boards.machineOf(board);
-      for (final item in work.read.needsYou) {
+      final waits = boards.entryOf(board)?.needsYou != 0;
+      for (final (item, answer) in _items(board, provider, work.read, waits: waits)) {
         final id = 'reading $provider/${board.project}/${item.issue}';
+        if (answer != null && answer.plan == null) _askPlans(id);
         yield NeedsYouProjectItem(
           id: id,
           machine: machineOf(id, board),
@@ -323,6 +339,7 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
           since: sinceOf(id),
           project: board.project,
           item: item,
+          answer: answer,
           open: () => host.go(
             BlockPlace(
               machine: machineOf(id, board),
@@ -338,6 +355,51 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
         );
       }
     }
+  }
+
+  /// The items [read] names of [board], a project not shown: where it [waits], those that wait for the person, each
+  /// with the answer that left it to them; then each issue a plan's deputy answered and the person did not mark seen.
+  Iterable<(ProjectWorkNeed, DeputyAnswer?)> _items(
+    ProjectBoard board,
+    String provider,
+    ProjectWorkReply read, {
+    required bool waits,
+  }) sync* {
+    final told = {for (final issue in read.issues ?? const <IssueWork>[]) issue.issue: issue};
+    DeputyAnswer? answerTo(String issue, {PlanWork? work}) => switch (told[issue]?.answered) {
+      final answered? => DeputyAnswer.of(answered, issue: issue, work: work, planNamed: board.runs.planNamed),
+      null => null,
+    };
+    if (waits) {
+      for (final item in read.needsYou) {
+        final answer = answerTo(item.issue);
+        yield (item, answer?.left == true ? answer : null);
+      }
+    }
+    final asking = {for (final item in read.needsYou) item.issue};
+    for (final IssueWork(:issue, :needsYou, :readingStopped) in told.values) {
+      if (needsYou || readingStopped || asking.contains(issue)) continue;
+      final story = (read.stories ?? const <StoryWork>[])
+          .where((each) => each.work.issues.any((step) => step.issue == issue))
+          .firstOrNull;
+      final answer = answerTo(issue, work: story?.work);
+      if (answer == null || answer.left) continue;
+      if (marks.putAwaySeen(answer.putAway(machine: provider, project: board.project, issue: issue))) continue;
+      yield (
+        ProjectWorkNeed(
+          issue: issue,
+          story: story?.story ?? issue,
+          reason: answer.told.askedFor,
+          since: answer.told.at,
+        ),
+        answer,
+      );
+    }
+  }
+
+  /// Reads the plans once for the row [id], whose plan they do not name yet.
+  void _askPlans(String id) {
+    if (!plans.plans.reading && _plansAsked.add(id)) scheduleMicrotask(plans.plans.read);
   }
 
   @override
@@ -362,7 +424,14 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
     // A project not shown answers for its items by its listed count and its work read, not by a board it no longer
     // reads.
     if (board == null || board.live || old is NeedsYouWork && old.row.issue == null) return false;
-    return boards.entryOf(board)?.needsYou == 0 || plans.workOf(board)?.value is ProjectWorkKnown;
+    // A count that fell may be the deputy's answer, which only the work tells, so the row stands until it is read.
+    if (plans.workBehind(board)) return false;
+    final answered = switch (old) {
+      NeedsYouWork(:final row) => row.answered,
+      NeedsYouProjectItem(:final answered) => answered,
+      _ => false,
+    };
+    return !answered && boards.entryOf(board)?.needsYou == 0 || plans.workOf(board)?.value is ProjectWorkKnown;
   }
 
   /// A story's end is unread while its work cannot be read.
@@ -404,8 +473,14 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   Iterable<(String, PlanningAttention)> get _said sync* {
     for (final board in boards.sources) {
       for (final story in board.stories) {
-        for (final row in board.runs.storyAttention(story)) {
+        for (final row in [...board.runs.storyAttention(story), ...board.runs.storyAnswered(story)]) {
           yield (boards.machineOf(board), row);
+        }
+        // An end is told by the work as long as its task is listed, also while a deputy's answer keeps its row away.
+        for (final task in board.runs.workOf(story)?.tasks ?? const <PlanWorkTask>[]) {
+          if (task.ended case final ended?) {
+            yield (boards.machineOf(board), PlanningAttention(board, story, ended: ended));
+          }
         }
       }
     }

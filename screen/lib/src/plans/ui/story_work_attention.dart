@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show Finding, IssueWorkReply, PassOver, PlanWork, PlanWorkTask, TaskEnded, WorkRule;
 
+import '../deputy_answer.dart';
 import '../deputy_report.dart';
 import '../run_models.dart';
 import '../../shared/reading.dart';
@@ -30,7 +31,7 @@ import 'run_widgets.dart';
 /// stopped on the report of its plan's deputy too, which the row tells; one reported while its task works on stops; one
 /// blocked moves on; one whose findings could not be read goes on to the reading's done state. A reader that failed or
 /// was blocked stops its reading, which reads again or goes to Review. Where one of these cannot be offered, the row
-/// says why.
+/// says why. A row of an issue the plan's deputy answered tells of the answer and offers nothing.
 class StoryWorkAttentionView extends StatefulWidget {
   /// Keeps the source facts and choices for this view or decision.
   const StoryWorkAttentionView({
@@ -85,7 +86,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   }
 
   void _follow({IssueWorkReply? retained, bool read = false}) {
-    if (widget.row.issue?.readingStopped == true && !widget.resolved) {
+    if (_readingAsks(widget.row) && !widget.resolved) {
       final reading = _reading = ReadingDecision(widget.row);
       if (retained != null && reading.detail == null) reading.detail = retained;
       reading.addListener(_changed);
@@ -102,7 +103,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
         old.row.board != widget.row.board ||
         !identical(old.row.source, widget.row.source) ||
         old.row.project != widget.row.project ||
-        old.row.issue?.readingStopped != widget.row.issue?.readingStopped ||
+        _readingAsks(old.row) != _readingAsks(widget.row) ||
         old.row.issue?.id != widget.row.issue?.id ||
         old.row.issue?.rounds != widget.row.issue?.rounds) {
       _release();
@@ -141,7 +142,11 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${widget.resolved ? 'Resolved' : 'Needs you'} · ${row.project} · ${planningShown(widget.machine, multiline: false)}',
+              '${widget.resolved
+                  ? 'Resolved'
+                  : row.answered
+                  ? 'Answered'
+                  : 'Needs you'} · ${row.project} · ${planningShown(widget.machine, multiline: false)}',
             ),
             Text(planningShown('${row.story.id} — ${row.story.title}', multiline: false)),
             if (row.ended case final ended?) ...[
@@ -188,9 +193,11 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
             if (_taskEndIssue case final issue?) ...[
               _taskEnd(issue),
               if (row.report case final report?) Text(report.finding, key: Key('story-work-reported ${issue.id}')),
-              // A reader that failed or was blocked stopped its reading; the row still says why and opens the task.
-              if (issue.readingStopped != true) _answers(context, issue),
             ],
+            if (row.answer case final answer?)
+              if (row.answered) Text(answer.asked) else ..._deputyLines(answer),
+            // A reader that failed or was blocked stopped its reading; the row still says why and opens the task.
+            if (_taskEndIssue case final issue? when !_readingAsks(row)) _answers(context, issue),
             if (row.issue case final issue?) ...[
               Text(
                 planningShown(
@@ -198,6 +205,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                   multiline: false,
                 ),
               ),
+              if (row.answer case final answer? when row.answered) ..._deputyLines(answer),
               if (row.board.runs
                       .workOf(row.story)
                       ?.issues
@@ -275,12 +283,15 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     );
   }
 
+  /// What the plan's deputy did and why.
+  List<Widget> _deputyLines(DeputyAnswer answer) => [Text(answer.deed), Text(answer.why)];
+
   /// The issue whose task end the row shows: an open row's issue, unless its reading stopped other than by a
   /// reader's end; null where the row shows none.
   AttentionIssue? get _taskEndIssue {
     final issue = widget.row.issue;
-    if (issue == null || widget.resolved) return null;
-    return issue.readingStopped != true || _readerEnds.contains(widget.row.reason) ? issue : null;
+    if (issue == null || widget.resolved || widget.row.answered) return null;
+    return !_readingAsks(widget.row) || _readerEnds.contains(widget.row.reason) ? issue : null;
   }
 
   /// Whether the row's task end says the reason in words, as it does wherever it cannot offer to open the task.
@@ -352,7 +363,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     final row = widget.row;
     final reason = row.reason;
     // A task reported past the plan's stops of the hour works on, so it is stopped and never started again beside it.
-    final atWork = row.report?.leftAtWork ?? false;
+    final atWork = row.report?.runsOn ?? false;
     final actions = <(String, BoardAction)>[
       if (passOverReasons.contains(reason) && !atWork) ('story-work-start ${issue.id}', _start(context, issue)),
       if (_movesOn.contains(reason) && !atWork) ('story-work-move-on ${issue.id}', _onward(issue, 'Move on')),
@@ -598,6 +609,9 @@ String _severityWords(String severity) => switch (severity) {
   'NOTE' => 'Note',
   _ => 'Finding',
 };
+
+/// Whether the row asks for a decision on its stopped reading; a report of the plan's deputy asks in its place.
+bool _readingAsks(PlanningAttention row) => row.issue?.readingStopped == true && row.reason != planningReported;
 
 /// The reasons whose row moves its issue on by the person's own move.
 const _movesOn = {'STOPPED', 'FAILED', 'BLOCKED', planningReported};

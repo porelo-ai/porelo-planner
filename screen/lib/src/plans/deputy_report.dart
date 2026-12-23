@@ -26,6 +26,9 @@ class DeputyReport {
   /// Whether the report left the task at work, since the plan's stops of the hour were used up.
   bool get leftAtWork => told.outcome == ReportOutcome.personAsked;
 
+  /// Whether the task the report left at work still is.
+  bool get runsOn => leftAtWork && atWork;
+
   /// Why the issue asks.
   String get reason => switch ((leftAtWork, atWork)) {
     (false, _) => 'its task was stopped on a report of the deputy',

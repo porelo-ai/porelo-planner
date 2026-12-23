@@ -10,11 +10,13 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
+import org.fuin.porelo.contracts.planner.IssueAnswered;
 import org.fuin.porelo.contracts.planner.IssueReported;
 import org.fuin.porelo.contracts.planner.IssueWork;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ReportedTasks;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
@@ -106,8 +108,23 @@ final class IssueWorks {
                 !raised && lost(board, held, issue),
                 raised && progress != null ? progress.reason() : "NONE",
                 progress == null ? null : WorkAnswers.findings(progress.findings()),
-                null,
+                answered(snapshot, WorkAnswers.told(runs, issue), issue),
                 raised ? reported(snapshot, runs, issue) : null);
+    }
+
+    /**
+     * The deputy's last answer in the plan of the run the issue's work is told from, until the
+     * issue asks anew; none for the person's own.
+     */
+    private static @Nullable IssueAnswered answered(
+            final Snapshot snapshot, final @Nullable Run told, final String issue) {
+        final @Nullable String plan = told == null ? null : told.plan();
+        final @Nullable DeputyItem item =
+                plan == null ? null : snapshot.deputy().get(DeputyItem.key(plan, issue));
+        final DeputyItem.@Nullable Last last = item == null ? null : item.last();
+        return plan == null || last == null || !last.stands() || last.role() == null
+                ? null
+                : new IssueAnswered(last.answer(), plan, last.at(), last.reason(), last.askedFor());
     }
 
     /** What the plan's deputy reported of the issue's task, while the issue asks for that. */

@@ -42,7 +42,11 @@ extension PlanWorkView on PlanWork {
   String get basis => jsonEncode(this);
 
   /// The first recorded outcome requiring attention, if any.
-  TaskEnded? get ended => tasks
+  TaskEnded? get ended => endedBeside(const {});
+
+  /// The first recorded outcome requiring attention, if any, but for the tasks [settled].
+  TaskEnded? endedBeside(Set<PlanWorkTask> settled) => tasks
+      .where((task) => !settled.contains(task))
       .map((task) => task.ended)
       .nonNulls
       .where((end) => !end.finished || end.unpushed > 0 || end.declaredStop)

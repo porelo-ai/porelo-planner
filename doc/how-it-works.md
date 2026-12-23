@@ -41,6 +41,9 @@ for, and how to install it, are on the [overview](index.md).
   - Open: the same task starts again at its own pull request, on its own branch, whatever the branch is called.
   - None known while the task stands, as after an approval that only pushed its branch: the same task starts again with
     no place, which Porelo takes as its own work. With the task gone the person is asked.
+  - A task that ended with commits it did not push, finished or failed, built nothing yet. The answer that returns its
+    issues to working keeps it as their last build in the same write, so the same task goes on with those commits. A
+    failed task that left none is followed by a new one from the default branch.
   - A task that starts again, at a push that waits at the gate too, keeps its first key, its one record, its agent,
     model and effort, its values, its given files and the work it reads. Its Start names none of them but the agent.
     The planner takes a run of it as the rework's once the Start was sent and the run goes on or ended after the end
@@ -611,10 +614,14 @@ baselines and forecasts are kept per story, and per issue of no story.
   counts stay as long as a run of the plan does. Each answer is one event ATTENTION_ANSWERED per issue it answers for,
   whose maker is the deputy's task by its role and offer and whose reason is the answer with the words given; one that
   leaves the issue to the person closes nothing in the plan's report. An answer whose event cannot be written is refused
-  with `WorkRecordUnavailable` and does not stand.
+  with `WorkRecordUnavailable` and does not stand. An issue's work names the last answer of the deputy of the plan it is
+  worked in, one that left it to the person too, while that answer stands; the person's own is not named. Each answer
+  of the deputy is also kept, in the same write, as one of the acts the plan names of its deputy.
 - **A plan's running work names for each item the answers its deputy may give now**, with the versions they are checked
   on: exactly those the judge of an answer would take, so none in a plan that is held and none before the plan's first
-  pass after a start, when a deputy's answer is refused as `Busy` because nobody knows yet whether the plan is held.
+  pass after a start, when a deputy's answer is refused as `Busy` because nobody knows yet whether the plan is held. In
+  a plan that reached a usage bound of its own `LEAVE` alone is named and taken. An issue that waits for a certified key
+  is listed with no answer, and an issue the board no longer holds is left out, since it has no version to answer on.
 - **The rule of an event is the work rule its change was judged by**, named by its working state: a run's order into a
   plan and the plan a Start makes name the state they start, and the save that takes an offer's issues into work names
   the state it takes them to. A move by a call or on the tracker, a person's own decision, a hold and an end are judged
@@ -941,6 +948,22 @@ baselines and forecasts are kept per story, and per issue of no story.
   - **`STARTS_REFUSED`**: a start of an issue was refused once more than the retries the work rules give the plan's
     deputy. Each try counts once in the work record, however often its refusal is read, and a start that succeeds
     clears the count.
+- **`POST /projects/{project}/plans/{plan}/tasks/{task}/report`** takes the report of a plan's deputy on a task of its
+  plan: the finding `STALLED`, `ROUNDS_EXCEEDED` or `RULE_BROKEN`, a reason of one line and the task's mark as the watch
+  showed it. Only a task whose role holds `decide` in that plan calls it; the person's socket answers not found.
+  - **The planner confirms the report before it acts.** `STALLED` and `ROUNDS_EXCEEDED` must stand in the watch read at
+    the call, and `RULE_BROKEN` must name a work rule that exists; what the task did against it, the planner cannot
+    check. One not confirmed is refused as ReportNotConfirmed, and the log says what the watch saw instead. A task that
+    moved on since is refused as ItemMoved, and one of another plan, or a deputy's own, is refused too.
+  - **A confirmed report stops the task** and its issue asks the person with STOPPED_ON_REPORT, which the deputy cannot
+    answer. The plan runs on. The stop is noted before Porelo is asked for it, so a restart takes it up again.
+    While that stop is still open, one a person makes in Porelo itself is told as the report's.
+    Where Porelo's answer to the stop is lost and a person lets the task go on before the planner's next pass, that
+    pass stops it once more, since Porelo names no time of such a going on.
+  - **Past `watch.stopsPerHour`** the task keeps running and its issue asks the person, with the outcome PERSON_ASKED,
+    until the task ends: what its end says then stands in place of the report.
+  - The same report sent again answers what the first one did and stops nothing more. The issue's work keeps the finding,
+    what was measured, its bound and the reason in `reported`, after a restart too.
 - **`PUT /projects/{project}/plans/{plan}/report/read`** marks the report as read up to a revision. The mark stands in
   the plan's file, only moves forward, and is no event, so the plan's revision stays; a revision above the plan's is
   refused as InvalidInput. A task's signed call is refused.
@@ -1007,7 +1030,7 @@ nothing of this is asked or held, and what needs a person waits for the person.
   only once Porelo says that the old task is gone, so two never run for one plan. The plan's event of the stop names the
   planner as its maker and the silence as its reason. Silence counts only in time the planner saw Porelo's tasks without
   a gap, so its own restart, a suspend or a jump of the clock begins it anew. While a new deputy could not start, as
-  with a hold on starts, a locked vault, a usage limit or no key, a silent one is left running.
+  with a hold on starts, a locked vault, the usage limit of its own agent or no key, a silent one is left running.
 - **A deputy starts at most once an interval**, whatever ended the one before. One whose certificate ends is replaced
   one interval earlier. One a restart of this computer took down is waited for where a person can let it go on, and the
   plan's reason says so; one that cannot come back counts as ended.
@@ -1015,9 +1038,13 @@ nothing of this is asked or held, and what needs a person waits for the person.
   key and starts no second one, and a start without an answer is sent again only under the same key.
 - **It draws from the plan's own stock**, by a key released for the project's own repository. A release and the plan's
   stock count one key for each four hours the plan runs, and the last key that fits the deputy is kept for it before any
-  group. Without one the plan's reason asks for keys and nothing is sent.
+  group. A start the person presses may take that last key. Without one the plan's reason asks for keys and nothing is
+  sent.
 - **The end of the plan or of its role in the work rules stops it**, also after a restart of the planner. Work rules
-  that cannot be read change nothing.
+  that cannot be read change nothing for a plan that runs. While work rules with a fault name no deputy role, a planner
+  started anew holds the project's plans if its work record keeps a deputy of any of them, until the rules are mended.
+- **The deputies of one project's plans are looked after one after the other.** A deputy's start that builds an image
+  delays the checks of the project's other plans until Porelo answers it; other projects go on.
 - **The work record keeps when it ran and what it did**, each answer and report with its time and issue, and one plan's
   answer names them as `deputy`; a list of plans does not. A project keeps at most 4000 such times and acts over all its
   plans and then drops the oldest, so the record can always be written.

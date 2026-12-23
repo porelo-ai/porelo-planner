@@ -7,12 +7,18 @@ import java.util.Set;
 public enum DeputyAnswer {
     /** The refused start is tried again. */
     RETRY_START(true),
-    /** The rework of the blocking findings is offered again. */
+    /** The rework of the blocking findings is offered again, with one more reading after it. */
     OFFER_REWORK(true),
-    /** The issue is worked again in the state its failed task worked it in. */
+    /**
+     * The issue is worked again in the state its last task worked it in; one whose task left work
+     * unpushed goes on in that task.
+     */
     RETURN_TO_WORKING(true),
     /** The issue is left to the person and goes on asking. */
     LEAVE(false);
+
+    /** The reason of an issue whose task ended with commits it did not push. */
+    static final String UNPUSHED = "UNPUSHED";
 
     private static final Set<DeputyAnswer> PERSON = Set.of();
 
@@ -28,8 +34,8 @@ public enum DeputyAnswer {
                     Map.entry("INVALID_FINDINGS", Set.of(LEAVE)),
                     Map.entry("FAILED", Set.of(RETURN_TO_WORKING, LEAVE)),
                     Map.entry("NEXT_STEP_UNAVAILABLE", PERSON),
-                    Map.entry("ROUND_LIMIT", PERSON),
-                    Map.entry("UNPUSHED", PERSON),
+                    Map.entry("ROUND_LIMIT", Set.of(OFFER_REWORK, LEAVE)),
+                    Map.entry(UNPUSHED, Set.of(RETURN_TO_WORKING, LEAVE)),
                     Map.entry("BLOCKED", PERSON),
                     Map.entry("STOPPED", PERSON),
                     Map.entry("STOPPED_ON_REPORT", PERSON),

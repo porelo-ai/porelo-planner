@@ -262,6 +262,7 @@ class WriteBlockingTest {
                         "/plans/{plan}/report",
                         "/plans/{plan}/draft",
                         "/plans/{plan}/watch",
+                        "/plans/{plan}/work",
                         "/analyses/{analysis}");
 
         /**
@@ -281,6 +282,8 @@ class WriteBlockingTest {
                         "/plans/{plan}/draft",
                         404,
                         "/plans/{plan}/watch",
+                        404,
+                        "/plans/{plan}/work",
                         404,
                         "/saves/{save}",
                         404,
@@ -355,12 +358,14 @@ class WriteBlockingTest {
             all(
                     PATHS,
                     GOES_ON,
+                    "answerNeedsYou",
                     "discussIdea (four: 4 calls)",
                     "dropSave",
                     "movesOverWork",
                     "previewCorrection, a priority (four: 4 calls)",
                     "previewMoves",
                     "proposeStoryWork",
+                    "reportTask",
                     "queryPlans (four: 4 calls)",
                     "queryTracker (four: 4 calls)",
                     "stopStoryWork",

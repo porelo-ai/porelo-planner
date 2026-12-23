@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_contracts_planner/planner.dart' show IssueReported;
+import 'package:porelo_contracts_planner/planner.dart' show IssueReported, PassOver;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/needs_you_runs.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -13,8 +13,9 @@ import 'support/story_work_support.dart';
 
 const _run = '00000000-0000-4000-9000-0000000000aa';
 
-/// A board whose issue AA1 asks for the report of its plan's deputy; with [atWork] its task works on.
-Map<String, dynamic> _board(Map<String, dynamic> reported, {bool atWork = false}) => {
+/// A board whose issue AA1 asks for the report of its plan's deputy; with [atWork] its task works on, with
+/// [readingStopped] its reading rounds are used up.
+Map<String, dynamic> _board(Map<String, dynamic> reported, {bool atWork = false, bool readingStopped = false}) => {
   'revision': 'r1',
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
@@ -52,6 +53,7 @@ Map<String, dynamic> _board(Map<String, dynamic> reported, {bool atWork = false}
           'state': 'Building',
           'needsYou': true,
           'worker': 'AGENT',
+          'readingStopped': readingStopped,
           'rounds': 0,
           'roundsMost': 2,
           'reported': reported,
@@ -92,7 +94,7 @@ Map<String, dynamic> _board(Map<String, dynamic> reported, {bool atWork = false}
             'issue': 'AA1',
             'reason': 'STOPPED_ON_REPORT',
             'needsYou': true,
-            'readingStopped': false,
+            'readingStopped': readingStopped,
             'findings': <Object>[],
             'rounds': 0,
             'roundsMost': 2,
@@ -192,6 +194,56 @@ void main() {
     expect(find.byKey(const Key('story-work-stop AA1')), findsOneWidget, reason: 'the person may stop it');
     expect(find.byKey(const Key('story-work-start AA1')), findsNothing, reason: 'no second task beside it');
     expect(find.byKey(const Key('story-work-move-on AA1')), findsNothing, reason: 'the issue is still worked');
+  });
+
+  // Harm: a task that ended by itself after the report can only be stopped, so the issue neither starts nor moves on.
+  testWidgets('a task reported past the plan\'s stops of the hour that ended since starts again or moves on', (
+    tester,
+  ) async {
+    await show(tester, _board(_stalled('PERSON_ASKED')));
+
+    expect(find.text('the deputy reported its task'), findsOneWidget, reason: 'it runs no more');
+    expect(find.text(_finding), findsOneWidget, reason: 'what the deputy found stays');
+    expect(find.byKey(const Key('story-work-start AA1')), findsOneWidget, reason: 'it may start again');
+    expect(find.byKey(const Key('story-work-move-on AA1')), findsOneWidget, reason: 'it may move on');
+    expect(find.byKey(const Key('story-work-stop AA1')), findsNothing, reason: 'nothing is left to stop');
+  });
+
+  // Harm: the person decides on the reading and never learns that the deputy had its task stopped, or the Start the
+  // card offers is held by the very reading it passes over.
+  testWidgets('a report of too many rounds shows its finding and starts again or moves on, without a reading choice', (
+    tester,
+  ) async {
+    await show(
+      tester,
+      _board({
+        'finding': 'ROUNDS_EXCEEDED',
+        'plan': 'P1',
+        'measured': 3,
+        'bound': 3,
+        'reason': 'Read again and again.',
+        'outcome': 'STOPPED',
+      }, readingStopped: true),
+    );
+
+    expect(find.text('its task was stopped on a report of the deputy'), findsOneWidget, reason: 'why it asks');
+    expect(
+      find.text('The deputy of plan “The mock round” reported it: read in 3 rounds, 3 are allowed.'),
+      findsOneWidget,
+      reason: 'what the deputy found',
+    );
+    expect(find.byKey(const Key('story-work-start AA1')), findsOneWidget, reason: 'it may start again');
+    expect(find.byKey(const Key('story-work-move-on AA1')), findsOneWidget, reason: 'it may move on');
+    expect(find.byKey(const Key('story-work-stop AA1')), findsNothing, reason: 'nothing is left to stop');
+    for (final choice in ['REVIEW_ANYWAY', 'ONE_MORE_ROUND', 'REWORK']) {
+      expect(find.byKey(Key('reading-resolve AA1 $choice')), findsNothing, reason: 'the report asks, not the reading');
+    }
+    final board = block.boards.following!;
+    final hold = board.runs.startHold(
+      board.stories.single,
+      passOver: const PassOver(issue: 'AA1', reason: 'STOPPED_ON_REPORT', run: _run),
+    );
+    expect(hold?.attention, isNull, reason: 'the Start passes over what the card shows');
   });
 
   // Harm: the person is told that a rule was broken but not which.

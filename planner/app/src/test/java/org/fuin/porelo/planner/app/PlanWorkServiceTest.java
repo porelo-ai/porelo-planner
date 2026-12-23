@@ -7,7 +7,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.fuin.porelo.contracts.planner.IssueAnswered;
 import org.fuin.porelo.planner.core.DeputyAnswer;
 import org.fuin.porelo.planner.core.DeputyAnswers;
 import org.fuin.porelo.planner.core.Plans;
@@ -15,11 +17,17 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRole;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.RunKeys;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ReadProgress;
@@ -27,6 +35,9 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -125,6 +136,70 @@ class PlanWorkServiceTest {
     }
 
     @Test
+    void aPlanOverItsOwnBoundNamesAndTakesOnlyThatAnItemIsLeft() throws Exception {
+        // Harm: the deputy uses up its answers on work the plan's bound holds back, or another
+        // plan's bound keeps it from answering in its own.
+        try (WritePathRig rig = rig()) {
+            final String plan = WritePaths.refusedPlan(rig, 1);
+            assertThat(get(rig, plan, over("plan-other")).path("needsYou"))
+                    .as("with another plan over its bound")
+                    .isNotEmpty()
+                    .allSatisfy(
+                            need ->
+                                    assertThat(words(need.path("deputyAnswers")))
+                                            .containsExactlyInAnyOrder("RETRY_START", "LEAVE"));
+
+            final JsonNode needs = get(rig, plan, over(plan)).path("needsYou");
+            assertThat(needs)
+                    .isNotEmpty()
+                    .allSatisfy(
+                            need ->
+                                    assertThat(words(need.path("deputyAnswers")))
+                                            .containsExactly("LEAVE"));
+            final Snapshot stood = rig.work().snapshot();
+            final MockHttpServletResponse tried =
+                    answer(rig, over(plan), plan, needs.get(0), "RETRY_START");
+            assertThat(tried.getStatus()).as(tried.getContentAsString()).isEqualTo(409);
+            assertThat(tried.getContentAsString()).contains("PlanNotRunning").contains("HELD");
+            assertThat(rig.work().snapshot()).as("nothing is written").isEqualTo(stood);
+            assertThat(answer(rig, over(plan), plan, needs.get(0), "LEAVE").getStatus())
+                    .isEqualTo(200);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {WorkRun.NO_CERTIFIED_KEY, WorkRun.NOT_RELEASED})
+    void anItemThatWaitsForAKeyIsListedWithoutAnAnswer(final String reason) throws Exception {
+        // Harm: the deputy takes a plan that stands still for want of a key for one that works.
+        try (WritePathRig rig = rig()) {
+            final String plan = WritePaths.refusedPlan(rig, 1);
+            final JsonNode need = get(rig, plan, decided(false)).path("needsYou").get(0);
+            final String issue = need.path("issue").asString();
+            assertThat(answer(rig, plan, need, "RETRY_START").getStatus()).isEqualTo(200);
+            final Offer offer =
+                    offered(rig, plan).stream()
+                            .filter(each -> each.binding().issues().contains(issue))
+                            .findFirst()
+                            .orElseThrow();
+            rig.work()
+                    .keyMissing(
+                            RunKeys.key(need.path("story").asString(), plan), offer.id(), reason);
+
+            final List<JsonNode> waits = new ArrayList<>();
+            for (final JsonNode each : get(rig, plan, decided(false)).path("needsYou")) {
+                if (each.path("issue").asString().equals(issue)) {
+                    waits.add(each);
+                }
+            }
+            assertThat(waits).as("the issue that waits for a key").hasSize(1);
+            assertThat(waits.getFirst().path("reason").asString()).isEqualTo(reason);
+            assertThat(waits.getFirst().path("deputyAnswers").isArray()).isTrue();
+            assertThat(waits.getFirst().path("deputyAnswers")).isEmpty();
+            assertThat(waits.getFirst().path("versions").path("item").asString()).isNotEmpty();
+        }
+    }
+
+    @Test
     void whoMayNotDecideIsToldNothingOfThePlan() throws Exception {
         // Harm: a task that builds one issue reads what the deputy decides, or decides itself.
         try (WritePathRig rig = rig()) {
@@ -147,6 +222,24 @@ class PlanWorkServiceTest {
                     plan,
                     503,
                     "TasksUnreadable");
+        }
+    }
+
+    @Test
+    void aTasksRoleIsJudgedTheSameAfterTheRecordIsReadAnew() throws Exception {
+        // Harm: with a restart of the planner a task that builds may decide, or is taken for one
+        // of no plan.
+        final String plan;
+        final String builds;
+        try (WritePathRig rig = rig()) {
+            plan = WritePaths.refusedPlan(rig, 1);
+            builds = offered(rig, plan).getFirst().id();
+        }
+        try (WritePathRig rig = rig()) {
+            rig.givePlannable();
+            final PlanCallers builder = new PlanCallers((project, task) -> builds);
+            refused(rig, builder, plan, 403, "NeedsRight");
+            refused(rig, builder, "plan-other", 404, "NotThisPlan");
         }
     }
 
@@ -177,54 +270,162 @@ class PlanWorkServiceTest {
     @Test
     void whatTheDeputyGaveCountsOnAfterTheRecordIsReadAnew() throws Exception {
         // Harm: with every restart of the planner the deputy may try the same start again.
-        final Role role =
-                new Role(
-                        "deputy",
-                        Role.End.HANDS_BACK_RESULT,
-                        Role.Workspace.NONE,
-                        false,
-                        true,
-                        List.of(Role.Right.REPORT, Role.Right.DECIDE));
+        final Role role = deputy();
         final String plan;
         try (WritePathRig rig = rig()) {
             plan = WritePaths.refusedPlan(rig, 1);
             final String issue = rig.issuesOf(1).getFirst();
-            gives(rig, plan, issue, role);
-            for (final Offer offer : offered(rig, plan)) {
-                rig.work()
-                        .report(
-                                "task-again",
-                                Report.refused(
-                                        offer.id(),
-                                        "workstation",
-                                        new StartRefusal(
-                                                "ProviderUnreachable", Map.of(), "No answer.")));
-            }
+            gives(rig, plan, issue, role, DeputyAnswer.RETRY_START);
+            refuseAgain(rig, plan);
             assertThat(WritePaths.asks(rig, plan, issue)).as("it asks again").isTrue();
         }
         try (WritePathRig rig = rig()) {
             rig.givePlannable();
             final String issue = rig.issuesOf(1).getFirst();
             assertThat(WritePaths.asks(rig, plan, issue)).as("it still asks").isTrue();
+            assertThat(DeputyRecord.of(rig.work().snapshot(), plan).acts())
+                    .as("what the deputy did, kept")
+                    .extracting(act -> act.issue() + " " + act.answer())
+                    .containsExactly(issue + " RETRY_START");
 
             final JsonNode need = get(rig, plan, decided(false)).path("needsYou").get(0);
             assertThat(words(need.path("deputyAnswers"))).containsExactly("LEAVE");
-            assertThatThrownBy(() -> gives(rig, plan, issue, role))
+            assertThatThrownBy(() -> gives(rig, plan, issue, role, DeputyAnswer.RETRY_START))
                     .isInstanceOfSatisfying(
                             WorkRefusal.class,
                             refused -> assertThat(refused.name()).isEqualTo("DeputyLimit"));
         }
     }
 
+    @ParameterizedTest
+    @EnumSource(
+            value = DeputyAnswer.class,
+            names = {"RETRY_START", "LEAVE"})
+    void theDeputysAnswerShowsOnItsIssueAlsoAfterARestart(final DeputyAnswer answer)
+            throws Exception {
+        // Harm: the person takes a decision of the deputy for the planner's own work, does not
+        // see what it left to them, or loses either with the planner's restart.
+        final String plan;
+        final List<JsonNode> before;
+        try (WritePathRig rig = rig()) {
+            plan = WritePaths.refusedPlan(rig, 1);
+            final String issue = rig.issuesOf(1).getFirst();
+            assertThat(answered(rig, issue)).as("before any answer").isEmpty();
+
+            gives(rig, plan, issue, deputy(), answer);
+
+            before = answered(rig, issue);
+            assertThat(before).as("in the issue's work and in the project's").hasSize(2);
+            assertThat(before)
+                    .allSatisfy(
+                            told -> {
+                                assertThat(told.path("answer").asString()).isEqualTo(answer.name());
+                                assertThat(told.path("plan").asString()).isEqualTo(plan);
+                                assertThat(told.path("reason").asString())
+                                        .isEqualTo("The provider answers again.");
+                                assertThat(told.path("askedFor").asString())
+                                        .isEqualTo("START_REFUSED");
+                                assertThat(java.time.Instant.parse(told.path("at").asString()))
+                                        .isNotNull();
+                            });
+        }
+        try (WritePathRig rig = rig()) {
+            rig.givePlannable();
+            assertThat(answered(rig, rig.issuesOf(1).getFirst()))
+                    .as("after a restart")
+                    .isEqualTo(before);
+        }
+    }
+
+    @Test
+    void anAnswerThatIsOverThePersonsOrAnotherPlansIsNotShown() throws Exception {
+        // Harm: an old answer stands beside a new question, or the person's decision or another
+        // plan's shows as this plan's deputy's.
+        try (WritePathRig rig = rig()) {
+            final String plan = WritePaths.refusedPlan(rig, 1);
+            final String issue = rig.issuesOf(1).getFirst();
+            gives(rig, plan, issue, deputy(), DeputyAnswer.RETRY_START);
+            final Snapshot stood = rig.work().snapshot();
+            assertThat(shown(rig, stood, issue)).as("the deputy's").isNotNull();
+            final DeputyItem item =
+                    Objects.requireNonNull(stood.deputy().get(DeputyItem.key(plan, issue)));
+            assertThat(
+                            shown(
+                                    rig,
+                                    stood.withDeputy(
+                                            Map.of(DeputyItem.key("plan-other", issue), item)),
+                                    issue))
+                    .as("another plan's")
+                    .isNull();
+
+            refuseAgain(rig, plan);
+            assertThat(answered(rig, issue)).as("once it asks anew").isEmpty();
+
+            final JsonNode need = get(rig, plan, decided(false)).path("needsYou").get(0);
+            assertThat(answer(rig, plan, need, "LEAVE").getStatus()).isEqualTo(200);
+            assertThat(answered(rig, issue)).as("the person's").isEmpty();
+        }
+    }
+
+    private static @Nullable IssueAnswered shown(
+            final WritePathRig rig, final Snapshot work, final String issue) {
+        return IssueWorks.of(rig.board(), work, issue).answered();
+    }
+
+    /** What is told of a deputy's answer to an issue, in the issue's work and the project's. */
+    private static List<JsonNode> answered(final WritePathRig rig, final String issue)
+            throws Exception {
+        final List<JsonNode> told = new ArrayList<>();
+        told.add(
+                rig.call("GET", "/issues/{issue}/work", List.of(issue), "")
+                        .path("work")
+                        .path("answered"));
+        for (final JsonNode each : rig.call("GET", "/work", List.of(), "").path("issues")) {
+            if (each.path("issue").asString().equals(issue)) {
+                told.add(each.path("answered"));
+            }
+        }
+        return told.stream().filter(each -> each.isObject()).toList();
+    }
+
+    private static void refuseAgain(final WritePathRig rig, final String plan) {
+        for (final Offer offer : offered(rig, plan)) {
+            rig.work()
+                    .report(
+                            "task-again",
+                            Report.refused(
+                                    offer.id(),
+                                    "workstation",
+                                    new StartRefusal(
+                                            "ProviderUnreachable", Map.of(), "No answer.")));
+        }
+    }
+
+    private static Role deputy() {
+        return new Role(
+                "deputy",
+                Role.End.HANDS_BACK_RESULT,
+                Role.Workspace.NONE,
+                false,
+                true,
+                List.of(Role.Right.REPORT, Role.Right.DECIDE));
+    }
+
     private static void gives(
-            final WritePathRig rig, final String plan, final String issue, final Role role) {
+            final WritePathRig rig,
+            final String plan,
+            final String issue,
+            final Role role,
+            final DeputyAnswer word) {
+        final DeputyAnswers.Asked now = WritePaths.retry(rig, plan, issue);
         rig.work()
                 .deputy()
                 .answer(
                         WritePathRig.PROJECT,
                         plan,
                         issue,
-                        WritePaths.retry(rig, plan, issue),
+                        new DeputyAnswers.Asked(
+                                word, now.reason(), now.seenIssue(), now.seenItem()),
                         work ->
                                 new TaskRole(
                                         "00000000-0000-4000-8000-000000000009",
@@ -267,6 +468,22 @@ class PlanWorkServiceTest {
                 Set.of());
     }
 
+    /** Decided with one plan over a usage bound of its own. */
+    private static PlacedOffers.Decision over(final String plan) {
+        return new PlacedOffers.Decision(
+                List.of(),
+                List.of(),
+                List.of(),
+                new PlanHolds.Reasons(List.of(), false),
+                null,
+                false,
+                Set.of(),
+                Map.of(
+                        plan,
+                        new PlanUsage(plan, new PlanUsage.Used(null, 1_000, 1_200L), List.of())),
+                Set.of());
+    }
+
     private static List<String> asking(final JsonNode work) {
         final List<String> issues = new ArrayList<>();
         work.path("needsYou").forEach(need -> issues.add(need.path("issue").asString()));
@@ -293,6 +510,16 @@ class PlanWorkServiceTest {
     private static MockHttpServletResponse answer(
             final WritePathRig rig, final String plan, final JsonNode need, final String word)
             throws Exception {
+        return answer(rig, decided(false), plan, need, word);
+    }
+
+    private static MockHttpServletResponse answer(
+            final WritePathRig rig,
+            final PlacedOffers.Decision placed,
+            final String plan,
+            final JsonNode need,
+            final String word)
+            throws Exception {
         final String body =
                 WritePathRig.JSON
                         .createObjectNode()
@@ -303,7 +530,7 @@ class PlanWorkServiceTest {
         return send(
                 rig,
                 NOBODY,
-                decided(false),
+                placed,
                 "POST",
                 plan,
                 "/issues/" + need.path("issue").asString().replace("#", "%23") + "/needs-you",

@@ -1,3 +1,4 @@
+import 'deputy_answer.dart';
 import 'deputy_report.dart';
 import 'work_models.dart';
 import 'board_runs.dart';
@@ -978,7 +979,7 @@ class StoryWork extends ChangeNotifier {
 /// The last source facts for a story outcome or a stopped reading.
 class PlanningAttention {
   /// Keeps the source facts and choices for this view or decision.
-  PlanningAttention(this.board, this.story, {this.issue, this.ended, this.reason = '', this.report})
+  PlanningAttention(this.board, this.story, {this.issue, this.ended, this.reason = '', this.report, this.answer})
     : project = board.project,
       source = board.runs.planner,
       revision = board.snapshot?.revision ?? '';
@@ -1010,9 +1011,16 @@ class PlanningAttention {
   /// The report of the plan's deputy the issue asks for, or null.
   final DeputyReport? report;
 
+  /// The last answer of the plan's deputy, or null.
+  final DeputyAnswer? answer;
+
+  /// Whether the plan's deputy answered the issue, so the row only tells of it and nothing waits for the person.
+  bool get answered => answer?.left == false;
+
   /// What the window keeps when a person puts this issue's row away on [machine], or null for a row with an end, which
   /// only [endOn] marks, so a later end is never hidden by an older put-away.
   PlanningPutAway? putAwayOn(String machine) => switch ((issue, ended)) {
+    (final issue?, _) when answered => answer!.putAway(machine: machine, project: project, issue: issue.id),
     (final issue?, null) => PlanningPutAway(
       machine: machine,
       project: project,
@@ -1097,10 +1105,10 @@ class PlanningPutAway {
   /// The issue's identifier.
   final String issue;
 
-  /// The reason's wire name the row showed.
+  /// The reason's wire name the row showed, or what names the deputy's answer it told of.
   final String reason;
 
-  /// The issue's state when it was put away.
+  /// The issue's state when it was put away; empty for a deputy's answer.
   final String state;
 
   @override

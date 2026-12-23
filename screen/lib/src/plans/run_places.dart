@@ -334,7 +334,13 @@ class RunPlaces implements BoardPlaces {
   /// The run's attention for the story [id], from its own board, each row read only once it is opened.
   Widget _attention(BuildContext context, String id) {
     final story = board.stories.where((story) => story.id == id).firstOrNull;
-    final rows = story == null ? const <PlanningAttention>[] : _runs.storyAttention(story);
+    final rows = story == null
+        ? const <PlanningAttention>[]
+        : [
+            ..._runs.storyAttention(story),
+            for (final row in _runs.storyAnswered(story))
+              if (_runs.rowSeen?.call(row) != true) row,
+          ];
     if (rows.isEmpty) return const SizedBox.shrink();
     final causes = {
       for (final issue in _runs.runAttention(story!)?.issues ?? const <PlanningIssueAttention>[])
@@ -347,6 +353,8 @@ class RunPlaces implements BoardPlaces {
           title: Text(
             row.issue == null
                 ? 'The run ended'
+                : row.answered
+                ? '${row.issue!.id}: answered by the deputy'
                 : '${row.issue!.id}: ${(causes[row.issue!.id] ?? const ['it needs attention']).join(', ')}',
           ),
           children: [StoryWorkAttentionView(row: row, resolved: false, machine: board.tracker.label, openStory: false)],

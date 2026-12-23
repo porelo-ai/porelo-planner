@@ -120,6 +120,10 @@ class RequestBodiesCorpusTest {
         return masked;
     }
 
+    /** Answered over the tasks' socket alone, so no body of the person's reaches it. */
+    private static final String TASKS_ALONE =
+            "POST /projects/{project}/plans/{plan}/tasks/{task}/report";
+
     /** The largest bodies the readers and the planner's filter take, each beside its excess. */
     private static final List<Integer> SIZES = List.of(8192, 65536, 131072, 1056672);
 
@@ -347,7 +351,7 @@ class RequestBodiesCorpusTest {
     void everyFileIsOneFormsRecord() throws IOException {
         assertThat(RequestBodiesCorpus.FORMS.stream().map(Form::operation).distinct())
                 .as("the operations that take a body")
-                .hasSize(44);
+                .hasSize(45);
         if (Boolean.getBoolean(RECORD)) {
             return;
         }
@@ -402,6 +406,7 @@ class RequestBodiesCorpusTest {
 
     private static Set<String> missing(final List<Form> forms) {
         final Set<String> described = new TreeSet<>(RequestMembers.operations());
+        described.remove(TASKS_ALONE);
         forms.forEach(form -> described.remove(form.method() + " " + form.operation()));
         return described;
     }
@@ -783,8 +788,11 @@ class RequestBodiesCorpusTest {
                         node -> node.put(MARKER, MARKER)));
         int seen = 0;
         for (final Map.Entry<String, JsonNode> member : object.properties()) {
-            if (!at.isEmpty() && at.getLast().equals("seen") && seen++ > 0) {
-                // One version is read as every other.
+            if (!at.isEmpty()
+                    && at.getLast().equals("seen")
+                    && member.getKey().contains("#")
+                    && seen++ > 0) {
+                // One item's version is read as every other's.
                 break;
             }
             final String name = member.getKey();

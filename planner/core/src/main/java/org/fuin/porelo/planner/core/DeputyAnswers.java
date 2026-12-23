@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,12 +9,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.work.DeputyItem;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -69,6 +72,8 @@ public final class DeputyAnswers {
     public enum Hold {
         /** It starts nothing. */
         HELD,
+        /** It reached a usage bound of its own: it starts nothing, and an item may be left. */
+        OVER_BOUND,
         /** Its work goes on. */
         GOES_ON,
         /** No pass was made yet, as right after the planner's start. */
@@ -163,7 +168,7 @@ public final class DeputyAnswers {
                     if (last != null && repeats(last, asked, role)) {
                         return new Given(issue, asked.answer(), last.revision());
                     }
-                    refuseAtRest(project, plan, now, held, role != null);
+                    refuseAtRest(project, plan, now, held, asked.answer(), role != null);
                     final Run run = asking(work, plan, issue);
                     final Board board = NoStoryRuns.with(store.board(), work.runs().values());
                     final Issue stands =
@@ -188,6 +193,7 @@ public final class DeputyAnswers {
                                     asked.answer(),
                                     role != null);
                     final Map<String, DeputyItem> items = new LinkedHashMap<>(work.deputy());
+                    final Instant at = clock.instant();
                     for (final String id : answered) {
                         final DeputyItem of =
                                 items.getOrDefault(DeputyItem.key(plan, id), DeputyItem.NONE);
@@ -196,7 +202,7 @@ public final class DeputyAnswers {
                                 of.answered(
                                         new DeputyItem.Last(
                                                 asked.answer().name(),
-                                                clock.instant().toString(),
+                                                at.toString(),
                                                 asked.reason(),
                                                 Objects.requireNonNull(run.issues().get(id))
                                                         .reason(),
@@ -210,7 +216,22 @@ public final class DeputyAnswers {
                                                 true)));
                     }
                     try {
-                        session.write(RunSaves.replace(work, draft.freeze()).withDeputy(items));
+                        Snapshot after =
+                                IssueBuilds.goingOn(
+                                                RunSaves.replace(work, draft.freeze()),
+                                                draft.leftWork)
+                                        .withDeputy(items);
+                        if (role != null) {
+                            for (final String id : answered) {
+                                after =
+                                        DeputyRecord.noted(
+                                                after,
+                                                plan,
+                                                PlanDeputy.Act.answer(
+                                                        at, id, asked.answer().name()));
+                            }
+                        }
+                        session.write(after);
                     } catch (final DeputyItems.Unrecorded e) {
                         throw WorkRefusal.recordUnavailable(
                                 project,
@@ -287,7 +308,7 @@ public final class DeputyAnswers {
             final String issue,
             final DeputyAnswer answer) {
         try {
-            refuseAtRest(project, plan, now, held, true);
+            refuseAtRest(project, plan, now, held, answer, true);
             final Run run = asking(work, plan, issue);
             judged(work, board, plan, new Draft(run), run, issue, answer, true);
             return true;
@@ -301,19 +322,21 @@ public final class DeputyAnswers {
     }
 
     /**
-     * Refuses an answer in a plan of which nothing starts. While no pass of the project decided
-     * that yet, the deputy's waits for it, since the plan may be held.
+     * Refuses an answer in a plan of which nothing starts; one over a usage bound of its own still
+     * takes that an item is left. While no pass of the project decided that yet, the deputy's waits
+     * for it, since the plan may be held.
      */
     private void refuseAtRest(
             final String project,
             final String plan,
             final Plan now,
             final Hold held,
+            final DeputyAnswer answer,
             final boolean deputy) {
         if (ended(now)) {
             throw WorkRefusal.planNotRunning(plan, "ENDED");
         }
-        if (held == Hold.HELD) {
+        if (held == Hold.HELD || held == Hold.OVER_BOUND && answer != DeputyAnswer.LEAVE) {
             throw WorkRefusal.planNotRunning(plan, "HELD");
         }
         if (deputy && held == Hold.UNKNOWN) {

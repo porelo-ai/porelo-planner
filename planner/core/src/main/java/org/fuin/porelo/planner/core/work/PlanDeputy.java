@@ -101,6 +101,18 @@ public record PlanDeputy(
             return new Current(key, role, sent, task, started, called, now, reason);
         }
 
+        Current notAfter(final Instant now) {
+            return new Current(
+                    key,
+                    role,
+                    earlier(sent, now),
+                    task,
+                    started == null ? null : earlier(started, now),
+                    called == null ? null : earlier(called, now),
+                    stopAsked == null ? null : earlier(stopAsked, now),
+                    why);
+        }
+
         Current sentAt(final Instant now) {
             return new Current(key, role, now, task, started, called, stopAsked, why);
         }
@@ -257,6 +269,31 @@ public record PlanDeputy(
         final List<Act> more = new ArrayList<>(acts);
         more.add(act);
         return new PlanDeputy(current, lastStart, ran, more);
+    }
+
+    /**
+     * This deputy with none of the times it is judged by ahead of now, where the clock was set back
+     * since they were taken; what it did keeps its times.
+     *
+     * @param now the time now
+     * @return the deputy, the same where no time is ahead
+     */
+    public PlanDeputy notAfter(final Instant now) {
+        final List<Ran> times = new ArrayList<>(ran);
+        if (!times.isEmpty() && times.getLast().until() == null) {
+            times.set(times.size() - 1, new Ran(earlier(times.getLast().since(), now), null));
+        }
+        final PlanDeputy next =
+                new PlanDeputy(
+                        current == null ? null : current.notAfter(now),
+                        lastStart == null ? null : earlier(lastStart, now),
+                        times,
+                        acts);
+        return next.equals(this) ? this : next;
+    }
+
+    private static Instant earlier(final Instant at, final Instant now) {
+        return at.isAfter(now) ? now : at;
     }
 
     /**

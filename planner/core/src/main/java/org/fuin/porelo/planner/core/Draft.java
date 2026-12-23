@@ -27,6 +27,10 @@ final class Draft {
     final List<String> heldBack;
     final Map<String, List<String>> waitedFor;
     final List<String> seenDone;
+
+    /** The ended offers whose tasks keep the unpushed work of their issues, which goes on there. */
+    final List<Offer> leftWork = new ArrayList<>();
+
     boolean stopped;
     boolean halted;
     @Nullable PendingSave pending;

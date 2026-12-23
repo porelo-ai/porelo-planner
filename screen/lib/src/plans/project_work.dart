@@ -135,6 +135,12 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   /// Counts the reads begun, so an answer older than the newest read is dropped.
   int _reads = 0;
 
+  /// The read under way, 0 for none.
+  int _underWay = 0;
+
+  /// Whether a read is under way whose answer is still to come.
+  bool get reading => _underWay != 0 && _underWay == _reads;
+
   @override
   ProjectWorkState get value => _value;
 
@@ -188,7 +194,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
   }
 
   Future<void> _read(PlannerSource reader) async {
-    final read = ++_reads;
+    final read = _underWay = ++_reads;
     final begun = nextWorkTurn();
     ProjectWorkState now;
     try {
@@ -200,6 +206,7 @@ class ProjectWork extends ChangeNotifier implements ValueListenable<ProjectWorkS
       now = ProjectWorkUnknown('The running work could not be read: $error');
     }
     if (_disposed || read != _reads) return;
+    _underWay = 0;
     _known = now is ProjectWorkKnown ? now : null;
     _set(now);
   }

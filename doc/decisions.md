@@ -777,6 +777,17 @@ begins anew when the wait ends.
 Refused starts are counted in the work record as the run is written, since a refusal is read again at each pass and
 after each restart. The watch itself is computed at each read and kept nowhere.
 
+## A deputy reports a task, and the planner stops it
+
+A plan's deputy holds no right to stop a task. It reports one, and the planner stops it only for what it can confirm
+itself, so a deputy that reads a task wrongly, or is talked into it by what a task wrote, stops no healthy work. A broken
+work rule is the exception: the planner knows that the rule exists and not whether it was broken. For that, the stops of
+one plan within an hour are bounded, and every report past the bound leaves the task at work and asks the person.
+
+Each stop also asks the person, and the deputy cannot answer it, since it would otherwise judge its own report. The stop
+is written to the work record before Porelo is asked, so two reports at once never pass the bound together and a stop cut
+off by a restart is neither lost nor counted twice.
+
 ## A role names its tasks' tools, and Porelo judges them
 
 A role's tools stand in the work rules in the form of a release in the project's file, so a person learns one form. The

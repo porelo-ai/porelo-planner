@@ -52,7 +52,7 @@ final class StartAcceptance {
                 .forEach(
                         (id, progress) -> {
                             if (progress.needsYou()
-                                    && !progress.rounds().stopped()
+                                    && !ReportedTasks.readingStopped(progress)
                                     && (passOver == null
                                             ? WorkRun.PASSABLE.contains(progress.reason())
                                             : progress.reason().equals(passOver.reason()))) {

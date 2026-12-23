@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -2536,5 +2537,178 @@ class ReworkPlacesTest extends WorkRunSupport {
         } else {
             org.assertj.core.api.Assertions.assertThatCode(order).doesNotThrowAnyException();
         }
+    }
+
+    /**
+     * A plan of both issues of the story, worked in one task, or of the first alone, whose task
+     * ended, finished or failed, with so many commits it did not push.
+     */
+    private static Planner left(final boolean both, final boolean finished, final int unpushed) {
+        final Planner p = new Planner(both ? twoFree() : new Fixture());
+        final PlanReleases.Draft draft =
+                p.run.releases()
+                        .create(
+                                new Scope(
+                                        both
+                                                ? List.of(
+                                                        new Scope.Entry("AA1", "ST1"),
+                                                        new Scope.Entry("AA2", "ST1"))
+                                                : List.of(new Scope.Entry("AA1", "ST1"))),
+                                "project");
+        p.run.releases()
+                .release(
+                        Objects.requireNonNull(p.run.plans(draft.plan().id())),
+                        draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), draft.plan().bounds().tokens()),
+                        "project");
+        final Offer build = p.offered();
+        assertThat(build.binding().issues()).hasSize(both ? 2 : 1);
+        p.started("task", build);
+        p.run.report(
+                "task",
+                new Report(
+                        build.id(),
+                        Event.ENDED,
+                        "box",
+                        "workstation",
+                        new Ended(
+                                "2026-01-01T00:00:00Z",
+                                finished,
+                                finished ? "" : "The agent stopped",
+                                "Built",
+                                unpushed,
+                                List.of())));
+        assertThat(p.issue("AA1").reason())
+                .as("the work left behind asks")
+                .isEqualTo(finished ? "UNPUSHED" : "FAILED");
+        return p;
+    }
+
+    private static void returns(final Planner p, final String issue) {
+        final String plan = Objects.requireNonNull(p.work().plan());
+        p.run.deputy()
+                .answer(
+                        "project",
+                        plan,
+                        issue,
+                        new DeputyAnswers.Asked(
+                                DeputyAnswer.RETURN_TO_WORKING,
+                                "It did not push.",
+                                p.f.store.board().issue(issue).orElseThrow().version().value(),
+                                p.snapshot()
+                                        .deputy()
+                                        .getOrDefault(
+                                                org.fuin.porelo.planner.core.work.DeputyItem.key(
+                                                        plan, issue),
+                                                org.fuin.porelo.planner.core.work.DeputyItem.NONE)
+                                        .mark()),
+                        work -> null,
+                        DeputyAnswers.Hold.GOES_ON);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false", "true,true", "false,false", "false,true"})
+    void workLeftUnpushedGoesOnInItsOwnTaskOnceItIsReturned(
+            final boolean finished, final boolean restarted) {
+        // Harm: the commits the task left are lost with it, and the issue is built anew from main.
+        final Planner p = left(false, finished, 2);
+        returns(p, "AA1");
+        if (restarted) {
+            p.restarts();
+        }
+        final String again = p.offered().id();
+
+        p.pass();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("the task that left the work").isEqualTo("task");
+        assertThat(p.calls.getFirst().order().place()).as("in its own work").isNull();
+        assertThat(p.calls.getFirst().certifiedAhead()).as("no key").isNull();
+        assertThat(p.issue("AA1").needsYou()).as("nobody is asked").isFalse();
+        p.started("task", offerOf(p.work(), again));
+        p.ended("task", offerOf(p.work(), again), "porelo/task", "Pushed");
+        assertThat(p.offered().binding().reading()).as("it is read").isTrue();
+        assertThat(Objects.requireNonNull(p.snapshot().builds().get("AA1")).landed())
+                .as("the build names where it landed at last")
+                .hasSize(1);
+    }
+
+    @Test
+    void aFailedTaskThatLeftNothingIsWorkedAgainByANewTask() {
+        // Harm: the planner waits for the task of a failed start that has nothing to go on with.
+        final Planner p = left(false, false, 0);
+        returns(p, "AA1");
+
+        p.pass();
+
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).as("a new task").isNull();
+        assertThat(p.calls.getFirst().order().place()).as("from the default branch").isNull();
+        assertThat(p.snapshot().builds()).as("no build is kept").doesNotContainKey("AA1");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void whereTheTaskThatLeftTheWorkIsGoneThePersonIsAsked(final boolean finished) {
+        // Harm: a new task begins from main without a word, though the work it builds was built.
+        final Planner p = left(false, finished, 2);
+        returns(p, "AA1");
+        p.porelo.live.clear();
+
+        p.pass();
+
+        assertThat(p.calls).as("no start").isEmpty();
+        asksAboutItsPullRequest(p, "UNKNOWN");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void theIssuesOfOneTaskGoOnInItTogetherOrNotAtAll(final boolean finished) {
+        // Harm: one task is started for one of its issues while the work of the other lies in it,
+        // or an issue a person took goes on with the other.
+        final Planner p = left(true, finished, 2);
+        final Board stood = p.f.store.current;
+        p.f.store.current =
+                changed(
+                        stood,
+                        "AA2",
+                        issue ->
+                                new Issue(
+                                                issue.id(),
+                                                issue.repository(),
+                                                issue.title(),
+                                                issue.state(),
+                                                issue.size(),
+                                                issue.blockedBy(),
+                                                issue.parent(),
+                                                issue.link(),
+                                                issue.text(),
+                                                org.fuin.porelo.planner.store.Worker.MANUAL,
+                                                issue.risk(),
+                                                2.0,
+                                                issue.minutes(),
+                                                issue.priority(),
+                                                issue.warnings(),
+                                                issue.waitsOn(),
+                                                issue.version(),
+                                                issue.labels(),
+                                                issue.stateSince(),
+                                                issue.created())
+                                        .withPlan(issue.plan()));
+        final Snapshot before = p.snapshot();
+        assertThatThrownBy(() -> returns(p, "AA1")).isInstanceOf(WorkRefusal.class);
+        assertThat(p.snapshot()).as("nothing is written").isSameAs(before);
+        p.f.store.current = stood;
+
+        returns(p, "AA1");
+
+        assertThat(p.offered().binding().issues()).containsExactly("AA1", "AA2");
+        assertThat(p.offered().arguments().prompt()).contains("AA1", "AA2");
+        assertThat(p.issue("AA2").needsYou()).as("the other asks no more").isFalse();
+        p.pass();
+        assertThat(p.calls).as("one start").hasSize(1);
+        assertThat(p.calls.getFirst().rerun()).isEqualTo("task");
+        assertThat(p.calls.getFirst().order().issues()).containsExactly("AA1", "AA2");
     }
 }

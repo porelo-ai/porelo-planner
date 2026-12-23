@@ -727,13 +727,13 @@ final class WritePaths {
         // writes the work record alone, and the plan's next pass starts what is tried again.
         all.add(
                 path(
-                        "an answer to what a plan's issue asks",
-                        "",
+                        "answerNeedsYou",
+                        "answerNeedsYou",
                         "DeputyAnswers.answer",
                         (rig, n) -> {
                             final String plan = refusedPlan(rig, n);
-                            final NeedsYouAnswers answers =
-                                    rig.needsYou(
+                            final var served =
+                                    rig.planAnswers(
                                             new PlanCallers((project, task) -> null),
                                             project -> null);
                             if (!asks(rig, plan, rig.issuesOf(storyOf(n)).getFirst())) {
@@ -742,12 +742,7 @@ final class WritePaths {
                             return () -> {
                                 for (final String id : rig.issuesOf(storyOf(n))) {
                                     if (asks(rig, plan, id)) {
-                                        answers.answer(
-                                                WritePathRig.PROJECT,
-                                                plan,
-                                                id,
-                                                retry(rig, plan, id),
-                                                Caller.WINDOW);
+                                        rig.answered(served, plan, id, retry(rig, plan, id));
                                     }
                                 }
                             };
@@ -1277,6 +1272,14 @@ final class WritePaths {
                         "Only a project whose items lie in a directory on this computer"
                                 + " has one; a GitHub project's is refused before anything is opened."));
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
+        all.add(
+                new Entry(
+                        "the starts, signs and ends of a plan's deputy",
+                        Set.of(),
+                        Set.of("DeputyWrites.change"),
+                        null,
+                        "It writes the plan's deputy in the work record alone, with the plan's event"
+                                + " of it, and asks no store or tracker."));
         all.add(
                 new Entry(
                         "the moves of a story's accepted analysis",

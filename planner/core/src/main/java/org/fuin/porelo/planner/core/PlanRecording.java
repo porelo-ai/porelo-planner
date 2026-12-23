@@ -456,7 +456,10 @@ final class PlanRecording implements WorkRun.Record {
         if (changed == before) {
             return changed;
         }
-        final Snapshot after = ReportedTasks.settled(before, DeputyItems.settled(before, changed));
+        final Snapshot after =
+                ReportedTasks.noted(
+                        before,
+                        ReportedTasks.settled(before, DeputyItems.settled(before, changed)));
         // Only a plan a run names, before or after, can change by a write of the runs; a write of
         // runs of no plan writes as without the homeserver.
         final Set<String> ids = named(before);

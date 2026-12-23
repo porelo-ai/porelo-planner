@@ -346,7 +346,7 @@ final class ProjectWorks {
      * The issues of a run that ask the person, one a person works only while a task does too, and
      * none for a key or a release once its plan ended, since nothing of it starts.
      */
-    private static List<ProjectWorkNeed> needs(
+    static List<ProjectWorkNeed> needs(
             final @Nullable Board board, final Run run, final boolean over) {
         return run.issues().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())

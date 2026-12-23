@@ -28,7 +28,9 @@ public final class ListedDeputies implements DeputyTasks {
                 now.put(
                         new Named(task.project(), task.callerKey()),
                         new Listed(
-                                instant(task.certifiedUntil()), afterRestart(task.afterRestart())));
+                                instant(task.certifiedUntil()),
+                                afterRestart(task.afterRestart()),
+                                task.agent()));
             }
         }
         last = Map.copyOf(now);

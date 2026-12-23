@@ -65,6 +65,27 @@ final class IssueBuilds {
     }
 
     /**
+     * The record whose issues go on in the tasks that left their work unpushed: each such task is
+     * the last build of the issues it worked, though nothing of it arrived.
+     *
+     * @param snapshot the record
+     * @param left the ended offers of those tasks
+     * @return the record
+     */
+    static Snapshot goingOn(final Snapshot snapshot, final List<Offer> left) {
+        if (left.isEmpty()) {
+            return snapshot;
+        }
+        final Map<String, IssueBuild> builds = new LinkedHashMap<>(snapshot.builds());
+        for (final Offer offer : left) {
+            for (final String issue : offer.binding().issues()) {
+                builds.put(issue, next(builds.get(issue), offer));
+            }
+        }
+        return snapshot.withBuilds(builds);
+    }
+
+    /**
      * A started offer that goes on in a pull request another task opened is the last build of every
      * issue whose work that pull request holds, so a later rework goes on in its task.
      */

@@ -323,6 +323,25 @@ class ApiMatchesDescriptionTest {
                     Map.entry("StoryWork", org.fuin.porelo.contracts.planner.StoryWork.class),
                     Map.entry("IssueWork", org.fuin.porelo.contracts.planner.IssueWork.class),
                     Map.entry(
+                            "IssueAnswered", org.fuin.porelo.contracts.planner.IssueAnswered.class),
+                    Map.entry(
+                            "IssueReported", org.fuin.porelo.contracts.planner.IssueReported.class),
+                    Map.entry("TaskReported", org.fuin.porelo.contracts.planner.TaskReported.class),
+                    Map.entry("NeedAnswered", org.fuin.porelo.contracts.planner.NeedAnswered.class),
+                    Map.entry(
+                            "PlanRunningWork",
+                            org.fuin.porelo.contracts.planner.PlanRunningWork.class),
+                    Map.entry("PlanWorkNeed", org.fuin.porelo.contracts.planner.PlanWorkNeed.class),
+                    Map.entry("PlanWatch", org.fuin.porelo.contracts.planner.PlanWatch.class),
+                    Map.entry("WatchFinding", org.fuin.porelo.contracts.planner.WatchFinding.class),
+                    Map.entry("WatchedTask", org.fuin.porelo.contracts.planner.WatchedTask.class),
+                    Map.entry("PlanDeputy", org.fuin.porelo.contracts.planner.PlanDeputy.class),
+                    Map.entry(
+                            "PlanDeputyAct", org.fuin.porelo.contracts.planner.PlanDeputyAct.class),
+                    Map.entry(
+                            "PlanDeputyRun", org.fuin.porelo.contracts.planner.PlanDeputyRun.class),
+                    Map.entry("NeedVersions", org.fuin.porelo.contracts.planner.NeedVersions.class),
+                    Map.entry(
                             "IssueWorkReply",
                             org.fuin.porelo.contracts.planner.IssueWorkReply.class),
                     Map.entry("WorkFrame", org.fuin.porelo.contracts.planner.WorkFrame.class),

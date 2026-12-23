@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.fuin.porelo.planner.core.DeputyReports.Asked;
 import org.fuin.porelo.planner.core.DeputyReports.Given;
+import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
@@ -33,10 +34,12 @@ import org.fuin.porelo.planner.core.watch.LastSigns;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.watch.PlanWatch;
 import org.fuin.porelo.planner.core.watch.TaskSigns;
+import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PassOver;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.ReportedTask.Finding;
@@ -47,6 +50,7 @@ import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.PlanStore;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -94,6 +98,8 @@ class DeputyReportsTest extends WorkRunSupport {
 
     private final ObservedTime observed = new ObservedTime(clock);
 
+    private final LiveDeputy live = new LiveDeputy(observed, clock);
+
     private final LastSigns last =
             new LastSigns(
                     signs,
@@ -107,6 +113,9 @@ class DeputyReportsTest extends WorkRunSupport {
             new PlannedRecord(f.record, codec, clock, PlanStore.Retention.DEFAULT);
 
     private WorkRun work = started();
+
+    /** What the project's last pass decided of the plan. */
+    private DeputyAnswers.Hold hold = DeputyAnswers.Hold.GOES_ON;
 
     /** The tasks Porelo was asked to stop, by container. */
     private final List<String> stopped = new java.util.concurrent.CopyOnWriteArrayList<>();
@@ -175,6 +184,10 @@ class DeputyReportsTest extends WorkRunSupport {
                 .containsEntry("measured", "61")
                 .containsEntry("bound", "60");
         assertThat(run().stopped()).as("the plan's run goes on").isFalse();
+        final var plans = Objects.requireNonNull(work.plans("plan-1"));
+        assertThat(Objects.requireNonNull(plans.current(f.record.value)).running())
+                .as("the plan runs on")
+                .isTrue();
     }
 
     @Test
@@ -273,6 +286,24 @@ class DeputyReportsTest extends WorkRunSupport {
         now = now.plus(Duration.ofHours(1));
         observed.seen();
         assertThat(report(broken(4, "Building")).stopped()).as("an hour later").isTrue();
+    }
+
+    @Test
+    void theEndOfATaskReportedPastTheBoundIsToldInPlaceOfTheReport() {
+        // Harm: the issue goes on asking about a task that is gone, and hides why it ended.
+        planned(4);
+        silent(61);
+        for (final int task : new int[] {2, 3, 4, 1}) {
+            report(stalled(task));
+        }
+        assertThat(reason(1)).isEqualTo("STOPPED_ON_REPORT");
+
+        final Ended failed =
+                new Ended("2026-01-01T00:00:00Z", false, "Out of memory", "", 0, List.of());
+        work.report("alpha-1", new Report(id(1), Event.ENDED, "box-1", "workstation", failed));
+
+        assertThat(offer(id(1)).status()).isEqualTo("ENDED");
+        assertThat(reason(1)).isEqualTo("FAILED");
     }
 
     @Test
@@ -466,6 +497,7 @@ class DeputyReportsTest extends WorkRunSupport {
         planned(1);
         silent(61);
         final PlanWatch watch = watch();
+        called(DEPUTY_A);
         assertThat(
                         catchThrowableOfType(
                                         WorkRefusal.class,
@@ -475,14 +507,31 @@ class DeputyReportsTest extends WorkRunSupport {
                                                                 "example",
                                                                 stalled(1),
                                                                 caller("plan-1", DEPUTY_A),
+                                                                live,
                                                                 watch,
-                                                                true,
+                                                                DeputyAnswers.Hold.HELD,
                                                                 stops))
                                 .name())
                 .isEqualTo("PlanNotRunning");
         now = now.plus(Duration.ofDays(400));
         assertThat(refused(stalled(1), DEPUTY_A)).as("ended").isEqualTo("PlanNotRunning");
         assertThat(stopped).isEmpty();
+    }
+
+    @Test
+    void beforeThePlansFirstPassAReportWaits() {
+        // Harm: right after a restart a plan the person holds loses its tasks.
+        planned(1);
+        silent(61);
+        hold = DeputyAnswers.Hold.UNKNOWN;
+        assertThat(catchThrowableOfType(StoreException.Busy.class, () -> report(stalled(1))))
+                .isNotNull();
+        assertThat(stopped).isEmpty();
+        assertThat(f.record.value.reported()).isEmpty();
+        hold = DeputyAnswers.Hold.GOES_ON;
+        assertThat(report(stalled(1)).stopped()).isTrue();
+        hold = DeputyAnswers.Hold.UNKNOWN;
+        assertThat(report(stalled(1)).stopped()).as("the same report again").isTrue();
     }
 
     @Test
@@ -504,6 +553,399 @@ class DeputyReportsTest extends WorkRunSupport {
                 .as("the fourth reported still runs")
                 .isNotNull();
         assertThat(other.offer(id(1)).status()).isEqualTo("STARTED");
+    }
+
+    @Test
+    void theDeputyNeverAnswersWhatItReportedAndThePersonGoesOn() {
+        // Harm: a deputy judges its own report and starts the stopped work again by itself.
+        planned(1);
+        silent(61);
+        report(stalled(1));
+        final Snapshot stood = f.record.value;
+
+        assertThat(DeputyAnswer.reasons()).as("named as the person's").contains(reason(1));
+        for (final DeputyAnswer answer : DeputyAnswer.values()) {
+            final WorkRefusal refused =
+                    catchThrowableOfType(
+                            WorkRefusal.class,
+                            () ->
+                                    work.deputy()
+                                            .answer(
+                                                    "example",
+                                                    "plan-1",
+                                                    "AA1",
+                                                    answered(answer),
+                                                    of -> caller("plan-1", DEPUTY_A).judge(of),
+                                                    DeputyAnswers.Hold.GOES_ON));
+            assertThat(refused).as("%s of the deputy", answer).isNotNull();
+            assertThat(refused.name()).as("%s", answer).isEqualTo("PersonOnly");
+        }
+        assertThat(f.record.value).as("nothing is written").isSameAs(stood);
+
+        again(1);
+        assertThat(run().id()).as("the person starts it again").isNotEqualTo("reported");
+    }
+
+    private DeputyAnswers.Asked answered(final DeputyAnswer answer) {
+        return new DeputyAnswers.Asked(
+                answer,
+                "echo marker",
+                f.store.board().issue("AA1").orElseThrow().version().value(),
+                f.record
+                        .value
+                        .deputy()
+                        .getOrDefault(DeputyItem.key("plan-1", "AA1"), DeputyItem.NONE)
+                        .mark());
+    }
+
+    @Test
+    void onlyALivingDeputysReportCounts() {
+        // Harm: a deputy the planner already took for lost still stops the plan's work.
+        planned(1);
+        silent(61);
+        assertThat(catchThrowableOfType(WorkRefusal.class, () -> uncalled(stalled(1), DEPUTY_A)))
+                .as("one that never called")
+                .isNotNull()
+                .extracting(WorkRefusal::name)
+                .isEqualTo("NotThisPlan");
+        called(DEPUTY_A);
+        silent(21);
+        assertThat(catchThrowableOfType(WorkRefusal.class, () -> uncalled(stalled(1), DEPUTY_A)))
+                .as("one silent for more than two intervals")
+                .isNotNull()
+                .extracting(WorkRefusal::name)
+                .isEqualTo("NotThisPlan");
+        assertThat(stopped).isEmpty();
+        assertThat(acts()).isEmpty();
+
+        assertThat(report(stalled(1)).stopped()).as("once it calls").isTrue();
+    }
+
+    @Test
+    void eachReportIsOneActOfTheDeputyWithItsOutcomeAlsoAfterARestart() {
+        // Harm: the chart of the plan shows no report, one twice, or a stop that never was.
+        planned(4);
+        silent(61);
+        final Instant at = now;
+        for (int task = 1; task <= 4; task++) {
+            report(stalled(task));
+        }
+        work = started();
+        for (int task = 1; task <= 4; task++) {
+            report(stalled(task));
+            followed(task);
+        }
+
+        assertThat(acts())
+                .containsExactly(
+                        PlanDeputy.Act.report(at, "AA1", "STALLED", "STOPPED"),
+                        PlanDeputy.Act.report(at, "AA2", "STALLED", "STOPPED"),
+                        PlanDeputy.Act.report(at, "AA3", "STALLED", "STOPPED"),
+                        PlanDeputy.Act.report(at, "AA4", "STALLED", "PERSON_ASKED"));
+    }
+
+    @Test
+    void anActStandsInTheVeryWriteThatSettlesItsReport() {
+        // Harm: the planner stops between two writes, and the report is told without its act.
+        planned(4);
+        silent(61);
+        final List<Snapshot> all = new ArrayList<>();
+        f.record.onWrite = all::add;
+        for (int task = 1; task <= 4; task++) {
+            report(stalled(task));
+        }
+        assertThat(all).isNotEmpty();
+        for (final Snapshot written : all) {
+            final long settled =
+                    written.reported().values().stream()
+                            .filter(report -> report.stage() != ReportedTask.Stage.STOPPING)
+                            .count();
+            assertThat(Objects.requireNonNull(written.deputies().get("plan-1")).acts())
+                    .as("the acts of generation %s", written.generation())
+                    .hasSize((int) settled);
+        }
+        assertThat(acts()).hasSize(4);
+    }
+
+    @Test
+    void aStopCutOffIsAnActOnceItIsSettledAndATaskThatHoldsWorkOneThatAsks() {
+        // Harm: a stop settled after a restart is missing from what the deputy did.
+        planned(2);
+        silent(61);
+        final Instant at = now;
+        onStop =
+                () -> {
+                    throw new Cut();
+                };
+        catchThrowableOfType(Cut.class, () -> report(stalled(1)));
+        assertThat(acts()).as("not known yet").isEmpty();
+        onStop = () -> {};
+        work = started();
+        work.deputyReports().resume("example", stops);
+        work.deputyReports().resume("example", stops);
+
+        answer = new TaskStops.Outcome.HoldsWork("2 commits never reached the gate");
+        report(stalled(2));
+
+        assertThat(acts())
+                .containsExactly(
+                        PlanDeputy.Act.report(at, "AA1", "STALLED", "STOPPED"),
+                        PlanDeputy.Act.report(at, "AA2", "STALLED", "PERSON_ASKED"));
+    }
+
+    @Test
+    void aReasonThatIsNoPlainLineStopsNothing() {
+        // Harm: words of a task forge a second line in the log and the plan's events, or turn the
+        // text around them on the page.
+        planned(1);
+        silent(61);
+        for (final String reason :
+                List.of(
+                        "",
+                        " ",
+                        "one\ntwo",
+                        "one\rtwo",
+                        "one\ttwo",
+                        "one\u001b[2Jtwo",
+                        "one\u0085two",
+                        "one\u2028two",
+                        "one\u2029two",
+                        "one\u202etwo",
+                        "one\u200btwo",
+                        "x".repeat(401))) {
+            assertThat(
+                            refused(
+                                    new Asked(
+                                            "plan-1",
+                                            "alpha-1",
+                                            Finding.STALLED,
+                                            null,
+                                            reason,
+                                            mark(1)),
+                                    DEPUTY_A))
+                    .as("the reason %s", reason.codePoints().boxed().toList())
+                    .isEqualTo("InvalidSettings");
+        }
+        assertThat(stopped).isEmpty();
+        assertThat(
+                        report(
+                                        new Asked(
+                                                "plan-1",
+                                                "alpha-1",
+                                                Finding.STALLED,
+                                                null,
+                                                "x".repeat(400),
+                                                mark(1)))
+                                .stopped())
+                .as("400 characters")
+                .isTrue();
+    }
+
+    @Test
+    void theSameReportSentAgainKeepsAStopPoreloMadeBeforeItWasNoted() {
+        // Harm: the planner stops right after Porelo's stop, the deputy asks again, and the finding
+        // is gone from the card and the stop from the hour's bound.
+        for (final Found after :
+                List.<Found>of(new Found.Task("box-1", State.ENDED), new Found.NotFound())) {
+            final DeputyReportsTest each = new DeputyReportsTest();
+            each.planned(1);
+            each.silent(61);
+            each.onStop =
+                    () -> {
+                        throw new Cut();
+                    };
+            catchThrowableOfType(Cut.class, () -> each.report(each.stalled(1)));
+            each.onStop = () -> {};
+            each.answer = new TaskStops.Outcome.NothingToStop();
+            each.foundAfter = after;
+
+            each.work = each.started();
+            assertThat(catchThrowableOfType(WorkRefusal.class, () -> each.report(each.stalled(1))))
+                    .as("sent again with %s", after)
+                    .isNull();
+            each.followed(1);
+
+            assertThat(each.reason(1)).as("%s", after).isEqualTo("STOPPED_ON_REPORT");
+            assertThat(each.kept(1).stopped()).as("%s", after).isTrue();
+            assertThat(ReportedTasks.stops(each.f.record.value, "plan-1", each.now))
+                    .as("counted with %s", after)
+                    .isOne();
+        }
+    }
+
+    @Test
+    void aStopPoreloHasNotAnsweredCountsHoweverOldItIs() {
+        // Harm: Porelo is silent for an hour, three more stops are asked, and then six tasks stop.
+        planned(4);
+        silent(61);
+        answer = new TaskStops.Outcome.NoAnswer();
+        for (int task = 1; task <= 3; task++) {
+            report(stalled(task));
+        }
+        silent(61);
+
+        assertThat(report(stalled(4)).stopped()).isFalse();
+        assertThat(stopped).as("asked of Porelo").containsExactly("box-1", "box-2", "box-3");
+        assertThat(reason(4)).isEqualTo("STOPPED_ON_REPORT");
+    }
+
+    @Test
+    void aReportPastTheBoundLeavesAnAskThatMayNotBePassedOver() {
+        // Harm: a task that holds work is told as reported alone, and a Start passes over it.
+        planned(4);
+        silent(61);
+        answer = new TaskStops.Outcome.HoldsWork("2 commits never reached the gate");
+        report(stalled(4));
+        answer = new TaskStops.Outcome.Stopped();
+        for (int task = 1; task <= 3; task++) {
+            report(stalled(task));
+        }
+
+        assertThat(report(broken(4, "Building")).stopped()).isFalse();
+
+        assertThat(reason(4)).isEqualTo(WorkRun.STOP_HELD);
+    }
+
+    @Test
+    void aTaskWhoseReadingRoundsAreUsedUpIsStoppedAndStartsAgain() {
+        // Harm: the deputy's finding is refused, or the person cannot start the work again.
+        planned(1);
+        silent(5);
+        final Run here = run();
+        final Map<String, NextStep.Progress> used =
+                Map.of(
+                        "AA1",
+                        new NextStep.Progress(
+                                new ReadingCycle.Rounds(3, 3, true),
+                                List.of(),
+                                true,
+                                "ROUND_LIMIT",
+                                ""));
+        final Map<String, Run> runs = new LinkedHashMap<>(f.record.value.runs());
+        runs.put(RunKeys.of(here), with(here, here.id(), "ST1", "plan-1", here.offers(), used));
+        f.record.value = f.record.value.withRuns(f.record.value.generation(), runs);
+
+        final Asked asked =
+                new Asked(
+                        "plan-1",
+                        "alpha-1",
+                        Finding.ROUNDS_EXCEEDED,
+                        null,
+                        "It turns in circles.",
+                        mark(1));
+        assertThat(report(asked).stopped()).isTrue();
+
+        assertThat(reason(1)).isEqualTo("STOPPED_ON_REPORT");
+        assertThat(kept(1).measured()).isEqualTo(3);
+        assertThat(kept(1).bound()).isEqualTo(3);
+        again(1);
+        assertThat(run().id()).as("a new run").isNotEqualTo("reported");
+    }
+
+    @Test
+    void theSameReportTwiceAtOnceAsksPoreloOnce() throws Exception {
+        // Harm: the second call finds the task ended by the first and takes the report back.
+        planned(1);
+        silent(61);
+        final CountDownLatch asked = new CountDownLatch(1);
+        final CountDownLatch go = new CountDownLatch(1);
+        onStop =
+                () -> {
+                    asked.countDown();
+                    try {
+                        assertThat(go.await(20, TimeUnit.SECONDS)).isTrue();
+                    } catch (final InterruptedException e) {
+                        throw new AssertionError(e);
+                    }
+                };
+        final CompletableFuture<Given> first =
+                CompletableFuture.supplyAsync(() -> report(stalled(1)));
+        assertThat(asked.await(20, TimeUnit.SECONDS)).isTrue();
+        final CompletableFuture<Given> second = new CompletableFuture<>();
+        final Thread again =
+                new Thread(
+                        () -> {
+                            try {
+                                second.complete(report(stalled(1)));
+                            } catch (final Throwable failed) {
+                                second.completeExceptionally(failed);
+                            }
+                        });
+        again.start();
+        try {
+            // Until it waits for the first, or asks Porelo itself.
+            final long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (again.getState() != Thread.State.WAITING
+                    && stopped.size() < 2
+                    && System.nanoTime() < end) {
+                Thread.onSpinWait();
+            }
+        } finally {
+            go.countDown();
+        }
+        final Given given = first.get(20, TimeUnit.SECONDS);
+        assertThat(given.stopped()).isTrue();
+        assertThat(second.get(20, TimeUnit.SECONDS)).isEqualTo(given);
+        assertThat(stopped).as("asked of Porelo").containsExactly("box-1");
+    }
+
+    @Test
+    void anotherPlansStopsUseUpNoneOfThisPlans() {
+        // Harm: one plan's deputy takes from another plan's what it may stop.
+        planned(1);
+        silent(61);
+        final Map<String, ReportedTask> others = new LinkedHashMap<>();
+        for (int task = 5; task <= 7; task++) {
+            others.put(
+                    id(task),
+                    new ReportedTask(
+                            "plan-2",
+                            "other-" + task,
+                            List.of("BB" + task),
+                            "deputy",
+                            DEPUTY_B,
+                            id(task) + ".0.0",
+                            Finding.STALLED,
+                            61L,
+                            60L,
+                            null,
+                            "No sign of work.",
+                            now,
+                            ReportedTask.Stage.STOPPED,
+                            1));
+        }
+        f.record.value = f.record.value.withReported(others);
+
+        assertThat(report(stalled(1)).stopped()).isTrue();
+    }
+
+    @Test
+    void aStopThePersonMakesWhileTheReportsIsPendingIsThePersons() {
+        // Harm: the person stops the story and is asked about it as if the deputy had.
+        planned(1);
+        silent(61);
+        answer = new TaskStops.Outcome.NoAnswer();
+        report(stalled(1));
+
+        work.stop("ST1");
+        followed(1);
+
+        assertThat(reason(1)).isNotEqualTo("STOPPED_ON_REPORT");
+        assertThat(f.record.value.reported()).as("nothing is owed any more").isEmpty();
+    }
+
+    @Test
+    void anotherBrokenRuleOfTheSameTaskIsAnotherReport() {
+        // Harm: the person reads the first rule while the deputy found a second one broken.
+        planned(4);
+        silent(5);
+        for (int task = 1; task <= 3; task++) {
+            report(broken(task, "Building"));
+        }
+        report(broken(4, "Building"));
+        report(broken(4, "Reading"));
+
+        assertThat(kept(4).rule()).isEqualTo("Reading");
     }
 
     /** The planner stopped, which nothing on the way catches. */
@@ -578,12 +1020,18 @@ class DeputyReportsTest extends WorkRunSupport {
                         List.of(deputy(pattern, DEPUTY_B, "deputy-b")),
                         Map.of());
         f.record.value =
-                f.record.value.withRuns(
-                        f.record.value.generation(),
-                        Map.of(
-                                RunKeys.of(here), here,
-                                RunKeys.of(watching), watching,
-                                RunKeys.of(other), other));
+                f.record
+                        .value
+                        .withRuns(
+                                f.record.value.generation(),
+                                Map.of(
+                                        RunKeys.of(here), here,
+                                        RunKeys.of(watching), watching,
+                                        RunKeys.of(other), other))
+                        .withDeputies(
+                                Map.of(
+                                        "plan-1", atWork(DEPUTY_A, "deputy-a"),
+                                        "plan-2", atWork(DEPUTY_B, "deputy-b")));
         signs.listed(rows);
     }
 
@@ -726,8 +1174,42 @@ class DeputyReportsTest extends WorkRunSupport {
     }
 
     private Given report(final Asked asked, final String by) {
+        called(by);
+        return uncalled(asked, by);
+    }
+
+    /** A report of a task whose own call was not noted before it. */
+    private Given uncalled(final Asked asked, final String by) {
         return work.deputyReports()
-                .report("example", asked, caller(asked.plan(), by), watch(), false, stops);
+                .report("example", asked, caller(asked.plan(), by), live, watch(), hold, stops);
+    }
+
+    /** Notes a deputy's call, as each call of a task is noted before it is judged. */
+    private void called(final String by) {
+        record.<@Nullable Object>locked(
+                session -> {
+                    final Snapshot read = session.read();
+                    final Map<String, PlanDeputy> deputies = new LinkedHashMap<>(read.deputies());
+                    deputies.replaceAll(
+                            (plan, deputy) ->
+                                    Objects.requireNonNull(deputy.current()).is(by)
+                                            ? deputy.called(now)
+                                            : deputy);
+                    session.write(
+                            read.withDeputies(deputies).withGeneration(read.generation() + 1));
+                    return null;
+                });
+    }
+
+    /** What the planner kept of the acts of plan-1's deputy. */
+    private List<PlanDeputy.Act> acts() {
+        return Objects.requireNonNull(f.record.value.deputies().get("plan-1")).acts();
+    }
+
+    private static PlanDeputy atWork(final String key, final String task) {
+        return PlanDeputy.NONE
+                .ordered(new PlanDeputy.Current(key, DEPUTY, T0))
+                .running(task + "-box", T0);
     }
 
     private String refused(final Asked asked, final String by) {

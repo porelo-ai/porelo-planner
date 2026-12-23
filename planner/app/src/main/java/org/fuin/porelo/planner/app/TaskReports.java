@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRole;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.watch.PlanWatch;
 import org.fuin.porelo.planner.core.work.ReportedTask;
@@ -32,6 +33,7 @@ public final class TaskReports {
     private final ChangesRegistry changes;
     private final PlanCallers callers;
     private final PlanWatchService watch;
+    private final LiveDeputy live;
     private final Runnable look;
     private final RunStops stops;
     private final Function<String, PlacedOffers.@Nullable Decision> placed;
@@ -44,6 +46,7 @@ public final class TaskReports {
      * @param changes told of a project whose work changed
      * @param callers reads who calls
      * @param watch sees how a plan's tasks stand
+     * @param live tells whether a plan's deputy lives
      * @param look has Porelo's list of tasks read anew for that watch
      * @param stops stops a task
      * @param placed what a project's plans decided at the last pass, null before the first
@@ -54,6 +57,7 @@ public final class TaskReports {
             final ChangesRegistry changes,
             final PlanCallers callers,
             final PlanWatchService watch,
+            final LiveDeputy live,
             final Runnable look,
             final RunStops stops,
             final Function<String, PlacedOffers.@Nullable Decision> placed,
@@ -62,6 +66,7 @@ public final class TaskReports {
         this.changes = changes;
         this.callers = callers;
         this.watch = watch;
+        this.live = live;
         this.look = look;
         this.stops = stops;
         this.placed = placed;
@@ -128,8 +133,9 @@ public final class TaskReports {
                                             body.reason(),
                                             body.seen()),
                                     snapshot -> judge(read, snapshot, plan),
+                                    live,
                                     seen,
-                                    now != null && now.plan().startsNothing(),
+                                    NeedsYouAnswers.hold(now, plan),
                                     stops);
         } catch (final WorkRefusal refused) {
             LOG.info(

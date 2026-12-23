@@ -5,10 +5,12 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.ReportedTask.Stage;
 import org.fuin.porelo.planner.core.work.Run;
@@ -68,6 +70,40 @@ public final class ReportedTasks {
                             }
                         });
         return reported.equals(after.reported()) ? after : after.withReported(reported);
+    }
+
+    /**
+     * The record with each report the write settles as an act of the plan's deputy, one for each
+     * issue of the task, so the two stand in one write.
+     *
+     * @param before the record before the write
+     * @param after the record as written, its reports settled
+     * @return the record, the same where no report is settled
+     */
+    static Snapshot noted(final Snapshot before, final Snapshot after) {
+        Snapshot noted = after;
+        for (final Map.Entry<String, ReportedTask> each : after.reported().entrySet()) {
+            final ReportedTask report = each.getValue();
+            final @Nullable ReportedTask was = before.reported().get(each.getKey());
+            if (report.stage() == Stage.STOPPING
+                    || was != null
+                            && was.at().equals(report.at())
+                            && was.stage() == report.stage()) {
+                continue;
+            }
+            for (final String issue : report.issues()) {
+                noted =
+                        DeputyRecord.noted(
+                                noted,
+                                report.plan(),
+                                PlanDeputy.Act.report(
+                                        report.at(),
+                                        issue,
+                                        report.finding().name(),
+                                        report.stopped() ? "STOPPED" : "PERSON_ASKED"));
+            }
+        }
+        return noted;
     }
 
     /**
@@ -178,14 +214,17 @@ public final class ReportedTasks {
                 .orElse(null);
     }
 
-    /** How many tasks of a plan its deputy's reports stopped, or are stopping, within the hour. */
+    /**
+     * How many tasks of a plan its deputy's reports stopped within the hour or are still stopping,
+     * however long ago that was asked, since Porelo may yet do it.
+     */
     static long stops(final Snapshot work, final String plan, final Instant now) {
         return work.reported().values().stream()
                 .filter(report -> report.plan().equals(plan))
                 .filter(
                         report ->
-                                report.stage() == Stage.STOPPING || report.stage() == Stage.STOPPED)
-                .filter(report -> recent(report, now))
+                                report.stage() == Stage.STOPPING
+                                        || report.stage() == Stage.STOPPED && recent(report, now))
                 .count();
     }
 
@@ -220,6 +259,15 @@ public final class ReportedTasks {
                                         progress != null
                                                 && progress.needsYou()
                                                 && progress.reason().equals(STOPPED_ON_REPORT));
+    }
+
+    /**
+     * Whether an issue's stopped reading is what holds its work. Where the deputy's report of its
+     * task asks in its place, a Start may pass over that.
+     */
+    static boolean readingStopped(final NextStep.Progress progress) {
+        return progress.rounds().stopped()
+                && !(progress.needsYou() && progress.reason().equals(STOPPED_ON_REPORT));
     }
 
     /** The run that holds an offer, or null for none. */

@@ -366,6 +366,30 @@ final class BodiesRig {
             return Objects.requireNonNull(projects.work(project).work(story), story);
         }
 
+        /** The run of a plan. */
+        org.fuin.porelo.planner.core.work.Run planned(final String plan) {
+            return projects.work(project).snapshot().runs().values().stream()
+                    .filter(run -> plan.equals(run.plan()))
+                    .findFirst()
+                    .orElseThrow();
+        }
+
+        /** Gives the person's answer to an issue of a plan as if the plan's work went on. */
+        void answers(
+                final String plan,
+                final String issue,
+                final org.fuin.porelo.planner.core.DeputyAnswers.Asked asked) {
+            projects.work(project)
+                    .deputy()
+                    .answer(
+                            project,
+                            plan,
+                            issue,
+                            asked,
+                            work -> null,
+                            org.fuin.porelo.planner.core.DeputyAnswers.Hold.GOES_ON);
+        }
+
         /** Hands the result of an analysis's agents in and takes it. */
         void handsIn(final JsonNode analysis, final String members) {
             for (final JsonNode agent : analysis.path("agents")) {

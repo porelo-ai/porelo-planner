@@ -7,7 +7,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.ProjectRule;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
@@ -254,12 +256,12 @@ final class PlannedProjects implements ProjectRule.Plans {
     }
 
     /**
-     * Follows a planned project whose work was just opened while a run of the planner works in it,
-     * so its work goes on with no window; a project with no such run is read and polled only while
-     * a window shows it.
+     * Follows a planned project whose work was just opened while something of the planner goes on
+     * in it, so that goes on with no window; any other is read and polled only while a window shows
+     * it.
      */
     private void worked(final String name) {
-        if (stopped || !planned.containsKey(name) || !working(projects.work(name).snapshot())) {
+        if (stopped || !planned.containsKey(name) || !working(projects.work(name))) {
             return;
         }
         changes.keep(name);
@@ -269,8 +271,14 @@ final class PlannedProjects implements ProjectRule.Plans {
         }
     }
 
-    /** Whether a run of the record goes on: neither stopped nor halted. */
-    static boolean working(final org.fuin.porelo.planner.core.work.Snapshot snapshot) {
-        return snapshot.runs().values().stream().anyMatch(run -> !run.stopped() && !run.halted());
+    /**
+     * Whether something goes on: a run neither stopped nor halted, a deputy that still stands and
+     * is stopped or replaced, or a plan that runs or cannot be read, which needs its deputy.
+     */
+    static boolean working(final WorkRun work) {
+        final Snapshot snapshot = work.snapshot();
+        return snapshot.runs().values().stream().anyMatch(run -> !run.stopped() && !run.halted())
+                || snapshot.deputies().values().stream().anyMatch(each -> each.current() != null)
+                || !PlanDeputyService.standing(work).isEmpty();
     }
 }

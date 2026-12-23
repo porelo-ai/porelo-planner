@@ -59,6 +59,8 @@ final class NeedsYouAnswers {
             final Caller caller) {
         projects.installationForPlans().requirePlans(project);
         final PlanCallers.Read read = callers.read(project, caller);
+        // Judged before the board is read too, so who may not answer is not told to wait for it.
+        read.judge(projects.work(project).snapshot(), plan, Role.Right.DECIDE);
         final PlacedOffers.@Nullable Decision now = placed.apply(project);
         // Waits as a read does, so a board that still loads is told as that.
         ScopedValue.where(PlanningStore.BOARD_WAIT, PlanningStore.BoardWait.READ)
@@ -72,17 +74,26 @@ final class NeedsYouAnswers {
                                 issue,
                                 asked,
                                 work -> read.judge(work, plan, Role.Right.DECIDE),
-                                hold(now));
+                                hold(now, plan));
         // The plan's next pass places the work that is done again.
         changes.saved(project);
         return given;
     }
 
-    /** Whether the project's plans start nothing now, unknown before their first pass. */
-    static DeputyAnswers.Hold hold(final PlacedOffers.@Nullable Decision placed) {
+    /**
+     * Whether the plan starts nothing now, for all plans of the project or for a usage bound of its
+     * own; unknown before their first pass.
+     */
+    static DeputyAnswers.Hold hold(
+            final PlacedOffers.@Nullable Decision placed, final String plan) {
         if (placed == null) {
             return DeputyAnswers.Hold.UNKNOWN;
         }
-        return placed.plan().startsNothing() ? DeputyAnswers.Hold.HELD : DeputyAnswers.Hold.GOES_ON;
+        if (placed.plan().startsNothing()) {
+            return DeputyAnswers.Hold.HELD;
+        }
+        return placed.overBound().containsKey(plan)
+                ? DeputyAnswers.Hold.OVER_BOUND
+                : DeputyAnswers.Hold.GOES_ON;
     }
 }

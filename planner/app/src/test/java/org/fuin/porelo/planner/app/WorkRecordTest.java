@@ -1363,6 +1363,18 @@ class WorkRecordTest {
                     records.open("project", "https://example.org/store.git", null).latest();
             final var answer = PlanDeputyView.of(rules, read, "plan-a");
             assertThat(answer).isNotNull();
+            // Harm: the right to decide is lost with a restart, or an ended deputy keeps it.
+            assertThat(
+                            org.fuin.porelo.planner.core.TaskRole.inPlan(
+                                    read, "any", "key-2", "plan-a", Role.Right.DECIDE))
+                    .extracting(org.fuin.porelo.planner.core.TaskRole::role)
+                    .isEqualTo(DEPUTY);
+            assertThatThrownBy(
+                            () ->
+                                    org.fuin.porelo.planner.core.TaskRole.inPlan(
+                                            read, "any", "key-1", "plan-a", Role.Right.DECIDE))
+                    .as("the ended deputy")
+                    .isInstanceOf(WorkRefusal.class);
             assertThat(answer.ran())
                     .extracting(each -> each.since() + " " + each.until())
                     .containsExactly(
@@ -4028,6 +4040,76 @@ class WorkRecordTest {
                     .as("the write comes after the steps")
                     .isGreaterThan(settled);
         }
+    }
+
+    @Test
+    void twoWritersOfADeputysReportsAnswersAndActsLoseNothingOfEachOther() throws Exception {
+        // Harm: a save marked while a report is judged wipes that report, so its stop is never
+        // asked for again, or the deputy's act and the count of its answers are gone.
+        final var entered = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofMillis(200));
+                var executor = Executors.newFixedThreadPool(2)) {
+            final WorkRecord.Entry record = entry(records);
+            record.locked(
+                    session -> {
+                        session.write(told(session.read(), 1));
+                        return null;
+                    });
+            final var working =
+                    executor.submit(
+                            () ->
+                                    record.locked(
+                                            session -> {
+                                                final Snapshot read = session.read();
+                                                entered.countDown();
+                                                await(release);
+                                                session.write(told(read, 2));
+                                                return null;
+                                            }));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            record.mark("save-1", now -> told(now, 3));
+            release.countDown();
+            working.get(5, TimeUnit.SECONDS);
+
+            final Snapshot both = record.latest();
+            assertThat(both.reported()).containsOnlyKeys("offer-1", "offer-2", "offer-3");
+            assertThat(both.deputy()).containsOnlyKeys("plan-a/AA1", "plan-a/AA2", "plan-a/AA3");
+            assertThat(both.deputies().get("plan-a").acts())
+                    .extracting(PlanDeputy.Act::issue)
+                    .containsExactlyInAnyOrder("AA1", "AA2", "AA3");
+        }
+    }
+
+    /** The record with one more report of plan-a's deputy, one more answer and the act of it. */
+    private static Snapshot told(final Snapshot now, final int number) {
+        final Instant at = Instant.parse("2026-01-01T00:00:00Z").plusSeconds(number);
+        final String issue = "AA" + number;
+        final Map<String, ReportedTask> reported = new java.util.LinkedHashMap<>(now.reported());
+        reported.put(
+                "offer-" + number,
+                new ReportedTask(
+                        "plan-a",
+                        "task-" + number,
+                        List.of(issue),
+                        "deputy",
+                        "00000000-0000-0000-0000-000000000005",
+                        "00000000-0000-0000-0000-000000000004.0.0",
+                        ReportedTask.Finding.STALLED,
+                        64L,
+                        60L,
+                        null,
+                        "echo marker",
+                        at,
+                        ReportedTask.Stage.STOPPING,
+                        0));
+        final Map<String, DeputyItem> deputy = new java.util.LinkedHashMap<>(now.deputy());
+        deputy.put("plan-a/" + issue, new DeputyItem(number, Map.of("RETRY_START", 1), null));
+        return DeputyRecord.noted(
+                        now.withReported(reported).withDeputy(deputy),
+                        "plan-a",
+                        PlanDeputy.Act.report(at, issue, "STALLED", "STOPPED"))
+                .withGeneration(now.generation() + 1);
     }
 
     /** The call's line of phases, and what it threw, for a call made on a thread of its own. */

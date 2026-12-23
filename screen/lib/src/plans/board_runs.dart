@@ -21,6 +21,7 @@ import '../board/board_work.dart';
 import '../board/planning_board.dart';
 import '../shared/client.dart';
 import '../shared/reading.dart';
+import 'deputy_answer.dart';
 import 'deputy_report.dart';
 import 'plan_keys.dart';
 import 'planner_source.dart';
@@ -301,8 +302,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
     null => read?.stories[story.id],
   };
 
-  /// Task outcomes are authoritative only after a complete work read.
-  TaskEnded? endedOf(Story story) => workOf(story)?.ended;
+  /// The end of [story]'s run that needs a person, but for a task whose issue the plan's deputy moved back, while that
+  /// answer stands. Task outcomes are authoritative only after a complete work read.
+  TaskEnded? endedOf(Story story) =>
+      workOf(story)?.endedBeside({for (final row in storyAnswered(story)) ?row.answer?.task});
 
   /// Whether an ended outcome is current enough to resolve a retained attention row.
   bool endedCurrent(Story story) => joined || _answered.containsKey(story.id);
@@ -355,7 +358,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
       PlanningIssueAttention(
         id,
         reason: work?.reason ?? '',
-        readingStopped: work?.readingStopped == true || issue.readingStopped,
+        // The report asks in place of the stopped reading, and a Start may pass over it.
+        readingStopped: work?.reason != planningReported && (work?.readingStopped == true || issue.readingStopped),
         needsYou: work?.needsYou == true || issue.needsYou,
         report: deputyReport(story, id),
       );
@@ -622,8 +626,40 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         ended: issueEnd(story, issue.id),
         reason: workOf(story)?.issues.where((item) => item.issue == issue.id).firstOrNull?.reason ?? '',
         report: deputyReport(story, issue.id),
+        answer: switch (_deputyAnswer(story, issue.id)) {
+          final answer? when answer.left => answer,
+          _ => null,
+        },
       ),
   ];
+
+  /// The issues of [story] its plan's deputy answered, which wait for nobody: rows that only tell of the answer, those
+  /// the person marked seen too.
+  List<PlanningAttention> storyAnswered(Story story) {
+    final work = workOf(story);
+    final raised = _raised(story, work);
+    return [
+      for (final issue in story.issues)
+        if (issueWork(issue.id) case final own when !own.needsYou && !own.readingStopped && !raised.contains(issue.id))
+          if (_deputyAnswer(story, issue.id) case final answer? when !answer.left)
+            PlanningAttention(
+              board,
+              story,
+              issue: AttentionIssue(
+                issue.id,
+                issue: issue,
+                work: own,
+                run: work?.issues.where((each) => each.issue == issue.id).firstOrNull,
+              ),
+              answer: answer,
+            ),
+    ];
+  }
+
+  DeputyAnswer? _deputyAnswer(Story story, String issue) => switch (issueWork(issue).answered) {
+    final told? => DeputyAnswer.of(told, issue: issue, work: workOf(story), planNamed: planNamed),
+    null => null,
+  };
 
   /// Every durable issue reason remains visible, including successful readers whose findings could not save.
   List<AttentionIssue> attentionIssues(Story story) {

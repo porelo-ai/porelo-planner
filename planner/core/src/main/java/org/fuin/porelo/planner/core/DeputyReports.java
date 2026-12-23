@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
+import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
@@ -27,6 +28,7 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -112,26 +114,31 @@ public final class DeputyReports {
      * @param project the project's name
      * @param asked the report
      * @param caller judges who reports
+     * @param live tells whether the plan's deputy lives
      * @param watch what the plan's watch saw right before
      * @param held whether the plan starts nothing now
      * @param stops stops a task through Porelo; asked outside every hold of the record
      * @return what it led to
      * @throws WorkRefusal when the report is refused, no task then being stopped
+     * @throws StoreException.Busy while it is not known whether the plan is held
      */
     public Given report(
             final String project,
             final Asked asked,
             final Caller caller,
+            final LiveDeputy live,
             final PlanWatch watch,
-            final boolean held,
+            final DeputyAnswers.Hold held,
             final RunStops stops) {
         try {
             new Reason(asked.finding().name(), asked.reason());
         } catch (final IllegalArgumentException notALine) {
             throw WorkRefusal.invalidSettings("The reason is one line of 1 to 400 characters.");
         }
-        final String offer = landed(project, () -> noted(project, asked, caller, watch, held));
-        final @Nullable WorkRefusal nothing = settle(project, offer, asked.task(), stops, true);
+        final Noted noted = landed(project, () -> noted(project, asked, caller, live, watch, held));
+        final String offer = noted.offer();
+        final @Nullable WorkRefusal nothing =
+                settle(project, offer, asked.task(), stops, noted.written());
         if (nothing != null) {
             throw nothing;
         }
@@ -209,19 +216,31 @@ public final class DeputyReports {
         }
     }
 
-    /** Judges the report and notes what follows from it; gives the offer of the task reported. */
-    private String noted(
+    /**
+     * The report a call stands for.
+     *
+     * @param offer the offer of the task reported
+     * @param written whether this call wrote it; else its stop may have been asked for before
+     */
+    private record Noted(String offer, boolean written) {}
+
+    /** Judges the report and notes what follows from it. */
+    private Noted noted(
             final String project,
             final Asked asked,
             final Caller caller,
+            final LiveDeputy live,
             final PlanWatch watch,
-            final boolean held)
+            final DeputyAnswers.Hold held)
             throws InFlight {
-        final Held<String> done =
+        final Held<Noted> done =
                 saves.locked(
                         session -> {
                             final Snapshot work = saves.read(session);
                             final TaskRole deputy = caller.judge(work);
+                            if (!live.lives(work, asked.plan(), rules.current().deputy())) {
+                                throw WorkRefusal.notThisPlan(asked.plan());
+                            }
                             final Plans plans = plans(project, asked.plan());
                             final @Nullable Plan plan = plans.current(work);
                             if (plan == null || plan.state() == PlanState.DRAFT) {
@@ -229,21 +248,24 @@ public final class DeputyReports {
                             }
                             final @Nullable String before = repeated(work, asked, deputy);
                             if (before != null) {
-                                return new Held<>(before, null);
+                                return new Held<>(new Noted(before, false), null);
                             }
                             final Instant now = clock.instant();
                             if (!plan.running() || !now.isBefore(plan.bounds().end())) {
                                 throw WorkRefusal.planNotRunning(asked.plan(), "ENDED");
                             }
-                            if (held) {
+                            if (held == DeputyAnswers.Hold.HELD) {
                                 throw WorkRefusal.planNotRunning(asked.plan(), "HELD");
+                            }
+                            if (held == DeputyAnswers.Hold.UNKNOWN) {
+                                throw new StoreException.Busy(project);
                             }
                             final Run run = atWork(work, asked);
                             final Offer offer = working(run, asked.task());
                             final @Nullable ReportedTask standing = work.reported().get(offer.id());
                             if (standing != null && standing.stage() == Stage.STOPPING) {
                                 // Its stop is asked for already, whatever this report adds.
-                                return new Held<>(offer.id(), null);
+                                return new Held<>(new Noted(offer.id(), false), null);
                             }
                             final PlanWatch.@Nullable Task seen = seen(watch, offer, asked.task());
                             if (run.stopped()
@@ -288,7 +310,7 @@ public final class DeputyReports {
                                             ? work.withGeneration(work.generation() + 1)
                                             : RunSaves.replace(work, asking(run, offer));
                             session.write(written.withReported(reported));
-                            return new Held<>(offer.id(), null);
+                            return new Held<>(new Noted(offer.id(), true), null);
                         });
         return done.whole();
     }
@@ -370,7 +392,10 @@ public final class DeputyReports {
                         () -> WorkRefusal.reportNotConfirmed(asked.task(), asked.finding().name()));
     }
 
-    /** The run with the issues of an offer asking the person for a report. */
+    /**
+     * The run with the issues of an offer asking the person for a report. An issue that asks what
+     * no Start may pass over goes on asking that.
+     */
     private static Run asking(final Run run, final Offer offer) {
         final Draft draft = new Draft(run);
         offer.binding()
@@ -380,8 +405,12 @@ public final class DeputyReports {
                                 draft.progress.computeIfPresent(
                                         id,
                                         (issue, progress) ->
-                                                progress.attention(
-                                                        ReportedTasks.STOPPED_ON_REPORT)));
+                                                progress.needsYou()
+                                                                && !WorkRun.PASSABLE.contains(
+                                                                        progress.reason())
+                                                        ? progress
+                                                        : progress.attention(
+                                                                ReportedTasks.STOPPED_ON_REPORT)));
         return draft.freeze();
     }
 
@@ -404,7 +433,7 @@ public final class DeputyReports {
      * Asks Porelo for the stop a report noted and records what became of it; a report whose stop is
      * settled is left as it is.
      *
-     * @param first whether the report is taken now, so a task found ended was not stopped by it
+     * @param first whether this call wrote the report, so a task found ended was not stopped by it
      * @return why nothing was stopped, or null
      */
     private @Nullable WorkRefusal settle(

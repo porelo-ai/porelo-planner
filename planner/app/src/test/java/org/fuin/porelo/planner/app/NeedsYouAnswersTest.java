@@ -183,6 +183,37 @@ class NeedsYouAnswersTest {
     }
 
     @Test
+    void whoMayNotAnswerIsToldSoAlsoWhileTheBoardLoads() throws Exception {
+        // Harm: a task of another plan is told to wait for the board and tries again and again.
+        try (WritePathRig rig = new WritePathRig(Map.of("XDG_STATE_HOME", state.toString()))) {
+            final String plan = WritePaths.refusedPlan(rig, 1);
+            final String issue = rig.issuesOf(WritePaths.storyOf(1)).getFirst();
+            final DeputyAnswers.Asked asked = WritePaths.retry(rig, plan, issue);
+            rig.atCall =
+                    method -> {
+                        if (method.equals("board")) {
+                            throw new StoreException.Loading(
+                                    "example-project",
+                                    new ReadProgress(Instant.EPOCH, 3, 9, null, "GitHub"));
+                        }
+                    };
+
+            refused(
+                    "NotThisPlan",
+                    HttpStatus.NOT_FOUND,
+                    () ->
+                            answer(
+                                    rig,
+                                    new PlanCallers((project, task) -> null),
+                                    null,
+                                    plan,
+                                    issue,
+                                    asked,
+                                    TASK));
+        }
+    }
+
+    @Test
     void eachRefusalOfAnAnswerHasTheStatusItsContractNames() {
         // Harm: a deputy reads a limit as a fault of its request and sends it again.
         for (final Map.Entry<WorkRefusal, HttpStatus> each :

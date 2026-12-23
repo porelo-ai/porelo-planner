@@ -106,6 +106,47 @@ void main() {
     expect(await _tip(tester, mouse, centers[1] - Offset(18 * minute, 0)), endsWith(' to now'));
   });
 
+  // Harm: of a reported task with several issues only the last can be read and opened, since its marks cover each other.
+  testWidgets('a report of a task with several issues is one mark that names them all and opens the first', (
+    tester,
+  ) async {
+    Map<String, String> report(String at, String issue, {String outcome = 'STOPPED'}) => {
+      'at': at,
+      'issue': issue,
+      'finding': 'STALLED',
+      'outcome': outcome,
+    };
+    const at = '2026-01-01T16:30:00Z';
+    await _show(
+      tester,
+      change: {
+        'deputy': {
+          'ran': [
+            {'since': '2026-01-01T13:50:00Z'},
+          ],
+          'acts': [
+            {'at': '2026-01-01T14:40:00Z', 'issue': 'B540', 'answer': 'RETRY_START'},
+            {'at': '2026-01-01T14:40:00Z', 'issue': 'B541', 'answer': 'RETRY_START'},
+            report('2026-01-01T15:30:00Z', 'B542'),
+            report(at, 'HO156'),
+            report(at, 'HO157'),
+          ],
+        },
+      },
+    );
+    expect(_mark(3), findsOneWidget, reason: 'two answers, a report and the report of two issues');
+    expect(_mark(4), findsNothing);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    final mark = tester.getCenter(_mark(3));
+    expect(await _tip(tester, mouse, mark), endsWith('HO156, HO157 reported, its task stopped'));
+    expect(await _tip(tester, mouse, tester.getCenter(_mark(2))), endsWith(' B542 reported, its task stopped'));
+    await tester.tapAt(mark);
+    await _answered(tester);
+    expect(tester.widget<Text>(find.byKey(const Key('plan-crumb issue'))).data, 'HO156');
+  });
+
   // Harm: a project without a deputy's role reads a row and marks of something it does not have.
   testWidgets('without a deputy neither its row nor its marks are named', (tester) async {
     await _show(tester);

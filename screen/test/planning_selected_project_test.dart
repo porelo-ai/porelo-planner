@@ -301,7 +301,7 @@ void main() {
     await pumpEventQueue();
     expect(block.plans.workingCount, isNull, reason: 'an absent count is unknown');
     expect(block.panels.value.whereType<NeedsYouProjectItem>(), isEmpty);
-    expect(secondReads(), hasLength(3), reason: 'a count of none clears the rows without a read');
+    expect(secondReads(), hasLength(4), reason: 'the work says whether a deputy answered the last item');
   });
 
   // Harm: "Open" on an issue of no story leads to a story the board does not hold, an empty page.

@@ -12,8 +12,9 @@ public interface DeputyTasks {
      *
      * @param certifiedUntil when its certificate ends, or null where that cannot be told
      * @param afterRestart how it stands after a restart of the host
+     * @param agent the agent it runs, or empty where Porelo names none
      */
-    record Listed(@Nullable Instant certifiedUntil, AfterRestart afterRestart) {}
+    record Listed(@Nullable Instant certifiedUntil, AfterRestart afterRestart, String agent) {}
 
     /** How a task stands after a restart of the host. */
     enum AfterRestart {

@@ -355,13 +355,15 @@ class WorkReaderTest {
                         ", tools: {search: {access: write}}",
                         ", tools: {planner: {access: read}}",
                         ", tools: {planner: {patterns: [\".*\"]}}",
-                        ", tools: {planner: {tools: [answerNeedsYou, reportTask]}}")) {
+                        ", tools: {planner: {tools: [answerNeedsYou, reportTask]}}",
+                        ", tools: {planner: {tools: [getPlanWork, answerNeedsYou, reportTask]}}",
+                        ", tools: {planner: {tools: [getPlanWatch, answerNeedsYou, reportTask]}}")) {
             broken.put(
                     "{end: result, workspace: none, rights: [report, decide]" + tools + "}",
                     "breaks decideNeedsTools (decide without the planner's getPlanWatch,"
-                            + " answerNeedsYou and reportTask under tools)");
+                            + " getPlanWork, answerNeedsYou and reportTask under tools)");
         }
-        assertThat(broken).as("the broken roles' reference set").hasSize(23);
+        assertThat(broken).as("the broken roles' reference set").hasSize(25);
         assertThat(Arrays.stream(Role.Broken.values()).map(Role.Broken::word))
                 .as("every rule a role can break is among them")
                 .allMatch(word -> broken.values().stream().anyMatch(fault -> fault.contains(word)));
@@ -371,17 +373,24 @@ class WorkReaderTest {
     // Prevents a project from being unable to give its plans a deputy.
     @Test
     void aDeputysRoleHoldingDecideLoads() {
-        final Work work =
-                WorkReader.read(
-                        offering(
-                                "author",
-                                "{end: result, workspace: none, rights: [report, decide], tools:"
-                                        + " {planner: {access: read, tools: [answerNeedsYou,"
-                                        + " reportTask]}}}"));
-        assertThat(work.faults()).as("no fault").isEmpty();
-        assertThat(work.roles().get("tester").rights().stream().map(Role.Right::word))
-                .as("the deputy's rights")
-                .containsExactly("report", "decide");
+        for (final String tools :
+                List.of(
+                        "access: read, tools: [answerNeedsYou, reportTask]",
+                        "tools: [getPlanWatch, getPlanWork, answerNeedsYou, reportTask]",
+                        "access: write")) {
+            final Work work =
+                    WorkReader.read(
+                            offering(
+                                    "author",
+                                    "{end: result, workspace: none, rights: [report, decide],"
+                                            + " tools: {planner: {"
+                                            + tools
+                                            + "}}}"));
+            assertThat(work.faults()).as("no fault with %s", tools).isEmpty();
+            assertThat(work.roles().get("tester").rights().stream().map(Role.Right::word))
+                    .as("the deputy's rights")
+                    .containsExactly("report", "decide");
+        }
     }
 
     // Prevents one role that did not load from hiding the rules and roles that did.

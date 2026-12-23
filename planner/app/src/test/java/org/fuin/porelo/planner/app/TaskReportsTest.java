@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -13,6 +14,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.contracts.planner.IssueReported;
@@ -27,6 +29,7 @@ import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.plan.EventKind;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanDrafts;
@@ -40,6 +43,7 @@ import org.fuin.porelo.planner.core.watch.LastSigns;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.watch.TaskSigns;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -52,6 +56,7 @@ import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -93,26 +98,15 @@ class TaskReportsTest {
                     + OFFER_A
                     + ".0.0\"}";
 
-    /** The deputy's rule, whose role alone holds the right to decide. */
-    private static final WorkRule WATCHES =
-            new WorkRule(
-                    List.of("Backlog"),
-                    "Review",
-                    null,
-                    null,
-                    WorkRule.Per.STORY,
-                    List.of("AGENT"),
-                    "Watch",
-                    Map.of("codex", "model-a"),
-                    Map.of(),
-                    WorkRule.Result.READINESS,
-                    new Role(
-                            "deputy",
-                            Role.End.HANDS_BACK_RESULT,
-                            Role.Workspace.NONE,
-                            false,
-                            true,
-                            List.of(Role.Right.REPORT, Role.Right.DECIDE)));
+    /** The role of the plan's deputy, which stands in no run. */
+    private static final Role WATCHES =
+            new Role(
+                    "deputy",
+                    Role.End.HANDS_BACK_RESULT,
+                    Role.Workspace.NONE,
+                    false,
+                    true,
+                    List.of(Role.Right.REPORT, Role.Right.DECIDE));
 
     @TempDir private Path directory;
 
@@ -170,14 +164,40 @@ class TaskReportsTest {
         opened();
         release("plan-a", "ST1", "AA1");
         release("plan-b", "ST2", "AA2");
-        runs(
-                run("plan-a", "ST1", "AA1", OFFER_A),
-                run("plan-b", "ST2", "AA2", OFFER_B),
-                watching("plan-a", "ST2"));
+        runs(run("plan-a", "ST1", "AA1", OFFER_A), run("plan-b", "ST2", "AA2", OFFER_B));
         signs.listed(
                 List.of(
                         new TaskSigns.Row("box-AA1", OFFER_A, 0, 0, 0, false),
                         new TaskSigns.Row("box-AA2", OFFER_B, 0, 0, 0, false)));
+    }
+
+    /** What the project's plans decided at the last pass, null before the first. */
+    private org.fuin.porelo.planner.core.porelo.PlacedOffers.@Nullable Decision placed =
+            decided(false);
+
+    private static org.fuin.porelo.planner.core.porelo.PlacedOffers.Decision decided(
+            final boolean held) {
+        return new org.fuin.porelo.planner.core.porelo.PlacedOffers.Decision(
+                List.of(),
+                List.of(),
+                List.of(),
+                new org.fuin.porelo.planner.core.porelo.PlanHolds.Reasons(List.of(), held),
+                null,
+                false,
+                java.util.Set.of(),
+                Map.of(),
+                java.util.Set.of());
+    }
+
+    @Test
+    void aReportWaitsForTheFirstPassAndAHeldPlanTakesNone() {
+        // Harm: right after a restart a plan the person holds loses its tasks to its deputy.
+        placed = null;
+        assertThatThrownBy(() -> sent("task:one:deputy-a", "plan-a", "task-AA1", STALLED))
+                .isInstanceOf(org.fuin.porelo.planner.store.StoreException.Busy.class);
+        placed = decided(true);
+        refused("PlanNotRunning", 409, "task:one:deputy-a", "plan-a", "task-AA1", STALLED);
+        assertThat(stopped).isEmpty();
     }
 
     /** Opens the project as a start of the planner does. */
@@ -223,6 +243,7 @@ class TaskReportsTest {
                                 changes,
                                 callers,
                                 watch,
+                                new LiveDeputy(seenForThreeHours(), CLOCK),
                                 () -> look.run(),
                                 new RunStops(
                                         (project, key) ->
@@ -233,7 +254,7 @@ class TaskReportsTest {
                                             stopped.add(container);
                                             return outcome;
                                         }),
-                                project -> null,
+                                project -> placed,
                                 followed::add));
     }
 
@@ -260,6 +281,13 @@ class TaskReportsTest {
         records.close();
         opened();
         assertThat(work("AA1").reported()).as("after a restart").isEqualTo(expected);
+        assertThat(
+                        Objects.requireNonNull(
+                                        projects.work("one").snapshot().deputies().get("plan-a"))
+                                .acts())
+                .as("the deputy's act after a restart")
+                .extracting(PlanDeputy.Act::issue, PlanDeputy.Act::finding, PlanDeputy.Act::outcome)
+                .containsExactly(tuple("AA1", "STALLED", "STOPPED"));
         assertThat(sent("task:one:deputy-a", "plan-a", "task-AA1", STALLED))
                 .as("the same report again")
                 .isEqualTo(answer);
@@ -322,7 +350,9 @@ class TaskReportsTest {
                         STALLED.replace("STALLED", "RULE_BROKEN"),
                         STALLED.replace("{", "{\"rule\":\"Building\","),
                         STALLED.replace("{", "{\"more\":1,"),
-                        STALLED.replace("work.", "work.\\nMore."))) {
+                        STALLED.replace("work.", "work.\\nMore."),
+                        STALLED.replace("work.", "work.\\rMore."),
+                        STALLED.replace("work.", "work.\\u001bMore."))) {
             refused("InvalidSettings", 400, "task:one:deputy-a", "plan-a", "task-AA1", wrong);
         }
         assertThat(stopped).isEmpty();
@@ -495,7 +525,18 @@ class TaskReportsTest {
                             for (final Run run : runs) {
                                 kept.put(RunKeys.of(run), run);
                             }
-                            session.write(read.withRuns(read.generation() + 1, kept));
+                            session.write(
+                                    read.withRuns(read.generation() + 1, kept)
+                                            .withDeputies(
+                                                    Map.of(
+                                                            "plan-a",
+                                                            PlanDeputy.NONE
+                                                                    .ordered(
+                                                                            new PlanDeputy.Current(
+                                                                                    DEPUTY, WATCHES,
+                                                                                    NOW))
+                                                                    .running("box-deputy", NOW)
+                                                                    .called(NOW))));
                             return null;
                         });
     }
@@ -538,15 +579,6 @@ class TaskReportsTest {
                                 false,
                                 "NONE",
                                 "")));
-    }
-
-    /** The deputy of a plan at work, in no run of an issue. */
-    private static Run watching(final String plan, final String story) {
-        return run(
-                plan,
-                story,
-                started(DEPUTY, WATCHES, story, List.of(), "deputy-a", "box-deputy"),
-                Map.of());
     }
 
     private static Run run(

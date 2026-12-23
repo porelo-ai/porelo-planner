@@ -8,8 +8,8 @@ final class DeputyOperations {
     /** The planner's name among a project's services. */
     private static final String SERVER = "planner";
 
-    /** Reads what the plan's tasks do and what asks. */
-    private static final String READS = "getPlanWatch";
+    /** Read what the plan's tasks do, and what asks with the answers it takes. */
+    private static final List<String> READS = List.of("getPlanWatch", "getPlanWork");
 
     /** Answer what asks, and report a task. */
     private static final List<String> WRITES = List.of("answerNeedsYou", "reportTask");
@@ -30,7 +30,7 @@ final class DeputyOperations {
                         each ->
                                 each.access() == ServerTools.Access.WRITE
                                         || (each.access() == ServerTools.Access.READ
-                                                        || each.tools().contains(READS))
+                                                        || each.tools().containsAll(READS))
                                                 && each.tools().containsAll(WRITES));
     }
 }

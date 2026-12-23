@@ -49,6 +49,7 @@ import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.watch.TaskSigns;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
@@ -145,17 +146,20 @@ class PlanDeputyServiceTest {
                 }
             };
 
-    private final Projects projects =
-            TestProjects.of(
-                    Openers.ruled(
-                            () -> store,
-                            () ->
-                                    new Work(
-                                            Map.of("Building", RULE),
-                                            List.of(),
-                                            Map.of("deputy", role, RULE.role().name(), RULE.role()),
-                                            null)),
-                    records);
+    private final Projects projects = projects(records);
+
+    private Projects projects(final WorkRecord kept) {
+        return TestProjects.of(
+                Openers.ruled(
+                        () -> store,
+                        () ->
+                                new Work(
+                                        Map.of("Building", RULE),
+                                        List.of(),
+                                        Map.of("deputy", role, RULE.role().name(), RULE.role()),
+                                        null)),
+                kept);
+    }
 
     /** The keys Porelo was sent a Start with, in order; each task runs on. */
     private final List<String> sent = new CopyOnWriteArrayList<>();
@@ -519,9 +523,15 @@ class PlanDeputyServiceTest {
     }
 
     private void release(final String plan, final String story, final String issue) {
+        release(records, plan, story, issue);
+    }
+
+    private static void release(
+            final WorkRecord records, final String plan, final String story, final String issue) {
         final PlanEvent drafted = drafted(plan, story, issue);
-        commit(drafted);
+        commit(records, drafted);
         commit(
+                records,
                 new PlanEvent(
                         0,
                         NOW,
@@ -543,7 +553,7 @@ class PlanDeputyServiceTest {
                 NOW);
     }
 
-    private void commit(final PlanEvent event) {
+    private static void commit(final WorkRecord records, final PlanEvent event) {
         final PlanFileCodec codec = new PlanFileCodec();
         records.open("one", REPOSITORY, null)
                 .commitPlan(event.subject(), revision -> codec.line(event.withRevision(revision)));
@@ -568,5 +578,73 @@ class PlanDeputyServiceTest {
                 Risk.ORDINARY,
                 estimate,
                 null);
+    }
+
+    /** A record on disk, which a planner begun anew reads again. */
+    private WorkRecord onDisk() {
+        return new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false);
+    }
+
+    private boolean followedWithoutAWindow(final WorkRecord kept) throws Exception {
+        final Projects projects = projects(kept);
+        final ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        Duration.ofHours(1),
+                        java.util.concurrent.Executors.newSingleThreadScheduledExecutor());
+        final PlannedProjects planned =
+                new PlannedProjects(
+                        projects, changes, Duration.ofMillis(20), Duration.ofSeconds(5));
+        final java.util.concurrent.CountDownLatch opened =
+                new java.util.concurrent.CountDownLatch(1);
+        // Told after the planned projects, which heard it first.
+        projects.onOpened(name -> opened.countDown());
+        try {
+            planned.plan("one", REPOSITORY, false);
+            assertThat(opened.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("the project is open")
+                    .isTrue();
+            return changes.followedNames().contains("one");
+        } finally {
+            planned.stop();
+            changes.close();
+            projects.forgetAll();
+        }
+    }
+
+    @Test
+    void aRunningPlanKeepsItsProjectFollowedThoughNoRunIsAtWork() throws Exception {
+        // Harm: after a restart nobody replaces the silent deputy of a plan whose runs all stand
+        // stopped, until a person opens a window.
+        final WorkRecord kept = onDisk();
+        release(kept, "plan-a", "ST1", "AA1");
+        assertThat(followedWithoutAWindow(kept)).isTrue();
+    }
+
+    @Test
+    void aDeputyThatStillStandsKeepsItsProjectFollowedThoughItsPlanIsOver() throws Exception {
+        // Harm: after a restart nobody stops the deputy of an ended plan.
+        final WorkRecord kept = onDisk();
+        kept.open("one", REPOSITORY, null)
+                .<Boolean>locked(
+                        session -> {
+                            final var before = session.read();
+                            session.write(
+                                    before.withDeputies(
+                                                    Map.of(
+                                                            "plan-over",
+                                                            PlanDeputy.NONE.ordered(
+                                                                    new PlanDeputy.Current(
+                                                                            "key", DEPUTY, NOW))))
+                                            .withGeneration(before.generation() + 1));
+                            return true;
+                        });
+        assertThat(followedWithoutAWindow(kept)).isTrue();
+    }
+
+    @Test
+    void aProjectWithNothingAtWorkIsNotFollowedWithoutAWindow() throws Exception {
+        // Harm: the planner polls every project it knows for nothing.
+        assertThat(followedWithoutAWindow(onDisk())).isFalse();
     }
 }

@@ -879,8 +879,44 @@ public final class NextStep {
             final @Nullable Chosen effort,
             final @Nullable String conversation,
             final boolean plan) {
+        return task(
+                board,
+                storyId,
+                List.of(issue),
+                "",
+                state,
+                rule,
+                chosen,
+                comment,
+                words,
+                built,
+                effort,
+                conversation,
+                plan);
+    }
+
+    /**
+     * Builds one task of the issues given, all of one repository, as {@link #task(Board, String,
+     * Issue, String, WorkRule, Settings, String, String, Build, Chosen, String, boolean)} does for
+     * one; {@code order} says in words which of them comes after which, empty for no order.
+     */
+    static Planned task(
+            final Board board,
+            final String storyId,
+            final List<Issue> issues,
+            final String order,
+            final String state,
+            final WorkRule rule,
+            final @Nullable Settings chosen,
+            final String comment,
+            final String words,
+            final Build built,
+            final @Nullable Chosen effort,
+            final @Nullable String conversation,
+            final boolean plan) {
+        final List<String> ids = issues.stream().map(Issue::id).toList();
         final Role role = rule.role();
-        final Choice choice = Choice.of(state, rule, board, List.of(issue));
+        final Choice choice = Choice.of(state, rule, board, issues);
         final Settings settings = Settings.of(rule, choice, chosen, plan);
         final Story story =
                 board.story(storyId).orElseThrow(() -> WorkRefusal.noSuchStory(storyId));
@@ -893,7 +929,7 @@ public final class NextStep {
                 WorkOrder.prompt(
                         rule,
                         story,
-                        WorkOrder.issueText(board, story, state, List.of(issue.id())),
+                        WorkOrder.issueText(board, story, state, ids) + order,
                         role.reads() ? builtBy(built) : "",
                         fence(comment),
                         conversation);
@@ -912,8 +948,8 @@ public final class NextStep {
                         rule,
                         state,
                         new WorkOrder.Task(
-                                issue.repository(),
-                                List.of(issue.id()),
+                                issues.getFirst().repository(),
+                                ids,
                                 role,
                                 settings.agent(),
                                 settings.model(),

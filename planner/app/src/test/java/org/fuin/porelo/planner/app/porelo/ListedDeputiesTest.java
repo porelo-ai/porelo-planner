@@ -67,4 +67,12 @@ class ListedDeputiesTest {
         assertThat(deputies.of("docs", "key")).isNull();
         assertThat(deputies.of("shop", "other")).isNull();
     }
+
+    // Harm: a silent deputy is left standing for another agent's usage limit, or stopped at its
+    // own.
+    @Test
+    void theAgentIsReadAsPoreloNamesIt() {
+        assertThat(read(Map.of("agent", "codex")).agent()).isEqualTo("codex");
+        assertThat(read(Map.of()).agent()).as("not named").isEmpty();
+    }
 }

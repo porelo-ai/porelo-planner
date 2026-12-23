@@ -35,6 +35,8 @@ import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /** The start, the life and the end of each plan's own deputy, over a Porelo in memory. */
 class PlanDeputiesTest {
@@ -114,6 +116,16 @@ class PlanDeputiesTest {
     /** Whether Porelo loses its answer to a Start, and whether it can be asked for a key. */
     private boolean startUnanswered;
 
+    /**
+     * Whether a Start whose answer is lost makes its task only later, as one that builds an image.
+     */
+    private boolean startSlow;
+
+    /** What a key that Porelo refuses as used stands for. */
+    private PoreloStarts.UsedKey usedKey = new PoreloStarts.UsedKey.Unsettled();
+
+    private boolean vaultLocked;
+
     private boolean lookupUnread;
 
     private boolean stopUnanswered;
@@ -146,9 +158,22 @@ class PlanDeputiesTest {
         observed = new ObservedTime(clock);
         return new PlanDeputies(
                 new PlanDeputies.Project(
-                        "p", () -> plans, () -> rules, () -> "own", () -> false, writes),
+                        "p", () -> plans, () -> rules, () -> "own", () -> vaultLocked, writes),
                 new PlanDeputies.Porelo(
-                        this::start,
+                        new PoreloStarts() {
+                            @Override
+                            public Outcome start(final Offer offer) {
+                                return PlanDeputiesTest.this.start(offer);
+                            }
+
+                            @Override
+                            public UsedKey usedKey(
+                                    final String project,
+                                    final String key,
+                                    final Refusal.CallerKeyUsed used) {
+                                return usedKey;
+                            }
+                        },
                         this::find,
                         new RunStops(this::find, this::stop),
                         new KeyStocks() {
@@ -180,6 +205,9 @@ class PlanDeputiesTest {
         if (refusal != null) {
             return new PoreloStarts.Outcome.Refused(refusal);
         }
+        if (startSlow) {
+            return new PoreloStarts.Outcome.NoAnswer();
+        }
         final Kept task = new Kept("deputy-" + sent.size());
         porelo.put(offer.offered().offer(), task);
         return startUnanswered
@@ -208,6 +236,16 @@ class PlanDeputiesTest {
                 .filter(task -> task.container.equals(container))
                 .forEach(task -> task.runs = false);
         return new TaskStops.Outcome.Stopped();
+    }
+
+    /** The task of a slow Start stands at last. */
+    private void comesUp(final int start) {
+        porelo.put(key(start), new Kept("late-" + (start + 1)));
+    }
+
+    /** Work rules with a slip in them, in which no role can be read. */
+    private static Work slip() {
+        return new Work(Map.of(), List.of("echo marker"), Map.of(), null);
     }
 
     /** Lets time go by as the planner sees it, looking once a minute. */
@@ -436,7 +474,7 @@ class PlanDeputiesTest {
         listed.put(
                 key(0),
                 new DeputyTasks.Listed(
-                        now.plus(Duration.ofMinutes(60)), DeputyTasks.AfterRestart.RUNS));
+                        now.plus(Duration.ofMinutes(60)), DeputyTasks.AfterRestart.RUNS, ""));
         for (int each = 0; each < 49; each++) {
             deputies.called(key(0));
             minutes(1);
@@ -545,9 +583,8 @@ class PlanDeputiesTest {
         // Harm: a deputy at its usage limit is stopped, and nothing takes its place.
         deputies.look();
         deputies.called(key(0));
-        holds.usageOnReads(
-                new PlanHolds.Usage.Read(
-                        List.of(new PlanHolds.Limit("claude", "anthropic", null))));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "claude"));
+        limited("claude");
         minutes(40);
         assertThat(stops).as("at a usage limit").isEmpty();
         assertThat(held()).as("the plan waits all the same").isTrue();
@@ -621,12 +658,12 @@ class PlanDeputiesTest {
         deputies.look();
         deputies.called(key(0));
         task(0).runs = false;
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, ""));
         minutes(40);
         assertThat(sent).as("it waits").hasSize(1);
         assertThat(words()).as("and the person has to go on").contains("Start it again in Porelo");
 
-        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.NOT_BACK));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.NOT_BACK, ""));
         minutes(1);
         assertThat(sent).as("replaced").hasSize(2);
     }
@@ -658,5 +695,308 @@ class PlanDeputiesTest {
         assertThat(kept().kept()).isEqualTo(DeputyRecord.MOST);
         assertThat(kept().ran()).as("the time that runs stays").hasSize(1);
         assertThat(kept().acts().getLast().issue()).isEqualTo("AA" + (DeputyRecord.MOST + 49));
+    }
+
+    private static List<PoreloStarts.Refusal> refusals() {
+        return List.of(
+                new PoreloStarts.Refusal.StartsHeld(List.of()),
+                new PoreloStarts.Refusal.VaultLocked(),
+                new PoreloStarts.Refusal.NoCertifiedKey("p", "planner/plan-a"),
+                new PoreloStarts.Refusal.NotReleased("p", "planner/plan-a", "own"),
+                new PoreloStarts.Refusal.Other("Later", List.of(), "words"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusals")
+    void aRefusedResendKeepsTheKeyOfTheStartThatMayStillMakeItsTask(
+            final PoreloStarts.Refusal refused) {
+        // Harm: the first Start's task comes up unknown and is never stopped, beside a second one.
+        startSlow = true;
+        deputies.look();
+        refusal = refused;
+        minutes(10);
+        assertThat(sent).as("sent again after an interval").hasSize(2);
+        refusal = null;
+        minutes(25);
+        comesUp(0);
+        startSlow = false;
+        minutes(1);
+
+        assertThat(sent.stream().map(each -> each.offered().offer()).distinct())
+                .as("the keys the Starts were sent under")
+                .hasSize(1);
+        assertThat(current().task()).as("the late task is the deputy").isEqualTo("late-1");
+        assertThat(running()).isEqualTo(1);
+    }
+
+    @Test
+    void aResendRefusedUnderAHoldGoesOutAsSoonAsTheHoldIsGone() {
+        // Harm: a hold of a minute costs the plan another interval without its deputy.
+        startSlow = true;
+        deputies.look();
+        refusal = new PoreloStarts.Refusal.StartsHeld(List.of());
+        minutes(10);
+        assertThat(sent).hasSize(2);
+        refusal = null;
+        minutes(1);
+        assertThat(sent).hasSize(3);
+        assertThat(key(2)).isEqualTo(key(0));
+    }
+
+    @Test
+    void theLateTaskOfAStartWithoutAnAnswerIsStoppedThoughItsPlanIsLongOver() {
+        // Harm: an image takes longer to build than the interval; its task then runs for ever.
+        rules =
+                new Work(
+                        Map.of(),
+                        List.of(),
+                        Map.of(DEPUTY.name(), DEPUTY),
+                        null,
+                        null,
+                        new DeputyRules(1, Duration.ofMinutes(1)),
+                        rules.watch());
+        startSlow = true;
+        deputies.look();
+        plans.clear();
+        minutes(90);
+        comesUp(0);
+        minutes(1);
+
+        assertThat(stops).containsExactly("late-1");
+        assertThat(sent).as("none is started for a plan that is over").hasSize(1);
+        assertThat(kept().current()).isNull();
+    }
+
+    @Test
+    void aStartThatNeverMadeATaskIsLetGoOnceItsPlanIsOver() {
+        // Harm: a key nothing stands under keeps the project at work for ever.
+        startSlow = true;
+        deputies.look();
+        plans.clear();
+        minutes(24 * 60 + 1);
+        assertThat(kept().current()).isNull();
+    }
+
+    @Test
+    void anEndedPlansDeputyIsStoppedThoughTheWorkRulesHaveASlip() {
+        // Harm: a deputy goes on in an ended plan until somebody mends the work rules.
+        deputies.look();
+        deputies.called(key(0));
+        plans.clear();
+        rules = slip();
+        minutes(1);
+        assertThat(stops).containsExactly("deputy-1");
+        assertThat(sent).hasSize(1);
+    }
+
+    @Test
+    void aSlipThatHidesTheRoleLiftsNoHold() {
+        // Harm: groups start with nobody to answer them, as a typing error hid the deputy's role.
+        deputies.look();
+        rules = slip();
+        minutes(1);
+        assertThat(held()).as("a deputy that never called").isTrue();
+        assertThat(deputies.wanted()).as("its key is still kept").isTrue();
+
+        rules = rules(DEPUTY);
+        deputies.called(key(0));
+        rules = slip();
+        assertThat(held()).as("one that lives").isFalse();
+        minutes(21);
+        assertThat(held()).as("one silent for two intervals").isTrue();
+
+        deputies = planner();
+        now = now.plus(Duration.ofMinutes(1));
+        plans.put("plan-b", PlanDeputies.Standing.RUNNING);
+        assertThat(deputies.missing(List.of("plan-b")))
+                .as("also a plan new to a planner begun anew")
+                .containsKey("plan-b");
+    }
+
+    @Test
+    void aSlipInRulesThatNeverHadADeputyHoldsNothing() {
+        // Harm: a typing error stops every plan of a project that has no deputies.
+        rules = slip();
+        deputies.look();
+        minutes(1);
+        assertThat(held()).isFalse();
+        assertThat(deputies.wanted()).isFalse();
+    }
+
+    @Test
+    void aDeputyPoreloListsAsWaitingAfterARestartOfTheHostIsNotLive() {
+        // Harm: for two intervals groups start with a deputy that does not run.
+        deputies.look();
+        deputies.called(key(0));
+        now = now.plus(Duration.ofHours(8));
+        task(0).runs = false;
+        deputies = planner();
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.WAITS, ""));
+        assertThat(held()).as("before the first look").isTrue();
+        deputies.look();
+        assertThat(words()).contains("Start it again in Porelo");
+
+        task(0).runs = true;
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, ""));
+        deputies.called(key(0));
+        seconds(1);
+        assertThat(held()).as("once it runs again").isFalse();
+    }
+
+    /** An agent's usage limit is reached. */
+    private void limited(final String agent) {
+        holds.usageOnReads(
+                new PlanHolds.Usage.Read(List.of(new PlanHolds.Limit(agent, "provider", null))));
+    }
+
+    @Test
+    void aSilentDeputyIsReplacedThoughAnotherAgentIsAtItsLimit() {
+        // Harm: a plan stands still for hours for a limit that has nothing to do with its deputy.
+        deputies.look();
+        deputies.called(key(0));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "codex"));
+        limited("claude");
+        minutes(22);
+        assertThat(stops).containsExactly("deputy-1");
+        assertThat(sent).hasSize(2);
+    }
+
+    @Test
+    void aSilentDeputyWhoseAgentPoreloDoesNotNameIsReplacedUnderALimit() {
+        // Harm: a deputy nobody can judge the limit of is waited for without an end.
+        deputies.look();
+        deputies.called(key(0));
+        limited("claude");
+        minutes(22);
+        assertThat(stops).containsExactly("deputy-1");
+    }
+
+    /** A Start without an answer whose key Porelo refuses as used, though no task is found. */
+    private void keyUsed(final PoreloStarts.UsedKey stands) {
+        usedKey = stands;
+        startSlow = true;
+        deputies.look();
+        refusal =
+                new PoreloStarts.Refusal.CallerKeyUsed(
+                        "box-1", Instant.parse("2026-01-01T00:00:00Z"), true);
+        minutes(10);
+        assertThat(sent).as("sent again under its key").hasSize(2);
+        assertThat(key(1)).isEqualTo(key(0));
+    }
+
+    @Test
+    void aKeyThatAStartWithoutATaskUsedUpIsGivenUpForANewOne() {
+        // Harm: the same refused Start goes out each interval for ever, and the plan is held
+        // without a reason.
+        keyUsed(new PoreloStarts.UsedKey.Free());
+        assertThat(words()).as("the person learns why").contains("failed and used its key");
+        refusal = null;
+        startSlow = false;
+        minutes(9);
+        assertThat(sent).as("not before an interval passed").hasSize(2);
+        minutes(1);
+        assertThat(sent).hasSize(3);
+        assertThat(key(2)).as("under a new key").isNotEqualTo(key(0));
+        assertThat(running()).isEqualTo(1);
+    }
+
+    @Test
+    void whatAFailedStartLeftIsNamedToThePerson() {
+        // Harm: a stopped task stands in Porelo and nobody is told of it.
+        keyUsed(new PoreloStarts.UsedKey.Kept("the stopped task box-1 was not removed"));
+        assertThat(words()).contains("the stopped task box-1 was not removed");
+        assertThat(kept().current()).isNull();
+    }
+
+    @Test
+    void aUsedKeyWhoseTaskRanAndIsGoneEndsThatDeputy() {
+        // Harm: a deputy that ran and was removed is asked for again without an end.
+        keyUsed(new PoreloStarts.UsedKey.Ran("box-1"));
+        assertThat(current().task()).isEqualTo("box-1");
+        refusal = null;
+        startSlow = false;
+        minutes(10);
+        assertThat(sent).hasSize(3);
+        assertThat(key(2)).isNotEqualTo(key(0));
+    }
+
+    @Test
+    void aUsedKeyWhoseStartMayStillBeUnderWayIsKept() {
+        // Harm: a second deputy starts beside the one that is just coming up.
+        keyUsed(new PoreloStarts.UsedKey.Unsettled());
+        minutes(20);
+        comesUp(0);
+        minutes(1);
+        assertThat(sent.stream().map(each -> each.offered().offer()).distinct()).hasSize(1);
+        assertThat(current().task()).isEqualTo("late-1");
+    }
+
+    @Test
+    void aDeadDeputyIsReplacedThoughTheClockWasSetBack() {
+        // Harm: a clock set back by a day keeps a dead deputy live for that day, and its plan
+        // starts groups that nobody answers.
+        deputies.look();
+        deputies.called(key(0));
+        now = now.minus(Duration.ofHours(24));
+        observed.seen();
+        deputies.look();
+        assertThat(stops).as("the step itself is no silence").isEmpty();
+        assertThat(held()).isFalse();
+        minutes(20);
+        assertThat(stops).as("two intervals seen from the step on").isEmpty();
+        minutes(1);
+        assertThat(stops).containsExactly("deputy-1");
+        assertThat(sent).hasSize(2);
+    }
+
+    @Test
+    void aSmallStepBackOfTheClockIsNoSilence() {
+        // Harm: a clock corrected by half a minute stops a deputy that has just called.
+        deputies.look();
+        minutes(60 / 4);
+        deputies.called(key(0));
+        now = now.minusSeconds(30);
+        observed.seen();
+        deputies.look();
+        minutes(19);
+        assertThat(stops).isEmpty();
+        assertThat(held()).isFalse();
+    }
+
+    @Test
+    void aStartIsDueAnIntervalAfterTheClockWasSetBack() {
+        // Harm: no deputy starts until the clock caught up with the last Start.
+        startSlow = true;
+        deputies.look();
+        now = now.minus(Duration.ofHours(24));
+        observed.seen();
+        deputies.look();
+        minutes(9);
+        assertThat(sent).hasSize(1);
+        minutes(1);
+        assertThat(sent).hasSize(2);
+    }
+
+    @Test
+    void aLockedVaultSendsNoStartAndLeavesASilentDeputyStanding() {
+        // Harm: a deputy is stopped while no new one can start, or each look sends a Start that
+        // Porelo must refuse.
+        vaultLocked = true;
+        minutes(3);
+        assertThat(sent).isEmpty();
+        assertThat(held()).isTrue();
+        vaultLocked = false;
+        minutes(1);
+        assertThat(sent).as("at once after the unlock").hasSize(1);
+
+        deputies.called(key(0));
+        vaultLocked = true;
+        minutes(40);
+        assertThat(stops).isEmpty();
+        assertThat(held()).isTrue();
+        vaultLocked = false;
+        minutes(1);
+        assertThat(stops).containsExactly("deputy-1");
+        assertThat(sent).hasSize(2);
     }
 }

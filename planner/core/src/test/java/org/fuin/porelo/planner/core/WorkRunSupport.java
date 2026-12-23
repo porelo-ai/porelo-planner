@@ -1886,8 +1886,12 @@ abstract class WorkRunSupport {
             value = next;
         }
 
+        /** Shown each record about to be written. */
+        volatile java.util.function.Consumer<Snapshot> onWrite = snapshot -> {};
+
         /** Fakes only capacity, not the store. */
         void capacity(final Snapshot snapshot) {
+            onWrite.accept(snapshot);
             if (refuseReaders
                     && snapshot.runs().values().stream()
                             .flatMap(r -> r.offers().stream())

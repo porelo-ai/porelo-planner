@@ -248,6 +248,10 @@ class PlanWatchServiceTest {
                 changes(),
                 new PlanCallers((project, task) -> null),
                 service,
+                new org.fuin.porelo.planner.core.deputy.LiveDeputy(
+                        new org.fuin.porelo.planner.core.watch.ObservedTime(
+                                java.time.Clock.systemUTC()),
+                        java.time.Clock.systemUTC()),
                 () -> {},
                 org.fuin.porelo.planner.core.RunStops.unavailable(),
                 project -> null,

@@ -12,7 +12,7 @@ class PlanDeputyRead {
         for (final run in deputy.ran)
           (DateTime.parse(run.since), run.until == null ? null : DateTime.parse(run.until!)),
       ],
-      marks = [for (final act in deputy.acts) PlanDeputyMark(act)];
+      marks = _marks(deputy.acts);
 
   /// Each time it ran: since when, and until when, null while it runs.
   final List<(DateTime, DateTime?)> ran;
@@ -20,25 +20,46 @@ class PlanDeputyRead {
   /// Its answers and reports, in their order.
   final List<PlanDeputyMark> marks;
 
+  /// A mark for each answer and one for each report, whose task may have had several issues: an act for each of them,
+  /// one after the other with the same time, finding and outcome.
+  static List<PlanDeputyMark> _marks(List<PlanDeputyAct> acts) {
+    final marks = <List<PlanDeputyAct>>[];
+    for (final act in acts) {
+      final last = marks.lastOrNull?.first;
+      final same =
+          last != null &&
+          act.answer == null &&
+          last.answer == null &&
+          last.at == act.at &&
+          last.finding == act.finding &&
+          last.outcome == act.outcome;
+      same ? marks.last.add(act) : marks.add([act]);
+    }
+    return [for (final each in marks) PlanDeputyMark(each)];
+  }
+
   /// Every time the chart has to show.
   Iterable<DateTime> get times => [for (final (since, _) in ran) since, for (final mark in marks) mark.at];
 }
 
 /// One answer or report of a plan's deputy, at its time.
 class PlanDeputyMark {
-  PlanDeputyMark(PlanDeputyAct act)
-    : at = DateTime.parse(act.at),
-      issue = act.issue,
-      report = act.answer == null,
-      words = '${act.issue} ${_did(act)}';
+  /// The mark of [acts], one for each issue: one for an answer, one or more for a report.
+  PlanDeputyMark(List<PlanDeputyAct> acts)
+    : at = DateTime.parse(acts.first.at),
+      issue = acts.first.issue,
+      report = acts.first.answer == null,
+      words = '${acts.map((act) => act.issue).join(', ')} ${_did(acts.first)}';
 
   final DateTime at;
+
+  /// The issue a press opens, the first.
   final String issue;
 
   /// Whether it is a report, else an answer.
   final bool report;
 
-  /// The issue and what the deputy did.
+  /// Each issue and what the deputy did.
   final String words;
 
   static String _did(PlanDeputyAct act) => switch (act.answer) {

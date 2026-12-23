@@ -1,6 +1,7 @@
 package org.fuin.porelo.planner.core.deputy;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunStops;
@@ -52,6 +54,12 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     private static final String NOT_RELEASED =
             "Its deputy cannot start, as no certified key of the plan is released for the project's"
                     + " own repository. Certify one that is in Porelo, and the plan goes on then.";
+
+    /**
+     * How long a Start without an answer is looked for after its plan is over: long past any build
+     * of an image, and never shorter for a short interval.
+     */
+    private static final Duration LOST_AFTER = Duration.ofHours(24);
 
     /** How a plan stands. */
     public enum Standing {
@@ -116,6 +124,9 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     /** Why a plan's deputy does not go on by itself, by the plan's id. */
     private final Map<String, String> why = new ConcurrentHashMap<>();
 
+    /** Whether the rules named a deputy role when they could last tell, or null before that. */
+    private volatile @Nullable Boolean wantedAtLast;
+
     /** The plans whose deputy lived at the last look. */
     private Set<String> living = Set.of();
 
@@ -169,10 +180,15 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     }
 
     private void look(final String plan, final @Nullable Standing standing) {
+        // Times left ahead by a clock set back would count for as long as it takes to catch up.
+        final PlanDeputy kept = of(plan);
+        if (!kept.notAfter(now()).equals(kept)) {
+            project.record().change(plan, deputy -> deputy.notAfter(now()), null);
+        }
         final Work work = project.rules().get();
         final @Nullable Role role = DeputyRole.of(work);
-        // A role that cannot be read now may still be there.
-        if (standing == Standing.UNREAD || role == null && !work.faults().isEmpty()) {
+        // A role that cannot be read now may still be there; a plan that is over needs none.
+        if (standing == Standing.UNREAD || standing == Standing.RUNNING && hidden(work)) {
             return;
         }
         final @Nullable Role wanted = standing == Standing.RUNNING ? role : null;
@@ -212,9 +228,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
                     yield ended(plan, current);
                 }
                 if (wanted == null) {
-                    // Its Start may still be under way, so its task is looked for a while longer.
-                    yield !now().isBefore(current.sent().plus(rules.interval()))
-                            && ended(plan, current);
+                    // Its Start may still be under way, so its task is looked for much longer.
+                    yield !now().isBefore(current.sent().plus(LOST_AFTER)) && ended(plan, current);
                 }
                 // Not answered, its Start may still make the task, so it is sent again as it was
                 // and Porelo refuses it where the task stands.
@@ -250,9 +265,9 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             reason = PlanDeputy.Why.OVER;
         } else if (current.why() != null) {
             reason = current.why();
-        } else if (live.silent(current, rules) && replaceable(plan, wanted, rules)) {
+        } else if (live.silent(current, rules) && replaceable(plan, wanted, rules, listed)) {
             reason = PlanDeputy.Why.SILENT;
-        } else if (endsSoon(listed, rules) && replaceable(plan, wanted, rules)) {
+        } else if (endsSoon(listed, rules) && replaceable(plan, wanted, rules, listed)) {
             reason = PlanDeputy.Why.RENEWED;
         } else {
             return false;
@@ -270,11 +285,20 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     }
 
     /** Whether a new deputy could start now, so that stopping the one that runs helps the plan. */
-    private boolean replaceable(final String plan, final Role role, final DeputyRules rules) {
+    private boolean replaceable(
+            final String plan,
+            final Role role,
+            final DeputyRules rules,
+            final DeputyTasks.@Nullable Listed listed) {
         return due(plan, rules)
                 && obstacle(plan, role) == null
                 && porelo.holds().usage() instanceof PlanHolds.Usage.Read read
-                && read.limits().isEmpty();
+                && !limited(read, listed == null ? "" : listed.agent());
+    }
+
+    /** Whether the deputy's own agent is at its limit; one Porelo does not name is not. */
+    private static boolean limited(final PlanHolds.Usage.Read read, final String agent) {
+        return !agent.isBlank() && read.keeps(agent);
     }
 
     /** Whether an interval passed since the last Start of a deputy of the plan. */
@@ -311,7 +335,12 @@ public final class PlanDeputies implements PlanStarts.Deputies {
                 new PlanDeputy.Current(UUID.randomUUID().toString(), role, now());
         // Before its Start, so a planner stopped between the two finds the task by the key.
         project.record().change(plan, deputy -> deputy.ordered(next), null);
-        send(plan, next, last, rules);
+        send(
+                plan,
+                next,
+                rules,
+                deputy -> deputy.notStarted(last),
+                deputy -> deputy.notStarted(next.sent()));
     }
 
     private void startAgain(
@@ -319,9 +348,17 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         if (!due(plan, rules) || kept(plan, current.role())) {
             return;
         }
-        final @Nullable Instant last = of(plan).lastStart();
+        final PlanDeputy before = of(plan);
         change(plan, current.key(), deputy -> deputy.orderedAgain(now()));
-        send(plan, current, last, rules);
+        // Its first Start may still make the task, so its key stays whatever this one is answered.
+        send(
+                plan,
+                current,
+                rules,
+                deputy ->
+                        new PlanDeputy(
+                                before.current(), before.lastStart(), deputy.ran(), deputy.acts()),
+                deputy -> deputy);
     }
 
     private boolean kept(final String plan, final Role role) {
@@ -334,45 +371,50 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         return obstacle != null;
     }
 
+    /**
+     * Sends a deputy's Start.
+     *
+     * @param untried what becomes of the deputy where Porelo tried nothing, so once that is lifted
+     *     it goes out at once
+     * @param refused what becomes of it where Porelo refused it
+     */
     private void send(
             final String plan,
             final PlanDeputy.Current next,
-            final @Nullable Instant last,
-            final DeputyRules rules) {
+            final DeputyRules rules,
+            final UnaryOperator<PlanDeputy> untried,
+            final UnaryOperator<PlanDeputy> refused) {
         switch (porelo.starts()
                 .start(DeputyOrder.of(project.name(), plan, next.key(), next.role(), rules))) {
             case PoreloStarts.Outcome.Started started ->
                     change(plan, next.key(), deputy -> deputy.running(started.container(), now()));
             // Whether a task stands is found by the key at the next look.
             case PoreloStarts.Outcome.NoAnswer unknown -> {}
-            case PoreloStarts.Outcome.Refused refused ->
-                    refused(plan, next, last, refused.refusal());
+            case PoreloStarts.Outcome.Refused answer ->
+                    refused(plan, next.key(), answer.refusal(), untried, refused);
         }
     }
 
     private void refused(
             final String plan,
-            final PlanDeputy.Current next,
-            final @Nullable Instant last,
-            final PoreloStarts.Refusal refusal) {
+            final String key,
+            final PoreloStarts.Refusal refusal,
+            final UnaryOperator<PlanDeputy> untried,
+            final UnaryOperator<PlanDeputy> refused) {
         switch (refusal) {
-            // Its task stands or stood: found by the key at the next look.
-            case PoreloStarts.Refusal.CallerKeyUsed used -> {}
-            // Nothing was tried, so once it is lifted the deputy starts at once.
-            case PoreloStarts.Refusal.StartsHeld held ->
-                    change(plan, next.key(), deputy -> deputy.notStarted(last));
-            case PoreloStarts.Refusal.VaultLocked locked ->
-                    change(plan, next.key(), deputy -> deputy.notStarted(last));
+            case PoreloStarts.Refusal.CallerKeyUsed used -> used(plan, key, used);
+            case PoreloStarts.Refusal.StartsHeld held -> change(plan, key, untried);
+            case PoreloStarts.Refusal.VaultLocked locked -> change(plan, key, untried);
             case PoreloStarts.Refusal.NoCertifiedKey none -> {
-                change(plan, next.key(), deputy -> deputy.notStarted(next.sent()));
+                change(plan, key, refused);
                 why.put(plan, NO_KEY);
             }
             case PoreloStarts.Refusal.NotReleased none -> {
-                change(plan, next.key(), deputy -> deputy.notStarted(next.sent()));
+                change(plan, key, refused);
                 why.put(plan, NOT_RELEASED);
             }
             default -> {
-                change(plan, next.key(), deputy -> deputy.notStarted(next.sent()));
+                change(plan, key, refused);
                 why.put(
                         plan,
                         "Porelo refused the start of its deputy ("
@@ -380,6 +422,29 @@ public final class PlanDeputies implements PlanStarts.Deputies {
                                 + "). The planner tries it again by itself.");
             }
         }
+    }
+
+    /** Settles a key Porelo refused as used: its Start made a task, failed, or is under way. */
+    private void used(
+            final String plan, final String key, final PoreloStarts.Refusal.CallerKeyUsed used) {
+        switch (porelo.starts().usedKey(project.name(), key, used)) {
+            // Where its task is gone by now, the next look finds that and ends it.
+            case PoreloStarts.UsedKey.Ran ran ->
+                    change(plan, key, deputy -> deputy.running(ran.container(), now()));
+            case PoreloStarts.UsedKey.Free free -> failed(plan, key, "");
+            case PoreloStarts.UsedKey.Kept left -> failed(plan, key, "; " + left.why());
+            // Whether a task stands is found by the key at the next look.
+            case PoreloStarts.UsedKey.Unsettled open -> {}
+        }
+    }
+
+    private void failed(final String plan, final String key, final String left) {
+        change(plan, key, deputy -> deputy.notStarted(now()));
+        why.put(
+                plan,
+                "An earlier try to start its deputy failed and used its key"
+                        + left
+                        + ". The planner tries it again by itself.");
     }
 
     private boolean ended(final String plan, final PlanDeputy.Current current) {
@@ -405,9 +470,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     }
 
     private void change(
-            final String plan,
-            final String key,
-            final java.util.function.UnaryOperator<PlanDeputy> change) {
+            final String plan, final String key, final UnaryOperator<PlanDeputy> change) {
         project.record()
                 .change(plan, deputy -> held(deputy, key) ? change.apply(deputy) : deputy, null);
     }
@@ -447,7 +510,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         final DeputyRules rules = rules();
         final Set<String> now = new TreeSet<>();
         for (final String plan : work.deputies().keySet()) {
-            if (live.lives(work, plan, rules)) {
+            if (lives(work, plan, rules)) {
                 now.add(plan);
             }
         }
@@ -466,7 +529,7 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         final DeputyRules rules = rules();
         final Map<String, PlanHeld> held = new LinkedHashMap<>();
         for (final String plan : plans) {
-            if (!live.lives(work, plan, rules)) {
+            if (!lives(work, plan, rules)) {
                 final @Nullable String words = why.get(plan);
                 held.put(
                         plan,
@@ -478,9 +541,32 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         return held;
     }
 
+    /** Whether a plan's deputy lives, which one Porelo lists as not running does not. */
+    private boolean lives(final Snapshot work, final String plan, final DeputyRules rules) {
+        final PlanDeputy.@Nullable Current current = DeputyRecord.of(work, plan).current();
+        if (current == null || !live.lives(work, plan, rules)) {
+            return false;
+        }
+        final DeputyTasks.@Nullable Listed listed =
+                porelo.tasks().of(project.name(), current.key());
+        return listed == null || listed.afterRestart() == DeputyTasks.AfterRestart.RUNS;
+    }
+
     @Override
     public boolean wanted() {
-        return DeputyRole.of(project.rules().get()) != null;
+        final Work work = project.rules().get();
+        if (!hidden(work)) {
+            wantedAtLast = DeputyRole.of(work) != null;
+            return wantedAtLast;
+        }
+        final @Nullable Boolean before = wantedAtLast;
+        // A planner begun anew knows it from the deputies its record keeps.
+        return before != null ? before : !project.record().latest().deputies().isEmpty();
+    }
+
+    /** Whether the rules name no deputy role and have a fault, which may be what hides it. */
+    private static boolean hidden(final Work work) {
+        return DeputyRole.of(work) == null && !work.faults().isEmpty();
     }
 
     private DeputyRules rules() {

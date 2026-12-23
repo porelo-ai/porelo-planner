@@ -305,6 +305,7 @@ public class PoreloConfiguration {
      * @param projects the projects the planner plans
      * @param changes told of a project whose work changed
      * @param watch sees how a plan's tasks stand
+     * @param observed since when Porelo's tasks are seen without a gap
      * @param signs takes Porelo's list as it stands at a report
      * @param stops stops a task
      * @param starter says whether a project's plans are held
@@ -318,6 +319,7 @@ public class PoreloConfiguration {
             final Projects projects,
             final ChangesRegistry changes,
             final PlanWatchService watch,
+            final ObservedTime observed,
             final TaskSigns signs,
             final RunStops stops,
             final OfferStarter starter,
@@ -328,6 +330,7 @@ public class PoreloConfiguration {
                 changes,
                 new PlanCallers(new ListedKeys(calls), deputies::called),
                 watch,
+                new LiveDeputy(observed, Clock.systemUTC()),
                 () -> signs.listed(ListedSigns.now(calls)),
                 stops,
                 starter::placed,

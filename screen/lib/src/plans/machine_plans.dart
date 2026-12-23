@@ -199,15 +199,38 @@ class MachinePlans extends ChangeNotifier {
     if (boards.following case final board?)
       for (final story in board.stories)
         for (final row in board.runs.storyAttention(story))
-          if (!_seenRow(board, row))
-            PlanningNeedsYou(
-              row.issue == null
-                  ? 'story ended ${boards.machineOf(board)}/${board.project}/${story.id}'
-                  : 'reading ${boards.machineOf(board)}/${board.project}/${row.issue!.id}',
-              boards.machineOf(board),
-              row,
-            ),
+          if (!_seenRow(board, row)) _needsYou(board, row),
   ];
+
+  /// The issues of the shown board a plan's deputy answered, without the rows the window marks seen in [seen] and
+  /// without an issue that waits for the person all the same; each keeps the name its row had while it waited.
+  List<PlanningNeedsYou> get answered {
+    final board = boards.following;
+    if (board == null) return const [];
+    final waiting = {
+      for (final story in board.stories)
+        for (final row in board.runs.storyAttention(story)) ?row.issue?.id,
+    };
+    return [
+      for (final story in board.stories)
+        for (final row in board.runs.storyAnswered(story))
+          if (!waiting.contains(row.issue!.id) && !_seenRow(board, row)) _needsYou(board, row),
+    ];
+  }
+
+  PlanningNeedsYou _needsYou(ProjectBoard board, PlanningAttention row) => PlanningNeedsYou(
+    row.issue == null
+        ? 'story ended ${boards.machineOf(board)}/${board.project}/${row.story.id}'
+        : 'reading ${boards.machineOf(board)}/${board.project}/${row.issue!.id}',
+    boards.machineOf(board),
+    row,
+  );
+
+  /// Whether the work of [board], a project not shown, is still to be read for its listed `needsYou`, so what an
+  /// earlier read said of its items is not over yet.
+  bool workBehind(ProjectBoard board) =>
+      !identical(board, boards.following) &&
+      (_listedCounts[board]?.$1 != boards.entryOf(board)?.needsYou || _works[board]?.reading == true);
 
   /// Whether the window marked [row] of [board] seen.
   bool _seenRow(ProjectBoard board, PlanningAttention row) {
@@ -236,7 +259,8 @@ class MachinePlans extends ChangeNotifier {
   }
 
   /// A project not shown has its work read only when a listed count changed, never on each list: its items when
-  /// `needsYou` changed to one above none, its runs and tasks when `atWork` changed while known.
+  /// `needsYou` changed, to none too, since a plan's deputy may have answered the last one, its runs and tasks when
+  /// `atWork` changed while known. One first listed with none is not read.
   void _listed() {
     if (_disposed) return;
     for (final board in boards.sources) {
@@ -245,7 +269,7 @@ class MachinePlans extends ChangeNotifier {
       final before = _listedCounts[board];
       _listedCounts[board] = (needs, runs);
       if (identical(board, boards.following)) continue;
-      final needsChanged = needs != null && needs > 0 && needs != before?.$1;
+      final needsChanged = needs != null && needs != before?.$1 && (needs > 0 || before?.$1 != null);
       final runsChanged = runs != null && runs != before?.$2 && (before?.$2 != null || runs > 0);
       if (needsChanged || runsChanged) _works[board]?.renew();
     }
