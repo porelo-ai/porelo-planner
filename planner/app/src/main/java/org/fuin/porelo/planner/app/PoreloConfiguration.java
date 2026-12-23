@@ -12,6 +12,7 @@ import java.util.function.Supplier;
 import org.fuin.porelo.contracts.base.WireRecord;
 import org.fuin.porelo.contracts.http.ContractOperation;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.app.porelo.ListedDeputies;
 import org.fuin.porelo.planner.app.porelo.ListedKeys;
 import org.fuin.porelo.planner.app.porelo.ListedSigns;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
@@ -31,6 +32,9 @@ import org.fuin.porelo.planner.core.ReworkPlaces;
 import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRuns;
+import org.fuin.porelo.planner.core.deputy.DeputyTools;
+import org.fuin.porelo.planner.core.deputy.LiveDeputy;
+import org.fuin.porelo.planner.core.deputy.PlanDeputies;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
@@ -122,6 +126,8 @@ public class PoreloConfiguration {
      * @param places read after a change
      * @param features told which tasks are there, which tells whether a plan's task is gone
      * @param signs takes what each list says of the tasks, for the plans' watch
+     * @param listed takes the same for the plans' deputies
+     * @param deputies looks after the deputies of a project after a change
      * @param base a state directory given instead of the account's
      * @param files the start's files
      * @param limits the factors
@@ -138,6 +144,8 @@ public class PoreloConfiguration {
             final OfferStarter starter,
             final FeatureHolder features,
             final TaskSigns signs,
+            final ListedDeputies listed,
+            final PlanDeputyService deputies,
             @Value("${planner.state.base:}") final String base,
             final PrivateFiles files,
             final ObjectProvider<LimitFactors> limits) {
@@ -152,12 +160,78 @@ public class PoreloConfiguration {
                     places.reported(project);
                     follower.changed(project);
                     starter.changed(project);
+                    deputies.soon(project);
                 },
                 features::listed,
                 new KeptLimits(files, System.getenv(), base)::take,
                 factors.polling(TaskWatch.FIRST_PAUSE),
                 factors.polling(TaskWatch.LONGEST_PAUSE),
-                answer -> signs.listed(ListedSigns.rows(answer)));
+                answer -> {
+                    signs.listed(ListedSigns.rows(answer));
+                    listed.listed(answer);
+                });
+    }
+
+    /**
+     * What porelod's list last said of the plans' deputies.
+     *
+     * @return the deputies' tasks, none before the first list
+     */
+    @Bean
+    ListedDeputies listedDeputies() {
+        return new ListedDeputies();
+    }
+
+    /**
+     * Keeps a deputy alive for each running plan whose work rules name a role of one; the mock mode
+     * starts none and waits for none.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param changes names the projects that go on
+     * @param starter holds a plan's groups back until its deputy lives
+     * @param stops stops a deputy's task
+     * @param stocks the stocks of certified keys
+     * @param listed what the list last said of the deputies' tasks
+     * @param observed since when the tasks are seen without a gap
+     * @param limits the factors
+     * @param mode present only in the mock mode
+     * @return the service, begun with the watch
+     */
+    @Bean(destroyMethod = "close")
+    PlanDeputyService planDeputyService(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ChangesRegistry changes,
+            final OfferStarter starter,
+            final RunStops stops,
+            final KeyStocks stocks,
+            final ListedDeputies listed,
+            final ObservedTime observed,
+            final ObjectProvider<LimitFactors> limits,
+            final ObjectProvider<MockMode> mode) {
+        final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
+        final PlanDeputyService service =
+                new PlanDeputyService(
+                        projects,
+                        () ->
+                                new PlanDeputies.Porelo(
+                                        starts(calls, projects, factors),
+                                        lookup(calls, projects, factors),
+                                        stops,
+                                        stocks,
+                                        new StartsHoldsOverCalls(calls),
+                                        listed,
+                                        DeputyTools.over(projects::tools)),
+                        changes::followedNames,
+                        starter::changed,
+                        new LiveDeputy(observed, Clock.systemUTC()),
+                        Clock.systemUTC());
+        if (mode.getIfAvailable() == null) {
+            starter.deputies(service::of);
+            projects.onReacted(service::soon);
+        }
+        return service;
     }
 
     /**
@@ -199,6 +273,7 @@ public class PoreloConfiguration {
      * @param projects the projects the planner plans
      * @param signs what the list last said of the tasks
      * @param observed since when it is seen without a gap
+     * @param deputies told of each task that calls, which is a deputy's life
      * @return the service
      */
     @Bean
@@ -206,10 +281,11 @@ public class PoreloConfiguration {
             final PoreloCalls calls,
             final Projects projects,
             final TaskSigns signs,
-            final ObservedTime observed) {
+            final ObservedTime observed,
+            final PlanDeputyService deputies) {
         return new PlanWatchService(
                 projects,
-                new PlanCallers(new ListedKeys(calls)),
+                new PlanCallers(new ListedKeys(calls), deputies::called),
                 new LastSigns(
                         signs,
                         observed,
@@ -300,13 +376,7 @@ public class PoreloConfiguration {
                 new OfferStarter(
                         projects,
                         work,
-                        new ToolStarts(
-                                new StartsOverCalls(
-                                        calls,
-                                        lookup(calls, projects, factors),
-                                        factors.polling(StartsOverCalls.PAUSE),
-                                        taskRuns(calls, projects, factors)),
-                                new ToolSupport(calls)),
+                        starts(calls, projects, factors),
                         lookup(calls, projects, factors),
                         work.stockEnds(),
                         new StartsHoldsOverCalls(calls, () -> mode.getIfAvailable() != null),
@@ -385,17 +455,22 @@ public class PoreloConfiguration {
      *
      * @param watch the watch
      * @param beats note that the watch goes on
+     * @param deputies look after the plans' deputies
      * @param mode present only in the mock mode, which watches nothing
      * @return the listener
      */
     @Bean
     ApplicationListener<ApplicationReadyEvent> taskWatchStart(
-            final TaskWatch watch, final WatchBeats beats, final ObjectProvider<MockMode> mode) {
+            final TaskWatch watch,
+            final WatchBeats beats,
+            final PlanDeputyService deputies,
+            final ObjectProvider<MockMode> mode) {
         final boolean mock = mode.getIfAvailable() != null;
         return event -> {
             if (!mock) {
                 watch.start();
                 beats.start();
+                deputies.start();
             }
         };
     }
@@ -579,5 +654,17 @@ public class PoreloConfiguration {
             halt.accept(RestartWatch.EXIT_CODE);
         }
         cutOff.interrupt();
+    }
+
+    /** Every start, a deputy's too, guarded where its role names tools. */
+    private static ToolStarts starts(
+            final PoreloCalls calls, final Projects projects, final LimitFactors factors) {
+        return new ToolStarts(
+                new StartsOverCalls(
+                        calls,
+                        lookup(calls, projects, factors),
+                        factors.polling(StartsOverCalls.PAUSE),
+                        taskRuns(calls, projects, factors)),
+                new ToolSupport(calls));
     }
 }

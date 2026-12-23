@@ -364,6 +364,15 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * Writes the deputies of the project's plans.
+     *
+     * @return the writes, or null for runs that write no plan
+     */
+    public org.fuin.porelo.planner.core.deputy.@Nullable DeputyWrites deputies() {
+        return recording == null ? null : recording.deputies();
+    }
+
+    /**
      * The running plan that holds each story or issue of no story, by its scope or its run.
      *
      * @return the plan's id by the story's, or the issue's, id; empty for runs that write no plan

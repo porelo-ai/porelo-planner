@@ -335,21 +335,33 @@ class WorkReaderTest {
                 "breaks endNeedsReport (an end that reports findings or hands back a result"
                         + " without report)");
         broken.put(
-                "{end: push, workspace: own, rights: [push, decide]}",
+                "{end: push, workspace: own, rights: [push, decide], tools: {planner: {access: read, tools: [answerNeedsYou, reportTask]}}}",
                 "breaks decideWithPush (decide together with push), decideNeedsResult (decide with"
                         + " an end that hands back no result), decideWithWorkspace (decide with a"
                         + " workspace)");
         broken.put(
-                "{end: result, workspace: none, rights: [start, report, decide]}",
+                "{end: result, workspace: none, rights: [start, report, decide], tools: {planner: {access: read, tools: [answerNeedsYou, reportTask]}}}",
                 "breaks decideWithStart (decide together with start)");
         broken.put(
-                "{end: result, workspace: readOnly, rights: [report, decide]}",
+                "{end: result, workspace: readOnly, rights: [report, decide], tools: {planner: {access: read, tools: [answerNeedsYou, reportTask]}}}",
                 "breaks decideWithWorkspace (decide with a workspace)");
         broken.put(
-                "{end: result, workspace: none, rights: [decide]}",
+                "{end: result, workspace: none, rights: [decide], tools: {planner: {access: read, tools: [answerNeedsYou, reportTask]}}}",
                 "breaks endNeedsReport (an end that reports findings or hands back a result"
                         + " without report)");
-        assertThat(broken).as("the broken roles' reference set").hasSize(18);
+        for (final String tools :
+                List.of(
+                        "",
+                        ", tools: {search: {access: write}}",
+                        ", tools: {planner: {access: read}}",
+                        ", tools: {planner: {patterns: [\".*\"]}}",
+                        ", tools: {planner: {tools: [answerNeedsYou, reportTask]}}")) {
+            broken.put(
+                    "{end: result, workspace: none, rights: [report, decide]" + tools + "}",
+                    "breaks decideNeedsTools (decide without the planner's getPlanWatch,"
+                            + " answerNeedsYou and reportTask under tools)");
+        }
+        assertThat(broken).as("the broken roles' reference set").hasSize(23);
         assertThat(Arrays.stream(Role.Broken.values()).map(Role.Broken::word))
                 .as("every rule a role can break is among them")
                 .allMatch(word -> broken.values().stream().anyMatch(fault -> fault.contains(word)));
@@ -363,7 +375,9 @@ class WorkReaderTest {
                 WorkReader.read(
                         offering(
                                 "author",
-                                "{end: result, workspace: none, rights: [report, decide]}"));
+                                "{end: result, workspace: none, rights: [report, decide], tools:"
+                                        + " {planner: {access: read, tools: [answerNeedsYou,"
+                                        + " reportTask]}}}"));
         assertThat(work.faults()).as("no fault").isEmpty();
         assertThat(work.roles().get("tester").rights().stream().map(Role.Right::word))
                 .as("the deputy's rights")

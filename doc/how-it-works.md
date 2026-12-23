@@ -785,16 +785,16 @@ baselines and forecasts are kept per story, and per issue of no story.
   names every function missing, that of a rework starting anew among them, and stands too while orders a stop cut off
   wait for one, but not while they wait for a store or a record out of reach. RECORDS_UNREAD stands until the planner's
   Watch of Porelo's task records has had its first answer from porelod, so the plan starts nothing it cannot yet see
-  running; a planner in mock mode reads none and takes them as read. USAGE_REACHED and NO_DEPUTY are
-  read at each pass from the same answer of porelod's List as the holds: USAGE_REACHED stands while `usageReached`
+  running; a planner in mock mode reads none and takes them as read. USAGE_REACHED is
+  read at each pass from the same answer of porelod's List as the holds: it stands while `usageReached`
   names a limit and names each agent with its provider and, where Porelo gives one, the time the limit ends; it keeps
-  only the group offers that start a limited agent, or that name no agent, while other agents' offers start. NO_DEPUTY
-  stands while `deputy.state` is DOWN; NONE, as no deputy is set up, and LIVE hold nothing. An answer without
-  `usageReached` or `deputy`, one in another form, an entry without its agent or provider, a state not known or no
-  answer at all is never read as none: USAGE_REACHED then keeps every agent and NO_DEPUTY stands. A change of
-  either on porelod's Watch wakes every followed plan, whose next pass reads them afresh, so a plan goes on by
+  only the group offers that start a limited agent, or that name no agent, while other agents' offers start. An answer
+  without `usageReached`, one in another form, an entry without its agent or provider or no answer at all is never
+  read as none: USAGE_REACHED then keeps every agent. A change of
+  it on porelod's Watch wakes every followed plan, whose next pass reads them afresh, so a plan goes on by
   itself once a limit ends; the planner never ends a limit itself when its time passes, porelod's next answer does.
-  In mock mode neither stands. Porelo's restart hold keeps every start back too but is the host's: it is neither
+  NO_DEPUTY stands for each plan by itself, while its own [deputy](#a-plans-deputy) does not live. In mock mode
+  neither stands. Porelo's restart hold keeps every start back too but is the host's: it is neither
   shown nor written. STARTS_HELD and VAULT_LOCKED keep every offer, as Porelo or the vault refuse its Start anyway;
   FUNCTION_NOT_OFFERED keeps each offer whose own start needs the function, a pressed one included;
   RECORDS_UNREAD, USAGE_REACHED and NO_DEPUTY keep only the offers of the plan's groups, never one the person pressed
@@ -982,6 +982,41 @@ baselines and forecasts are kept per story, and per issue of no story.
   judged at the revision then shown. The page of an ended plan says that its variants went with it.
 - **The query views `plan`, `placements` and `planEvents`** answer the same figures as `getPlan` and the events the
   log keeps, to a caller who sees the runs; a task's offer that made an event only on a run the caller owns.
+
+### A plan's deputy
+
+Where the work rules name a role with the right `decide`, each running plan has a task of its own of that role, its
+deputy, which reads the plan's watch and answers what is a deputy's to answer. Without such a role no deputy starts,
+nothing of this is asked or held, and what needs a person waits for the person.
+
+- **The deputy starts first.** The plan's groups wait with NO_DEPUTY until its deputy has called the planner once.
+  Offers the person pressed for and those of no group go on, and so do the project's other plans.
+- **It starts only with its operations released.** The planner asks Porelo before a plan is released, which it refuses
+  naming what the project does not release, and again before each start of a deputy, where the plan's reason names it.
+  The start names exactly the tools of the role, and none goes to a Porelo that does not judge tools.
+- **It takes no place of the plan's work**: no lane, no place in progress, no repository and no workspace. Its start
+  names no agent and no model, so Porelo chooses them.
+- **It lives while its task stands and its last call is no older than two intervals** (`deputy.interval` of the work
+  rules, 10 minutes unless they say otherwise). Any call of its task to an operation of the plan counts, found by the
+  key its start was given and never by its name.
+- **A silent deputy is stopped and replaced.** Its rights end with the stop the planner asks for, and a new one starts
+  only once Porelo says that the old task is gone, so two never run for one plan. The plan's event of the stop names the
+  planner as its maker and the silence as its reason. Silence counts only in time the planner saw Porelo's tasks without
+  a gap, so its own restart, a suspend or a jump of the clock begins it anew. While a new deputy could not start, as
+  with a hold on starts, a locked vault, a usage limit or no key, a silent one is left running.
+- **A deputy starts at most once an interval**, whatever ended the one before. One whose certificate ends is replaced
+  one interval earlier. One a restart of this computer took down is waited for where a person can let it go on, and the
+  plan's reason says so; one that cannot come back counts as ended.
+- **Its key stands in the work record before its start is sent.** A planner that stops in between finds the task by the
+  key and starts no second one, and a start without an answer is sent again only under the same key.
+- **It draws from the plan's own stock**, by a key released for the project's own repository. A release and the plan's
+  stock count one key for each four hours the plan runs, and the last key that fits the deputy is kept for it before any
+  group. Without one the plan's reason asks for keys and nothing is sent.
+- **The end of the plan or of its role in the work rules stops it**, also after a restart of the planner. Work rules
+  that cannot be read change nothing.
+- **The work record keeps when it ran and what it did**, each answer and report with its time and issue, and one plan's
+  answer names them as `deputy`; a list of plans does not. A project keeps at most 4000 such times and acts over all its
+  plans and then drops the oldest, so the record can always be written.
 
 ## The analysis of stories
 

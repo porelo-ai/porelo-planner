@@ -472,6 +472,17 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     }
   }
 
+  /// Opens [issue], which may have left the plan since: as its bar does, else under the story it has on the board.
+  void _openIssue(String issue) {
+    final placed = _plan?.placements.where((each) => each.answer.group.split(':').last == issue).firstOrNull;
+    if (placed != null) {
+      _open(placed);
+      return;
+    }
+    final stories = widget.board.snapshot?.stories ?? const <Story>[];
+    _go(stories.where((story) => story.issues.any((each) => each.id == issue)).firstOrNull?.id ?? '', issue);
+  }
+
   /// Shows [story], or [issue] of it, in the panel.
   void _go(String story, String? issue) {
     _detail?.dispose();
@@ -607,6 +618,18 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _statusLine(theme, plan),
+            if (plan.answer.held.isNotEmpty)
+              Padding(
+                key: const Key('plan-page-held'),
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 4),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('The plan starts nothing now:'),
+                    for (final reason in plan.answer.held) Text(reason.text),
+                  ],
+                ),
+              ),
             if (plan.answer.state != 'DRAFT')
               PlanReportLine(
                 key: ValueKey(('plan-report', widget.board.project, plan.answer.id)),
@@ -636,6 +659,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                       plan: plan,
                       now: (widget.now ?? () => DateTime.now().toUtc())(),
                       onOpen: _open,
+                      onIssue: _openIssue,
                       onLink: widget.openLink,
                       onRename: (name) => _rename(plan, name),
                       // Only a running plan takes a change; an ended one is read, not changed.

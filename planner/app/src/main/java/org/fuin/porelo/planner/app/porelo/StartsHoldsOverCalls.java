@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import org.fuin.porelo.contracts.daemon.common.StartsHold;
-import org.fuin.porelo.contracts.daemon.taskcontrol.Deputy;
 import org.fuin.porelo.contracts.daemon.taskcontrol.ListAnswer;
 import org.fuin.porelo.contracts.daemon.taskcontrol.UsageLimit;
 import org.fuin.porelo.planner.app.PoreloCalls;
@@ -16,9 +15,9 @@ import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The holds on the account's starts, the agents' usage limits and the deputy's state, read from one
- * answer of Porelo's list. Only an empty list says none; an answer that names no list, a list in
- * another form or no answer at all is a hold, every agent's limit reached and no live deputy.
+ * The holds on the account's starts, the agents' usage limits, read from one answer of Porelo's
+ * list. Only an empty list says none; an answer that names no list, a list in another form or no
+ * answer at all is a hold and every agent's limit reached.
  */
 public final class StartsHoldsOverCalls implements StartsHolds {
 
@@ -29,15 +28,8 @@ public final class StartsHoldsOverCalls implements StartsHolds {
 
     private final BooleanSupplier mock;
 
-    /**
-     * What the last answer said of the agents' limits and the deputy, set as one value, so a pass
-     * never reads one from an answer and the other from the next.
-     */
-    private record Account(PlanHolds.Usage usage, boolean deputyLive) {}
-
-    private static final Account UNREAD = new Account(new PlanHolds.Usage.Unreadable(), false);
-
-    private volatile Account account = UNREAD;
+    /** What the last answer said of the agents' limits. */
+    private volatile PlanHolds.Usage usage = new PlanHolds.Usage.Unreadable();
 
     /**
      * Reads over porelod's socket.
@@ -52,7 +44,7 @@ public final class StartsHoldsOverCalls implements StartsHolds {
      * Reads over porelod's socket, outside the mock mode, which holds nothing.
      *
      * @param calls the calls to porelod
-     * @param mock whether the planner serves the mock board, which reads no limit or deputy
+     * @param mock whether the planner serves the mock board, which reads no limit
      */
     public StartsHoldsOverCalls(final PoreloCalls calls, final BooleanSupplier mock) {
         this.calls = calls;
@@ -66,21 +58,16 @@ public final class StartsHoldsOverCalls implements StartsHolds {
             answer = ListedTasks.list(calls, LIMIT);
         } catch (final RuntimeException unread) {
             // Anything that breaks inside the call is no answer either, so the starter asks again.
-            account = UNREAD;
+            usage = new PlanHolds.Usage.Unreadable();
             return new Held.NotReadable();
         }
-        account = new Account(usage(answer.usageReached()), deputyLive(answer.deputy()));
+        usage = usage(answer.usageReached());
         return held(answer.startsHeld());
     }
 
     @Override
     public PlanHolds.Usage usage() {
-        return mock.getAsBoolean() ? PlanHolds.Usage.NONE : account.usage();
-    }
-
-    @Override
-    public boolean deputyLive() {
-        return mock.getAsBoolean() || account.deputyLive();
+        return mock.getAsBoolean() ? PlanHolds.Usage.NONE : usage;
     }
 
     /**
@@ -103,18 +90,6 @@ public final class StartsHoldsOverCalls implements StartsHolds {
             limits.add(new PlanHolds.Limit(each.agent(), each.provider(), instant(each.until())));
         }
         return new PlanHolds.Usage.Read(limits);
-    }
-
-    /**
-     * Reads the deputy's state as Porelo's List and Watch both give it: live where it is LIVE, or
-     * NONE as no deputy is set up; DOWN, no deputy member, one in another form or a state not known
-     * is not live.
-     *
-     * @param deputy the answer's {@code deputy}
-     * @return whether the deputy holds nothing back
-     */
-    public static boolean deputyLive(final @Nullable Deputy deputy) {
-        return deputy != null && (deputy.state().equals("LIVE") || deputy.state().equals("NONE"));
     }
 
     /**

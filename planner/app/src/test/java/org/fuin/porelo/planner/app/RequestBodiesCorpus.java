@@ -980,7 +980,7 @@ final class RequestBodiesCorpus {
      * release and each a new revision, which the bodies name.
      */
     private static final Set<String> HOLDS =
-            Set.of("STARTS_HELD", "USAGE_REACHED", "NO_DEPUTY", "RECORDS_UNREAD");
+            Set.of("STARTS_HELD", "USAGE_REACHED", "RECORDS_UNREAD");
 
     /** A running plan. */
     private static JsonNode plan(final Calls calls) throws Exception {

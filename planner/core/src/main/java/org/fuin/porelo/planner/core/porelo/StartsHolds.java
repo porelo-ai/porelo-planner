@@ -24,16 +24,6 @@ public interface StartsHolds {
         return PlanHolds.Usage.NONE;
     }
 
-    /**
-     * Whether the deputy that answers for the person was live, or there is none, by Porelo's answer
-     * to the last {@link #read()}.
-     *
-     * @return false where it was down or the answer could not be read
-     */
-    default boolean deputyLive() {
-        return true;
-    }
-
     /** The kind of the hold Porelo sets for its own restart, which is no reason of the plan. */
     String RESTART = "restart";
 

@@ -3,12 +3,14 @@ package org.fuin.porelo.planner.core;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -45,6 +47,27 @@ class TaskRoleTest {
         final TaskRole found =
                 TaskRole.inPlan(work(null), TASK_A, KEY_A, "plan-a", Role.Right.DECIDE);
         assertThat(found).isEqualTo(new TaskRole(KEY_A, DEPUTY, "run-AA1", "plan-a"));
+    }
+
+    // Harm: a plan's own deputy, which stands in no run, may answer nothing, or the one it replaced
+    // goes on answering beside it.
+    @Test
+    void aPlansDeputyIsFoundByItsKeyUntilItIsStopped() {
+        final PlanDeputy ordered =
+                PlanDeputy.NONE.ordered(new PlanDeputy.Current(BY_HAND, DEPUTY, Instant.EPOCH));
+        final Snapshot runs = work(null).withDeputies(Map.of("plan-a", ordered));
+        assertThat(TaskRole.inPlan(runs, "any", BY_HAND, "plan-a", Role.Right.DECIDE))
+                .isEqualTo(new TaskRole(BY_HAND, DEPUTY, null, "plan-a"));
+        refused("NotThisPlan", () -> TaskRole.inPlan(runs, "any", BY_HAND, "plan-b", null));
+        refused("NotThisPlan", () -> TaskRole.inPlan(runs, "any", "older-key", "plan-a", null));
+
+        final Snapshot stopped =
+                work(null)
+                        .withDeputies(
+                                Map.of(
+                                        "plan-a",
+                                        ordered.stopping(PlanDeputy.Why.SILENT, Instant.EPOCH)));
+        refused("NotThisPlan", () -> TaskRole.inPlan(stopped, "any", BY_HAND, "plan-a", null));
     }
 
     // Harm: the deputy of one plan answers and stops tasks in another.

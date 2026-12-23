@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.fuin.porelo.planner.core.deputy.DeputyKeys;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.plan.DraftCheck;
 import org.fuin.porelo.planner.core.plan.Plan;
@@ -95,11 +96,11 @@ public final class PlanReleases {
      * counted by the rules its orders follow, and written nowhere.
      *
      * @param firstTasks the first tasks of its stories and issues of no story the planner starts
-     *     from the plan's stock with no press
+     *     from the plan's stock with no press, and the plan's deputy where it has one
      * @param heldBack the first tasks of issues a blocker or a wait holds back
      * @param laterTasks the readings and reworks the reading rounds allow each open issue an agent
      *     works, held back ones included: one reading, and a rework and a reading for each further
-     *     round
+     *     round; and each restart of the plan's deputy
      * @param repositories the repositories its tasks may start in
      * @param byPerson the draft's issues a person works, which no order names and nothing counts
      * @param modes the work modes of each story and issue of no story whose order would be made, in
@@ -392,7 +393,10 @@ public final class PlanReleases {
      * issue of no story now: a story whose order would be refused counts nothing.
      */
     static DraftRelease releaseOf(final Plan draft, final Board board, final Work work) {
-        return releaseOf(draft.scope(), draft.modes(), board, work);
+        return DeputyKeys.added(
+                releaseOf(draft.scope(), draft.modes(), board, work),
+                work,
+                ReleaseRepositories.ownRepository(board));
     }
 
     /**

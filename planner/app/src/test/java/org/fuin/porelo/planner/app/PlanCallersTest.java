@@ -48,6 +48,21 @@ class PlanCallersTest {
                         });
     }
 
+    // Harm: a deputy that reads the watch all the time is taken for silent and stopped.
+    @Test
+    void eachTasksCallIsToldWithItsKeyAndThePersonsIsNot() {
+        final java.util.List<String> told = new java.util.ArrayList<>();
+        final PlanCallers callers =
+                new PlanCallers(
+                        (project, task) -> task.equals("cart") ? "echo-marker" : null,
+                        (project, key) -> told.add(project + " " + key));
+        callers.read("shop", TASK);
+        callers.read("shop", new Caller("task:shop:other"));
+        callers.read("docs", TASK);
+        callers.read("shop", Caller.WINDOW);
+        assertThat(told).containsExactly("shop echo-marker");
+    }
+
     @Test
     void aTaskWithoutAnOfferOfThePlanIsRefusedByName() {
         final PlanCallers callers = new PlanCallers((project, task) -> "echo-marker");

@@ -138,6 +138,7 @@ public final class PlacedOffers {
      *     which keeps every offer of that plan the bound is for, a reading, a rework or one the
      *     person pressed for too
      * @param unread the ids of the plans that cannot be read now, which keep every offer of theirs
+     * @param noDeputy why no group of a plan starts for want of its deputy, by the plan's id
      * @return the decision
      */
     public synchronized Decision decide(
@@ -145,7 +146,8 @@ public final class PlacedOffers {
             final Set<String> inFlight,
             final PlanHolds.Reasons plan,
             final Map<String, PlanUsage> overBound,
-            final Set<String> unread) {
+            final Set<String> unread,
+            final Map<String, PlanHeld> noDeputy) {
         final boolean stale = plan.vaultLocked() && readAt != null;
         if (!stale) {
             last = List.copyOf(placements.get());
@@ -166,6 +168,10 @@ public final class PlacedOffers {
             if (group != null) {
                 grouped.add(offer);
             }
+            final @Nullable PlanHeld alone =
+                    group == null || candidate.plan() == null
+                            ? null
+                            : noDeputy.get(candidate.plan());
             final @Nullable PlanHeld bound = bound(candidate, overBound);
             final boolean blind = candidate.plan() != null && unread.contains(candidate.plan());
             final String repository = candidate.offered().task().repository();
@@ -173,7 +179,7 @@ public final class PlacedOffers {
             final @Nullable HeldGroup waits;
             if (inFlight.contains(offer)) {
                 waits = null;
-                if (blind || bound != null) {
+                if (blind || bound != null || alone != null) {
                     lookedUp.add(offer);
                 }
             } else if (blind) {
@@ -191,7 +197,7 @@ public final class PlacedOffers {
                                 group,
                                 byGroup.get(group),
                                 plan,
-                                bound,
+                                alone == null ? bound : alone,
                                 candidate.offered().task().agent());
             } else {
                 waits =
@@ -214,6 +220,26 @@ public final class PlacedOffers {
         offered.addAll(nowOffered);
         return new Decision(
                 handed, held, takenBack, plan, readAt, stale, grouped, overBound, lookedUp);
+    }
+
+    /**
+     * Decides as {@link #decide(List, Set, PlanHolds.Reasons, Map, Set, Map)} for plans that want
+     * no deputy.
+     *
+     * @param candidates the offers that wait to be started
+     * @param inFlight the ids of the offers whose Start was called and not answered
+     * @param plan why the plan starts nothing now
+     * @param overBound the usage of each running plan that reached a bound of its own
+     * @param unread the ids of the plans that cannot be read now
+     * @return the decision
+     */
+    public Decision decide(
+            final List<OfferStarts.Candidate> candidates,
+            final Set<String> inFlight,
+            final PlanHolds.Reasons plan,
+            final Map<String, PlanUsage> overBound,
+            final Set<String> unread) {
+        return decide(candidates, inFlight, plan, overBound, unread, Map.of());
     }
 
     /** Why a bound of its own plan keeps an offer, or null where none does. */
@@ -247,7 +273,7 @@ public final class PlacedOffers {
                     placement.reason().text());
         }
         if (bound != null) {
-            return new HeldGroup(offer, group, placement.lane(), PLAN_USAGE_REACHED, bound.text());
+            return new HeldGroup(offer, group, placement.lane(), bound.code().name(), bound.text());
         }
         // The plan's own reasons are shown once for the plan, and the restart's not at all; a
         // usage limit keeps only the offers that start its agents.

@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.WatchRules;
 import org.fuin.porelo.planner.core.Work;
@@ -183,6 +184,18 @@ class WorkReaderPlanTest {
     }
 
     @Test
+    void theDeputysIntervalIsReadInMinutesAndTenHoldWithoutIt() {
+        // Harm: a deputy that reads the watch every half hour is stopped as silent after twenty
+        // minutes, again and again.
+        assertThat(WorkReader.read(RULES).deputy().interval()).isEqualTo(Duration.ofMinutes(10));
+        final Work work = WorkReader.read(RULES + "deputy: {interval: 30}\n");
+        assertThat(work.deputy()).isEqualTo(new DeputyRules(1, Duration.ofMinutes(30)));
+        assertThat(work.faults()).isEmpty();
+        assertThat(WorkReader.read(RULES + "deputy: {retries: 2, interval: 5}\n").deputy())
+                .isEqualTo(new DeputyRules(2, Duration.ofMinutes(5)));
+    }
+
+    @Test
     void aWrongDeputySectionIsALoadFaultAndTheBuiltInRetryHolds() {
         // Harm: a bound the person mistyped is dropped unseen, or hides every rule of the file.
         for (final String wrong :
@@ -192,6 +205,9 @@ class WorkReaderPlanTest {
                         "deputy: {retries: 1.5}",
                         "deputy: {retries: many}",
                         "deputy: {retry: 1}",
+                        "deputy: {interval: 0}",
+                        "deputy: {interval: 61}",
+                        "deputy: {interval: 10m}",
                         "deputy: often")) {
             final Work work = WorkReader.read(RULES + wrong + "\n");
             assertThat(work.deputy()).as(wrong).isEqualTo(new DeputyRules(1));

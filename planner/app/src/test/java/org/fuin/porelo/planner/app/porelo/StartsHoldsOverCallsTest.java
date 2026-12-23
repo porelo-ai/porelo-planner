@@ -296,17 +296,13 @@ class StartsHoldsOverCallsTest {
                                                 "claude",
                                                 "anthropic",
                                                 Instant.parse("2026-12-11T09:00:00Z")))));
-        assertThat(holds.deputyLive()).as("no deputy set up holds nothing").isTrue();
         assertThat(readFrom(listed(List.of(), Map.of("state", "LIVE"))).usage())
                 .isEqualTo(PlanHolds.Usage.NONE);
-        assertThat(readFrom(listed(List.of(), Map.of("state", "DOWN"))).deputyLive())
-                .as("a deputy that is down")
-                .isFalse();
     }
 
-    // Harm: a fail-open read: an answer the planner cannot read taken as no limit or a live deputy.
+    // Harm: a fail-open read: an answer the planner cannot read taken as no limit.
     @Test
-    void anAnswerInAnotherFormOrNoneHoldsEveryAgentAndTheDeputy() {
+    void anAnswerInAnotherFormOrNoneHoldsEveryAgent() {
         final Map<String, Object> noAgent = Map.of("provider", "anthropic", "since", "x");
         final Map<String, Object> numberAgent = Map.of("agent", 3, "provider", "anthropic");
         final Map<String, Object> numberProvider = Map.of("agent", "claude", "provider", 3);
@@ -324,33 +320,25 @@ class StartsHoldsOverCallsTest {
                     .as("usageReached %s", usage)
                     .isInstanceOf(PlanHolds.Usage.Unreadable.class);
         }
-        for (final Object deputy : List.of("LIVE", Map.of(), Map.of("state", "SLEEPING"))) {
-            assertThat(readFrom(listed(List.of(), deputy)).deputyLive())
-                    .as("deputy %s", deputy)
-                    .isFalse();
-        }
         final StartsHoldsOverCalls older =
                 readFrom(Map.of("tasks", List.of(), "startsHeld", List.of()));
         assertThat(older.usage())
                 .as("an older porelod")
                 .isInstanceOf(PlanHolds.Usage.Unreadable.class);
-        assertThat(older.deputyLive()).as("an older porelod").isFalse();
         final StartsHoldsOverCalls silent = new StartsHoldsOverCalls(FakeCalls.silent());
         silent.read();
         assertThat(silent.usage()).as("no answer").isInstanceOf(PlanHolds.Usage.Unreadable.class);
-        assertThat(silent.deputyLive()).as("no answer").isFalse();
     }
 
     // Harm: the mock board's planning tests held by a porelod the mock never asks.
     @Test
-    void theMockModeReadsNoLimitAndNoDeputy() {
+    void theMockModeReadsNoLimit() {
         final StartsHoldsOverCalls mock = new StartsHoldsOverCalls(FakeCalls.silent(), () -> true);
         mock.read();
         assertThat(mock.usage()).isEqualTo(PlanHolds.Usage.NONE);
-        assertThat(mock.deputyLive()).isTrue();
     }
 
-    // Harm: a limit or a deputy read as clear once stays clear after porelod stops answering.
+    // Harm: a limit read as clear once stays clear after porelod stops answering.
     @Test
     void aFailedListAfterAGoodOneHoldsAgain() {
         final java.util.concurrent.atomic.AtomicBoolean answers =
@@ -366,13 +354,11 @@ class StartsHoldsOverCallsTest {
                                 }));
         holds.read();
         assertThat(holds.usage()).isEqualTo(PlanHolds.Usage.NONE);
-        assertThat(holds.deputyLive()).isTrue();
 
         answers.set(false);
         holds.read();
 
         assertThat(holds.usage()).isInstanceOf(PlanHolds.Usage.Unreadable.class);
-        assertThat(holds.deputyLive()).isFalse();
         assertThat(
                         readFrom(
                                         listed(

@@ -165,7 +165,7 @@ class PlacedOffersTest {
     }
 
     private static PlanHolds.Inputs free(final StartsHolds.Held starts) {
-        return new PlanHolds.Inputs(starts, false, PlanHolds.Usage.NONE, true, true);
+        return new PlanHolds.Inputs(starts, false, PlanHolds.Usage.NONE, true);
     }
 
     private static PlanHolds.Inputs free() {
@@ -445,11 +445,7 @@ class PlacedOffersTest {
         final PlanHolds.Reasons reasons =
                 PlanHolds.of(
                         new PlanHolds.Inputs(
-                                held(emergency()),
-                                true,
-                                new PlanHolds.Usage.Unreadable(),
-                                false,
-                                false));
+                                held(emergency()), true, new PlanHolds.Usage.Unreadable(), false));
 
         assertThat(reasons.shown())
                 .as("each reason by its code")
@@ -458,7 +454,6 @@ class PlacedOffersTest {
                         PlanHeld.Code.STARTS_HELD,
                         PlanHeld.Code.VAULT_LOCKED,
                         PlanHeld.Code.USAGE_REACHED,
-                        PlanHeld.Code.NO_DEPUTY,
                         PlanHeld.Code.RECORDS_UNREAD);
     }
 
@@ -479,7 +474,6 @@ class PlacedOffersTest {
                                         new StartsHolds.Held.None(),
                                         true,
                                         PlanHolds.Usage.NONE,
-                                        true,
                                         true)),
                         Map.of(),
                         Set.of());
@@ -505,7 +499,7 @@ class PlacedOffersTest {
     }
 
     private static PlanHolds.Inputs usage(final PlanHolds.Usage usage) {
-        return new PlanHolds.Inputs(new StartsHolds.Held.None(), false, usage, true, true);
+        return new PlanHolds.Inputs(new StartsHolds.Held.None(), false, usage, true);
     }
 
     @Test
@@ -575,29 +569,5 @@ class PlacedOffersTest {
                         Map.of(),
                         Set.of());
         assertThat(offers(blank)).as("an offer naming no agent is kept").isEmpty();
-    }
-
-    @Test
-    void a_deputy_that_is_not_live_keeps_every_group_offer() {
-        // Harm: unattended work started while nobody answers for the person.
-        placements.add("s1/repo", "repo");
-
-        final PlacedOffers.Decision down =
-                placed.decide(
-                        List.of(candidate("o1", "s1")),
-                        Set.of(),
-                        PlanHolds.of(
-                                new PlanHolds.Inputs(
-                                        new StartsHolds.Held.None(),
-                                        false,
-                                        PlanHolds.Usage.NONE,
-                                        false,
-                                        true)),
-                        Map.of(),
-                        Set.of());
-
-        assertThat(offers(down)).isEmpty();
-        assertThat(codes(down)).containsExactly(PlanHeld.Code.NO_DEPUTY);
-        assertThat(down.plan().startsNothing()).isTrue();
     }
 }

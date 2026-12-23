@@ -161,7 +161,7 @@ void main() {
         _startsHeld([_emergency]),
         {'code': 'VAULT_LOCKED', 'text': 'The Porelo-Vault is locked.', 'holds': <Object>[]},
         {'code': 'USAGE_REACHED', 'text': 'The agents\' usage limit is reached.', 'holds': <Object>[]},
-        {'code': 'NO_DEPUTY', 'text': 'The deputy is not live.', 'holds': <Object>[]},
+        {'code': 'NO_DEPUTY', 'text': 'Its deputy is not running.', 'holds': <Object>[]},
         {'code': 'RECORDS_UNREAD', 'text': 'Porelo\'s task records are not read yet.', 'holds': <Object>[]},
       ], placedAt: '2026-12-01T08:30:00Z'),
     );

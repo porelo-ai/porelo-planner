@@ -1,0 +1,572 @@
+package org.fuin.porelo.planner.app;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.app.porelo.ListedDeputies;
+import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.Role;
+import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.ToolCheck;
+import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.WorkRule;
+import org.fuin.porelo.planner.core.deputy.LiveDeputy;
+import org.fuin.porelo.planner.core.deputy.PlanDeputies;
+import org.fuin.porelo.planner.core.features.FeatureHolder;
+import org.fuin.porelo.planner.core.plan.EventKind;
+import org.fuin.porelo.planner.core.plan.Maker;
+import org.fuin.porelo.planner.core.plan.PlanDrafts;
+import org.fuin.porelo.planner.core.plan.PlanEvent;
+import org.fuin.porelo.planner.core.plan.PlanReasons;
+import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.PlanHolds;
+import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.StartsHolds;
+import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.core.porelo.TaskStops;
+import org.fuin.porelo.planner.core.porelo.ToolReleases;
+import org.fuin.porelo.planner.core.watch.ObservedTime;
+import org.fuin.porelo.planner.core.watch.TaskSigns;
+import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Worker;
+import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.wire.LimitFactors;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+
+/** The deputies of the plans the planner holds, over the planner's own record of them. */
+class PlanDeputyServiceTest {
+
+    private static final String REPOSITORY = "https://example.org/p/one.git";
+
+    private static final Instant NOW = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+
+    private static final Role DEPUTY =
+            new Role(
+                    "deputy",
+                    Role.End.HANDS_BACK_RESULT,
+                    Role.Workspace.NONE,
+                    false,
+                    true,
+                    List.of(Role.Right.REPORT, Role.Right.DECIDE));
+
+    /** Stocks with five keys each. */
+    private static final KeyStocks STOCKS =
+            new KeyStocks() {
+                @Override
+                public StockLeft left(final String project, final String purpose) {
+                    return new StockLeft.Count(5);
+                }
+
+                @Override
+                public EndStock end(final String project, final String purpose) {
+                    throw new AssertionError("a deputy ends no stock");
+                }
+            };
+
+    /** The deputy's role as the project's work rules name it. */
+    private volatile Role role = DEPUTY;
+
+    private static final WorkRule RULE =
+            new WorkRule(
+                    List.of("Backlog"),
+                    "Review",
+                    null,
+                    null,
+                    WorkRule.Per.STORY,
+                    List.of("AGENT"),
+                    "Build {story}: {issues}; {tasks}",
+                    Map.of("codex", "model-a"),
+                    Roles.forRule(null, null));
+
+    private static final Board BOARD =
+            new Board(
+                    new Revision("board@1"),
+                    new Workflow(
+                                    List.of("Backlog", "Building", "Review"),
+                                    List.of(),
+                                    List.of(),
+                                    List.of("Building", "Review"))
+                            .marked(List.of("Building"), "Review"),
+                    List.of(story("ST1", "AA1"), story("ST2", "AA2")),
+                    List.of(issue("AA1", 20.0), issue("AA2", 20.0)),
+                    ProjectRepository.named(List.of("project", "alpha")));
+
+    @TempDir private Path state;
+
+    private final WorkRecord records = new WorkRecord(Map.of(), true);
+
+    private final PlanningStore store =
+            new PlanningStore() {
+                @Override
+                public Board board() {
+                    return BOARD;
+                }
+
+                @Override
+                public Optional<Revision> held() {
+                    return Optional.of(BOARD.revision());
+                }
+
+                @Override
+                public Board refresh() {
+                    return BOARD;
+                }
+            };
+
+    private final Projects projects =
+            TestProjects.of(
+                    Openers.ruled(
+                            () -> store,
+                            () ->
+                                    new Work(
+                                            Map.of("Building", RULE),
+                                            List.of(),
+                                            Map.of("deputy", role, RULE.role().name(), RULE.role()),
+                                            null)),
+                    records);
+
+    /** The keys Porelo was sent a Start with, in order; each task runs on. */
+    private final List<String> sent = new CopyOnWriteArrayList<>();
+
+    private final List<String> changed = new CopyOnWriteArrayList<>();
+
+    private PlanDeputyService planner() {
+        final Clock clock = Clock.systemUTC();
+        return new PlanDeputyService(
+                projects,
+                () ->
+                        new PlanDeputies.Porelo(
+                                offer -> {
+                                    sent.add(offer.callerKey());
+                                    return new PoreloStarts.Outcome.Started("box");
+                                },
+                                this::find,
+                                new RunStops(
+                                        this::find,
+                                        (project, container) -> new TaskStops.Outcome.NoAnswer()),
+                                STOCKS,
+                                new StartsHolds() {
+                                    @Override
+                                    public Held read() {
+                                        return new Held.None();
+                                    }
+
+                                    @Override
+                                    public PlanHolds.Usage usage() {
+                                        return PlanHolds.Usage.NONE;
+                                    }
+                                },
+                                (project, key) -> null,
+                                (project, role) -> null),
+                () -> Set.of("one"),
+                changed::add,
+                new LiveDeputy(new ObservedTime(clock), clock),
+                clock);
+    }
+
+    private TaskLookup.Found find(final String project, final String key) {
+        return sent.contains(key)
+                ? new TaskLookup.Found.Task("box", TaskLookup.State.RUNNING)
+                : new TaskLookup.Found.NotFound();
+    }
+
+    @Test
+    void aReleasedPlanGetsItsDeputyAndWaitsForItsFirstCall() throws Exception {
+        // Harm: the plan's groups start with nobody to answer them, or its deputy never starts and
+        // the plan stands still.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        try (PlanDeputyService service = planner()) {
+            service.start();
+            final long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+            while (sent.isEmpty() && System.nanoTime() < deadline) {
+                Thread.sleep(10);
+            }
+            assertThat(sent).hasSize(1);
+            assertThat(service.of("one").missing(List.of("plan-a"))).containsKey("plan-a");
+
+            service.called("one", sent.getFirst());
+
+            assertThat(service.of("one").missing(List.of("plan-a"))).isEmpty();
+            assertThat(changed).as("its groups are judged at once").contains("one");
+        }
+    }
+
+    @Test
+    void aPlannerStartedAnewKeepsTheDeputyThatRuns() {
+        // Harm: each restart of the planner starts one more deputy, which decides beside the first.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        try (PlanDeputyService before = planner()) {
+            ((PlanDeputies) before.of("one")).look();
+            before.called("one", sent.getFirst());
+        }
+        try (PlanDeputyService after = planner()) {
+            ((PlanDeputies) after.of("one")).look();
+            assertThat(sent).hasSize(1);
+            assertThat(after.of("one").missing(List.of("plan-a"))).as("it still lives").isEmpty();
+        }
+    }
+
+    @Test
+    void theWiredDeputyStartsWithItsRolesToolsOnlyWhereTheProjectReleasesThem() throws Exception {
+        // Harm: a deputy whose operations are not released starts and can never call, so its plan
+        // waits for ever; or its start says nothing of tools and it gets all the project releases.
+        final AtomicReference<ToolReleases.Answer> released =
+                new AtomicReference<>(
+                        new ToolReleases.Answer.NotReleased("planner", "answerNeedsYou"));
+        projects.tools(new ToolCheck((project, tools) -> released.get()));
+        final Wired porelo = new Wired("1.3");
+
+        wired(
+                porelo,
+                deputies -> {
+                    deputies.look();
+                    assertThat(porelo.starts).as("not released").isEmpty();
+                    assertThat(deputies.missing(List.of("plan-a")).get("plan-a").text())
+                            .contains("deputy", "answerNeedsYou");
+
+                    released.set(new ToolReleases.Answer.Released());
+                    deputies.look();
+                    assertThat(porelo.starts)
+                            .singleElement()
+                            .satisfies(
+                                    start ->
+                                            assertThat(start)
+                                                    .containsEntry(
+                                                            "toolGrants",
+                                                            List.of(
+                                                                    Map.of(
+                                                                            "service", "planner",
+                                                                            "access", "read"))));
+                });
+    }
+
+    @Test
+    void theWiredDeputyIsNotStartedByAPoreloThatWouldDropItsTools() throws Exception {
+        // Harm: an older Porelo gives the deputy all the project releases.
+        projects.tools(new ToolCheck((project, tools) -> new ToolReleases.Answer.Released()));
+        final Wired porelo = new Wired("1.2");
+
+        wired(
+                porelo,
+                deputies -> {
+                    deputies.look();
+                    assertThat(porelo.methods).contains("Info");
+                    assertThat(porelo.starts).isEmpty();
+                });
+    }
+
+    @Test
+    void whatPorelosListSaysReachesTheDeputiesAndThePlansWatchAndACallIsLife() throws Exception {
+        // Harm: no task is ever judged as stalled, no deputy's certificate end is seen, and no
+        // deputy ever counts as alive, so its plan waits for ever.
+        projects.tools(new ToolCheck((project, tools) -> new ToolReleases.Answer.Released()));
+        final Wired porelo = new Wired("1.3");
+        final TaskSigns signs = new TaskSigns(Clock.systemUTC());
+        final ObservedTime observed = new ObservedTime(Clock.systemUTC());
+
+        wired(
+                porelo,
+                (beans, deputies) -> {
+                    deputies.look();
+                    final String key = String.valueOf(porelo.starts.getFirst().get("callerKey"));
+                    porelo.tasks =
+                            List.of(
+                                    Map.of(
+                                            "name",
+                                            "box-1",
+                                            "task",
+                                            "deputy-1",
+                                            "project",
+                                            "one",
+                                            "callerKey",
+                                            key,
+                                            "certifiedUntil",
+                                            "2026-12-24T06:00:00Z"));
+                    final PoreloConfiguration wiring = new PoreloConfiguration();
+                    try (ReportReading reports =
+                                    new ReportReading(
+                                            project -> {
+                                                throw new TaskRecords.Unanswered("echo marker");
+                                            },
+                                            Set::of,
+                                            project -> {},
+                                            Executors.newVirtualThreadPerTaskExecutor(),
+                                            null);
+                            PlaceWatch places =
+                                    new PlaceWatch(
+                                            project -> null,
+                                            null,
+                                            null,
+                                            project -> {},
+                                            new TaskHelds(),
+                                            null,
+                                            Duration.ofHours(1));
+                            TaskFollower follower =
+                                    wiring.taskFollower(
+                                            porelo,
+                                            projects,
+                                            beans.work(),
+                                            beans.factory().getBeanProvider(LimitFactors.class));
+                            TaskWatch watch =
+                                    wiring.taskWatch(
+                                            porelo,
+                                            projects,
+                                            beans.changes(),
+                                            reports,
+                                            places,
+                                            follower,
+                                            beans.starter(),
+                                            FeatureHolder.none(),
+                                            signs,
+                                            beans.listed(),
+                                            beans.service(),
+                                            state.toString(),
+                                            PrivateFiles.ofSystem(),
+                                            beans.factory().getBeanProvider(LimitFactors.class))) {
+                        watch.start();
+                        eventually(() -> beans.listed().of("one", key) != null);
+                        eventually(() -> signs.of(new Snapshot(1, Map.of()), offer(key)) != null);
+                    }
+
+                    assertThat(deputies.missing(List.of("plan-a"))).containsKey("plan-a");
+                    wiring.planWatchService(porelo, projects, signs, observed, beans.service())
+                            .watch("one", "plan-a", new Caller("task:one:deputy-1"));
+                    assertThat(deputies.missing(List.of("plan-a"))).as("it called").isEmpty();
+                });
+    }
+
+    private static Offer offer(final String key) {
+        return new Offer(
+                key,
+                new WorkOrder.Task(
+                        "alpha", List.of("AA1"), DEPUTY, "agent", "model", null, "AGENT", "Watch"),
+                new NextStep.Binding(
+                        "ST1", "alpha", List.of("AA1"), false, "Building", "AGENT", RULE),
+                "STARTED",
+                "deputy-1",
+                "box-1",
+                "workstation",
+                "2026-01-01T00:00:00Z",
+                null,
+                "",
+                List.of(),
+                List.of(),
+                null);
+    }
+
+    private static void eventually(final BooleanSupplier seen) {
+        final long end = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!seen.getAsBoolean() && System.nanoTime() < end) {
+            LockSupport.parkNanos(Duration.ofMillis(10).toNanos());
+        }
+        assertThat(seen.getAsBoolean()).as("seen within ten seconds").isTrue();
+    }
+
+    /** The planner's parts a wired deputy works with. */
+    private record Beans(
+            DefaultListableBeanFactory factory,
+            ChangesRegistry changes,
+            WorkService work,
+            OfferStarter starter,
+            ListedDeputies listed,
+            PlanDeputyService service) {}
+
+    /** A porelod that serves one version of the task control and takes every Start. */
+    private static final class Wired extends ScriptedPorelo {
+
+        private final String version;
+
+        private final List<String> methods = new CopyOnWriteArrayList<>();
+
+        private final List<Map<String, Object>> starts = new CopyOnWriteArrayList<>();
+
+        /** The tasks its list and its watch name. */
+        private volatile List<Map<String, Object>> tasks = List.of();
+
+        Wired(final String version) {
+            this.version = version;
+        }
+
+        @Override
+        public Map<String, Object> call(
+                final String method, final Map<String, Object> parameters, final Duration limit) {
+            methods.add(method);
+            return switch (method) {
+                case "Info" ->
+                        Map.of(
+                                "contracts",
+                                List.of(Map.of("contract", "TaskControl", "version", version)));
+                case "List" -> listed();
+                case "Limits" -> Map.of();
+                default -> throw new TaskRecords.Unanswered("echo marker");
+            };
+        }
+
+        @Override
+        public void follow(
+                final String method,
+                final Map<String, Object> parameters,
+                final Predicate<Map<String, Object>> reply) {
+            methods.add(method);
+            if (method.equals("Start")) {
+                starts.add(parameters);
+                reply.test(Map.of("container", "box-1"));
+            } else if (method.equals("Watch")) {
+                reply.test(listed());
+            }
+            throw new TaskRecords.Unanswered("echo marker");
+        }
+
+        private Map<String, Object> listed() {
+            return Map.of(
+                    "tasks",
+                    tasks,
+                    "startsHeld",
+                    List.of(),
+                    "usageReached",
+                    List.of(),
+                    "deputy",
+                    Map.of("state", "NONE"));
+        }
+    }
+
+    /**
+     * Runs a test over the deputies of project one as the planner wires them, its plan released.
+     */
+    private void wired(final Wired porelo, final Consumer<PlanDeputies> test) throws Exception {
+        wired(porelo, (beans, deputies) -> test.accept(deputies));
+    }
+
+    private void wired(final Wired porelo, final BiConsumer<Beans, PlanDeputies> test)
+            throws Exception {
+        role = Roles.withTools(DEPUTY, "planner");
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        final ChangesRegistry changes =
+                new ChangesRegistry(
+                        projects.tracker(),
+                        Duration.ofHours(1),
+                        Executors.newSingleThreadScheduledExecutor());
+        final DefaultListableBeanFactory beans = new DefaultListableBeanFactory();
+        final WorkService work = new WorkService(projects, changes);
+        final ListedDeputies listed = new ListedDeputies();
+        final PoreloConfiguration wiring = new PoreloConfiguration();
+        final RunStops stops =
+                new RunStops(this::find, (project, container) -> new TaskStops.Outcome.NoAnswer());
+        try (OfferStarter starter =
+                        wiring.offerStarter(
+                                porelo,
+                                projects,
+                                work,
+                                changes,
+                                Duration.ofMinutes(3),
+                                beans.getBeanProvider(LimitFactors.class),
+                                beans.getBeanProvider(TaskWatch.class),
+                                beans.getBeanProvider(MockMode.class),
+                                (project, since) -> List.of());
+                PlanDeputyService service =
+                        wiring.planDeputyService(
+                                porelo,
+                                projects,
+                                changes,
+                                starter,
+                                stops,
+                                STOCKS,
+                                listed,
+                                new ObservedTime(Clock.systemUTC()),
+                                beans.getBeanProvider(LimitFactors.class),
+                                beans.getBeanProvider(MockMode.class))) {
+            test.accept(
+                    new Beans(beans, changes, work, starter, listed, service),
+                    (PlanDeputies) service.of("one"));
+        } finally {
+            changes.close();
+        }
+    }
+
+    private void release(final String plan, final String story, final String issue) {
+        final PlanEvent drafted = drafted(plan, story, issue);
+        commit(drafted);
+        commit(
+                new PlanEvent(
+                        0,
+                        NOW,
+                        EventKind.PLAN_STARTED,
+                        Maker.PERSON,
+                        PlanReasons.RELEASED,
+                        null,
+                        plan,
+                        drafted.change()));
+    }
+
+    private static PlanEvent drafted(final String plan, final String story, final String issue) {
+        return PlanDrafts.drafted(
+                plan,
+                new Scope(List.of(new Scope.Entry(issue, story))),
+                PlanRules.DEFAULT,
+                Maker.PERSON,
+                null,
+                NOW);
+    }
+
+    private void commit(final PlanEvent event) {
+        final PlanFileCodec codec = new PlanFileCodec();
+        records.open("one", REPOSITORY, null)
+                .commitPlan(event.subject(), revision -> codec.line(event.withRevision(revision)));
+    }
+
+    private static Story story(final String id, final String issue) {
+        return new Story(id, "Story", "Backlog", "High", null, List.of(issue), "Description", null);
+    }
+
+    private static Issue issue(final String id, final double estimate) {
+        return new Issue(
+                id,
+                "alpha",
+                "Issue",
+                "Building",
+                null,
+                List.of(),
+                null,
+                null,
+                "",
+                Worker.AGENT,
+                Risk.ORDINARY,
+                estimate,
+                null);
+    }
+}

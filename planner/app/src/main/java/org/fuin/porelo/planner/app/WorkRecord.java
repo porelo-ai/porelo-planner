@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Marking;
 import org.fuin.porelo.planner.core.work.MovesRead;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.RefusedStarts;
 import org.fuin.porelo.planner.core.work.Run;
@@ -268,7 +269,8 @@ public final class WorkRecord implements AutoCloseable {
             MovesRead moves,
             Map<String, IssueBuild> builds,
             Map<String, RefusedStarts> refusedStarts,
-            Map<String, DeputyItem> deputy) {}
+            Map<String, DeputyItem> deputy,
+            Map<String, PlanDeputy> deputies) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";
@@ -1339,7 +1341,24 @@ public final class WorkRecord implements AutoCloseable {
                     MovesRead.merged(now.moves(), seen.moves(), written.moves()),
                     laid(seen.builds(), now.builds(), written.builds(), false),
                     laid(seen.refusedStarts(), now.refusedStarts(), written.refusedStarts(), false),
-                    laid(seen.deputy(), now.deputy(), written.deputy(), false));
+                    laid(seen.deputy(), now.deputy(), written.deputy(), false),
+                    laidDeputies(seen.deputies(), now.deputies(), written.deputies()));
+        }
+
+        /** The deputies with the caller's changes laid on, none of whose acts is lost by it. */
+        private static Map<String, PlanDeputy> laidDeputies(
+                final Map<String, PlanDeputy> seen,
+                final Map<String, PlanDeputy> now,
+                final Map<String, PlanDeputy> written) {
+            final Map<String, PlanDeputy> laid = new java.util.LinkedHashMap<>(now);
+            written.forEach(
+                    (plan, mine) ->
+                            laid.put(
+                                    plan,
+                                    mine.laidOn(
+                                            seen.getOrDefault(plan, PlanDeputy.NONE),
+                                            now.getOrDefault(plan, PlanDeputy.NONE))));
+            return laid;
         }
 
         /**

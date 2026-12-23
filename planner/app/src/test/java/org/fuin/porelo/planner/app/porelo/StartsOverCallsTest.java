@@ -141,6 +141,34 @@ class StartsOverCallsTest {
                 null);
     }
 
+    // Harm: a plan's deputy never starts, as Porelo refuses an agent without a name.
+    @Test
+    void aTaskWithoutAnAgentAModelOrARepositoryNamesNoneAndGetsNoWorkspace() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(AGENT_STARTED);
+        final PoreloStarts.Offer deputy =
+                org.fuin.porelo.planner.core.deputy.DeputyOrder.of(
+                        "example",
+                        "a1",
+                        "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11",
+                        new Role(
+                                "deputy",
+                                Role.End.HANDS_BACK_RESULT,
+                                Role.Workspace.NONE,
+                                false,
+                                true,
+                                List.of(Role.Right.REPORT, Role.Right.DECIDE)),
+                        org.fuin.porelo.planner.core.DeputyRules.BUILT_IN);
+
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(deputy);
+
+        assertThat(calls.asked.getFirst())
+                .doesNotContainKeys("agent", "model", "repository", "allRepositories")
+                .containsEntry("noGate", true)
+                .containsEntry("certifiedAhead", "planner/a1")
+                .containsEntry("mode", "UNATTENDED");
+    }
+
     /** Refuses a mode outside the wire enum before it reaches Start. */
     // Harm: a project can name a nonblank mode that the daemon's strict reading refuses.
     @ParameterizedTest

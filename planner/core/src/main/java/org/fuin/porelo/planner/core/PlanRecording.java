@@ -346,6 +346,11 @@ final class PlanRecording implements WorkRun.Record {
         return Plans.writing(writing, () -> allPlans().forEach(Plans::flush));
     }
 
+    /** Writes the deputies of the plans through this record. */
+    org.fuin.porelo.planner.core.deputy.DeputyWrites deputies() {
+        return new org.fuin.porelo.planner.core.deputy.DeputyWrites(this, setup.codec());
+    }
+
     @Override
     public Snapshot latest() {
         return record.latest();

@@ -73,6 +73,53 @@ final class ProjectWorks {
             final @Nullable WorkFacts facts,
             final @Nullable String plan,
             final org.fuin.porelo.contracts.planner.@Nullable Installation installation) {
+        return of(
+                board,
+                work,
+                snapshot,
+                held,
+                endedPlans,
+                stocks,
+                project,
+                placed,
+                facts,
+                plan,
+                installation,
+                Map.of());
+    }
+
+    /**
+     * Answers the project's running work.
+     *
+     * @param board the board as it stands, or null for an answer from the work record alone, which
+     *     counts an issue a person took over by hand since its run asked, and starts no task
+     * @param work the project's work rules, which say what waits for a start
+     * @param snapshot the project's runs
+     * @param held the held items Porelo's records gave, by task
+     * @param endedPlans the ids of the plans known to have ended, of which nothing starts any more
+     * @param stocks the key stocks the person certified ahead
+     * @param project the project's name
+     * @param placed what the running plan decided at its last pass, or null for none
+     * @param facts the work of every story and issue, or null when it was read against no board
+     * @param plan the running plan's id, or null for none
+     * @param installation this computer's installation, or null where the caller answers none
+     * @param deputies the keys the deputy of each running plan still draws, by the plan's id
+     * @return the answer: each run with its tasks, keys and groups held back, the items that ask
+     *     the person, and why the plan starts nothing
+     */
+    static ProjectWorkReply of(
+            final @Nullable Board board,
+            final Work work,
+            final Snapshot snapshot,
+            final TaskHelds.Counts held,
+            final Set<String> endedPlans,
+            final KeyStocks stocks,
+            final String project,
+            final PlacedOffers.@Nullable Decision placed,
+            final @Nullable WorkFacts facts,
+            final @Nullable String plan,
+            final org.fuin.porelo.contracts.planner.@Nullable Installation installation,
+            final Map<String, ReleaseRepositories> deputies) {
         final List<ProjectWorkRun> runs = new ArrayList<>();
         final List<ProjectWorkNeed> needs = new ArrayList<>();
         // The keys each running plan still wants, summed over its runs, and what its release names.
@@ -141,6 +188,14 @@ final class ProjectWorks {
                                                 waiting.isEmpty() ? null : waiting));
                             }
                         });
+        deputies.forEach(
+                (of, keys) -> {
+                    planned.merge(
+                            of,
+                            keys.wanted().values().stream().mapToInt(Integer::intValue).sum(),
+                            Integer::sum);
+                    released.merge(of, keys, ReleaseRepositories::plus);
+                });
         final List<PlanHeldReason> reasons =
                 placed == null ? List.of() : WorkAnswers.planHeld(placed.plan());
         final List<PlanOverBound> over = overBound(placed, endedPlans);

@@ -363,7 +363,32 @@ final class SerializationCheck {
                                         "1",
                                         "7",
                                         2,
-                                        true))));
+                                        true))),
+                Map.of("plan-1", deputy()));
+    }
+
+    /** A plan's deputy that ran before and runs again, with an answer and a report. */
+    private static org.fuin.porelo.planner.core.work.PlanDeputy deputy() {
+        final Instant at = Instant.parse("2026-01-01T00:00:00Z");
+        return new org.fuin.porelo.planner.core.work.PlanDeputy(
+                new org.fuin.porelo.planner.core.work.PlanDeputy.Current(
+                        "00000000-0000-0000-0000-000000000006",
+                        READING,
+                        at,
+                        "sample-deputy",
+                        at,
+                        at,
+                        at,
+                        org.fuin.porelo.planner.core.work.PlanDeputy.Why.SILENT),
+                at,
+                List.of(
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Ran(at, at),
+                        new org.fuin.porelo.planner.core.work.PlanDeputy.Ran(at, null)),
+                List.of(
+                        org.fuin.porelo.planner.core.work.PlanDeputy.Act.answer(
+                                at, "AA1", "REWORK"),
+                        org.fuin.porelo.planner.core.work.PlanDeputy.Act.report(
+                                at, "AA1", "STALLED", "STOPPED")));
     }
 
     /** The id of the author's rework a read of its kept push offered. */

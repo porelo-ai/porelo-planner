@@ -73,7 +73,6 @@ public final class PlanHolds {
      * @param starts what Porelo says of the account's starts holds
      * @param vaultLocked whether the Porelo-Vault is locked
      * @param usage the agents' usage limits Porelo names
-     * @param deputyLive whether the deputy that answers for the person is live
      * @param recordsRead whether Porelo's task records were read
      * @param missing the functions the plans' starts need that Porelo does not offer
      */
@@ -81,7 +80,6 @@ public final class PlanHolds {
             StartsHolds.Held starts,
             boolean vaultLocked,
             Usage usage,
-            boolean deputyLive,
             boolean recordsRead,
             List<String> missing) {
         /** Keeps the functions. */
@@ -94,9 +92,8 @@ public final class PlanHolds {
                 final StartsHolds.Held starts,
                 final boolean vaultLocked,
                 final Usage usage,
-                final boolean deputyLive,
                 final boolean recordsRead) {
-            this(starts, vaultLocked, usage, deputyLive, recordsRead, List.of());
+            this(starts, vaultLocked, usage, recordsRead, List.of());
         }
     }
 
@@ -151,6 +148,7 @@ public final class PlanHolds {
                             .anyMatch(
                                     code ->
                                             code != PlanHeld.Code.USAGE_REACHED
+                                                    && code != PlanHeld.Code.NO_DEPUTY
                                                     && code != PlanHeld.Code.FUNCTION_NOT_OFFERED);
         }
 
@@ -212,9 +210,6 @@ public final class PlanHolds {
         final @Nullable PlanHeld usage = usage(inputs.usage());
         if (usage != null) {
             shown.add(usage);
-        }
-        if (!inputs.deputyLive()) {
-            shown.add(new PlanHeld(PlanHeld.Code.NO_DEPUTY));
         }
         if (!inputs.recordsRead()) {
             shown.add(new PlanHeld(PlanHeld.Code.RECORDS_UNREAD));

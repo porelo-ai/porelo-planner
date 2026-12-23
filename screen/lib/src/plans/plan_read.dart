@@ -19,6 +19,8 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanVariant,
         PlansList;
 
+import 'plan_deputy.dart';
+
 /// The most sub-agents a lane has, as the planner takes them in the plan's inputs.
 const planMostSubAgents = 4;
 
@@ -207,13 +209,18 @@ class PlanRead {
     final placements = [
       for (final placed in groups) placed._stretchedOver(_stepsOf(placed, groups, steps))._needing(issueOf),
     ];
-    return PlanRead._(answer, [
-      for (final story in answer.stories)
-        PlanStoryEnd._shownIn(story, placements, draft: answer.state == PlanState.draft),
-    ], placements);
+    return PlanRead._(
+      answer,
+      [
+        for (final story in answer.stories)
+          PlanStoryEnd._shownIn(story, placements, draft: answer.state == PlanState.draft),
+      ],
+      placements,
+      answer.deputy == null ? null : PlanDeputyRead(answer.deputy!),
+    );
   }
 
-  const PlanRead._(this.answer, this.stories, this.placements);
+  const PlanRead._(this.answer, this.stories, this.placements, this.deputy);
 
   /// The plan as the planner answered it.
   final Plan answer;
@@ -222,6 +229,9 @@ class PlanRead {
 
   /// One bar for each issue, in the plan's order.
   final List<PlanPlaced> placements;
+
+  /// The plan's deputy; null where the project has none.
+  final PlanDeputyRead? deputy;
 
   /// When the last issue with a time ends; null while none has one.
   DateTime? get built => [
@@ -278,6 +288,7 @@ class PlanRead {
     Plan.fromJson({...answer.toJson(), 'name': ?(renamed.name ?? answer.name), 'revision': renamed.revision}),
     stories,
     placements,
+    deputy,
   );
 }
 

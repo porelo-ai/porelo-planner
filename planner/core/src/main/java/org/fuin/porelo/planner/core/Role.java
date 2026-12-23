@@ -218,7 +218,9 @@ public record Role(
         /** A role holds {@code decide} and hands back no result. */
         DECIDE_NEEDS_RESULT("decideNeedsResult"),
         /** A role holds {@code decide} and has a workspace. */
-        DECIDE_WITH_WORKSPACE("decideWithWorkspace");
+        DECIDE_WITH_WORKSPACE("decideWithWorkspace"),
+        /** A role holds {@code decide} and does not name the operations a deputy works with. */
+        DECIDE_NEEDS_TOOLS("decideNeedsTools");
 
         private final String word;
 
@@ -465,6 +467,9 @@ public record Role(
             }
             if (workspace != Workspace.NONE) {
                 broken.add(Broken.DECIDE_WITH_WORKSPACE);
+            }
+            if (!DeputyOperations.named(tools)) {
+                broken.add(Broken.DECIDE_NEEDS_TOOLS);
             }
         }
         return List.copyOf(broken);

@@ -83,6 +83,13 @@ final class RecordValidation {
                             planId(refused.plan());
                         });
         doc.deputy().forEach(DeputyItem::checked);
+        // A deputy's times and acts refuse what is no such thing themselves.
+        doc.deputies()
+                .forEach(
+                        (plan, deputy) -> {
+                            planId(plan);
+                            deputy.acts().forEach(act -> Ids.issue(act.issue()));
+                        });
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(

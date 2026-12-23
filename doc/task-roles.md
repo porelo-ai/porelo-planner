@@ -113,7 +113,7 @@ what the role's tasks get of it, with the keys of a release in the project's fil
 
 The planner checks the form alone; what a pattern matches and what the project releases is Porelo's to judge. Before
 work is ordered, a plan is released or an analysis is started, again or extended, the planner asks Porelo about each
-role with tools the work uses, those of its readings and reworks among them. What the project does not release refuses
+role with tools the work uses, those of its readings and reworks and of a plan's deputy among them. What the project does not release refuses
 the call as `ToolNotReleased`, naming the role, the server and the first entry not released, or the server alone where
 the project does not list it. Where Porelo did not judge the tools, the refusal names the role and says why. A project's
 file changed later is judged again at each start, and an issue whose start is refused asks the person.
@@ -122,21 +122,39 @@ file changed later is judged again at each start, and an issue whose start is re
 
 A role with the right `decide` is that of a plan's deputy, which answers in its own plan what is a deputy's to answer.
 The planner alone judges `decide` and never names it to Porelo. Such a role hands back a result, so it holds
-`report`, has no workspace, and holds neither `push` nor `start`:
+`report`, has no workspace, and holds neither `push` nor `start`. It names under `tools` the operations of the planner
+it works with: `getPlanWatch` by name or by an access, `answerNeedsYou` and `reportTask` by name or by `access: write`;
+a pattern does not count, and a role without one of them does not load:
 
 ```yaml
-  deputy: {end: result, workspace: none, rights: [report, decide]}
+  deputy:
+    end: result
+    workspace: none
+    rights: [report, decide]
+    tools:
+      planner: {access: read, tools: [answerNeedsYou, reportTask]}
 ```
 
-The optional key `deputy` of `stories/work.yml` bounds what it may repeat:
+The project's file has to list the planner as signed and release those operations in the same form. A plan's release
+asks Porelo so and is refused as `ToolNotReleased` where one is missing, and before each start of a deputy the planner
+asks again; what is missing then stands in the plan's reason, and no deputy starts.
+
+Without such a role in the work rules no deputy starts. Each running plan has its own, as
+[how it works](how-it-works.md#a-plans-deputy) says. Of several roles with `decide` the first by name is the deputy's.
+
+The optional key `deputy` of `stories/work.yml` bounds what it may repeat and how long it may be silent:
 
 ```yaml
-deputy: {retries: 1}
+deputy: {retries: 1, interval: 10}
 ```
 
 - **`retries`** is how often the deputy may give each answer that has work done again (`RETRY_START`, `OFFER_REWORK`
   and `RETURN_TO_WORKING`, each counted by itself) for an issue in one plan before the issue is the person's: 0 to 3,
-  and 1 when absent. A wrong value or an unknown key is a fault of the load, and 1 holds.
+  and 1 when absent.
+- **`interval`** is how often the deputy reads the plan's watch, in whole minutes: 1 to 60, and 10 when absent. One
+  silent for more than two intervals is stopped and replaced, and a deputy starts at most once an interval.
+
+A wrong value or an unknown key is a fault of the load, and the built-in values of both hold.
 
 **What the deputy may answer** goes by the reason the issue asks for; every reason not named here is the person's and
 is refused with `PersonOnly`, a used up round among them:
@@ -223,6 +241,7 @@ of its faults.
 | `decideWithStart` | decide together with start |
 | `decideNeedsResult` | decide with an end that hands back no result |
 | `decideWithWorkspace` | decide with a workspace |
+| `decideNeedsTools` | decide without the planner's getPlanWatch, answerNeedsYou and reportTask under tools |
 
 ## Where a task works
 

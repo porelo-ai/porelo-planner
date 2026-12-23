@@ -273,6 +273,38 @@ class ToolCheckTest {
     }
 
     @Test
+    void aReleaseJudgesTheDeputysRoleTooAlsoWhereAPersonWorksEveryIssue() {
+        // Harm: a plan is released whose deputy may never call, and it waits for it for ever.
+        final Role deputy =
+                with(
+                        new Role(
+                                "deputy",
+                                Role.End.HANDS_BACK_RESULT,
+                                Role.Workspace.NONE,
+                                false,
+                                true,
+                                List.of(Role.Right.REPORT, Role.Right.DECIDE)),
+                        "planner");
+        final Work plain = work(AUTHOR, READER, AUTHOR, CHECKER);
+        final Map<String, Role> roles = new LinkedHashMap<>(plain.roles());
+        roles.put("deputy", deputy);
+        final Work work = new Work(plain.rules(), List.of(), roles, null);
+        final Board manual = board(Worker.MANUAL);
+        answers.put("planner", new ToolReleases.Answer.NotReleased("planner", "answerNeedsYou"));
+
+        refused(
+                () -> check.release("project", work, manual, scope(manual)),
+                Map.of("role", "deputy", "server", "planner", "entry", "answerNeedsYou"),
+                "answerNeedsYou");
+
+        answers.put("planner", new ToolReleases.Answer.NotReleased("planner", null));
+        refused(
+                () -> check.release("project", work, board(Worker.AGENT), scope()),
+                Map.of("role", "deputy", "server", "planner"),
+                "does not list");
+    }
+
+    @Test
     void aReleaseJudgesTheRolesItsOrdersUseAndNoneWhereAPersonWorksEveryIssue() {
         // Harm: a plan is released whose readings can never start, or one no agent works in is
         // refused for a role it never uses.

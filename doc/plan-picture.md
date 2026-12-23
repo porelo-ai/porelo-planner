@@ -43,6 +43,16 @@ first. Its tasks at work go on; nothing more of it starts.
 
 Pointing at a bar shows a short tip. Zoom widens the time; dragging the chart moves along it.
 
+## You want to see what the plan's deputy did
+
+Where the project's work rules name a deputy's role, the chart's first row is the plan's deputy. A bar shows each time
+it ran, and a gap a time it did not. In the bar, a white dot is an answer it gave for an issue and an orange diamond a
+task it reported; pointing at one says when, which issue and what the deputy did. Select a mark to open its issue, also
+one that left the plan since. The list of a narrow window has no such row.
+
+While something keeps the plan from starting work, such as a deputy that does not run, lines above the chart begin
+with "The plan starts nothing now:" and say why.
+
 ## You want to read an issue
 
 Select its bar. The issue opens in a panel over the chart's right side, as the board shows it; the chart stays where it

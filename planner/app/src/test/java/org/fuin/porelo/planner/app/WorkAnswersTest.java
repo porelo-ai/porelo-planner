@@ -1465,4 +1465,23 @@ class WorkAnswersTest {
                 .as("none where Porelo could not list its agents")
                 .isEmpty();
     }
+
+    // Harm: the work rules of every project with a deputy's role answer as a fault of the planner.
+    @Test
+    void aRoleThatMayDecideIsAnsweredWithThatWord() {
+        final org.fuin.porelo.planner.core.Role deputy =
+                new org.fuin.porelo.planner.core.Role(
+                        "deputy",
+                        org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
+                        org.fuin.porelo.planner.core.Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(
+                                org.fuin.porelo.planner.core.Role.Right.REPORT,
+                                org.fuin.porelo.planner.core.Role.Right.DECIDE));
+
+        assertThat(WorkAnswers.role(deputy).rights())
+                .extracting(right -> right == null ? null : right.text())
+                .containsExactly("report", "decide");
+    }
 }

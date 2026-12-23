@@ -1,6 +1,6 @@
 {
   "call": "POST /projects/{project}/plans/{plan}/end",
-  "body": {"seen":{"revision":14}},
+  "body": {"seen":{"revision":13}},
   "answers": {
     "the good body": {"status":200,"type":"application/json"},
     "an unknown member": {"name":"InvalidSettings","parameters":{"detail":"The plan's end names the revision seen alone."},"status":400,"type":"application/problem+json","words":"The plan's end names the revision seen alone."},
@@ -16,9 +16,9 @@
     "seen/revision: null": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
     "seen/revision: twice": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "seen/revision: a text": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
-    "seen/revision: 14 as a text": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
-    "seen/revision: 14.0": {"status":200,"type":"application/json"},
-    "seen/revision: 14.5": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
+    "seen/revision: 13 as a text": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
+    "seen/revision: 13.0": {"status":200,"type":"application/json"},
+    "seen/revision: 13.5": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
     "seen/revision: past an int": {"name":"PlanChanged","parameters":{"project":"<project>"},"status":409,"type":"application/problem+json","words":"The plan changed since the revision seen."},
     "seen/revision: past a long": {"name":"InvalidSettings","parameters":{"detail":"The call names the plan's revision seen."},"status":400,"type":"application/problem+json","words":"The call names the plan's revision seen."},
     "a broken UTF-8 sequence in an unknown member": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},

@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.util.function.BiConsumer;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRole;
@@ -20,8 +21,22 @@ final class PlanCallers {
 
     private final TaskRole.Keys keys;
 
+    /** Told the project and the key of each task that called. */
+    private final BiConsumer<String, String> called;
+
     PlanCallers(final TaskRole.Keys keys) {
+        this(keys, (project, key) -> {});
+    }
+
+    /**
+     * Judges the calls and tells of each task's, which is the life of a plan's deputy.
+     *
+     * @param keys reads the key a calling task was started by
+     * @param called takes the project and the key of a task that called, before the call is judged
+     */
+    PlanCallers(final TaskRole.Keys keys, final BiConsumer<String, String> called) {
         this.keys = keys;
+        this.called = called;
     }
 
     /**
@@ -65,7 +80,11 @@ final class PlanCallers {
             return new Read(caller.name(), null);
         }
         try {
-            return new Read(principal.task(), keys.of(project, principal.task()));
+            final @Nullable String key = keys.of(project, principal.task());
+            if (key != null) {
+                called.accept(project, key);
+            }
+            return new Read(principal.task(), key);
         } catch (final TaskRecords.Unanswered e) {
             LOG.warn("A task's call on a plan was refused: {}", LogText.of(e.getMessage()));
             throw WorkRefusal.tasksUnreadable();

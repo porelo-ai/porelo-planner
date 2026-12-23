@@ -316,6 +316,24 @@ public final class OfferStarts {
                 Set<String> inFlight,
                 StartsHolds.Held starts,
                 List<String> missing);
+
+        /**
+         * Whether a group of a plan is kept by now though the pass let it go, as the plan's deputy
+         * ceased to live meanwhile.
+         *
+         * @param plan the plan's id
+         * @return whether it is
+         */
+        default boolean later(final String plan) {
+            return false;
+        }
+
+        /**
+         * @return whether each plan's stock keeps one key for its deputy, which no offer draws
+         */
+        default boolean keepsKey() {
+            return false;
+        }
     }
 
     /** Why the planner starts no task of an offer, and whether that is told on the offer. */
@@ -1027,7 +1045,10 @@ public final class OfferStarts {
     /** One candidate; whether it is settled, false where it must be asked again. */
     /** Whether the read just made keeps an offer of a group: its agent's limit or the deputy. */
     private boolean laterKept(final Candidate candidate) {
-        return holds.usage().keeps(candidate.offered().task().agent()) || !holds.deputyLive();
+        final @Nullable Placing plans = placing;
+        final @Nullable String plan = candidate.plan();
+        return holds.usage().keeps(candidate.offered().task().agent())
+                || plans != null && plan != null && plans.later(plan);
     }
 
     private boolean handle(
@@ -1380,6 +1401,9 @@ public final class OfferStarts {
             }
             return StartResult.WaitsOn.NOT_RELEASED;
         }
+        if (keptForDeputy(project, candidate, left)) {
+            return StartResult.WaitsOn.NO_CERTIFIED_KEY;
+        }
         if (takes == OfferTakes.NONE || !found) {
             return null;
         }
@@ -1399,6 +1423,29 @@ public final class OfferStarts {
             notReleased.remove(key);
         }
         return null;
+    }
+
+    /**
+     * Whether the start may draw the last key of its plan's stock that fits the plan's deputy,
+     * which starts in the project's own repository.
+     */
+    private boolean keptForDeputy(
+            final String project, final Candidate candidate, final KeyStocks.StockLeft left) {
+        final @Nullable Placing plans = placing;
+        if (plans == null
+                || candidate.plan() == null
+                || candidate.pressed()
+                || !(left instanceof KeyStocks.StockLeft.Count count)
+                || !plans.keepsKey()) {
+            return false;
+        }
+        final @Nullable String own = owns.get(project);
+        final ReleaseNeed deputy = new ReleaseNeed(own, false);
+        final ReleaseNeed start = ReleaseNeed.of(candidate.offered().task(), own);
+        return count.fitting(deputy) == 1
+                && (count.keys() > count.released().size()
+                        || count.released().stream()
+                                .anyMatch(each -> each.covers(deputy) && each.covers(start)));
     }
 
     /** The latest end of a key this pass read in the candidate's stock, or null for none read. */

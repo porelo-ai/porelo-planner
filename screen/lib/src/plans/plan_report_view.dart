@@ -406,7 +406,10 @@ class _Line extends StatelessWidget {
   }
 
   /// Whether the event is a task's end or landing, whose subject is its offer.
-  bool get _ofOffer => entry.group == PlanReportEntryGroup.landed || entry.group == PlanReportEntryGroup.taskStopped;
+  bool get _ofOffer =>
+      (entry.group == PlanReportEntryGroup.landed || entry.group == PlanReportEntryGroup.taskStopped) &&
+      // The stop of the plan's deputy is about the plan.
+      entry.event.subject != planId;
 
   /// What the event is about. An offer's number tells the person nothing, so the story it worked on stands in its place
   /// with the issues the event names; an issue of no story is its own story and stands once.

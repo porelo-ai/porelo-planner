@@ -72,6 +72,12 @@ public final class PlanReasons {
     public static final Reason TASK_STOPPED =
             new Reason("TASK_STOPPED", "The task of an offer was stopped.");
 
+    /** The planner stopped a plan's deputy that made no call for two intervals. */
+    public static final Reason DEPUTY_SILENT =
+            new Reason(
+                    "DEPUTY_SILENT",
+                    "The plan's deputy was silent for two intervals, so the planner stopped it.");
+
     /** An issue's work waits at the gate. */
     public static final Reason WORK_AT_GATE =
             new Reason("WORK_AT_GATE", "An issue's work waits at its place.");

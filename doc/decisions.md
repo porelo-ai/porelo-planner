@@ -755,6 +755,17 @@ the planner runs. The cost is one more short call over the socket for each call 
 separate calls, so a Porelo replaced between them by an older one answers the second for the signature alone; that
 moment is accepted, since only an administrator of the computer can replace Porelo.
 
+## Each plan has a deputy of its own, and the planner alone keeps it
+
+A plan's deputy answers for that plan alone, so its silence may hold that plan and no other; one deputy of the whole
+account would stand still for all of them at once. The planner starts and replaces it, as it alone knows which plans
+run and who called. Its task is known by its key alone, since a later task may bear an ended one's name, and it stands
+in the work record beside the runs and in none of them, as it works no issue and takes no lane.
+
+A deputy that is asked to stop has no rights from that moment, and the next one starts only when Porelo confirms the
+end, so two never decide for one plan. A plan rather stands still for an interval than have two. When it ran and what
+it did is written as it happens and not read back from the plan's events, of which the first ones may be gone.
+
 ## A plan's watch counts only the silence the planner saw
 
 A task is named as stalled only for time in which the planner followed Porelo's list without a gap. Porelo gives no

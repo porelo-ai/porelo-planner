@@ -160,7 +160,7 @@ public class PlanService {
             throw WorkRefusal.noPlan(project, "The plan does not run.");
         }
         // Nothing placed and nothing on the board changed, so no window or starter is told.
-        return answer(plan, false, Facts.NONE);
+        return alone(project, plan, false, Facts.NONE, null);
     }
 
     /**
@@ -246,7 +246,7 @@ public class PlanService {
         } catch (final UnsupportedOperationException none) {
             throw noSuchPlan(project);
         }
-        return answer(plan, placements, facts(project), tokensUsed(project, plan));
+        return alone(project, plan, placements, facts(project), tokensUsed(project, plan));
     }
 
     /** The tokens a plan's tasks used, or null for a draft and where the sum is not known whole. */
@@ -349,7 +349,8 @@ public class PlanService {
      */
     public Plan end(final String project, final String id, final long seen) {
         try {
-            final Plan ended = answer(plans(project, id).end(seen, project), false, Facts.NONE);
+            final Plan ended =
+                    alone(project, plans(project, id).end(seen, project), false, Facts.NONE, null);
             // The board names its running plan, so its windows learn of the end at once.
             changes.saved(project);
             // Its issues not built are free again; a field left is told and cleared at the next
@@ -847,7 +848,11 @@ public class PlanService {
         try {
             final WorkRun work = projects.work(project);
             final PlanReleases.Draft made = work.releases().create(scope, project);
-            return draft(made, true, work.draftAnalysis(made.plan().id()));
+            return draft(
+                    made,
+                    true,
+                    work.draftAnalysis(made.plan().id()),
+                    deputy(work, made.plan().id()));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         }
@@ -870,7 +875,8 @@ public class PlanService {
             return draft(
                     work.releases().read(plans(project, id), project),
                     placements,
-                    work.draftAnalysis(id));
+                    work.draftAnalysis(id),
+                    deputy(work, id));
         } catch (final PlanStore.Unavailable unreadable) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -905,7 +911,8 @@ public class PlanService {
             return draft(
                     work.releases().set(plans(project, id), seen, scope, modes, project),
                     true,
-                    work.draftAnalysis(id));
+                    work.draftAnalysis(id),
+                    deputy(work, id));
         } catch (final PlanStore.Unavailable unwritten) {
             throw WorkRefusal.recordUnavailable(project, String.valueOf(unwritten.getMessage()));
         } catch (final UnsupportedOperationException none) {
@@ -991,7 +998,7 @@ public class PlanService {
             changes.keepRunning(project);
         }
         return new PlanReleased(
-                answer(released.plan(), false, Facts.NONE),
+                alone(project, released.plan(), false, Facts.NONE, null),
                 released.orders().stream().map(PlanService::order).toList());
     }
 
@@ -1060,12 +1067,14 @@ public class PlanService {
      * @param draft the draft, placed, with its checks
      * @param placements whether its plan names the placements
      * @param analysis the draft's analysis, or null for none
+     * @param deputy its plan's deputy, or null where the work rules name none
      * @return the answer
      */
     static PlanDraft draft(
             final PlanReleases.Draft draft,
             final boolean placements,
-            final @Nullable String analysis) {
+            final @Nullable String analysis,
+            final org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy) {
         final org.fuin.porelo.planner.core.plan.Plan plan = draft.plan();
         return new PlanDraft(
                 plan.id(),
@@ -1096,7 +1105,7 @@ public class PlanService {
                                                 modes.chosen(),
                                                 modes.picked()))
                         .toList(),
-                answer(plan, placements, facts(draft.board())),
+                answer(plan, placements, facts(draft.board()), null, deputy),
                 release(draft.release()));
     }
 
@@ -1187,14 +1196,31 @@ public class PlanService {
             final org.fuin.porelo.planner.core.plan.Plan plan,
             final boolean placements,
             final Facts facts) {
-        return answer(plan, placements, facts, null);
+        return answer(plan, placements, facts, null, null);
+    }
+
+    private static org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy(
+            final WorkRun work, final String plan) {
+        return PlanDeputyView.of(work.rules().current(), work.snapshot(), plan);
+    }
+
+    /** One plan answered by itself, which names its deputy as no list of plans does. */
+    private Plan alone(
+            final String project,
+            final org.fuin.porelo.planner.core.plan.Plan plan,
+            final boolean placements,
+            final Facts facts,
+            final @Nullable Long tokensUsed) {
+        return answer(
+                plan, placements, facts, tokensUsed, deputy(projects.work(project), plan.id()));
     }
 
     private static Plan answer(
             final org.fuin.porelo.planner.core.plan.Plan plan,
             final boolean placements,
             final Facts facts,
-            final @Nullable Long tokensUsed) {
+            final @Nullable Long tokensUsed,
+            final org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy) {
         final Map<String, PlanStoryBound> storyBounds = new LinkedHashMap<>();
         plan.bounds()
                 .storyBounds()
@@ -1238,7 +1264,7 @@ public class PlanService {
                 plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
                         ? null
                         : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()),
-                null);
+                deputy);
     }
 
     private static PlanPlacement placement(

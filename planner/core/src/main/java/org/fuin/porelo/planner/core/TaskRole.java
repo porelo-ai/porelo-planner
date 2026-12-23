@@ -2,8 +2,10 @@ package org.fuin.porelo.planner.core;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.jspecify.annotations.Nullable;
@@ -17,10 +19,10 @@ import org.jspecify.annotations.Nullable;
  *
  * @param offer the id of the offer the task works for now
  * @param role the role the task was started in
- * @param run the run's id
+ * @param run the run's id, or null for a plan's deputy, which stands in no run
  * @param plan the plan's id
  */
-public record TaskRole(String offer, Role role, String run, String plan) {
+public record TaskRole(String offer, Role role, @Nullable String run, String plan) {
 
     /** Porelo's list of standing tasks, as far as it tells a task's key. */
     @FunctionalInterface
@@ -75,6 +77,12 @@ public record TaskRole(String offer, Role role, String run, String plan) {
     /** What the task works for now, or null where that is nothing or not one thing. */
     private static @Nullable TaskRole current(
             final Snapshot work, final String task, final String key) {
+        for (final Map.Entry<String, PlanDeputy> each : work.deputies().entrySet()) {
+            final PlanDeputy.Current deputy = each.getValue().current();
+            if (deputy != null && deputy.is(key)) {
+                return new TaskRole(key, deputy.role(), null, each.getKey());
+            }
+        }
         boolean started = false;
         @Nullable TaskRole named = null;
         final List<TaskRole> open = new ArrayList<>();

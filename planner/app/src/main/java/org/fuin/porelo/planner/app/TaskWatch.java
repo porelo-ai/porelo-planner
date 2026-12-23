@@ -251,8 +251,7 @@ final class TaskWatch implements AutoCloseable {
                             now,
                             new Account(
                                     StartsHoldsOverCalls.held(reply.startsHeld()),
-                                    StartsHoldsOverCalls.usage(reply.usageReached()),
-                                    StartsHoldsOverCalls.deputyLive(reply.deputy())));
+                                    StartsHoldsOverCalls.usage(reply.usageReached())));
                     return !closed;
                 });
     }
@@ -290,12 +289,9 @@ final class TaskWatch implements AutoCloseable {
      *
      * @param held the holds on its starts
      * @param usage the agents' usage limits
-     * @param deputyLive whether the deputy holds nothing back
      */
     private record Account(
-            StartsHolds.Held held,
-            org.fuin.porelo.planner.core.porelo.PlanHolds.Usage usage,
-            boolean deputyLive) {}
+            StartsHolds.Held held, org.fuin.porelo.planner.core.porelo.PlanHolds.Usage usage) {}
 
     /** The rows of one connection. */
     private final class Rows {

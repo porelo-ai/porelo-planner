@@ -339,7 +339,8 @@ public final class StartsOverCalls implements PoreloStarts {
                         .project(offer.project())
                         // A discussion works over every repository and names none.
                         .repository(task.repository().isBlank() ? null : task.repository())
-                        .agent(task.agent())
+                        // A task whose role alone was chosen leaves the agent to Porelo.
+                        .agent(task.agent().isBlank() ? null : task.agent())
                         .mode(mode)
                         .prompt(task.prompt())
                         .minutes((long) offer.runMinutes())

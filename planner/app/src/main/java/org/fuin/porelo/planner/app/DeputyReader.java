@@ -1,16 +1,17 @@
 package org.fuin.porelo.planner.app;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import org.fuin.porelo.planner.app.RuleNodes.Fault;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.jspecify.annotations.Nullable;
 
-/** Reads what the work rules say of a plan's deputy: {@code deputy: {retries}}. */
+/** Reads what the work rules say of a plan's deputy: {@code deputy: {retries, interval}}. */
 final class DeputyReader {
 
-    private static final Set<String> KEYS = Set.of("retries");
+    private static final Set<String> KEYS = Set.of("retries", "interval");
 
     private DeputyReader() {}
 
@@ -27,20 +28,23 @@ final class DeputyReader {
         }
         try {
             if (!node.isObject()) {
-                throw new Fault("is no mapping of retries");
+                throw new Fault("is no mapping of retries and interval");
             }
             RuleNodes.known(node, KEYS);
-            final JsonNode retries = node.get("retries");
-            if (retries == null || retries.isNull()) {
-                return DeputyRules.BUILT_IN;
-            }
-            if (!retries.isIntegralNumber()
-                    || !retries.canConvertToInt()
-                    || retries.asInt() < 0
-                    || retries.asInt() > DeputyRules.MOST_RETRIES) {
-                throw new Fault("retries is a whole number from 0 to " + DeputyRules.MOST_RETRIES);
-            }
-            return new DeputyRules(retries.asInt());
+            return new DeputyRules(
+                    whole(
+                            node,
+                            "retries",
+                            0,
+                            DeputyRules.MOST_RETRIES,
+                            DeputyRules.BUILT_IN.retries()),
+                    Duration.ofMinutes(
+                            whole(
+                                    node,
+                                    "interval",
+                                    1,
+                                    DeputyRules.MOST_MINUTES,
+                                    (int) DeputyRules.BUILT_IN.interval().toMinutes())));
         } catch (final Fault e) {
             faults.add(
                     WorkReader.FILE
@@ -48,8 +52,31 @@ final class DeputyReader {
                             + e.getMessage()
                             + ", so the built-in "
                             + DeputyRules.BUILT_IN.retries()
-                            + " retry holds");
+                            + " retry and "
+                            + DeputyRules.BUILT_IN.interval().toMinutes()
+                            + " minutes hold");
             return DeputyRules.BUILT_IN;
         }
+    }
+
+    /** The whole number of a key, or the built-in one where it is not named. */
+    private static int whole(
+            final JsonNode node,
+            final String key,
+            final int least,
+            final int most,
+            final int builtIn)
+            throws Fault {
+        final @Nullable JsonNode value = node.get(key);
+        if (value == null || value.isNull()) {
+            return builtIn;
+        }
+        if (!value.isIntegralNumber()
+                || !value.canConvertToInt()
+                || value.asInt() < least
+                || value.asInt() > most) {
+            throw new Fault(key + " is a whole number from " + least + " to " + most);
+        }
+        return value.asInt();
     }
 }

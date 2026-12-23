@@ -338,6 +338,7 @@ class MissingHomeserverTest {
                         held -> {
                             throw new AssertionError("no plan writes holds");
                         },
+                        PlanStarts.Deputies.NONE,
                         f.clock);
         assertThat(
                         starts.decide(

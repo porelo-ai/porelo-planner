@@ -1,0 +1,209 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_planning/planning_fake.dart';
+import 'package:porelo_planning/src/board/planning_board.dart';
+import 'package:porelo_planning/src/plans.dart';
+import 'package:porelo_planning/src/plans/plan_view.dart';
+
+import 'support/plan_report_support.dart';
+import 'support/story_work_support.dart';
+
+/// Three hours into the mock plan.
+final _now = DateTime.utc(2026, 1, 1, 17);
+
+/// A deputy that started before the plan's first group, was gone for 25 minutes and runs again; its acts are two
+/// answers, one of them for an issue that is not in the plan, and a report.
+const _deputy = {
+  'ran': [
+    {'since': '2026-01-01T13:50:00Z', 'until': '2026-01-01T15:00:00Z'},
+    {'since': '2026-01-01T15:25:00Z'},
+  ],
+  'acts': [
+    {'at': '2026-01-01T14:40:00Z', 'issue': 'B540', 'answer': 'RETRY_START'},
+    {'at': '2026-01-01T15:50:00Z', 'issue': 'B871', 'answer': 'LEAVE'},
+    {'at': '2026-01-01T16:30:00Z', 'issue': 'HO156', 'finding': 'STALLED', 'outcome': 'STOPPED'},
+  ],
+};
+
+Future<void> _answered(WidgetTester tester) async {
+  await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  await settle(tester);
+}
+
+/// The page of the mock plan with [change], at [width].
+Future<void> _show(
+  WidgetTester tester, {
+  Map<String, Object?> change = const {},
+  List<Map<String, dynamic>> report = const [],
+  double width = 1400,
+}) async {
+  final source = MockPlanningSource()..boards['demo'] = mockPlanningBoard();
+  source.plans['demo'] = {
+    ...jsonDecode(File('../planner/app/src/main/resources/mock/plan.json').readAsStringSync()) as Map<String, dynamic>,
+    ...change,
+  };
+  source.planReports['demo'] = report;
+  final board = ProjectBoard(source, 'demo')..runs.planner = source;
+  addTearDown(() async {
+    board.dispose();
+    await tester.runAsync(source.end);
+  });
+  tester.view
+    ..physicalSize = Size(width, 1000)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: PlanningPlanView(board: board, now: () => _now),
+      ),
+    ),
+  );
+  await _answered(tester);
+}
+
+Finder _mark(int index) => find.byKey(Key('plan-deputy-mark $index'));
+
+/// What the tip says with the pointer at [at].
+Future<String> _tip(WidgetTester tester, TestGesture mouse, Offset at) async {
+  await mouse.moveTo(at);
+  await settle(tester);
+  final words = find.descendant(of: find.byKey(const Key('plan-tip')), matching: find.byType(Text));
+  return words.evaluate().isEmpty ? '' : tester.widget<Text>(words.first).data!;
+}
+
+void main() {
+  // Harm: the person cannot see when nobody answered for them, or what the deputy did in their place.
+  testWidgets('the deputy has the first row, with its times and a mark for each act', (tester) async {
+    await _show(tester, change: {'deputy': _deputy});
+    final label = find.text('Deputy');
+    expect(label, findsOneWidget);
+    expect(tester.getTopLeft(label).dy, lessThan(tester.getTopLeft(find.text('Core')).dy));
+    expect(find.text("deputy's answer"), findsOneWidget);
+    expect(find.text("deputy's report"), findsOneWidget);
+    expect(_mark(2), findsOneWidget);
+    expect(_mark(3), findsNothing);
+    final centers = [for (var index = 0; index < 3; index++) tester.getCenter(_mark(index))];
+    // The marks stand at their times: 14:40, 15:50 and 16:30, so 70 and 40 minutes apart.
+    expect((centers[1].dx - centers[0].dx) / (centers[2].dx - centers[1].dx), closeTo(70 / 40, 0.05));
+    final minute = (centers[1].dx - centers[0].dx) / 70;
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    expect(await _tip(tester, mouse, centers[0]), endsWith('B540 started again'));
+    expect(await _tip(tester, mouse, centers[1]), endsWith('B871 left to you'));
+    expect(await _tip(tester, mouse, centers[2]), endsWith('HO156 reported, its task stopped'));
+    expect(
+      await _tip(tester, mouse, centers[0] - Offset(20 * minute, 0)),
+      allOf(startsWith('Deputy, '), contains(' to ')),
+    );
+    expect(await _tip(tester, mouse, centers[0] + Offset(32 * minute, 0)), '', reason: 'it did not run then');
+    expect(await _tip(tester, mouse, centers[1] - Offset(18 * minute, 0)), endsWith(' to now'));
+  });
+
+  // Harm: a project without a deputy's role reads a row and marks of something it does not have.
+  testWidgets('without a deputy neither its row nor its marks are named', (tester) async {
+    await _show(tester);
+    expect(find.text('Deputy'), findsNothing);
+    expect(find.text("deputy's answer"), findsNothing);
+    expect(find.text("deputy's report"), findsNothing);
+  });
+
+  // Harm: a deputy that never ran looks like a project without one, or breaks the chart.
+  testWidgets('before its first start the row is empty', (tester) async {
+    await _show(
+      tester,
+      change: {
+        'deputy': {'ran': <Object>[], 'acts': <Object>[]},
+      },
+    );
+    expect(find.text('Deputy'), findsOneWidget);
+    expect(_mark(0), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  // Harm: the person reads that the deputy acted on an issue and has to look for it, or a press on nothing jumps.
+  testWidgets('a press on a mark opens its issue, one that left the plan too, and a press on the bar nothing', (
+    tester,
+  ) async {
+    await _show(tester, change: {'deputy': _deputy});
+    final first = tester.getCenter(_mark(0));
+    final minute = (tester.getCenter(_mark(1)).dx - first.dx) / 70;
+    await tester.tapAt(first - Offset(20 * minute, 0));
+    await _answered(tester);
+    expect(find.byKey(const Key('plan-panel')), findsNothing);
+
+    for (final (index, issue, story) in [(0, 'B540', 'ST291'), (1, 'B871', 'ST296')]) {
+      await tester.tapAt(tester.getCenter(_mark(index)));
+      await _answered(tester);
+      expect(tester.widget<Text>(find.byKey(const Key('plan-crumb issue'))).data, issue);
+      expect(
+        find.descendant(of: find.byKey(const Key('plan-crumb story')), matching: find.textContaining(story)),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const Key('plan-panel-close')));
+      await settle(tester);
+    }
+  });
+
+  // Harm: the list of a narrow window names the deputy as an agent without work.
+  testWidgets('the list of a narrow window has no row of the deputy', (tester) async {
+    await _show(tester, change: {'deputy': _deputy}, width: 390);
+    expect(find.byKey(const Key('plan-list')), findsOneWidget);
+    expect(find.text('Deputy'), findsNothing);
+  });
+
+  // Harm: a plan stands still and its page does not say why.
+  testWidgets('a held plan says why above the chart in the planner\'s words', (tester) async {
+    await _show(
+      tester,
+      change: {
+        'held': [
+          {'code': 'NO_DEPUTY', 'text': 'Its deputy is not running.'},
+          {'code': 'A_LATER_ONE', 'text': 'Something new holds it.'},
+        ],
+      },
+    );
+    final held = find.byKey(const Key('plan-page-held'));
+    expect(
+      [for (final text in tester.widgetList<Text>(find.descendant(of: held, matching: find.byType(Text)))) text.data],
+      ['The plan starts nothing now:', 'Its deputy is not running.', 'Something new holds it.'],
+    );
+    expect(tester.getBottomLeft(held).dy, lessThanOrEqualTo(tester.getTopLeft(find.byKey(const Key('plan-gantt'))).dy));
+  });
+
+  testWidgets('a plan that is not held says nothing of it', (tester) async {
+    // Harm: the person looks for what holds a plan that goes on.
+    await _show(tester);
+    expect(find.byKey(const Key('plan-page-held')), findsNothing);
+  });
+
+  // Harm: the stop of the deputy reads as the stop of a story the planner does not know.
+  testWidgets('the report names the stop of the deputy as the plan\'s', (tester) async {
+    await _show(
+      tester,
+      report: [
+        {
+          'group': 'TASK_STOPPED',
+          'event': reportEvent(
+            9,
+            '2026-01-01T15:00:00Z',
+            'TASK_STOPPED',
+            'mock-plan',
+            "The plan's deputy was silent for two intervals, so the planner stopped it.",
+          ),
+        },
+      ],
+    );
+    await tester.tap(find.byKey(const Key('plan-report-line')));
+    await _answered(tester);
+    final event = find.byKey(const Key('plan-report-event 9'));
+    expect(find.descendant(of: event, matching: find.text('Whole plan')), findsOneWidget);
+    expect(find.textContaining('A story the planner does not name'), findsNothing);
+  });
+}

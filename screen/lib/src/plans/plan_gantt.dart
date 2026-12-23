@@ -20,6 +20,7 @@ import 'package:porelo_contracts_planner/planner.dart'
     show PlanDraftIssue, PlanEvent, PlanInputsRequest, PlanSeen, PlanTokens;
 
 import '../shared/client.dart';
+import 'plan_deputy.dart';
 import 'plan_durations.dart';
 import 'plan_events.dart';
 import 'plan_events_view.dart';
@@ -28,9 +29,14 @@ import 'plan_list.dart';
 import 'plan_read.dart';
 import 'plan_shift.dart';
 
-/// One row of the chart: an agent's lane, or one of its sub-agents' sub-lanes.
+/// One row of the chart: an agent's lane, or one of its sub-agents' sub-lanes, or the row of the plan's deputy.
 class PlanRow {
-  const PlanRow(this.lane, this.subLane, this.placements, this.repository);
+  const PlanRow(this.lane, this.subLane, this.placements, this.repository) : deputy = false;
+
+  /// The row of the plan's deputy, which is no lane.
+  const PlanRow.deputy() : lane = 'Deputy', subLane = null, placements = const [], repository = null, deputy = true;
+
+  final bool deputy;
 
   final String lane;
   final String? subLane;
@@ -144,6 +150,7 @@ class PlanGantt extends StatefulWidget {
     required this.plan,
     required this.now,
     this.onOpen,
+    this.onIssue,
     this.onLink,
     this.onRename,
     this.onOrder,
@@ -160,6 +167,9 @@ class PlanGantt extends StatefulWidget {
   final PlanRead plan;
   final DateTime now;
   final ValueChanged<PlanPlaced>? onOpen;
+
+  /// Opens the issue of a mark of the plan's deputy, one that left the plan too; without it a mark opens nothing.
+  final ValueChanged<String>? onIssue;
 
   /// Opens a story's or an issue's page on the tracker; without it no link is offered.
   final Future<void> Function(Uri link)? onLink;
@@ -221,12 +231,21 @@ class PlanGantt extends StatefulWidget {
   State<PlanGantt> createState() => _PlanGanttState();
 }
 
-/// What the pointer is over: a bar, a lane's wait or a story's mark.
+/// What the pointer is over: a bar, a lane's wait, a story's mark, or something of the plan's deputy.
 sealed class _Hit {}
 
 class _BarHit extends _Hit {
   _BarHit(this.placed);
   final PlanPlaced placed;
+}
+
+class _DeputyHit extends _Hit {
+  _DeputyHit(this.words, {this.issue});
+
+  final String words;
+
+  /// The issue of the answer or report under the pointer; null on the bar, which opens nothing.
+  final String? issue;
 }
 
 class _WaitHit extends _Hit {
@@ -348,6 +367,7 @@ class _PlanGanttState extends State<PlanGantt> {
   static Object? _hitKey(_Hit? hit) => switch (hit) {
     _BarHit(:final placed) => ('bar', placed.answer.group),
     _WaitHit(:final placed) => ('wait', placed.answer.group),
+    _DeputyHit(:final words) => ('deputy', words),
     _StoryHit(:final story) => ('story', story.story),
     null => null,
   };
@@ -776,7 +796,7 @@ class _PlanGanttState extends State<PlanGantt> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final rows = planRows(
+    final lanes = planRows(
       _plan,
       added: {
         for (final MapEntry(key: lane, value: count) in _subsSet.entries)
@@ -784,10 +804,11 @@ class _PlanGanttState extends State<PlanGantt> {
       },
       order: _lanes,
     );
+    final rows = [if (_plan.deputy != null) const PlanRow.deputy(), ...lanes];
     final height = PlanGantt.axisHeight + _timelineHeight + rows.length * PlanGantt.rowHeight + 8;
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (widget.asList) return _list(theme, rows, bounded: constraints.maxHeight.isFinite);
+        if (widget.asList) return _list(theme, lanes, bounded: constraints.maxHeight.isFinite);
         final full = constraints.maxWidth.isFinite ? constraints.maxWidth : 1200.0;
         final viewport = math.max(100.0, full - PlanGantt.labelWidth - 2);
         final layout = _GanttLayout(
@@ -1228,7 +1249,12 @@ class _PlanGanttState extends State<PlanGantt> {
               decoration: BoxDecoration(
                 border: Border(top: row.subLane == null ? BorderSide(color: theme.dividerColor) : BorderSide.none),
               ),
-              child: row.subLane == null
+              child: row.deputy
+                  ? Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(row.lane, style: small.copyWith(fontSize: 14, fontWeight: FontWeight.bold)),
+                    )
+                  : row.subLane == null
                   ? _laneLabel(rows, row, small, muted)
                   : Padding(
                       padding: const EdgeInsets.only(left: 16, top: 11),
@@ -1457,6 +1483,7 @@ class _PlanGanttState extends State<PlanGantt> {
             onExit: (_) => _hover(null, Offset.zero),
             cursor: switch (_hovered) {
               _BarHit() when widget.onOrder != null => SystemMouseCursors.grab,
+              _DeputyHit(issue: _?) when widget.onIssue != null => SystemMouseCursors.click,
               _BarHit() when widget.onOpen == null => MouseCursor.defer,
               _BarHit() => SystemMouseCursors.click,
               _StoryHit() => SystemMouseCursors.click,
@@ -1495,6 +1522,8 @@ class _PlanGanttState extends State<PlanGantt> {
                 switch (layout.hitAt(tap.localPosition)) {
                   case _BarHit(:final placed):
                     widget.onOpen?.call(placed);
+                  case _DeputyHit(:final issue?):
+                    widget.onIssue?.call(issue);
                   case _StoryHit(:final story):
                     setState(() => _story = _story == story.story ? null : story.story);
                   case _:
@@ -1555,6 +1584,11 @@ class _PlanGanttState extends State<PlanGantt> {
                         ),
                     if (_timeline)
                       Positioned(left: 0, right: 0, top: layout.header - 4, height: 8, child: _timelineEdge(theme)),
+                    for (final (index, (_, rect)) in layout.deputyMarks.indexed)
+                      Positioned.fromRect(
+                        rect: rect,
+                        child: IgnorePointer(child: SizedBox.expand(key: Key('plan-deputy-mark $index'))),
+                      ),
                     if (_hovered case final hit?) _tip(theme, hit, layout.width, height),
                   ],
                 ),
@@ -1624,6 +1658,7 @@ class _PlanGanttState extends State<PlanGantt> {
         _shifts[story.story],
         partly: _plan.partlyEstimated.contains(story.story),
       ),
+      _DeputyHit(:final words) => Text(words),
     };
     return Positioned(
       left: left,
@@ -1680,6 +1715,10 @@ class _PlanGanttState extends State<PlanGantt> {
             ),
             'critical path',
           ),
+          if (_plan.deputy != null) ...[
+            entry(const CustomPaint(size: Size(16, 14), painter: PlanDeputySwatch(report: false)), "deputy's answer"),
+            entry(const CustomPaint(size: Size(16, 14), painter: PlanDeputySwatch(report: true)), "deputy's report"),
+          ],
           entry(CustomPaint(size: const Size(18, 10), painter: _HatchSwatch()), 'lane waits (dependency)'),
           if (_plan.leftOut != null)
             entry(
@@ -2304,6 +2343,7 @@ class _GanttLayout {
       for (final placed in plan.placements) ...[?placed.start, ?placed.end],
       for (final story in plan.stories) ...[?story.end, ?story.baseline],
       now,
+      ...?plan.deputy?.times,
       // Where nothing has a time, the axis shows a working day, not the minutes left of this hour.
       if (plan.placements.every((placed) => placed.untimed)) now.add(const Duration(hours: 8)),
     ];
@@ -2315,6 +2355,10 @@ class _GanttLayout {
     until = DateTime.utc(last.year, last.month, last.day, last.hour).add(const Duration(hours: 1));
     for (final (index, row) in rows.indexed) {
       final top = rowTop(index);
+      if (row.deputy) {
+        _placeDeputy(top);
+        continue;
+      }
       DateTime? laneFree;
       for (final placed in row.placements) {
         final start = placed.start;
@@ -2429,6 +2473,10 @@ class _GanttLayout {
   late final DateTime until;
   final List<(PlanPlaced, Rect)> bars = [];
 
+  /// Each time the plan's deputy ran, with its words, and each of its answers and reports.
+  final List<(String, Rect)> deputyBars = [];
+  final List<(PlanDeputyMark, Rect)> deputyMarks = [];
+
   /// The marks of the issues without a time.
   final List<(PlanPlaced, Rect)> untimed = [];
   final Map<PlanPlaced, Rect> barOf = {};
@@ -2440,6 +2488,21 @@ class _GanttLayout {
 
   double x(DateTime at) => 4 + (span - 12) * at.difference(from).inSeconds / until.difference(from).inSeconds;
 
+  /// Places the deputy's bars, one for each time it ran, and its marks in the row that begins at [top].
+  void _placeDeputy(double top) {
+    final deputy = plan.deputy;
+    if (deputy == null) return;
+    for (final (since, until) in deputy.ran) {
+      deputyBars.add((
+        'Deputy, ${planClock(since)} to ${until == null ? 'now' : planClock(until)}',
+        Rect.fromLTRB(x(since), top + 5, math.max(x(since) + 3, x(until ?? now)), top + PlanGantt.rowHeight - 5),
+      ));
+    }
+    for (final mark in deputy.marks) {
+      deputyMarks.add((mark, Rect.fromCircle(center: Offset(x(mark.at), top + PlanGantt.rowHeight / 2), radius: 7)));
+    }
+  }
+
   double rowTop(int index) => header + index * PlanGantt.rowHeight;
 
   int? rowAt(double y) {
@@ -2448,6 +2511,13 @@ class _GanttLayout {
   }
 
   _Hit? hitAt(Offset point) {
+    // Of two marks over each other the later is drawn on top, so it is the one read.
+    for (final (mark, rect) in deputyMarks.reversed) {
+      if (rect.contains(point)) return _DeputyHit('${planClock(mark.at)} ${mark.words}', issue: mark.issue);
+    }
+    for (final (words, rect) in deputyBars) {
+      if (rect.contains(point)) return _DeputyHit(words);
+    }
     for (final (placed, rect) in [...bars, ...untimed]) {
       if (rect.inflate(1).contains(point)) return _BarHit(placed);
     }
@@ -2773,6 +2843,13 @@ class _ChartPainter extends CustomPainter {
         )..layout(maxWidth: right - bar.left - 8);
         words.paint(canvas, Offset(bar.left + 5, bar.center.dy - words.height / 2));
       }
+    }
+
+    for (final (_, rect) in layout.deputyBars) {
+      canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)), Paint()..color = planDeputyInk);
+    }
+    for (final (mark, rect) in layout.deputyMarks) {
+      paintPlanDeputyMark(canvas, rect.center, report: mark.report);
     }
 
     // The now line.

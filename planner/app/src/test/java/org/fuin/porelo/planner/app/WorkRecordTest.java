@@ -28,19 +28,23 @@ import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.ReviewOpen;
+import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.RunPlace;
+import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.deputy.DeputyRecord;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.RefusedStarts;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
@@ -1298,6 +1302,135 @@ class WorkRecordTest {
             Files.writeString(file, json.writeValueAsString(document));
             records.forget("project");
             assertThat(refusedStarts(records)).as("an older record holds none").isEmpty();
+        }
+    }
+
+    private static final Role DEPUTY =
+            new Role(
+                    "deputy",
+                    Role.End.HANDS_BACK_RESULT,
+                    Role.Workspace.NONE,
+                    false,
+                    true,
+                    List.of(Role.Right.REPORT, Role.Right.DECIDE));
+
+    private static Map<String, PlanDeputy> deputies(final WorkRecord records) {
+        return records.open("project", "https://example.org/store.git", null).latest().deputies();
+    }
+
+    private static void write(final WorkRecord records, final PlanDeputy deputy) {
+        records.open("project", "https://example.org/store.git", null)
+                .locked(
+                        session -> {
+                            final Snapshot now = session.read();
+                            session.write(
+                                    now.withDeputies(Map.of("plan-a", deputy))
+                                            .withGeneration(now.generation() + 1));
+                            return null;
+                        });
+    }
+
+    @Test
+    void aDeputyThatRanTwiceIsAnsweredTheSameAfterARestart() throws Exception {
+        // Harm: the plan's page loses what its deputy did, or a planner started anew starts a
+        // second deputy beside the one that runs.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final java.time.Instant at = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        final PlanDeputy deputy =
+                PlanDeputy.NONE
+                        .ordered(new PlanDeputy.Current("key-1", DEPUTY, at))
+                        .running("box-1", at)
+                        .did(PlanDeputy.Act.answer(at.plusSeconds(60), "AA1", "RETRY_START"))
+                        .ended(at.plusSeconds(120))
+                        .ordered(new PlanDeputy.Current("key-2", DEPUTY, at.plusSeconds(180)))
+                        .running("box-2", at.plusSeconds(180))
+                        .called(at.plusSeconds(240))
+                        .did(
+                                PlanDeputy.Act.report(
+                                        at.plusSeconds(300), "AA2", "STALLED", "STOPPED"));
+        final Work rules = new Work(Map.of(), List.of(), Map.of("deputy", DEPUTY), null);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            write(records, deputy);
+            records.forget("project");
+            assertThat(deputies(records)).isEqualTo(Map.of("plan-a", deputy));
+
+            final Snapshot read =
+                    records.open("project", "https://example.org/store.git", null).latest();
+            final var answer = PlanDeputyView.of(rules, read, "plan-a");
+            assertThat(answer).isNotNull();
+            assertThat(answer.ran())
+                    .extracting(each -> each.since() + " " + each.until())
+                    .containsExactly(
+                            "2026-01-01T00:00:00Z 2026-01-01T00:02:00Z",
+                            "2026-01-01T00:03:00Z null");
+            assertThat(answer.acts())
+                    .extracting(
+                            each ->
+                                    each.issue()
+                                            + " "
+                                            + each.answer()
+                                            + " "
+                                            + each.finding()
+                                            + " "
+                                            + each.outcome())
+                    .containsExactly("AA1 RETRY_START null null", "AA2 null STALLED STOPPED");
+            assertThat(PlanDeputyView.of(rules, read, "plan-b"))
+                    .as("before its first start")
+                    .satisfies(
+                            none -> {
+                                assertThat(none.ran()).isEmpty();
+                                assertThat(none.acts()).isEmpty();
+                            });
+            assertThat(
+                            PlanDeputyView.of(
+                                    new Work(Map.of(), List.of(), Map.of(), null), read, "plan-a"))
+                    .as("without a role of a deputy")
+                    .isNull();
+
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var kept = (ObjectNode) document.path("deputies").path("plan-a").path("current");
+            kept.put("key", "");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThatThrownBy(() -> deputies(records))
+                    .as("a deputy without its key is refused")
+                    .isInstanceOf(WorkRefusal.class);
+            document.remove("deputies");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(deputies(records)).as("an older record holds none").isEmpty();
+        }
+    }
+
+    @Test
+    void thousandsOfActsStillLeaveARecordThatCanBeWritten() throws Exception {
+        // Harm: a plan that runs for days fills the record, and nothing of the project is saved.
+        writePlaceRecord();
+        final java.time.Instant at = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        final List<PlanDeputy.Ran> ran = new java.util.ArrayList<>();
+        final List<PlanDeputy.Act> acts = new java.util.ArrayList<>();
+        for (int each = 0; each < 4000; each++) {
+            ran.add(new PlanDeputy.Ran(at.plusSeconds(each), at.plusSeconds(each + 1L)));
+            acts.add(PlanDeputy.Act.report(at.plusSeconds(each), "AA1", "STALLED", "STOPPED"));
+        }
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            write(records, new PlanDeputy(null, null, ran, acts));
+            final Snapshot full =
+                    records.open("project", "https://example.org/store.git", null).latest();
+            final Snapshot noted =
+                    DeputyRecord.noted(
+                            full,
+                            "plan-a",
+                            PlanDeputy.Act.answer(at.plusSeconds(9000), "AA2", "RETRY_START"));
+            write(records, noted.deputies().get("plan-a"));
+            records.forget("project");
+            final PlanDeputy read = deputies(records).get("plan-a");
+            assertThat(read.ran().size() + read.acts().size()).isEqualTo(4000);
+            assertThat(read.acts().getLast().issue()).as("the newest is kept").isEqualTo("AA2");
         }
     }
 

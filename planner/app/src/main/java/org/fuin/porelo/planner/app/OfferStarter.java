@@ -74,6 +74,9 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
 
     private final Function<String, StartPlaces> places;
 
+    private volatile Function<String, PlanStarts.Deputies> deputies =
+            project -> PlanStarts.Deputies.NONE;
+
     private final Map<String, OfferStarts> rules = new HashMap<>();
 
     /** How each project's running plan decides its starts, beside its rule. */
@@ -292,6 +295,15 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         this.lookup = lookup;
         this.stockEnds = stockEnds;
         this.machine = MachineName.get();
+    }
+
+    /**
+     * Gives what keeps a plan back until its deputy lives, before the first pass.
+     *
+     * @param by the deputies of a project's plans, by the project's name
+     */
+    void deputies(final Function<String, PlanStarts.Deputies> by) {
+        deputies = by;
     }
 
     /**
@@ -779,7 +791,6 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                         .contains(StoreException.VaultLocked.FAULT),
                                 // Read from the same answer as the holds of this pass.
                                 holds.usage(),
-                                holds.deputyLive(),
                                 recordsRead.getAsBoolean(),
                                 projects.work(project).releases().ordersLack()),
                 plans -> PlanUsages.of(project, projects.work(project), plans, records),
@@ -792,6 +803,7 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                         }
                     }
                 },
+                deputies.apply(project),
                 Clock.systemUTC());
     }
 

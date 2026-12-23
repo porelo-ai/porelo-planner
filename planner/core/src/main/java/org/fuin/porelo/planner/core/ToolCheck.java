@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import org.fuin.porelo.planner.core.deputy.DeputyRole;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.store.Board;
@@ -51,7 +52,8 @@ public final class ToolCheck {
     }
 
     /**
-     * Judges the roles of the orders a release of a draft makes.
+     * Judges the roles of the orders a release of a draft makes, and that of the deputy its plan
+     * then has, whoever works its issues.
      *
      * @param project the project's name
      * @param work the work rules
@@ -68,6 +70,10 @@ public final class ToolCheck {
         if (agents) {
             StoryState.of(board.workflow(), List.of())
                     .ifPresent(state -> order(project, work, state.building()));
+        }
+        final @Nullable Role deputy = DeputyRole.of(work);
+        if (deputy != null) {
+            roles(project, List.of(deputy));
         }
     }
 

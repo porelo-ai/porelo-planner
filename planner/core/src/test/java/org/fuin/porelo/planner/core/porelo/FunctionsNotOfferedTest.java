@@ -312,7 +312,6 @@ class FunctionsNotOfferedTest {
                                                                 false,
                                                                 PlanHolds.Usage.NONE,
                                                                 true,
-                                                                true,
                                                                 missing)),
                                                 null,
                                                 false,

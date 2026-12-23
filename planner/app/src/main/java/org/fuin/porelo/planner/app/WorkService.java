@@ -34,7 +34,9 @@ import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.WorkProposal;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.deputy.DeputyKeys;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
@@ -720,7 +722,13 @@ public class WorkService {
                                 new WorkViews.Beside(held, rules),
                                 placements(project, snapshot)),
                 runningPlan(project),
-                WorkViews.installation(projects.installation()));
+                WorkViews.installation(projects.installation()),
+                DeputyKeys.wanted(
+                        projects.work(project).allPlans(),
+                        snapshot.deputies(),
+                        rules,
+                        board == null ? null : ReleaseRepositories.ownRepository(board),
+                        Instant.now()));
     }
 
     /**

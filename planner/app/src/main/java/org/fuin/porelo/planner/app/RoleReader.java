@@ -121,6 +121,9 @@ final class RoleReader {
             case DECIDE_WITH_START -> "decide together with start";
             case DECIDE_NEEDS_RESULT -> "decide with an end that hands back no result";
             case DECIDE_WITH_WORKSPACE -> "decide with a workspace";
+            case DECIDE_NEEDS_TOOLS ->
+                    "decide without the planner's getPlanWatch, answerNeedsYou and reportTask"
+                            + " under tools";
         };
     }
 

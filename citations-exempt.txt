@@ -36,6 +36,7 @@ planner/app/src/main/resources/mock/plan.json
 planner/app/src/main/resources/mock/plans.json
 screen/test/plan_test.dart
 screen/test/plan_view_test.dart
+screen/test/plan_deputy_test.dart
 screen/test/plan_draft_page_test.dart
 screen/test/plan_pick_test.dart
 planner/app/src/test/java/org/fuin/porelo/planner/app/MockModeTest.java

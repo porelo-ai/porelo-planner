@@ -117,6 +117,7 @@ app.PlanCallers planner
 app.PlanChanges planner
 app.PlanController planner
 app.PlanDeputyController planner
+app.PlanDeputyService planner
 app.PlanEventsController wiring
 app.PlanFileCodec planner
 app.PlanListController planner
@@ -236,8 +237,10 @@ core.Corrections tracker
 core.DeputyRules planner
 core.DeputyAnswer planner
 core.DeputyAnswers planner
+core.DeputyOperations planner
 core.DeputyItems planner
 core.DeputyJudge planner
+core.deputy.* planner
 core.Draft planner
 core.DraftAnalyses planner
 core.DraftRefusals planner
@@ -475,4 +478,5 @@ app.ProjectFiles tracker
 app.TrackerListener tracker
 app.TrackerTells tracker
 app.LeftGroups tracker
+app.PlanDeputyView planner
 app.TrackerProjects tracker
