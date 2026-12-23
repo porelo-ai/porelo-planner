@@ -63,6 +63,7 @@ class _Planner extends MockPlanningSource implements AnalysesOffered {
       id: read.id,
       name: read.name,
       revision: read.revision,
+      made: read.made,
       draftAnalysis: read.draftAnalysis,
       issues: read.issues,
       checks: [
@@ -178,6 +179,8 @@ Future<TestHost> _pages(
   WidgetTester tester, {
   PlansPlace at = _atAnalysis,
   DraftAnalysis draftAnalysis = const NoDraftAnalysis(),
+  void Function(MockPlanningSource source)? setUp,
+  void Function(MachinePlans plans)? shown,
 }) async {
   tester.view
     ..physicalSize = const Size(1280, 1000)
@@ -186,8 +189,10 @@ Future<TestHost> _pages(
   final source = _Planner(_Analyses(_analysis()))
     ..boards['demo'] = smallBoard()
     ..drafts['demo/d1'] = {'id': 'd1', 'name': 'Plan 06', 'revision': 2, 'issues': <Object>[]};
+  setUp?.call(source);
   final client = FakePlanningClient([provider('local', source)]);
   final plans = MachinePlans(client);
+  shown?.call(plans);
   final host = TestHost()..go(at);
   addTearDown(() async {
     plans.dispose();
@@ -348,6 +353,36 @@ void main() {
     await _pages(tester, at: draftPage);
 
     expect(find.byKey(const Key('plan-draft-open-analysis')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  // Harm: the person cannot tell which draft an analysis is of, since it names an internal id no other page shows.
+  testWidgets("a draft's analysis names it by when it was made, and by no id before the plans are read", (
+    tester,
+  ) async {
+    final year = DateTime.now().year;
+    late MachinePlans plans;
+    await _pages(
+      tester,
+      setUp: (source) {
+        source
+          ..machinePlans = []
+          ..draftMade = DateTime(year, 12, 22, 11, 21);
+        source.drafts['demo/d1'] = {'id': 'd1', 'revision': 2, 'issues': <Object>[]};
+      },
+      shown: (made) => plans = made,
+    );
+    expect(plans.plans.list?.plans ?? const <Object>[], isEmpty, reason: 'the draft is not known yet');
+    expect(find.textContaining('Draft d1'), findsNothing);
+    expect(find.textContaining('Draft \u00b7 draft \u00b7 '), findsOneWidget);
+    expect(find.byKey(const Key('analysis-whole-plan')), findsOneWidget, reason: 'the way to the plan stays');
+
+    final source = plans.client.providers.single.planner! as MockPlanningSource;
+    // A change of the draft lists it.
+    await source.putDraft('demo', 'd1', const [], 2);
+    await tester.runAsync(plans.plans.read);
+    await settle(tester);
+    expect(find.textContaining('Draft of Dec 22, 11:21 \u00b7 draft \u00b7 '), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }

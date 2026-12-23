@@ -1,5 +1,5 @@
 /// What the screen reads of a plan's draft beyond its members. A draft is a plan of its own in state DRAFT, named by
-/// its id; nothing of it runs until the person releases it.
+/// when it was made while it has no name; nothing of it runs until the person releases it.
 library;
 
 import 'package:porelo_contracts_planner/planner.dart'
@@ -70,8 +70,11 @@ final _pictures = Expando<PlanRead>('draft pictures');
 
 /// What the screen reads of a draft beyond its members.
 extension PlanDraftFacts on PlanDraft {
-  /// Its name, or `Draft <id>` while it has none.
-  String get title => name ?? 'Draft $id';
+  /// Its name, or when it was made while it has none.
+  String get title => name ?? draftMadeTitle(madeAt);
+
+  /// When it was made.
+  DateTime get madeAt => DateTime.tryParse(made)?.toUtc() ?? (throw const FormatException('made is not a time'));
 
   /// Whether it may be released: it holds an issue and no check is open.
   bool get releasable => issues.isNotEmpty && checks.isEmpty;
@@ -79,9 +82,10 @@ extension PlanDraftFacts on PlanDraft {
   /// The plan a release now would start, as its picture draws it.
   PlanRead get picture => _pictures[plan] ??= PlanRead(plan);
 
-  /// Throws a [FormatException] where its plan names no placements, which would be drawn as an empty plan, or cannot
-  /// be drawn.
+  /// Throws a [FormatException] where it names no time it was made at, or its plan names no placements, which would be
+  /// drawn as an empty plan, or cannot be drawn.
   void check() {
+    madeAt;
     if (plan.placements == null) throw const FormatException('placements is not a list');
     picture;
   }
@@ -93,6 +97,7 @@ extension PlanDraftFacts on PlanDraft {
     state: PlanSummaryState.draft,
     project: project,
     revision: revision,
+    made: made,
     stories: [
       for (final story in {for (final issue in issues) ?issue.story}) PlanSummaryStory(story: story),
       for (final issue in issues)

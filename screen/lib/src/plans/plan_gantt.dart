@@ -16,7 +16,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanEvent, PlanInputsRequest, PlanSeen, PlanTokens;
+import 'package:porelo_contracts_planner/planner.dart'
+    show PlanDraftIssue, PlanEvent, PlanInputsRequest, PlanSeen, PlanTokens;
 
 import '../shared/client.dart';
 import 'plan_durations.dart';
@@ -24,7 +25,6 @@ import 'plan_events.dart';
 import 'plan_events_view.dart';
 import 'plan_late.dart';
 import 'plan_list.dart';
-import 'plan_pick.dart';
 import 'plan_read.dart';
 import 'plan_shift.dart';
 
@@ -148,7 +148,7 @@ class PlanGantt extends StatefulWidget {
     this.onRename,
     this.onOrder,
     this.onInputs,
-    this.candidates = const [],
+    this.onPick,
     this.onAdd,
     this.onAnalyze,
     this.events,
@@ -176,11 +176,11 @@ class PlanGantt extends StatefulWidget {
   /// plan then comes as [plan]. Without it the inputs are shown, not changed.
   final Future<void> Function(PlanInputsRequest inputs)? onInputs;
 
-  /// The board's stories, and its issues of no story, with issues that can join the plan.
-  final List<PlanCandidateStory> candidates;
+  /// Lets the person pick issues, answering null when the person picked none; without it nothing is added.
+  final Future<List<PlanDraftIssue>?> Function()? onPick;
 
-  /// Adds the issues the person picked, by their ids, to be placed as not analyzed; without it nothing is added.
-  final Future<void> Function(Set<String> issues)? onAdd;
+  /// Adds the issues the person picked, to be placed as not analyzed; without it nothing is added.
+  final Future<void> Function(List<PlanDraftIssue> issues)? onAdd;
 
   /// Has every agent with a lane analyze the plan anew, whose answer then comes as [plan]; without it the plan offers
   /// no analysis.
@@ -378,9 +378,6 @@ class _PlanGanttState extends State<PlanGantt> {
   /// Whether an analysis runs; nothing is taken out of the plan meanwhile.
   bool _analyzing = false;
 
-  /// The issues the picker holds picked.
-  final Set<String> _picked = {};
-
   /// The lanes in the order they first came, so a lane keeps its place while its bars change.
   late List<String> _lanes = _lanesOf(widget.plan, const []);
 
@@ -529,14 +526,10 @@ class _PlanGanttState extends State<PlanGantt> {
   // ---- The person's changes ----
 
   Future<void> _pick() async {
-    final chosen = await planPick(context, widget.candidates, _picked);
+    final chosen = await widget.onPick?.call();
     final add = widget.onAdd;
-    if (chosen == null || add == null || !mounted) return;
-    _picked
-      ..clear()
-      ..addAll(chosen);
+    if (chosen == null || chosen.isEmpty || add == null || !mounted) return;
     await _send('Adding ${chosen.length} ${chosen.length == 1 ? 'issue' : 'issues'}', () => add(chosen));
-    _picked.clear();
   }
 
   /// Takes the issues [groups] out of the plan, with their steps; asks first where an issue left in the plan waits
@@ -950,7 +943,7 @@ class _PlanGanttState extends State<PlanGantt> {
       crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 12,
       children: [
-        if (widget.onAdd != null && widget.candidates.isNotEmpty)
+        if (widget.onAdd != null && widget.onPick != null)
           OutlinedButton.icon(
             key: const Key('plan-add'),
             onPressed: _analyzing || _sending ? null : _pick,

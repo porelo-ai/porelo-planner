@@ -43,8 +43,42 @@ extension PlanInputsRequestView on PlanInputsRequest {
 /// [at] as a request names a time.
 String planTimeText(DateTime at) => at.toUtc().toIso8601String();
 
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// The name of a draft without one, made at [made]: `Draft of Dec 22, 11:21` in the time of the person's computer, with
+/// the year where it is not that of [now], and with its [seconds] where the minute does not tell it apart.
+String draftMadeTitle(DateTime made, {DateTime? now, bool seconds = false}) {
+  final at = made.toLocal();
+  String two(int value) => value.toString().padLeft(2, '0');
+  final year = at.year == (now ?? DateTime.now()).toLocal().year ? '' : ', ${at.year}';
+  final second = seconds ? ':${two(at.second)}' : '';
+  return 'Draft of ${_months[at.month - 1]} ${at.day}$year, ${two(at.hour)}:${two(at.minute)}$second';
+}
+
 /// What the screen reads of the machine's plans beyond their members.
 extension PlansListView on PlansList {
+  /// The name of [plan] of this list, a draft without one told apart from the others by [draftTitle].
+  String titleOf(PlanSummary plan, {DateTime? now}) => switch (plan.madeAt) {
+    final made? when plan.isDraft && plan.name == null => draftTitle(plan.project, plan.id, made, now: now),
+    _ => plan.title,
+  };
+
+  /// The name of the draft [id] of [project], which has none and was made at [made]: with its seconds where another
+  /// such draft of the project would have the same name.
+  String draftTitle(String project, String id, DateTime made, {DateTime? now}) {
+    final title = draftMadeTitle(made, now: now);
+    final same = plans.any(
+      (other) =>
+          other.isDraft &&
+          other.name == null &&
+          other.project == project &&
+          other.id != id &&
+          other.madeAt != null &&
+          draftMadeTitle(other.madeAt!, now: now) == title,
+    );
+    return same ? draftMadeTitle(made, now: now, seconds: true) : title;
+  }
+
   /// The projects the plans belong to, each once.
   Set<String> get projects => {for (final plan in plans) plan.project};
 
@@ -58,12 +92,21 @@ extension PlansListView on PlansList {
 
 /// What the screen reads of a plan of the machine beyond its members.
 extension PlanSummaryView on PlanSummary {
-  /// Its name, or `Plan <id>` while it has none.
-  String get title => name ?? 'Plan $id';
+  /// Its name; while it has none, a draft's by when it was made and `Plan <id>` for every other.
+  String get title =>
+      name ??
+      switch (madeAt) {
+        _ when !isDraft => 'Plan $id',
+        final made? => draftMadeTitle(made),
+        null => 'Draft',
+      };
 
   bool get isRunning => state == PlanSummaryState.running;
   bool get isDraft => state == PlanSummaryState.draft;
   bool get isEnded => state == PlanSummaryState.ended;
+
+  /// When it was made, for a draft alone.
+  DateTime? get madeAt => _timeOf(made, 'made');
 
   /// When it started, none for a draft; when it ended, for an ended plan alone.
   DateTime? get startedAt => _timeOf(started, 'started');
@@ -82,6 +125,7 @@ extension PlanSummaryView on PlanSummary {
   /// lies outside 0 to 1, or one of its stories names neither or both of story and issue.
   void check() {
     if (!isRunning && !isDraft && !isEnded) throw FormatException('state $state is not RUNNING, DRAFT or ENDED');
+    madeAt;
     startedAt;
     endedAt;
     endsAt;

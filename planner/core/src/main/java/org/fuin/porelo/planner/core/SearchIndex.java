@@ -241,8 +241,11 @@ public final class SearchIndex {
     /**
      * Folds each code point in the same way as Unicode case-insensitive matching, preserving
      * single-code-point length.
+     *
+     * @param text the text
+     * @return the text folded
      */
-    private static String fold(final String text) {
+    public static String fold(final String text) {
         final int length = text.length();
         int first = 0;
         while (first < length) {

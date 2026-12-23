@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanDraftIssue;
+import 'package:porelo_contracts_planner/planner.dart' show PlanDraft, PlanDraftIssue;
 import 'package:porelo_planning/src/plans.dart';
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
@@ -23,9 +23,24 @@ import 'support/whole_answers.dart';
 Map<String, dynamic> _plan() =>
     jsonDecode(File('../planner/app/src/main/resources/mock/plan.json').readAsStringSync()) as Map<String, dynamic>;
 
+/// A planner that holds back its reads of a draft while [turn] is set, until it is completed.
+class _SlowDraft extends MockPlanningSource {
+  Completer<void>? turn;
+
+  @override
+  Future<PlanDraft> readDraft(String project, String plan) async {
+    await turn?.future;
+    return super.readDraft(project, plan);
+  }
+}
+
 /// A board of the mock's stories whose source serves [plan], or no plan.
-Future<(MockPlanningSource, ProjectBoard)> _board(WidgetTester tester, {Map<String, dynamic>? plan}) async {
-  final source = MockPlanningSource();
+Future<(MockPlanningSource, ProjectBoard)> _board(
+  WidgetTester tester, {
+  Map<String, dynamic>? plan,
+  MockPlanningSource? over,
+}) async {
+  final source = over ?? MockPlanningSource();
   source.boards['demo'] = mockPlanningBoard();
   if (plan != null) source.plans['demo'] = plan;
   final board = ProjectBoard(source, 'demo')..runs.planner = source;
@@ -75,12 +90,14 @@ Future<void> _released(WidgetTester tester) async {
   await _answered(tester);
 }
 
-/// Picks [issue] of [story] in the open picker, found by its id.
-Future<void> _pickIssue(WidgetTester tester, String issue, String story) async {
+/// Whether the draft's page takes a press on Release.
+bool _releasable(WidgetTester tester) =>
+    tester.widget<FilledButton>(find.byKey(const Key('plan-draft-release'))).onPressed != null;
+
+/// Picks [issue] in the open picker, found by its id.
+Future<void> _pickIssue(WidgetTester tester, String issue) async {
   await tester.enterText(find.byKey(const Key('plan-pick-search')), issue);
-  await settle(tester);
-  await tester.tap(find.byKey(Key('plan-pick-open $story')));
-  await settle(tester);
+  await _answered(tester);
   await tester.tap(find.byKey(Key('plan-pick-issue $issue')));
   await settle(tester);
 }
@@ -309,7 +326,7 @@ void main() {
   for (final (width, list) in [(559.0, true), (570.0, false)]) {
     testWidgets('a draft at $width is ${list ? 'a list' : 'a chart'}, as a plan is', (tester) async {
       final (source, board) = await _board(tester);
-      final draft = await source.createDraft('demo', const []);
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'B871', story: 'ST296')]);
       await _show(tester, board, plan: draft.id, width: width);
       expect(find.byKey(const Key('plan-draft-view')), findsOneWidget);
       expect(find.byType(PlanList), list ? findsOneWidget : findsNothing);
@@ -426,11 +443,11 @@ void main() {
       final (source, board) = await _board(tester, plan: plan);
       await _show(tester, board, at: at);
       await tester.tap(find.byKey(const Key('plan-add')));
-      await settle(tester);
-      await _pickIssue(tester, 'B542', 'ST291');
-      await _pickIssue(tester, 'F445', 'ST292');
+      await _answered(tester);
+      await _pickIssue(tester, 'B542');
+      await _pickIssue(tester, 'F445');
       await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
-      await settle(tester);
+      await _answered(tester);
       await tester.tap(find.byKey(const Key('plan-pick-story no story')));
       await settle(tester);
       expect(tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data, startsWith('3 issues of 2 stories'));
@@ -440,7 +457,7 @@ void main() {
       expect(find.byKey(const Key('plan-draft-view')), findsOneWidget, reason: 'the draft is shown');
       const check = 'F445 DEPENDENCY_OUTSIDE F444';
       expect(find.byKey(const Key('plan-draft-check $check')), findsOneWidget);
-      expect(find.byKey(const Key('plan-draft-release')), findsNothing, reason: 'no release while a check is open');
+      expect(_releasable(tester), isFalse, reason: 'no release while a check is open');
       expect(find.byKey(const Key('plan-draft-not-ready')), findsOneWidget);
       for (final way in ['TAKE_IN', 'LEAVE_OUT']) {
         expect(find.byKey(Key('plan-draft-settle $check $way')), findsOneWidget, reason: way);
@@ -476,30 +493,30 @@ void main() {
       final (source, board) = await _board(tester, plan: smallPlanJson()..['state'] = 'ENDED');
       await _show(tester, board, at: at);
       await tester.tap(find.byKey(const Key('plan-add')));
-      await settle(tester);
+      await _answered(tester);
       await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
-      await settle(tester);
+      await _answered(tester);
       expect(find.byKey(const Key('plan-pick-story no story')), findsOneWidget, reason: 'B900 of the ended plan');
     });
 
     // Harm: the person drafts blind: no picture of the plan before its release, an issue added missing from it, or
     // drawn in another agent's lane.
-    testWidgets('a draft shows the plan\'s picture, empty first, then each issue added in its agent\'s lane', (
+    testWidgets('a draft shows the plan\'s picture once it holds one, each issue added in its agent\'s lane', (
       tester,
     ) async {
       final (source, board) = await _board(tester);
       final draft = await source.createDraft('demo', const []);
       await _show(tester, board, at: at, plan: draft.id);
-      expect(find.byKey(const Key('plan-gantt')), findsOneWidget, reason: 'the picture of a draft of no issue');
-      expect(find.byKey(const Key('plan-empty')), findsOneWidget);
-      for (final (issue, story) in [('B871', 'ST296'), ('F444', 'ST292')]) {
+      expect(find.byKey(const Key('plan-draft-example')), findsOneWidget, reason: 'an empty draft has no picture');
+      expect(find.byKey(const Key('plan-gantt')), findsNothing);
+      for (final issue in ['B871', 'F444']) {
         await tester.tap(find.byKey(const Key('plan-draft-add')));
-        await settle(tester);
-        await _pickIssue(tester, issue, story);
+        await _answered(tester);
+        await _pickIssue(tester, issue);
         await tester.tap(find.byKey(const Key('plan-pick-add')));
         await _answered(tester);
       }
-      expect(find.byKey(const Key('plan-empty')), findsNothing);
+      expect(find.byKey(const Key('plan-draft-example')), findsNothing);
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
       for (final (lane, title) in [
@@ -608,14 +625,14 @@ void main() {
       final (source, board) = await _board(tester);
       final draft = await source.createDraft('demo', const []);
       await _show(tester, board, at: at, plan: draft.id);
-      expect(find.byKey(const Key('plan-draft-empty')), findsOneWidget);
+      expect(find.byKey(const Key('plan-draft-example')), findsOneWidget);
       await tester.tap(find.byKey(const Key('plan-draft-add')));
-      await settle(tester);
+      await _answered(tester);
       await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
-      await settle(tester);
+      await _answered(tester);
       await tester.tap(find.byKey(const Key('plan-pick-story no story')));
       await settle(tester);
-      await _pickIssue(tester, 'B871', 'ST296');
+      await _pickIssue(tester, 'B871');
       await tester.tap(find.byKey(const Key('plan-pick-add')));
       await _answered(tester);
       expect(_draftIssues(source), ['B871', 'B900'], reason: 'in the order the picker shows them');
@@ -627,7 +644,47 @@ void main() {
         greaterThan(tester.getTopLeft(find.byKey(const Key('plan-draft-group ST296'))).dy),
         reason: 'the stories first, the issues of no story last',
       );
-      expect(find.byKey(const Key('plan-draft-release')), findsOneWidget, reason: 'no check is open');
+      expect(_releasable(tester), isTrue, reason: 'no check is open');
+    });
+
+    // Harm: an issue removed from the draft in another window while the picker is open comes back with Add, or one
+    // added there is lost.
+    testWidgets('Add joins the draft as it stands when the picker closes', (tester) async {
+      final (source, board) = await _board(tester);
+      final draft = await source.createDraft('demo', const [
+        PlanDraftIssue(issue: 'B553', story: 'ST292'),
+        PlanDraftIssue(issue: 'B554', story: 'ST292'),
+      ]);
+      await _show(tester, board, at: at, plan: draft.id);
+      await tester.tap(find.byKey(const Key('plan-draft-add')));
+      await _answered(tester);
+      await _pickIssue(tester, 'B871');
+      await source.putDraft('demo', draft.id, const [
+        PlanDraftIssue(issue: 'B554', story: 'ST292'),
+        PlanDraftIssue(issue: 'F444', story: 'ST292'),
+      ], draft.revision);
+      await tester.tap(find.byKey(const Key('plan-pick-add')));
+      await _answered(tester);
+      expect(_draftIssues(source), ['B554', 'F444', 'B871']);
+    });
+
+    // Harm: what was picked is dropped without a word, as the person changed the draft before it was added.
+    testWidgets('the draft takes no other change until what was picked is added', (tester) async {
+      final slow = _SlowDraft();
+      final (source, board) = await _board(tester, over: slow);
+      final draft = await source.createDraft('demo', const [PlanDraftIssue(issue: 'F444', story: 'ST292')]);
+      await _show(tester, board, at: at, plan: draft.id);
+      await tester.tap(find.byKey(const Key('plan-draft-add')));
+      await _answered(tester);
+      await _pickIssue(tester, 'B871');
+      final turn = slow.turn = Completer<void>();
+      await tester.tap(find.byKey(const Key('plan-pick-add')));
+      await _answered(tester);
+      expect(_releasable(tester), isFalse, reason: 'the page waits for the read');
+      turn.complete();
+      await _answered(tester);
+      expect(_draftIssues(source), ['F444', 'B871']);
+      expect(_releasable(tester), isTrue);
     });
 
     // Harm: a draft on a board without the field Plan is refused as a bad answer, offers a way that settles nothing,
@@ -648,7 +705,7 @@ void main() {
       );
       final ways = find.byWidgetPredicate((widget) => '${widget.key}'.contains('plan-draft-settle'));
       expect(ways, findsNothing, reason: 'no way in the draft settles it');
-      expect(find.byKey(const Key('plan-draft-release')), findsNothing, reason: 'no release while it is open');
+      expect(_releasable(tester), isFalse, reason: 'no release while it is open');
       expect(find.byKey(const Key('plan-draft-not-ready')), findsOneWidget);
     });
 
@@ -687,7 +744,7 @@ void main() {
       await _show(tester, board, at: at, plan: draft.id);
       const check = 'F445 DEPENDENCY_OUTSIDE F444';
       expect(find.byKey(const Key('plan-draft-check $check')), findsOneWidget);
-      expect(find.byKey(const Key('plan-draft-release')), findsNothing);
+      expect(_releasable(tester), isFalse);
       final current = source.boards['demo']!;
       source.push('demo', {
         ...current,
@@ -705,7 +762,7 @@ void main() {
       });
       await _answered(tester);
       expect(find.byKey(const Key('plan-draft-check $check')), findsNothing, reason: 'the draft is read anew');
-      expect(find.byKey(const Key('plan-draft-release')), findsOneWidget);
+      expect(_releasable(tester), isTrue);
     });
 
     // Harm: removing an issue another issue of the draft waits for is done without a word, or cannot be kept.
@@ -813,6 +870,9 @@ void main() {
       ]);
       await _show(tester, board, at: at, plan: draft.id);
       await tester.tap(find.byKey(const Key('plan-draft-remove B889.1')));
+      await settle(tester);
+      expect(find.textContaining('B889 goes too'), findsOneWidget, reason: 'named before it goes');
+      await tester.tap(find.byKey(const Key('plan-draft-remove-anyway')));
       await _answered(tester);
       expect(_draftIssues(source), ['B871']);
     });
@@ -915,19 +975,17 @@ void main() {
         final (_, board) = await _board(tester);
         await _show(tester, board, width: width, at: at);
         await tester.tap(find.byKey(const Key('plan-none-pick')));
-        await settle(tester);
+        await _answered(tester);
         expect(tester.takeException(), isNull, reason: 'nothing overflows');
         whole(tester, find.byKey(const Key('plan-pick-count')), width);
         expect(tester.getRect(find.byKey(const Key('plan-pick-clear'))).right, lessThanOrEqualTo(width));
         await tester.enterText(find.byKey(const Key('plan-pick-search')), 'B900');
-        await settle(tester);
+        await _answered(tester);
         await tester.tap(find.byKey(const Key('plan-pick-story no story')));
         await settle(tester);
-        expect(tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data, startsWith('1 issue of 0 stories'));
+        expect(tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data, '1 issue picked');
         expect(find.text('Add 1 issue'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('plan-pick-open no story')));
-        await settle(tester);
-        expect(tester.takeException(), isNull, reason: 'an opened story\'s issues fit too');
+        expect(tester.takeException(), isNull, reason: 'the issues found fit too');
       });
 
       // Harm: a check or a way to settle it is cut or runs off a narrow window.
@@ -939,12 +997,18 @@ void main() {
           PlanDraftIssue(issue: 'B900'),
         ]);
         await _show(tester, board, width: width, at: at, plan: draft.id);
+        for (final kind in ['DEPENDENCY_OUTSIDE', 'NOT_IN_BACKLOG', 'HELD_BY_PLAN']) {
+          final fold = find.byKey(Key('plan-draft-checks-fold $kind'));
+          await tester.ensureVisible(fold);
+          await tester.tap(fold);
+          await settle(tester);
+        }
         expect(tester.takeException(), isNull, reason: 'nothing overflows');
         for (final check in ['F445 DEPENDENCY_OUTSIDE F444', 'SL35 NOT_IN_BACKLOG Review', 'B900 HELD_BY_PLAN small']) {
           final shown = find.byKey(Key('plan-draft-check $check'));
           expect(shown, findsOneWidget, reason: check);
           for (final text in find.descendant(of: shown, matching: find.byType(Text)).evaluate()) {
-            whole(tester, find.byWidget(text.widget), width);
+            whole(tester, find.byElementPredicate((each) => each == text), width);
           }
         }
       });

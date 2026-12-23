@@ -10,6 +10,8 @@ import '../shared/hooks.dart';
 import '../shared/planning_machines.dart';
 import 'draft_analysis.dart';
 import 'machine_plans.dart';
+import 'plan_draft_names.dart';
+import 'plan_read.dart';
 import 'plan_variants.dart';
 import 'plan_view.dart';
 import 'plans_page.dart';
@@ -78,10 +80,12 @@ class PlansPages extends StatelessWidget {
   PlansPlace _analysisAt(PlansView view) =>
       PlansPlace(project: place.project, source: place.source, view: view, plan: place.plan, analysis: place.analysis);
 
-  /// The draft's name as the machine's plans list it, else `Draft <id>`.
-  String _draftTitle(String project, String draft) =>
-      plans.plans.list?.plans.where((each) => each.project == project && each.id == draft).firstOrNull?.name ??
-      'Draft $draft';
+  /// The draft's name as the machine's plans tell it, `Draft` alone until they do.
+  String _draftTitle(BuildContext context, String project, String draft) {
+    final list = PlanDraftNames.listOf(context);
+    final listed = list?.plans.where((each) => each.project == project && each.id == draft).firstOrNull;
+    return list == null || listed == null ? 'Draft' : list.titleOf(listed);
+  }
 
   void _openPlan(String project, String plan) {
     final owner = _boards.sources.where((each) => each.project == project).firstOrNull;
@@ -101,13 +105,16 @@ class PlansPages extends StatelessWidget {
     final board = opened || place.analysis != null || place.view == PlansView.variants
         ? _boards.at(place.source, place.project)
         : _boards.selected;
-    return MachineFrame(
-      boards: _boards,
-      host: host,
-      board: board,
-      needsCount: plans.needsCount,
-      select: _select,
-      child: _page(board, opened: opened),
+    return PlanDraftNames(
+      plans: plans.plans,
+      child: MachineFrame(
+        boards: _boards,
+        host: host,
+        board: board,
+        needsCount: plans.needsCount,
+        select: _select,
+        child: _page(board, opened: opened),
+      ),
     );
   }
 
@@ -234,7 +241,7 @@ class PlansPages extends StatelessWidget {
           final analyses? => analyses.page(
             context,
             analysis,
-            planTitle: draft == null ? null : _draftTitle(board.project, draft),
+            planTitle: draft == null ? null : _draftTitle(context, board.project, draft),
             onViewWholePlan: draft == null ? null : () => host.go(_analysisAt(PlansView.plan)),
           ),
           null => const Text('This planner analyzes no stories.', key: Key('plans-analysis-none')),

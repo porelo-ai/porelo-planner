@@ -78,6 +78,7 @@ Map<String, dynamic> wholePlanBounds([Map<String, dynamic>? named]) => {
 
 /// A plan's draft with the members [named], its plan whole.
 Map<String, dynamic> wholePlanDraft(Map<String, dynamic> named) => {
+  'made': '2026-01-01T08:00:00Z',
   ...named,
   'plan': wholePlan(named['plan'] as Map<String, dynamic>),
 };

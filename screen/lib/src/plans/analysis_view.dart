@@ -85,7 +85,7 @@ class AnalysisPlan {
   /// The draft's [title], and [onViewWhole], which opens the draft's own page.
   const AnalysisPlan({required this.title, required this.onViewWhole});
 
-  /// The draft's name, or `Draft <id>` while it has none.
+  /// The draft's name, or when it was made while it has none.
   final String title;
 
   /// Opens the draft's own page with its Gantt chart.

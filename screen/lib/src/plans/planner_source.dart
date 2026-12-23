@@ -7,6 +7,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         Move,
         Moves,
         Plan,
+        PlanCandidates,
         PlanDraft,
         PlanDraftIssue,
         PlanEvents,
@@ -202,6 +203,12 @@ abstract interface class PlannerSource {
   /// Deletes the draft [plan] of [project] seen at its revision [seen]; nothing on the board changes. A stale [seen] is
   /// refused as `PlanChanged`, a draft that is gone as `NoPlan`.
   Future<void> deleteDraft(String project, String plan, int seen);
+
+  /// What a draft of [project] could hold: of each issue of the board whether a draft can release it, and if not, why,
+  /// judged by the rules a draft's issues are checked by. With [text], 1 to 1000 characters, only the issues in which
+  /// every part of it is found, anywhere in the story's number and title and the issue's number, title and text. The
+  /// answer names the board's revision it was judged on.
+  Future<PlanCandidates> readPlanCandidates(String project, {String? text});
 
   /// Every plan the planner of this machine keeps, of every project it plans here: running, drafted and ended, each
   /// once with its figures. Without the Matrix homeserver it is refused as `PlansNeedHomeserver`.

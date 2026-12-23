@@ -20,6 +20,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         MovePreview,
         Moves,
         Plan,
+        PlanCandidates,
         PlanDraft,
         PlanDraftIssue,
         PlanEvents,
@@ -541,6 +542,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
   /// them; their checks are found on the board at each answer, as the planner finds them.
   final Map<String, Map<String, dynamic>> drafts = {};
 
+  /// When the next draft is made; the time now while it is null.
+  DateTime? draftMade;
+
   /// The plans each project's drafts were released into, oldest first, each as getPlan answers it with placements.
   final Map<String, List<Map<String, dynamic>>> releasedPlans = {};
 
@@ -576,6 +580,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     final draft = <String, dynamic>{
       'id': 'draft-$number',
       'revision': 1,
+      'made': (draftMade ?? DateTime.now()).toUtc().toIso8601String(),
       'issues': [for (final issue in issues) issue.toJson()],
     };
     drafts['$project/draft-$number'] = draft;
@@ -601,6 +606,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     'id': summary['id'],
     'name': ?summary['name'],
     'revision': summary['revision'],
+    'made': summary['made'] ?? DateTime.now().toUtc().toIso8601String(),
     'issues': [
       for (var each = 1; each <= (summary['issues'] as int? ?? 0); each++)
         {
@@ -770,6 +776,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       'state': 'DRAFT',
       'project': project,
       'revision': read.revision,
+      'made': draft['made'],
       'issues': read.issues.length,
       'built': 0,
       'bounds': {'end': DateTime.now().toUtc().add(const Duration(hours: 12)).toIso8601String(), 'tokens': 600000000},
@@ -800,6 +807,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     'id': draft['id'],
     'name': ?draft['name'],
     'revision': draft['revision'],
+    'made': draft['made'] ??= (draftMade ?? DateTime.now()).toUtc().toIso8601String(),
     'draftAnalysis': ?draftAnalyses['$project/${draft['id']}'],
     'issues': draft['issues'],
     'checks': _draftChecks(project, draft),
@@ -947,6 +955,99 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       checks.add(waits);
     }
     return checks;
+  }
+
+  /// The minutes estimated of an issue by its id, or null for none, where they are not the rough minutes of its size.
+  final Map<String, double?> estimates = {};
+
+  /// Each reading of the candidates, as its search's text, or null for one of the whole board.
+  final List<String?> candidateReads = [];
+
+  /// Judges each issue of the board by the checks a draft of it alone would have, as the planner does: one waiting for
+  /// a blocker that cannot be planned is not ready, and blockers that wait on each other are judged together.
+  @override
+  Future<PlanCandidates> readPlanCandidates(String project, {String? text}) async {
+    candidateReads.add(text);
+    _plansAllowed(project);
+    final current = board(project);
+    final found = _boardIssues(project);
+    final built = {
+      for (final state in (current['states'] as List? ?? const []).cast<Map<String, dynamic>>())
+        if (state['kind'] == 'CLOSED' || state['kind'] == 'REVIEW') state['name'] as String,
+    };
+    bool isBuilt(String id) => built.contains(found[id]?.$2['state']);
+    bool twice(String id) =>
+        (found[id]!.$2['warnings'] as List? ?? const []).any((warning) => (warning as Map)['kind'] == 'IdTwice');
+    double? estimateOf(String id) {
+      if (estimates.containsKey(id)) return estimates[id];
+      final size = found[id]!.$2['size'];
+      return size is String && size.isNotEmpty ? _roughMinutes(size).toDouble() : null;
+    }
+
+    List<Map<String, dynamic>> reasonsOf(String id) {
+      if (twice(id)) {
+        return const [
+          {'kind': 'NOT_ON_BOARD'},
+        ];
+      }
+      final checks = _draftChecks(project, {
+        'id': '',
+        'issues': [
+          {'issue': id, 'story': ?found[id]!.$1},
+        ],
+      });
+      final kinds = ['NOT_IN_BACKLOG', 'NO_ESTIMATE', 'DEPENDENCY_OUTSIDE', 'HELD_BY_PLAN'];
+      return [
+        for (final kind in kinds)
+          if (kind == 'NO_ESTIMATE') ...[
+            if (estimateOf(id) == null) {'kind': kind},
+          ] else
+            for (final check in checks)
+              if (check['kind'] == kind && !(kind == 'DEPENDENCY_OUTSIDE' && isBuilt(check['names'] as String)))
+                {'kind': kind, 'names': ?check['names']},
+      ];
+    }
+
+    final reasons = {for (final id in found.keys) id: reasonsOf(id)};
+    final ready = {
+      for (final MapEntry(key: id, value: against) in reasons.entries)
+        if (against.every((reason) => reason['kind'] == 'DEPENDENCY_OUTSIDE')) id,
+    };
+    for (var before = -1; before != ready.length;) {
+      before = ready.length;
+      // A blocker comes along with the issue it is a part of.
+      ready.removeWhere(
+        (id) => reasons[id]!.any(
+          (reason) => !ready.contains(reason['names']) && !ready.contains(found[reason['names']]?.$2['parent']),
+        ),
+      );
+    }
+    final titles = {
+      for (final story in (current['stories'] as List? ?? const []).cast<Map<String, dynamic>>())
+        story['id'] as String: story['title'] as String? ?? '',
+    };
+    final parts = (text ?? '').toLowerCase().split(RegExp(r'\s+'));
+    bool holds(String id) {
+      final (story, issue) = found[id]!;
+      final searched = [?story, ?titles[story], id, ?issue['title'], ?issue['text']].join(' ').toLowerCase();
+      return parts.every(searched.contains);
+    }
+
+    return PlanCandidates.fromJson({
+      'revision': current['revision'],
+      'planField': !withoutPlanField.contains(project),
+      'candidates': [
+        for (final id in found.keys)
+          if (holds(id))
+            {
+              'issue': id,
+              if (!twice(id)) 'estimate': ?estimateOf(id),
+              'built': !twice(id) && isBuilt(id),
+              'ready': ready.contains(id),
+              'reasons': reasons[id],
+            },
+      ],
+    });
   }
 
   /// [issues] placed as the planner places a draft, released or not, before an analysis: each open issue of the board
@@ -2858,6 +2959,7 @@ List<Map<String, dynamic>> mockMachinePlans(DateTime now) {
       'state': 'DRAFT',
       'project': 'any',
       'revision': 3,
+      'made': at(60),
       'stories': [
         {'story': 'ST15', 'title': 'The website builds in its task'},
       ],
@@ -2874,6 +2976,7 @@ List<Map<String, dynamic>> mockMachinePlans(DateTime now) {
       'state': 'DRAFT',
       'project': 'any',
       'revision': 2,
+      'made': at(95),
       'stories': [
         {'story': 'ST14', 'title': 'The coordinator reads everything and changes only porelo-project'},
         {'story': 'ST12', 'title': 'The release and pipeline tools the move rests on'},

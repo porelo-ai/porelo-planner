@@ -1,29 +1,34 @@
-/// A plan's draft, by its id, as the planner's draft routes answer it: each open check with the ways the planner names
-/// to settle it, the plan's picture as the planner placed it, an empty one too, its issues by story, with a group for
-/// the issues of no story, and the release into a plan of its own with what became of each story's order.
+/// A plan's draft, by its id, as the planner's draft routes answer it: its open checks gathered by their kinds with the
+/// ways the planner names to settle them, the plan's picture as the planner placed it, an example in its place while
+/// the draft is empty, its issues by story, with a group for the issues of no story, and the release into a plan of its
+/// own with what became of each story's order.
 ///
-/// The view computes no check and no placement: each change the person makes - issues added through the picker, a story or an issue
-/// removed, a check settled by taking the issue it names in or leaving the checked one out - is sent to the planner
-/// as the draft's issues, and the draft it answers is shown. Nothing of a draft runs, and removing an issue from it
-/// leaves the board and the tracker as they are.
+/// The view computes no check and no placement: each change the person makes - issues added through the picker, a story
+/// or an issue removed, a check settled by taking the issue it names in or leaving the checked one out - is sent to the
+/// planner as the draft's issues, and the draft it answers is shown. Nothing of a draft runs, and removing an issue
+/// from it leaves the board and the tracker as they are.
 library;
 
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Issue, PlanDraft, PlanDraftCheck, PlanDraftIssue, PlanDraftSettle, PlanReleased, Story;
+    show Issue, PlanDraft, PlanDraftCheck, PlanDraftIssue, PlanReleased, Story;
 
 import '../shared/client.dart';
+import '../shared/ui/style.dart';
 import '../board/board_models.dart';
+import 'plan_checks.dart';
 import 'plan_keys.dart';
 import 'plan_draft.dart';
+import 'plan_draft_names.dart';
+import 'plan_example.dart';
 import 'plan_gantt.dart';
 import 'draft_analysis.dart';
 import 'plan_list.dart';
 import 'plan_read.dart';
-import 'plan_pick.dart';
 import 'planner_source.dart';
+import 'ui/plan_checks_box.dart';
 import 'ui/plan_release_dialog.dart';
 import 'ui/plan_keys_notice.dart';
 import 'work_mode_words.dart';
@@ -36,6 +41,7 @@ class PlanDraftView extends StatefulWidget {
     required this.project,
     required this.plan,
     this.board,
+    this.pick,
     this.keys,
     this.now,
     this.openLink,
@@ -52,8 +58,12 @@ class PlanDraftView extends StatefulWidget {
   /// The draft's id.
   final String plan;
 
-  /// The board the picker offers issues of and the issues' titles, states and dependencies are read from.
+  /// The board the issues' titles, states and dependencies are read from.
   final BoardSnapshot? board;
+
+  /// Opens the picker over the issues of the board the function given does not answer, which the draft holds; answers
+  /// null when the person picks none. Without it nothing is added.
+  final Future<List<PlanDraftIssue>?> Function(Set<String> Function() held)? pick;
 
   /// Where the keys of the released plan are certified; null where the window certifies none.
   final PlanKeys? keys;
@@ -93,8 +103,11 @@ class _PlanDraftViewState extends State<PlanDraftView> {
   /// What the planner answered to the person's last change, or null.
   String? _said;
 
-  /// The checks the planner named when it refused the release.
+  /// The checks the planner named when it refused the release; they stand among the draft's until it is judged anew.
   List<PlanDraftCheck> _refusedChecks = const [];
+
+  /// The kinds of checks the person folded or unfolded, each with whether it is open.
+  final _unfolded = <String, bool>{};
 
   /// The plan the draft was released into, with its orders.
   PlanReleased? _released;
@@ -119,9 +132,11 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       _said = null;
       _refusedChecks = const [];
       _released = null;
+      _unfolded.clear();
       _read();
     } else if (_released == null && !_busy && old.board?.revision != widget.board?.revision) {
       // A board read anew may have settled a check, or opened one: the planner judges the draft on it.
+      _refusedChecks = const [];
       _read();
     }
   }
@@ -154,11 +169,12 @@ class _PlanDraftViewState extends State<PlanDraftView> {
 
   /// Sends [issues] as the draft's issues on the revision seen, with the work mode the person chose for each story and
   /// issue of no story they still name and [chosen] beside them, and shows the draft the planner answers; a draft
-  /// changed since, or a mode the rules no longer take, is read anew, and every refusal is said. A story or issue of no story taken out
-  /// sends no mode, so taken in again it has none.
-  Future<void> _put(List<PlanDraftIssue> issues, {Map<String, String> chosen = const {}}) async {
-    final draft = _draft;
-    if (draft == null || _busy) return;
+  /// changed since, or a mode the rules no longer take, is read anew, and every refusal is said. A story or issue of no
+  /// story taken out sends no mode, so taken in again it has none. [from] is the draft [issues] were chosen from where
+  /// the person was asked in between, so that one changed meanwhile is refused and loses nothing.
+  Future<void> _put(List<PlanDraftIssue> issues, {Map<String, String> chosen = const {}, PlanDraft? from}) async {
+    final draft = from ?? _draft;
+    if (draft == null || _busy || _draft?.id != draft.id) return;
     final runs = {for (final issue in issues) issue.story ?? issue.issue};
     // Only the person's own choices and the one just made: a default is never sent, so it keeps following the rules.
     // A choice the rules no longer offer is not sent back, so the draft can still change; it takes the default then.
@@ -228,16 +244,36 @@ class _PlanDraftViewState extends State<PlanDraftView> {
   }
 
   Future<void> _add() async {
-    final draft = _draft;
-    if (draft == null) return;
-    final candidates = planCandidates(widget.board, {for (final issue in draft.issues) issue.issue});
-    final picked = await planPick(context, candidates, const {});
+    final shown = _draft;
+    if (shown == null) return;
+    final picked = await widget.pick?.call(() => {for (final issue in _draft?.issues ?? shown.issues) issue.issue});
     if (picked == null || picked.isEmpty || !mounted) return;
-    await _put([...draft.issues, ...planPicked(candidates, picked)]);
+    // The draft may have changed in another window while the picker was open: what is picked joins it as it stands now.
+    // Nothing else may change it until then, or what is picked would be dropped.
+    setState(() => _busy = true);
+    final PlanDraft draft;
+    try {
+      draft = await widget.source.readDraft(widget.project, shown.id);
+    } on PlanningRefusal catch (refusal) {
+      if (mounted) setState(() => _said = 'The draft was not changed: ${_why(refusal)}');
+      return;
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+    if (!mounted || _draft?.id != draft.id) return;
+    _reads++;
+    setState(() => _draft = draft);
+    final held = {for (final issue in draft.issues) issue.issue};
+    await _put([
+      ...draft.issues,
+      for (final issue in picked)
+        if (!held.contains(issue.issue)) issue,
+    ]);
   }
 
-  /// Removes [ids] from the draft: an issue with its sub-issues, and a sub-issue with the issue it is a step of. Where
-  /// an issue left in the draft waits for one removed, the person is asked first.
+  /// Removes [ids] from the draft in one change: an issue with its sub-issues, and a sub-issue with the issue it is a
+  /// step of. Where more issues go than [ids] names, or an issue left in the draft waits for one removed, the person is
+  /// asked once first.
   Future<void> _remove(Set<String> ids) async {
     final draft = _draft;
     if (draft == null) return;
@@ -253,20 +289,40 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       for (final issue in draft.issues)
         if (issues[issue.issue]?.parent case final parent? when taken.contains(parent)) issue.issue,
     };
-    final waiting = [
+    final also = [
       for (final issue in draft.issues)
-        if (!gone.contains(issue.issue) && (issues[issue.issue]?.blockedBy ?? const <String>[]).any(gone.contains))
-          issue.issue,
+        if (gone.contains(issue.issue) && !ids.contains(issue.issue)) issue.issue,
     ];
-    if (waiting.isNotEmpty) {
+    final waiting = {
+      for (final issue in draft.issues)
+        if (!gone.contains(issue.issue))
+          if ((issues[issue.issue]?.blockedBy ?? const <String>[]).where(gone.contains).toList() case final by
+              when by.isNotEmpty)
+            issue.issue: by,
+    };
+    if (also.isNotEmpty || waiting.isNotEmpty) {
+      final one = gone.length == 1;
+      final waits = [for (final MapEntry(key: id, value: by) in waiting.entries) '$id waits for ${by.join(', ')}']
+          .join('; ');
       final sure = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           key: const Key('plan-draft-waiting'),
-          title: const Text('An issue left in the draft waits for it'),
+          scrollable: true,
+          title: Text(
+            also.isEmpty
+                ? 'An issue left in the draft waits for ${one ? 'it' : 'them'}'
+                : '${also.length == 1 ? 'One more issue leaves' : '${also.length} more issues leave'} the draft',
+          ),
           content: Text(
-            '${waiting.join(', ')} ${waiting.length == 1 ? 'waits' : 'wait'} for ${gone.join(', ')}. Removed, it '
-            'leaves the draft with an open check until it is settled.',
+            [
+              if (also.isNotEmpty)
+                '${also.join(', ')} ${also.length == 1 ? 'goes' : 'go'} too, since an issue and its steps leave the '
+                    'draft together.',
+              if (waiting.isNotEmpty)
+                '$waits. '
+                    'Removed, ${one ? 'it leaves' : 'they leave'} the draft with an open check until it is settled.',
+            ].join('\n\n'),
           ),
           actions: [
             TextButton(
@@ -287,20 +343,15 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     await _put([
       for (final issue in draft.issues)
         if (!gone.contains(issue.issue)) issue,
-    ]);
+    ], from: draft);
   }
 
-  Future<void> _settle(PlanDraftCheck check, String settle) async {
+  /// Takes the issue [check] names in, with the story the board holds it in.
+  Future<void> _takeIn(PlanDraftCheck check) async {
     final draft = _draft;
-    if (draft == null) return;
-    switch (settle) {
-      case PlanDraftSettle.takeIn:
-        final names = check.names;
-        if (names == null || draft.issues.any((issue) => issue.issue == names)) return;
-        await _put([...draft.issues, PlanDraftIssue(issue: names, story: _storyOf(names))]);
-      case PlanDraftSettle.leaveOut:
-        await _remove({check.issue});
-    }
+    final names = check.names;
+    if (draft == null || names == null || draft.issues.any((issue) => issue.issue == names)) return;
+    await _put([...draft.issues, PlanDraftIssue(issue: names, story: _storyOf(names))]);
   }
 
   /// Whether a release is being read or asked, so a second press opens no second dialog.
@@ -331,7 +382,13 @@ class _PlanDraftViewState extends State<PlanDraftView> {
     if (!mounted || _draft?.id != shown.id) return;
     // A draft with an open check opens no dialog: its checks stand on the page.
     if (!draft.releasable) return setState(() => _draft = draft);
-    final asked = await askPlanRelease(context, keys: keys, project: project, draft: draft);
+    final asked = await askPlanRelease(
+      context,
+      keys: keys,
+      project: project,
+      draft: draft,
+      title: PlanDraftNames.titleOf(context, project, draft),
+    );
     // The view may show another draft by now; the one asked about is released only where it still stands.
     if (!mounted || asked == null || _draft?.id != draft.id || _busy) return;
     setState(() {
@@ -416,155 +473,169 @@ class _PlanDraftViewState extends State<PlanDraftView> {
       );
     }
     return LayoutBuilder(
-      builder: (context, box) => _page(theme, muted, draft, narrow: box.maxWidth < PlanGantt.narrow),
+      builder: (context, box) => _page(
+        theme,
+        muted,
+        draft,
+        narrow: box.maxWidth < PlanGantt.narrow,
+        roomy: box.maxWidth >= PlanningStyle.compactWidth,
+      ),
     );
   }
 
-  /// The draft's page; a [narrow] one lists the placed issues instead of drawing them.
-  Widget _page(ThemeData theme, TextStyle? muted, PlanDraft draft, {required bool narrow}) {
+  /// The draft's page; a [narrow] one lists the placed issues instead of drawing them, and a [roomy] one keeps the
+  /// design's distance from its edges.
+  Widget _page(ThemeData theme, TextStyle? muted, PlanDraft draft, {required bool narrow, required bool roomy}) {
     final released = _released;
+    final scheme = theme.colorScheme;
+    final text = theme.textTheme.bodyMedium?.copyWith(fontSize: 15, height: 1.4, color: scheme.onSurfaceVariant);
+    final heading = theme.textTheme.titleMedium?.copyWith(fontSize: 16, fontWeight: FontWeight.w500);
     return SingleChildScrollView(
       key: const Key('plan-draft-view'),
-      padding: const EdgeInsets.all(12),
+      padding: roomy ? const EdgeInsets.symmetric(horizontal: 32, vertical: 28) : const EdgeInsets.all(Space.normal),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
-            spacing: 8,
+            spacing: 12,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Chip(
+              Container(
                 key: const Key('plan-draft'),
-                visualDensity: VisualDensity.compact,
-                label: Text(released == null ? 'Draft' : 'Released'),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                decoration: BoxDecoration(
+                  border: Border.all(color: scheme.outline),
+                  borderRadius: BorderRadius.circular(PlanningStyle.radiusSmall),
+                ),
+                child: Text(released == null ? 'Draft' : 'Released', style: text?.copyWith(color: scheme.onSurface)),
               ),
-              Text(draft.title, key: const Key('plan-draft-title'), style: theme.textTheme.titleMedium),
+              Text(
+                PlanDraftNames.titleOf(context, widget.project, draft),
+                key: const Key('plan-draft-title'),
+                style: theme.textTheme.titleLarge?.copyWith(fontSize: 20, fontWeight: FontWeight.w500),
+              ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text('Nothing of a draft runs until it is released; its issues stay on the board as they are.', style: muted),
           const SizedBox(height: 8),
+          Text('Nothing of a draft runs until it is released; its issues stay on the board as they are.', style: text),
+          const SizedBox(height: 18),
           if (released != null)
             _releaseResult(theme, muted, released)
           else ...[
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                OutlinedButton.icon(
-                  key: const Key('plan-draft-add'),
-                  onPressed: _busy || widget.board == null ? null : _add,
-                  icon: const Icon(Icons.playlist_add),
-                  label: const Text('Add stories and issues'),
-                ),
-                if (draft.releasable)
-                  FilledButton(
-                    key: const Key('plan-draft-release'),
-                    onPressed: _busy ? null : _release,
-                    child: const Text('Release into a plan of its own'),
-                  ),
-                TextButton(
-                  key: const Key('plan-draft-delete'),
-                  onPressed: _busy ? null : _delete,
-                  child: const Text('Delete the draft'),
-                ),
-              ],
-            ),
-            if (!draft.releasable)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(
-                  draft.issues.isEmpty
-                      ? 'Add issues to release the draft.'
-                      : 'Settle each open check to release the draft.',
-                  key: const Key('plan-draft-not-ready'),
-                  style: muted,
-                ),
-              ),
+            _actions(theme, text, draft),
             if (_said case final said?)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
                 child: Text(
                   said,
                   key: const Key('plan-draft-words'),
-                  style: muted?.copyWith(color: theme.colorScheme.error),
+                  style: text?.copyWith(color: scheme.error),
                 ),
               ),
-            for (final check in _refusedChecks)
-              Text(check.words, key: Key('plan-draft-refused ${_checkKey(check)}'), style: muted),
-            if (draft.checks.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text('Open checks', style: theme.textTheme.titleSmall),
-              for (final check in draft.checks) _check(theme, check, analysis: _analysisOf(draft, check)),
+            for (final (at, group) in _groupsOfChecks(draft).indexed) ...[
+              SizedBox(height: at == 0 ? 18 : Space.normal),
+              _checks(draft, group, narrow: narrow),
             ],
-            const SizedBox(height: 16),
-            Text('The plan as a release now would start it', style: theme.textTheme.titleSmall),
-            // Read only: the planner takes an order, inputs and a name of a running plan alone.
-            if (narrow)
-              PlanList(plan: draft.picture)
-            else
-              PlanGantt(
-                plan: draft.picture,
-                now: (widget.now ?? () => DateTime.now().toUtc())(),
-                onLink: widget.openLink,
-              ),
-            const SizedBox(height: 16),
-            Text('Issues', style: theme.textTheme.titleSmall),
-            if (draft.issues.isEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text('The draft holds no issue yet.', key: const Key('plan-draft-empty'), style: muted),
-              ),
-            for (final (story, issues) in _groups(draft)) _group(theme, muted, story, issues),
+            if (draft.issues.isEmpty) ...[
+              const SizedBox(height: 38),
+              PlanExample(key: const Key('plan-draft-example'), narrow: narrow),
+            ] else ...[
+              const SizedBox(height: 18),
+              Text('The plan as a release now would start it', style: heading),
+              const SizedBox(height: 12),
+              // Read only: the planner takes an order, inputs and a name of a running plan alone.
+              if (narrow)
+                PlanList(plan: draft.picture)
+              else
+                PlanGantt(
+                  plan: draft.picture,
+                  now: (widget.now ?? () => DateTime.now().toUtc())(),
+                  onLink: widget.openLink,
+                ),
+              const SizedBox(height: 18),
+              Text('Issues', style: heading),
+              for (final (story, issues) in _groups(draft)) _group(theme, muted, story, issues),
+            ],
           ],
         ],
       ),
     );
   }
 
-  static String _checkKey(PlanDraftCheck check) => [check.issue, check.kind, ?check.names].join(' ');
+  /// The draft's open checks by their kinds, with those a refused release named beside them.
+  List<PlanCheckGroup> _groupsOfChecks(PlanDraft draft) => planCheckGroups([...draft.checks, ..._refusedChecks]);
+
+  /// What the person can do with the whole draft, and what a release waits for beside it.
+  Widget _actions(ThemeData theme, TextStyle? text, PlanDraft draft) {
+    final scheme = theme.colorScheme;
+    final add = _busy || widget.board == null ? null : _add;
+    const addKey = Key('plan-draft-add');
+    const addWords = Text('Add stories and issues');
+    final open = _groupsOfChecks(draft).length;
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        // The one thing to do with an empty draft stands out until its first issue.
+        if (draft.issues.isEmpty)
+          FilledButton(key: addKey, style: planDraftButton(theme), onPressed: add, child: addWords)
+        else
+          OutlinedButton(key: addKey, style: planDraftOutlined(theme), onPressed: add, child: addWords),
+        FilledButton(
+          key: const Key('plan-draft-release'),
+          style: planDraftButton(theme).merge(
+            FilledButton.styleFrom(
+              disabledBackgroundColor: scheme.surfaceContainerHighest,
+              disabledForegroundColor: scheme.onSurfaceVariant,
+            ),
+          ),
+          onPressed: _busy || !draft.releasable ? null : _release,
+          child: const Text('Release'),
+        ),
+        TextButton(
+          key: const Key('plan-draft-delete'),
+          style: planDraftButton(theme, quiet: true),
+          onPressed: _busy ? null : _delete,
+          child: const Text('Delete the draft'),
+        ),
+        // After a refused release the draft may be releasable again, and trying again is the way on.
+        if (open > 0 && draft.issues.isNotEmpty && !draft.releasable)
+          Text(
+            open == 1 ? 'Settle the open check to release the draft.' : 'Settle each open check to release the draft.',
+            key: const Key('plan-draft-not-ready'),
+            style: text,
+          ),
+      ],
+    );
+  }
+
+  /// The box of [group]: unfolded while it stands alone, until the person folds it or unfolds one of several.
+  Widget _checks(PlanDraft draft, PlanCheckGroup group, {required bool narrow}) {
+    final open = _unfolded[group.kind] ?? _groupsOfChecks(draft).length == 1;
+    // Each way reads the board: the story an issue is taken in with, and what waits for one left out.
+    final ready = !_busy && widget.board != null;
+    return PlanChecksBox(
+      group: group,
+      open: open,
+      narrow: narrow,
+      onFold: () => setState(() => _unfolded[group.kind] = !open),
+      titleOf: (issue) => _issues[issue]?.title,
+      onLeaveOut: ready ? _remove : null,
+      onTakeIn: ready ? _takeIn : null,
+      onOpenAnalysis: switch (_analysisOf(draft, group.first)) {
+        final analysis? => () => widget.onOpenAnalysis?.call(analysis),
+        null => null,
+      },
+    );
+  }
 
   /// The analysis [check] waits for, where the answer names it and the page can open it; null otherwise.
   String? _analysisOf(PlanDraft draft, PlanDraftCheck check) =>
       widget.onOpenAnalysis != null && widget.draftAnalysis.waitsForAnalysis(check)
       ? widget.draftAnalysis.analysisOf(draft)
       : null;
-
-  Widget _check(ThemeData theme, PlanDraftCheck check, {String? analysis}) => Padding(
-    key: Key('plan-draft-check ${_checkKey(check)}'),
-    padding: const EdgeInsets.only(top: 8),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(check.words),
-        if (analysis != null)
-          TextButton(
-            key: const Key('plan-draft-open-analysis'),
-            onPressed: () => widget.onOpenAnalysis?.call(analysis),
-            child: const Text('Open analysis'),
-          ),
-        // A check settled outside the planner, as NO_PLAN_FIELD is, offers no way here.
-        if (check.ways.isNotEmpty)
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final settle in check.ways)
-                TextButton(
-                  key: Key('plan-draft-settle ${_checkKey(check)} $settle'),
-                  // Each way reads the board: the story an issue is taken in with, and what waits for one left out.
-                  onPressed: _busy || widget.board == null ? null : () => _settle(check, settle),
-                  child: Text(switch (settle) {
-                    PlanDraftSettle.takeIn => 'Take in ${check.names ?? 'the issue it names'}',
-                    _ => 'Leave out ${check.issue}',
-                  }),
-                ),
-            ],
-          ),
-      ],
-    ),
-  );
 
   /// The draft's issues by the story they are chosen with, in the order the draft first names each; the issues of no
   /// story in a group of their own, last.

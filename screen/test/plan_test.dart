@@ -21,7 +21,6 @@ import 'package:porelo_planning/src/shared/client.dart';
 import 'package:porelo_planning/src/plans/plan_draft.dart';
 import 'package:porelo_planning/src/plans/plan_gantt.dart';
 import 'package:porelo_planning/src/plans/plan_list.dart';
-import 'package:porelo_planning/src/plans/plan_pick.dart';
 import 'package:porelo_planning/src/plans/plan_read.dart';
 
 import 'support/plan_support.dart';
@@ -632,59 +631,7 @@ void main() {
     });
   });
 
-  group('a story to pick', () {
-    test('picked issues go to a draft in the picker\'s order, each with its story or none', () {
-      // Harm: an issue of no story reaches the draft under a story, or a story's issue without its story.
-      const candidates = [
-        PlanCandidateStory(
-          id: 'ST1',
-          title: 'Builds on the host',
-          link: null,
-          issues: [
-            PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host'),
-            PlanCandidateIssue(id: 'HO2', title: 'More host work', repository: 'porelo-host'),
-          ],
-        ),
-        PlanCandidateStory.noStory([PlanCandidateIssue(id: 'B901', title: 'Loose work', repository: 'porelo')]),
-      ];
-      expect(
-        [
-          for (final issue in planPicked(candidates, {'B901', 'HO2', 'GONE'})) issue.toJson(),
-        ],
-        [
-          {'issue': 'HO2', 'story': 'ST1'},
-          {'issue': 'B901'},
-        ],
-      );
-    });
-
-    test('an issue under two stories goes to the draft once, under the first', () {
-      // Harm: an issue one story holds and another also needs reaches the draft twice, which the planner refuses, so
-      // the issue can never join a draft.
-      const candidates = [
-        PlanCandidateStory(
-          id: 'ST1',
-          title: 'Holds it',
-          link: null,
-          issues: [PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host')],
-        ),
-        PlanCandidateStory(
-          id: 'ST2',
-          title: 'Also needs it',
-          link: null,
-          issues: [PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host')],
-        ),
-      ];
-      expect(
-        [
-          for (final issue in planPicked(candidates, {'HO1'})) issue.toJson(),
-        ],
-        [
-          {'issue': 'HO1', 'story': 'ST1'},
-        ],
-      );
-    });
-
+  group('a draft\'s check', () {
     test('a story another running plan holds is named with that plan', () {
       // Harm: the person reads a planner code instead of which plan holds the story, and cannot tell why the release
       // is refused or what ends the hold.
@@ -704,21 +651,6 @@ void main() {
         expect(check.words, isNot(contains(' .')), reason: kind);
         expect(check.words, endsWith('.'), reason: kind);
       }
-    });
-
-    test('matches a search when every word is found in it or its issues', () {
-      // Harm: a person who types two words finds stories that hold only one of them.
-      const story = PlanCandidateStory(
-        id: 'ST9',
-        title: 'Plan the stories',
-        link: null,
-        issues: [PlanCandidateIssue(id: 'B1', title: 'A window', repository: 'porelo')],
-      );
-      expect(story.matches('plan window'), isTrue);
-      expect(story.matches('plan door'), isFalse);
-      expect(story.matches(''), isTrue);
-      const alone = PlanCandidateStory.noStory([PlanCandidateIssue(id: 'B900', title: 'Alone', repository: 'porelo')]);
-      expect((alone.noStory, alone.words, alone.matches('b900')), (true, 'No story', true));
     });
   });
 
@@ -855,8 +787,6 @@ void main() {
       PlanRead plan, {
       Future<void> Function(List<String> issues)? onOrder,
       Future<void> Function(PlanInputsRequest inputs)? onInputs,
-      List<PlanCandidateStory> candidates = const [],
-      Future<void> Function(Set<String> issues)? onAdd,
       Future<void> Function(List<String> lanes)? onAnalyze,
     }) async {
       tester.view.physicalSize = const Size(1600, 1100);
@@ -870,8 +800,6 @@ void main() {
               now: plan.placements.first.start!.add(const Duration(minutes: 30)),
               onOrder: onOrder,
               onInputs: onInputs,
-              candidates: candidates,
-              onAdd: onAdd,
               onAnalyze: onAnalyze,
             ),
           ),
@@ -1029,55 +957,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('plan-bar-remove-issue')), findsOneWidget);
       expect(find.byKey(const Key('plan-bar-remove-story')), findsNothing);
-    });
-
-    testWidgets('keeps picks over a new search, groups issues of no story and clears them all', (tester) async {
-      // Harm: a person's picks vanish when the search changes, an issue of no story cannot be picked, or picks cannot
-      // be undone in one step.
-      const candidates = [
-        PlanCandidateStory(
-          id: 'ST1',
-          title: 'Builds on the host',
-          link: null,
-          issues: [PlanCandidateIssue(id: 'HO1', title: 'Host work', repository: 'porelo-host')],
-        ),
-        PlanCandidateStory(
-          id: 'ST2',
-          title: 'Release tools',
-          link: null,
-          issues: [PlanCandidateIssue(id: 'BT1', title: 'Tool work', repository: 'porelo-buildtools')],
-        ),
-        PlanCandidateStory.noStory([PlanCandidateIssue(id: 'B901', title: 'Loose work', repository: 'porelo')]),
-      ];
-      final added = <Set<String>>[];
-      await pump(tester, mockPlan(), candidates: candidates, onAdd: (issues) async => added.add({...issues}));
-      await tester.tap(find.byKey(const Key('plan-add')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'host');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan-pick-story ST1')));
-      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'release');
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan-pick-story ST2')));
-      await tester.pumpAndSettle();
-      String count() => tester.widget<Text>(find.byKey(const Key('plan-pick-count'))).data!;
-      expect(count(), startsWith('2 issues of 2 stories picked'));
-      await tester.tap(find.byKey(const Key('plan-pick-clear')));
-      await tester.pumpAndSettle();
-      expect(count(), startsWith('0 issues'));
-      await tester.enterText(find.byKey(const Key('plan-pick-search')), 'loose');
-      await tester.pumpAndSettle();
-      expect(find.text('No story'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('plan-pick-open no story')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('plan-pick-issue B901')));
-      await tester.pumpAndSettle();
-      expect(count(), startsWith('1 issue of 0 stories picked'), reason: 'no story is no story counted');
-      await tester.tap(find.byKey(const Key('plan-pick-add')));
-      await tester.pumpAndSettle();
-      expect(added, [
-        {'B901'},
-      ]);
     });
   });
 }

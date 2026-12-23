@@ -254,6 +254,7 @@ class WriteBlockingTest {
                         "/issues/{issue}/parts",
                         "/breaches",
                         "/search?words=works",
+                        "/plan-candidates",
                         "/plans",
                         "/plans/{plan}",
                         "/plans/{plan}/events?since=1",

@@ -330,4 +330,21 @@ class DraftCheckTest {
                 .as("one check, on the draft's first issue, naming the field, settled outside")
                 .containsExactly(tuple(Kind.NO_PLAN_FIELD, "AA1", "Plan", List.of()));
     }
+
+    @Test
+    void aBlockerInReviewOrLaterHoldsNothing() {
+        // Harm: a release is refused for a blocker that is built, though a running plan would let
+        // the issue start.
+        final Board board =
+                board(
+                        issue("AA1", "Backlog", 30.0, null, "RV1", "FI1", "DD1"),
+                        issue("RV1", "Review", null, null),
+                        issue("FI1", "Finishing", null, null),
+                        issue("DD1", "Done", null, null));
+
+        final List<DraftCheck.Check> checks =
+                DraftCheck.check(draft(new Scope.Entry("AA1", "ST1")), board, HOST, true);
+
+        assertThat(checks).as("built, whatever comes after").isEmpty();
+    }
 }

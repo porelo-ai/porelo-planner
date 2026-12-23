@@ -236,6 +236,7 @@ public class PlanListService {
                             AnswerValues.whole(built(plan, board)),
                             new PlanSummaryBounds(
                                     plan.bounds().end().toString(), plan.bounds().tokens()),
+                            draft ? plan.started().toString() : null,
                             draft ? null : plan.started().toString(),
                             end == null ? null : end.toString(),
                             why == null ? null : new PlanReason(why.code(), why.text()),

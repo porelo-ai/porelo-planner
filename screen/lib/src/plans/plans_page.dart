@@ -494,6 +494,7 @@ class _PlansPageState extends State<_PlansView> {
   );
 
   List<Widget> _rows(PlansList list) {
+    _titles = {for (final plan in list.plans) plan: list.titleOf(plan, now: _now)};
     final words = _filter.text.toLowerCase().split(RegExp(r'\s+')).where((word) => word.isNotEmpty).toList();
     final shown = [
       for (final plan in list.plans)
@@ -511,15 +512,20 @@ class _PlansPageState extends State<_PlansView> {
     PlansShown.ended => plan.isEnded,
   };
 
-  static String _haystack(PlanSummary plan) => [
-    plan.title,
+  /// Each listed plan's name, by which the page shows, finds and sorts it.
+  Map<PlanSummary, String> _titles = const {};
+
+  String _title(PlanSummary plan) => _titles[plan] ?? plan.title;
+
+  String _haystack(PlanSummary plan) => [
+    _title(plan),
     plan.project,
     for (final story in plan.stories) ...[story.id, ?story.title],
   ].join('\n').toLowerCase();
 
   int _compare(PlanSummary a, PlanSummary b) {
     int byState() => _rank(a).compareTo(_rank(b));
-    int byName() => a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    int byName() => _title(a).toLowerCase().compareTo(_title(b).toLowerCase());
     int byProject() => a.project.compareTo(b.project);
     int byEnd() {
       final left = a.endedAt ?? a.endsAt;
@@ -636,7 +642,14 @@ class _PlansPageState extends State<_PlansView> {
       });
       return;
     }
-    final asked = await askPlanRelease(context, keys: keys, project: plan.project, draft: draft);
+    final asked = await askPlanRelease(
+      context,
+      keys: keys,
+      project: plan.project,
+      draft: draft,
+      // From the draft as read now, which may have got a name since the list was read.
+      title: draft.name ?? _page.plans.list?.draftTitle(plan.project, draft.id, draft.madeAt, now: _now),
+    );
     if (!mounted || asked == null) return;
     setState(() => _refused.remove(plan.id));
     String? said;
@@ -683,7 +696,7 @@ class _PlansPageState extends State<_PlansView> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Delete the draft ${plan.title}?'),
+        title: Text('Delete the draft ${_title(plan)}?'),
         content: const Text('Its issues stay on the board as they are; nothing of the draft ran.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it')),
@@ -703,7 +716,7 @@ class _PlansPageState extends State<_PlansView> {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('End the plan ${plan.title}?'),
+        title: Text('End the plan ${_title(plan)}?'),
         content: const Text('Tasks that run go on; work not started stays so, and joins a later plan only when added.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Keep it running')),
@@ -765,7 +778,7 @@ class _PlanRow extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                planningShown(plan.title, multiline: false),
+                planningShown(page._title(plan), multiline: false),
                 key: Key('plans-name ${plan.id}'),
                 style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: _Colors.ink),
               ),
@@ -792,7 +805,7 @@ class _PlanRow extends StatelessWidget {
               source: page._page.plans.sourceOf(),
               project: plan.project,
               plan: plan.id,
-              name: plan.title,
+              name: page._title(plan),
               end: plan.endsAt,
               tokens: plan.bounds.tokens,
               padding: const EdgeInsets.only(top: 6),

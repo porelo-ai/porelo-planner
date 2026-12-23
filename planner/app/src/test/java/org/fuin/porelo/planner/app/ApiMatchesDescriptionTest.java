@@ -88,6 +88,14 @@ class ApiMatchesDescriptionTest {
                             org.fuin.porelo.contracts.planner.PlanCalibration.class),
                     Map.entry("PlanList", org.fuin.porelo.contracts.planner.PlanList.class),
                     Map.entry("PlanListed", org.fuin.porelo.contracts.planner.PlanListed.class),
+                    Map.entry(
+                            "PlanCandidates",
+                            org.fuin.porelo.contracts.planner.PlanCandidates.class),
+                    Map.entry(
+                            "PlanCandidate", org.fuin.porelo.contracts.planner.PlanCandidate.class),
+                    Map.entry(
+                            "PlanCandidateReason",
+                            org.fuin.porelo.contracts.planner.PlanCandidateReason.class),
                     Map.entry("PlanDraft", org.fuin.porelo.contracts.planner.PlanDraft.class),
                     Map.entry(
                             "PlanDraftModes",

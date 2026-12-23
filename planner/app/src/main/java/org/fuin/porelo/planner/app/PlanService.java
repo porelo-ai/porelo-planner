@@ -8,6 +8,9 @@ import org.fuin.porelo.contracts.planner.Plan;
 import org.fuin.porelo.contracts.planner.PlanBaseline;
 import org.fuin.porelo.contracts.planner.PlanBounds;
 import org.fuin.porelo.contracts.planner.PlanCalibration;
+import org.fuin.porelo.contracts.planner.PlanCandidate;
+import org.fuin.porelo.contracts.planner.PlanCandidateReason;
+import org.fuin.porelo.contracts.planner.PlanCandidates;
 import org.fuin.porelo.contracts.planner.PlanDraft;
 import org.fuin.porelo.contracts.planner.PlanDraftCheck;
 import org.fuin.porelo.contracts.planner.PlanDraftIssue;
@@ -36,6 +39,7 @@ import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Baseline;
+import org.fuin.porelo.planner.core.plan.Candidates;
 import org.fuin.porelo.planner.core.plan.Forecast;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Reason;
@@ -980,6 +984,58 @@ public class PlanService {
                 released.orders().stream().map(PlanService::order).toList());
     }
 
+    /**
+     * Which issues of the board a draft can release, on the board the store holds.
+     *
+     * @param project the project's checked name
+     * @param parts what to look for in the issues and their stories, empty for every issue
+     * @return the issues, each with what stands against it
+     * @throws WorkRefusal {@code WorkRecordUnavailable} when a plan's files cannot be read
+     */
+    public PlanCandidates candidates(final String project, final List<String> parts) {
+        final org.fuin.porelo.planner.store.PlanningStore store = projects.store(project);
+        if (FixedPlans.answered(fixed) != null) {
+            // The mock's plan runs, so its project counts as one that has the field.
+            return candidates(store.board(), true, Map.of(), parts);
+        }
+        final org.fuin.porelo.planner.store.Board board = store.board();
+        Map<String, String> held;
+        try {
+            held = projects.work(project).storiesHeld();
+        } catch (final PlanStore.Unavailable unreadable) {
+            throw WorkRefusal.recordUnavailable(project, String.valueOf(unreadable.getMessage()));
+        } catch (final UnsupportedOperationException keepsNone) {
+            held = Map.of();
+        }
+        return candidates(board, store.keepsPlanMarks(), held, parts);
+    }
+
+    private PlanCandidates candidates(
+            final org.fuin.porelo.planner.store.Board board,
+            final boolean planField,
+            final Map<String, String> held,
+            final List<String> parts) {
+        return new PlanCandidates(
+                board.revision().value(),
+                planField,
+                Candidates.of(board, projects.host(), held, parts).stream()
+                        .map(
+                                each ->
+                                        new PlanCandidate(
+                                                each.issue(),
+                                                each.estimate(),
+                                                each.built(),
+                                                each.ready(),
+                                                each.reasons().stream()
+                                                        .map(
+                                                                check ->
+                                                                        new PlanCandidateReason(
+                                                                                check.kind().name(),
+                                                                                check.names()))
+                                                        .toList()))
+                        .toList());
+    }
+
     /** Refuses every draft path in the mock mode, which keeps no draft. */
     private void refuseMockDraft(final String project) {
         if (FixedPlans.answered(fixed) != null) {
@@ -1004,6 +1060,7 @@ public class PlanService {
                 plan.id(),
                 plan.name(),
                 plan.revision(),
+                plan.started().toString(),
                 analysis,
                 plan.scope().issues().stream()
                         .map(entry -> new PlanDraftIssue(entry.issue(), entry.story()))

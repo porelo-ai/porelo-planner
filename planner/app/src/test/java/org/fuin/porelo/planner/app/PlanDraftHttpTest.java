@@ -58,6 +58,7 @@ class PlanDraftHttpTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
     private static final String PLANS = "/projects/project/plans";
+    private static final String CANDIDATES = "/projects/project/plan-candidates";
     private static final String ONE = "{\"issues\":[{\"issue\":\"AA1\",\"story\":\"ST1\"}]}";
 
     private MockMvc mvc;
@@ -114,6 +115,9 @@ class PlanDraftHttpTest {
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("project", "alpha")));
     }
 
+    /** Whether the board has the text field Plan. */
+    private boolean planField = true;
+
     @BeforeEach
     void serveAFakeBoardThroughTheRealControllersAndAdvice() {
         board = startBoard();
@@ -122,7 +126,7 @@ class PlanDraftHttpTest {
                     /** The board keeps the field Plan, which a release marks. */
                     @Override
                     public boolean keepsPlanMarks() {
-                        return true;
+                        return planField;
                     }
 
                     @Override
@@ -1096,6 +1100,117 @@ class PlanDraftHttpTest {
         assertThat(projects.work("project").work("ST1").id())
                 .as("the run ordered once")
                 .isEqualTo(first);
+    }
+
+    @Test
+    void aDraftChangedLaterKeepsTheTimeItWasMadeInItsAnswerAndInTheList() throws Exception {
+        // Harm: a draft is named by the time it was made, so its name changes under the person at
+        // each change, and two windows call one draft by two names.
+        final JsonNode created = json(create(ONE), 200);
+        final String made = created.path("made").asString();
+        final String id = created.path("id").asString();
+        Thread.sleep(20);
+
+        final JsonNode changed =
+                json(
+                        putDraft(
+                                id,
+                                "{\"issues\":[{\"issue\":\"AA2\",\"story\":\"ST2\"}],"
+                                        + "\"seen\":{\"revision\":"
+                                        + created.path("revision").asLong()
+                                        + "}}"),
+                        200);
+
+        assertThat(made).as("answered as it is made").isNotBlank();
+        assertThat(changed.path("made").asString()).as("after a change").isEqualTo(made);
+        assertThat(json(read(PLANS + "/" + id + "/draft"), 200).path("made").asString())
+                .as("read again")
+                .isEqualTo(made);
+        final var listed =
+                new PlanListService(projects, (project, since) -> List.of())
+                        .list().plans().stream()
+                                .filter(each -> each.id().equals(id))
+                                .findFirst()
+                                .orElseThrow();
+        assertThat(listed.made()).as("in the list").isEqualTo(made);
+        assertThat(listed.started()).as("a draft has not started").isNull();
+    }
+
+    @Test
+    void theCandidatesNameWhatStandsAgainstEachIssueAndTheRunningPlanThatHoldsIt()
+            throws Exception {
+        // Harm: the person picks an issue another plan works, or cannot tell which plan holds it.
+        final String running = released(ONE);
+
+        final JsonNode answer = json(read(CANDIDATES), 200);
+
+        assertThat(answer.path("revision").asString())
+                .as("the board judged")
+                .isEqualTo(board.revision().value());
+        assertThat(answer.path("planField").asBoolean()).as("the field Plan").isTrue();
+        final Map<String, JsonNode> by = new java.util.LinkedHashMap<>();
+        answer.path("candidates").forEach(each -> by.put(each.path("issue").asString(), each));
+        assertThat(by.keySet())
+                .as("every issue, those of no story too")
+                .containsExactly("AA1", "AA2", "AA3", "AA4", "AA5", "NS1");
+        assertThat(by.get("AA1").path("reasons").toString())
+                .as("held by its mark and with its story")
+                .isEqualTo(
+                        "[{\"kind\":\"HELD_BY_PLAN\",\"names\":\"%s\"},{\"kind\":\"STORY_HELD\",\"names\":\"%s\"}]"
+                                .formatted(running, running));
+        assertThat(by.get("AA3").path("reasons").toString())
+                .as("held with its story")
+                .isEqualTo("[{\"kind\":\"STORY_HELD\",\"names\":\"%s\"}]".formatted(running));
+        assertThat(by.get("AA4").path("reasons").toString())
+                .isEqualTo("[{\"kind\":\"NO_ESTIMATE\"}]");
+        assertThat(by.get("AA4").has("estimate")).as("none to answer").isFalse();
+        assertThat(by.get("AA2").path("estimate").asDouble()).isEqualTo(30.0);
+        assertThat(
+                        by.values().stream()
+                                .filter(each -> each.path("ready").asBoolean())
+                                .map(each -> each.path("issue").asString()))
+                .as("what a draft can release")
+                .containsExactly("AA2", "AA5", "NS1");
+    }
+
+    @Test
+    void theCandidatesSayWhereTheBoardHasNoFieldPlan() throws Exception {
+        // Harm: the person fills a draft that no release can ever take, and is not told before.
+        planField = false;
+
+        final JsonNode answer = json(read(CANDIDATES), 200);
+
+        assertThat(answer.path("planField").asBoolean(true)).as("the field Plan").isFalse();
+        assertThat(answer.path("candidates").findValuesAsString("kind"))
+                .as("it is said once, of no issue")
+                .doesNotContain("NO_PLAN_FIELD");
+    }
+
+    @Test
+    void aSearchOfTheCandidatesAnswersOnlyWhatItFindsAndRefusesATextItCannotTake()
+            throws Exception {
+        // Harm: a search that is not understood answers every issue as if each were found.
+        final List<String> found = new ArrayList<>();
+        json(search(" st2\u2003ISSUE "), 200)
+                .path("candidates")
+                .forEach(each -> found.add(each.path("issue").asString()));
+        assertThat(found).as("both parts, one in the story").containsExactly("AA2");
+        assertThat(json(search("x".repeat(1000)), 200).path("candidates")).isEmpty();
+
+        for (final String refused : List.of("", " \u2003", "x".repeat(1001))) {
+            final JsonNode problem = json(search(refused), 400);
+            assertThat(problem.path("title").asString()).isEqualTo("InvalidName");
+            assertThat(problem.path("parameters").path("project").asString()).isEqualTo("project");
+        }
+        assertThat(json(search("one", "two"), 400).path("title").asString())
+                .as("two texts")
+                .isEqualTo("InvalidName");
+    }
+
+    private MockHttpServletResponse search(final String... text) throws Exception {
+        return mvc.perform(get(CANDIDATES).param("text", text).with(PersonCalls.mvc()))
+                .andReturn()
+                .getResponse();
     }
 
     static Story story(final String id, final String... issues) {

@@ -76,6 +76,9 @@ class BoardWalksTest {
                     entry("core.Velocity", "samples all finished issues once"),
                     entry("core.Workers", "a rule over all issues, once per worker change"),
                     entry("core.WrittenVersions", "the holders of what a save wrote, once"),
+                    entry(
+                            "core.plan.Candidates",
+                            "judges every issue for a draft once per answer, and searches them"),
                     entry("core.plan.PlanFacts", "a plan's sub-issues over all issues, once"),
                     entry("core.views.BlockerRows", "a view's rows, one walk per query"),
                     entry("core.views.IssueRows", "a view's rows, one walk per query"),

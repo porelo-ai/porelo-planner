@@ -344,9 +344,10 @@ baselines and forecasts are kept per story, and per issue of no story.
   id of its own; each change of it is one DRAFT_CHANGED event that names its whole scope, each issue with its story or
   none, and the bounds the work rules give at that time. A draft names each open check over the board read now: an issue
   the board does not hold, one its story does not hold, one outside the workflow's backlog state, one without an
-  estimate, a dependency not done that neither the draft nor a running plan holds and that stands in no working state
-  (settled by taking it in or leaving the issue out, nothing else; one in a working state, worked here or by the
-  planner of another computer, is waited for in the plan), an issue another running plan of the project holds (settled
+  estimate, a dependency not built that neither the draft nor a running plan holds and that stands in no working state
+  (settled by taking it in or leaving the issue out, nothing else; one in review or later is built and holds nothing,
+  in the draft's picture too; one in a working state, worked here or by the planner of another computer, is waited for
+  in the plan), an issue another running plan of the project holds (settled
   only by leaving it out), and an issue whose story another running plan holds, by its run or by its scope before its
   runs are ordered, judged again where the release's start is recorded (settled only by leaving it out);
   a sub-issue counts as held with its parent, and an issue as held with an open sub-issue of it, which the draft's plan
@@ -397,6 +398,22 @@ baselines and forecasts are kept per story, and per issue of no story.
   one. A deleted draft ends as one PLAN_ENDED with the reason DRAFT_DELETED before it ever ran; its log is kept, and no
   plan path answers it after. Without the homeserver every one of these paths is refused as
   PlansNeedHomeserver before its request is read, changing nothing.
+- **A draft is named by when it was made.** `getDraft` and `listPlans` answer `made`, the time of the draft's first
+  change, which no later change moves.
+- **What a draft can release is answered before anything is picked.** `GET /projects/{project}/plan-candidates`
+  judges every issue of the board the store holds as a draft that holds it alone would be, by the same rules as a
+  draft's checks. It is the person's read; a task's call is refused.
+  - Each issue is judged with the first story of the board that lists it or its parent, or with none. Each names its
+    estimate, whether it is built, whether a draft can release it (`ready`), and what stands against it.
+  - A blocker a draft would be refused for leaves the issue ready only where that blocker is ready itself, followed
+    through its own blockers. Blockers that wait on each other end the search, and are ready together where nothing
+    else stands against them.
+  - An id two issues share stands once, as NOT_ON_BOARD, and is never ready.
+  - `planField` says whether the board has the text field `Plan`; without it no draft is released, whatever `ready`
+    says.
+  - With `text`, split at blanks, only the issues are answered in which every part is found as a part of a word,
+    without regard to case, in the story's number and title and the issue's number, title and text together. The
+    judgment of an issue does not depend on what the text leaves out.
 - **A run keeps an issue it has started on by the issue, not by the story it stands in.** A person may put the issue
   into another story, or into none, at any time: its task goes on, its result and the stages after it are written to
   the issue. The story it joined starts its other issues and leaves this one out, named with the run that goes on with
@@ -945,7 +962,8 @@ the person answers each point before the analysis is accepted and written to the
 Server-Sent Events, with no Git and no network. Each project gets its own board in memory; a move saves into it with a
 new revision and a change event, one fixed story answers `PartlySaved`, the plan is a fixed made-up one whose name a
 rename changes in memory, the list of every plan names it beside four more of the two open projects, drafts and an
-ended one among them, their times counted from the read, and `POST /mock/reset` restores every board and the plan's
+ended one among them, their times counted from the read, the issues a draft could take are judged on the board in
+memory with no story held by a plan, and `POST /mock/reset` restores every board and the plan's
 name and forgets the projects given; the rename and the reset are each told on the plans' stream. Only the option
 turns the mode on, and it refuses to start unless its runtime directory is set - `XDG_RUNTIME_DIR`, or the property
 `planner.runtime-directory` - and is not the account's own, so the person's window never finds a mock.

@@ -376,11 +376,34 @@ class MockModeTest {
                         before.minus(java.time.Duration.ofMinutes(91)),
                         java.time.Instant.now().minus(java.time.Duration.ofMinutes(89)));
         assertThat(plans.get(2).has("started")).as("a draft has not started").isFalse();
+        assertThat(java.time.Instant.parse(plans.get(2).get("made").asString()))
+                .as("a draft was made before the read")
+                .isBetween(started, java.time.Instant.now());
         assertThat(plans.get(3).get("checks").size()).as("a draft's open checks").isEqualTo(2);
         assertThat(plans.get(4).get("endedReason").get("code").asString())
                 .as("why the ended plan ended")
                 .isEqualTo("ENDED_REVIEWED");
         assertThat(plans.get(4).has("tokensUsed")).as("its tokens").isTrue();
+    }
+
+    @Test
+    void theMockJudgesTheIssuesOfItsFixedBoardForADraft() throws Exception {
+        // Harm: the window's tests of the picker meet no issue, or a refusal, as the mock keeps no
+        // draft.
+        final JsonNode answer =
+                json(call(runtime, "GET", "/projects/any/plan-candidates?text=b541", null));
+
+        assertThat(answer.path("revision").asString()).as("the fixed board").isEqualTo("mock@1");
+        assertThat(answer.path("planField").asBoolean()).as("the field Plan").isTrue();
+        assertThat(answer.path("candidates").valueStream().map(c -> c.path("issue").asString()))
+                .as("the issue found by its number")
+                .contains("B541");
+        assertThat(
+                        json(call(runtime, "GET", "/projects/any/plan-candidates", null))
+                                .path("candidates")
+                                .size())
+                .as("without a text more of them")
+                .isGreaterThan(answer.path("candidates").size());
     }
 
     @Test

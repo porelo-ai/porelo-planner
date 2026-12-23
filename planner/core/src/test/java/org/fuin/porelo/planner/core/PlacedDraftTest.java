@@ -31,6 +31,8 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** A draft is answered placed as its release would start it, and placing it writes nothing. */
 class PlacedDraftTest {
@@ -282,5 +284,48 @@ class PlacedDraftTest {
         final Plan running = Objects.requireNonNull(plans.plan(), "the running plan");
         assertThat(running.state()).as("released").isEqualTo(PlanState.RUNNING);
         assertThat(lanes(running)).as("lanes and order").isEqualTo(lanes(draft.plan()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Review", "Finishing"})
+    void aDraftWhoseIssueWaitsForOneInReviewOrLaterIsPlacedAndReleased(final String built) {
+        // Harm: a draft is refused, and its picture shows no time, for a blocker that is built and
+        // that the running plan would hold nothing for.
+        board();
+        final Board source = f.store.current;
+        final List<Issue> issues = new ArrayList<>(source.issues());
+        issues.replaceAll(issue -> issue.id().equals(ALONE) ? issue.withState(built) : issue);
+        final Workflow workflow = source.workflow();
+        final List<String> states = new ArrayList<>(workflow.states());
+        states.add(states.indexOf("Review") + 1, "Finishing");
+        f.store.current =
+                new Board(
+                        source.revision(),
+                        new Workflow(
+                                        states,
+                                        workflow.phases(),
+                                        workflow.closed(),
+                                        workflow.measured())
+                                .marked(workflow.working(), workflow.review()),
+                        source.stories(),
+                        issues,
+                        source.repositories());
+
+        final PlanReleases.Draft draft =
+                run.releases().create(new Scope(List.of(entry("BB1", "ST2"))), "project");
+
+        assertThat(draft.checks()).as("nothing stands against it").isEmpty();
+        assertThat(placed(draft.plan(), "ST2:BB1").start()).as("its picture").isEqualTo(NOW);
+        final Plans plans = Objects.requireNonNull(run.plans(draft.plan().id()), "the draft");
+        run.releases()
+                .release(
+                        plans,
+                        draft.plan().revision(),
+                        new org.fuin.porelo.planner.core.plan.PlanDrafts.Given(
+                                draft.plan().bounds().end(), PlanRules.TOKENS),
+                        "project");
+        assertThat(Objects.requireNonNull(plans.plan(), "the running plan").state())
+                .as("released")
+                .isEqualTo(PlanState.RUNNING);
     }
 }

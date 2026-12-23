@@ -168,6 +168,7 @@ void main() {
           'state': 'DRAFT',
           'project': 'demo',
           'revision': 1,
+          'made': '2026-12-17T05:00:00Z',
           'stories': [
             {'issue': 'demo#7'},
           ],
@@ -185,7 +186,7 @@ void main() {
     expect(planner.targets, ['GET /plans']);
     expect(
       [for (final plan in read.plans) (plan.id, plan.state, plan.title)],
-      [('p1', 'RUNNING', 'Round one'), ('p2', 'DRAFT', 'Plan p2')],
+      [('p1', 'RUNNING', 'Round one'), ('p2', 'DRAFT', draftMadeTitle(DateTime.utc(2026, 12, 17, 5)))],
     );
     final running = read.plans.first;
     expect(running.endsAt, DateTime.utc(2026, 12, 17, 18));
@@ -296,6 +297,23 @@ void main() {
     expect([for (final order in released.refused) order.run], ['B9']);
     await source.planner.deleteDraft('demo', 'd1', 2);
     expect(planner.targets.last, 'DELETE /projects/demo/plans/d1/draft?seen=2');
+  });
+
+  // Harm: the picker asks another route than the planner's, or its search reaches the planner as other words.
+  test('the candidates are read of the whole board and by the words searched for', () async {
+    final (planner, source) = await startedSources();
+    planner.routes['GET /projects/demo/plan-candidates'] = () => HttpReply(200, {
+      'revision': 'r1',
+      'planField': true,
+      'candidates': [
+        {'issue': 'B1', 'estimate': 62.5, 'built': false, 'ready': true, 'reasons': <Object>[]},
+      ],
+    });
+    final read = await source.planner.readPlanCandidates('demo');
+    expect(planner.targets.last, 'GET /projects/demo/plan-candidates');
+    expect((read.revision, read.candidates.single.estimate), ('r1', 62.5));
+    await source.planner.readPlanCandidates('demo', text: 'a b&c');
+    expect(Uri.parse(planner.targets.last.split(' ').last).queryParameters, {'text': 'a b&c'});
   });
 
   // Harm: the person's choice of a story's work mode is not sent, or the draft's modes are misread.

@@ -373,7 +373,11 @@ void main() {
     await tester.pumpWidget(_Window(block, host));
     await until(tester, () => find.byKey(const Key('plan-draft-delete')).evaluate().isNotEmpty, 'the draft');
 
-    expect(find.byKey(const Key('plan-draft-release')), findsNothing, reason: 'no Release');
+    expect(
+      tester.widget<FilledButton>(find.byKey(const Key('plan-draft-release'))).onPressed,
+      isNull,
+      reason: 'no Release',
+    );
     expect(find.text("The plan's analysis is not accepted yet."), findsOneWidget, reason: 'why it waits');
     expect(find.byKey(const Key('plan-draft-open-analysis')), findsOneWidget, reason: 'the analysis opens from here');
   });

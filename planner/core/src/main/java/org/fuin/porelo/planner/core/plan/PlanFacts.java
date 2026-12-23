@@ -203,7 +203,7 @@ final class PlanFacts {
             // A blocker sent back from review holds the issue again, though its link is gone.
             named.addAll(run.waitedFor().getOrDefault(id, List.of()));
         }
-        final Set<String> done = draft ? Set.of() : Blockers.doneStates(board);
+        final Set<String> done = draft ? Blockers.builtStates(board) : Blockers.doneStates(board);
         for (final String blocker : named) {
             final @Nullable Issue by = board.issue(blocker).orElse(null);
             if (by != null && done.contains(by.state())) {

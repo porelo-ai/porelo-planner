@@ -11,16 +11,18 @@ import 'release_box.dart';
 
 /// Asks the person to release [draft] by one sentence: until when its plan may start tasks, how many at most and how
 /// many tokens at most, each proposed from the draft as the planner read it. [keys] holds the end to the window's
-/// latest end; null where the window signs nothing, where the end must only lie ahead. Answers what the person
+/// latest end; null where the window signs nothing, where the end must only lie ahead. [title] names the draft as the
+/// page asked from does, which tells it apart from another; its own name where none is given. Answers what the person
 /// released, or null where they cancel.
 Future<PlanRelease?> askPlanRelease(
   BuildContext context, {
   required PlanKeys? keys,
   required String project,
   required PlanDraft draft,
+  String? title,
 }) => showDialog<PlanRelease>(
   context: context,
-  builder: (_) => PlanReleaseDialog(keys: keys, project: project, draft: draft),
+  builder: (_) => PlanReleaseDialog(keys: keys, project: project, draft: draft, title: title),
 );
 
 /// The words under the box `You release` for the draft's issues a person works, as drawn, or null where there is
@@ -45,7 +47,7 @@ String? planByPersonWords(PlanDraft draft) {
 /// and below them the sentence of what is released, redrawn with each key typed.
 class PlanReleaseDialog extends StatefulWidget {
   /// Asks for [draft] of [project], checked by [keys] where the window signs.
-  const PlanReleaseDialog({required this.keys, required this.project, required this.draft, super.key});
+  const PlanReleaseDialog({required this.keys, required this.project, required this.draft, this.title, super.key});
 
   /// Where the end is checked against the window's latest end; null where the window signs nothing.
   final PlanKeys? keys;
@@ -56,6 +58,9 @@ class PlanReleaseDialog extends StatefulWidget {
   /// The draft as the planner read it before the dialog opened.
   final PlanDraft draft;
 
+  /// The draft's name as the page asked from shows it; its own where null.
+  final String? title;
+
   @override
   State<PlanReleaseDialog> createState() => _PlanReleaseDialogState();
 }
@@ -64,6 +69,8 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
   late final _until = TextEditingController(text: planEndWords(widget.draft.plan.endsAt.toLocal()));
   late final _tasks = TextEditingController(text: '${_proposal.tasks}');
   late final _tokens = TextEditingController(text: releaseGrouped(widget.draft.plan.bounds.tokens));
+
+  String get _title => widget.title ?? widget.draft.title;
 
   ReleaseProposal get _proposal => ReleaseProposal(
     first: widget.draft.release.firstTasks,
@@ -103,7 +110,7 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
     final (end, tasks, tokens) = (_end, releaseTasksFrom(_tasks.text), releaseTokensFrom(_tokens.text));
     if (end == null || tasks == null || tokens == null) return null;
     return PlanRelease(
-      work: planWorkWords(widget.draft.title),
+      work: planWorkWords(_title),
       repositories: widget.draft.release.repositories ?? const [],
       wholeProject: widget.draft.release.wholeProject ?? false,
       tasks: tasks,
@@ -172,7 +179,7 @@ class _PlanReleaseDialogState extends State<PlanReleaseDialog> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Release “${planningShown(widget.draft.title, multiline: false)}”'),
+            Text('Release “${planningShown(_title, multiline: false)}”'),
             // Under the title as the head line of Start work stands under its own.
             Text(
               '${planningShown(widget.project, multiline: false)} · Draft to Running',

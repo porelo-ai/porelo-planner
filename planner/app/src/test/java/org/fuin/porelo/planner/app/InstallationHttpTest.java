@@ -29,9 +29,7 @@ class InstallationHttpTest {
         for (final Route route : routes()) {
             final var response =
                     mvc.perform(
-                                    request(
-                                                    route.method(),
-                                                    "/projects/project/plans" + route.path())
+                                    request(route.method(), "/projects/project" + route.path())
                                             .contentType("application/json")
                                             .content("{}")
                                             .with(PersonCalls.mvc()))
@@ -142,22 +140,24 @@ class InstallationHttpTest {
 
     private static List<Route> routes() {
         return List.of(
-                new Route(HttpMethod.GET, ""),
-                new Route(HttpMethod.GET, "/plan-1"),
-                new Route(HttpMethod.GET, "/plan-1/events"),
-                new Route(HttpMethod.POST, "/plan-1/preview"),
-                new Route(HttpMethod.POST, "/plan-1/end"),
-                new Route(HttpMethod.PATCH, "/plan-1/inputs"),
-                new Route(HttpMethod.PUT, "/plan-1/name"),
-                new Route(HttpMethod.GET, "/plan-1/variants"),
-                new Route(HttpMethod.PUT, "/plan-1/variants"),
-                new Route(HttpMethod.DELETE, "/plan-1/variants"),
-                new Route(HttpMethod.POST, "/plan-1/variants/take"),
-                new Route(HttpMethod.POST, ""),
-                new Route(HttpMethod.GET, "/plan-1/draft"),
-                new Route(HttpMethod.PUT, "/plan-1/draft"),
-                new Route(HttpMethod.DELETE, "/plan-1/draft"),
-                new Route(HttpMethod.POST, "/plan-1/release"));
+                new Route(HttpMethod.GET, "/plan-candidates"),
+                new Route(HttpMethod.GET, "/plan-candidates?text="),
+                new Route(HttpMethod.GET, "/plans"),
+                new Route(HttpMethod.GET, "/plans/plan-1"),
+                new Route(HttpMethod.GET, "/plans/plan-1/events"),
+                new Route(HttpMethod.POST, "/plans/plan-1/preview"),
+                new Route(HttpMethod.POST, "/plans/plan-1/end"),
+                new Route(HttpMethod.PATCH, "/plans/plan-1/inputs"),
+                new Route(HttpMethod.PUT, "/plans/plan-1/name"),
+                new Route(HttpMethod.GET, "/plans/plan-1/variants"),
+                new Route(HttpMethod.PUT, "/plans/plan-1/variants"),
+                new Route(HttpMethod.DELETE, "/plans/plan-1/variants"),
+                new Route(HttpMethod.POST, "/plans/plan-1/variants/take"),
+                new Route(HttpMethod.POST, "/plans"),
+                new Route(HttpMethod.GET, "/plans/plan-1/draft"),
+                new Route(HttpMethod.PUT, "/plans/plan-1/draft"),
+                new Route(HttpMethod.DELETE, "/plans/plan-1/draft"),
+                new Route(HttpMethod.POST, "/plans/plan-1/release"));
     }
 
     private record Route(HttpMethod method, String path) {}

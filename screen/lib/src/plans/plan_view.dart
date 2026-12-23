@@ -18,7 +18,8 @@ import 'board_runs.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Installation, Issue, PlanInputsRequest, Story;
+import 'package:porelo_contracts_planner/planner.dart'
+    show Installation, Issue, PlanDraftIssue, PlanInputsRequest, Story;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -403,17 +404,36 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
     for (final placed in plan?.placements ?? const <PlanPlaced>[]) placed.answer.group.split(':').last,
   };
 
-  /// The board's issues that the plan drawn does not hold while it runs, by story, and those of no story; an ended
-  /// plan holds none, so the issues it left can join a new draft.
-  List<PlanCandidateStory> get _candidates =>
-      planCandidates(widget.board.snapshot, _plan?.answer.state == 'RUNNING' ? _issuesOf(_plan) : const <String>{});
+  /// The issues the plan drawn holds while it runs, which the picker leaves out; an ended plan holds none, so the
+  /// issues it left can join a new draft.
+  Set<String> _held() => _plan?.answer.state == 'RUNNING' ? _issuesOf(_plan) : const {};
+
+  /// Whether the board has an issue the plan drawn does not hold.
+  bool get _anyOutside {
+    final held = _held();
+    final snapshot = widget.board.snapshot;
+    return [
+      for (final story in snapshot?.stories ?? const <Story>[]) ...story.issues,
+      ...?snapshot?.noStory,
+    ].any((issue) => !held.contains(issue.id));
+  }
+
+  /// Opens the picker over the board without the issues [held] answers; null when the person picks none, or when
+  /// another board is shown by then.
+  Future<List<PlanDraftIssue>?> _pick(Set<String> Function() held) async {
+    final source = _source;
+    if (source == null) return null;
+    final board = widget.board;
+    final picked = await planPick(context, board: board, source: source, held: held, openLink: widget.openLink);
+    return mounted && identical(board, widget.board) ? picked : null;
+  }
 
   /// Makes a new draft of the issues [picked] and shows it; a refusal is said.
-  Future<void> _newDraft(Set<String> picked) async {
+  Future<void> _newDraft(List<PlanDraftIssue> picked) async {
     final source = _source;
     if (source == null || picked.isEmpty) return;
     try {
-      final draft = await source.createDraft(widget.board.project, planPicked(_candidates, picked));
+      final draft = await source.createDraft(widget.board.project, picked);
       if (mounted) {
         setState(() {
           _draftShown = draft.id;
@@ -427,7 +447,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
 
   /// Opens the picker while no plan is drawn, and makes a draft of what is picked.
   Future<void> _pickFirst() async {
-    final picked = await planPick(context, _candidates, const {});
+    final picked = await _pick(() => const {});
     if (picked == null || picked.isEmpty || !mounted) return;
     await _newDraft(picked);
   }
@@ -519,6 +539,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
         project: widget.board.project,
         plan: shown,
         board: widget.board.snapshot,
+        pick: _pick,
         keys: widget.board.runs.keys,
         now: widget.now,
         openLink: widget.openLink,
@@ -621,7 +642,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                       onOrder: plan.answer.state == 'RUNNING' ? (issues) => _order(plan, issues) : null,
                       onInputs: plan.answer.state == 'RUNNING' ? (inputs) => _inputs(plan, inputs) : null,
                       // Issues picked over the plan make a draft of their own, not a change of this plan.
-                      candidates: _candidates,
+                      onPick: _anyOutside ? () => _pick(_held) : null,
                       onAdd: _newDraft,
                       events: _events,
                       durations: _durations,

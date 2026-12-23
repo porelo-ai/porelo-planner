@@ -9,7 +9,9 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.planner.Plan;
+import org.fuin.porelo.contracts.planner.PlanCandidates;
 import org.fuin.porelo.contracts.planner.PlanDraft;
 import org.fuin.porelo.contracts.planner.PlanDraftCreateRequest;
 import org.fuin.porelo.contracts.planner.PlanDraftIssue;
@@ -56,6 +58,12 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 public class PlanController {
 
+    /** The most characters of a search's text. */
+    private static final int LONGEST_TEXT = 1000;
+
+    /** What {@link String#isBlank} takes for a blank, so a text not blank has a part. */
+    private static final Pattern BLANKS = Pattern.compile("\\p{javaWhitespace}+");
+
     private final PlanService plans;
 
     /**
@@ -78,6 +86,38 @@ public class PlanController {
         final String name = BoardController.name(project);
         plans.requireInstallation(name);
         return plans.list(name);
+    }
+
+    /**
+     * Answers which issues of the board a draft can release, and why not the others.
+     *
+     * @param project the project's name
+     * @param request the request, whose {@code text} names what to look for
+     * @return the issues
+     */
+    @GetMapping("/projects/{project}/plan-candidates")
+    public PlanCandidates planCandidates(
+            @PathVariable("project") final String project, final HttpServletRequest request) {
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        return plans.candidates(name, parts(request.getParameterValues("text"), name));
+    }
+
+    /** The parts of a search's text, split at blanks; none where no text is sent. */
+    private static List<String> parts(final String @Nullable [] text, final String project) {
+        if (text == null) {
+            return List.of();
+        }
+        if (text.length != 1
+                || text[0].isBlank()
+                || text[0].codePointCount(0, text[0].length()) > LONGEST_TEXT) {
+            throw Refusal.invalidName(
+                    "The text query parameter takes 1 to "
+                            + LONGEST_TEXT
+                            + " characters, not blanks alone.",
+                    Map.of("project", project));
+        }
+        return BLANKS.splitAsStream(text[0]).filter(part -> !part.isEmpty()).toList();
     }
 
     /**

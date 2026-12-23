@@ -362,6 +362,15 @@ public final class WorkRun implements RefusedEventResave {
     }
 
     /**
+     * The running plan that holds each story or issue of no story, by its scope or its run.
+     *
+     * @return the plan's id by the story's, or the issue's, id; empty for runs that write no plan
+     */
+    public Map<String, String> storiesHeld() {
+        return recording == null ? Map.of() : recording.holds(snapshot());
+    }
+
+    /**
      * The plans the runs of a record name that are known to have ended. One that cannot be read is
      * left out, so a plan that may still run keeps its stock.
      *

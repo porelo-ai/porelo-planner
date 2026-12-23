@@ -71,6 +71,24 @@ public final class Blockers {
     }
 
     /**
+     * The states an issue stands in once it is built: the review state, every open state after it
+     * in which nobody works, and the closed ones. A blocker in one of them stands against no draft.
+     *
+     * @param board the board
+     * @return the states
+     */
+    public static Set<String> builtStates(final Board board) {
+        final Set<String> built = new java.util.HashSet<>(board.workflow().closed());
+        StoryState.of(board.workflow(), List.of())
+                .ifPresent(
+                        rule ->
+                                board.workflow().states().stream()
+                                        .filter(rule::reviewOrLater)
+                                        .forEach(built::add));
+        return built;
+    }
+
+    /**
      * Which of the blockers a run's issues waited for it saw done: those it knows as such, and
      * those that are done on the board now.
      *

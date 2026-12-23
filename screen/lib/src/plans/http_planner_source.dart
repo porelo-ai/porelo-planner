@@ -12,6 +12,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         Moves,
         MovesPreviewRequest,
         Plan,
+        PlanCandidates,
         PlanDraft,
         PlanDraftCreateRequest,
         PlanDraftIssue,
@@ -417,6 +418,11 @@ class HttpPlannerSource implements PlannerSource, PlanningLimited, AnalysesOffer
     final draft = await _wire.ofProject(project, make);
     return _shown('a draft', () => draft..check());
   }
+
+  /// Reads `GET /projects/{project}/plan-candidates`, with `text` where one is searched for.
+  @override
+  Future<PlanCandidates> readPlanCandidates(String project, {String? text}) =>
+      _wire.ofProject(project, (client) => client.planCandidates(project, text: text));
 
   /// Reads `GET /plans` at the planner's root, which answers every plan of the machine and no revision; an answer that
   /// cannot be read is the planner's `BadAnswer`.
