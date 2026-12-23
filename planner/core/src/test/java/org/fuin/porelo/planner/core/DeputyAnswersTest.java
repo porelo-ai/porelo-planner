@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -27,6 +28,7 @@ import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
@@ -34,11 +36,13 @@ import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanStore;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /** A plan's deputy answers what an issue of its plan asks, within a bound, and nothing else. */
@@ -61,12 +65,34 @@ class DeputyAnswersTest {
 
     private WorkRunSupport.Fixture f = new WorkRunSupport.Fixture();
     private final FakePlanCodec codec = new FakePlanCodec();
-    private final Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
+    private Instant now = Instant.parse("2026-01-01T00:00:00Z");
+    private final Clock clock =
+            new Clock() {
+                @Override
+                public java.time.ZoneId getZone() {
+                    return ZoneOffset.UTC;
+                }
+
+                @Override
+                public Clock withZone(final java.time.ZoneId zone) {
+                    return this;
+                }
+
+                @Override
+                public Instant instant() {
+                    return now;
+                }
+            };
     private PlannedRecord record = new PlannedRecord(f.record, codec, clock);
     private WorkRun run = opened();
 
     /** Who calls, as the deputy the plan started unless a test says otherwise. */
     private DeputyAnswers.Caller caller = task("deputy-1", DEPUTY, PLAN);
+
+    /** What the project's last pass decided of the plan. */
+    private DeputyAnswers.Hold hold = DeputyAnswers.Hold.GOES_ON;
+
+    private Installation.Fact installation = Installation.Fact.ready();
 
     @BeforeEach
     void readyBoard() {
@@ -89,14 +115,21 @@ class DeputyAnswersTest {
 
     /** Starts over with a plan whose log keeps its last four events alone. */
     private void keepingLittle() {
+        startOver(4);
+    }
+
+    private void startOver(final int events) {
         f = new WorkRunSupport.Fixture();
         record =
                 new PlannedRecord(
                         f.record,
                         codec,
                         clock,
-                        new PlanStore.Retention(Duration.ofDays(7), 4, 16L * 1024 * 1024));
+                        new PlanStore.Retention(Duration.ofDays(7), events, 16L * 1024 * 1024));
         run = opened();
+        caller = task("deputy-1", DEPUTY, PLAN);
+        hold = DeputyAnswers.Hold.GOES_ON;
+        now = Instant.parse("2026-01-01T00:00:00Z");
         readyBoard();
     }
 
@@ -513,13 +546,15 @@ class DeputyAnswersTest {
         // Harm: a deputy goes on deciding in a plan the person ended.
         failedBuild("build");
         final DeputyAnswers.Asked asked = asked(DeputyAnswer.RETURN_TO_WORKING);
-        assertThatThrownBy(() -> give(asked, true))
+        hold = DeputyAnswers.Hold.HELD;
+        assertThatThrownBy(() -> give(asked))
                 .isInstanceOfSatisfying(
                         WorkRefusal.class,
                         refusal -> {
                             assertThat(refusal.name()).isEqualTo("PlanNotRunning");
                             assertThat(refusal.parameters()).containsEntry("state", "HELD");
                         });
+        hold = DeputyAnswers.Hold.GOES_ON;
         plans().end(plan().revision(), "project");
         assertThatThrownBy(() -> give(asked))
                 .isInstanceOfSatisfying(
@@ -528,6 +563,222 @@ class DeputyAnswersTest {
                             assertThat(refusal.name()).isEqualTo("PlanNotRunning");
                             assertThat(refusal.parameters()).containsEntry("state", "ENDED");
                         });
+    }
+
+    @Test
+    void beforeThePlansFirstPassOnlyThePersonAnswers() {
+        // Harm: right after a restart a deputy decides in a plan that is held.
+        failedBuild("build");
+        hold = DeputyAnswers.Hold.UNKNOWN;
+        final DeputyAnswers.Asked asked = asked(DeputyAnswer.RETURN_TO_WORKING);
+        final Snapshot stood = f.record.value;
+
+        assertThatThrownBy(() -> give(asked)).isInstanceOf(StoreException.Busy.class);
+        assertThat(f.record.value).as("nothing is written").isSameAs(stood);
+
+        caller = work -> null;
+        give(asked);
+        asksNobody();
+    }
+
+    @ParameterizedTest
+    @EnumSource(Installation.Kind.class)
+    void anAnswerStandsOnlyWithItsEvent(final Installation.Kind kind) {
+        // Harm: the deputy's decision is acted on and the plan's log never tells it, while the
+        // caller is told a revision that holds nothing.
+        failedBuild("build");
+        installation =
+                new Installation.Fact(
+                        kind, kind == Installation.Kind.UNREADABLE ? "echo marker" : null);
+
+        if (installation.plansGoOn()) {
+            answers(DeputyAnswer.RETURN_TO_WORKING);
+        } else {
+            refused("WorkRecordUnavailable", asked(DeputyAnswer.RETURN_TO_WORKING));
+        }
+    }
+
+    // ---- what a deputy is told it may answer ----
+
+    /** What an issue asks for, in each state of the plan, the run and the issue. */
+    enum Asks {
+        REFUSED,
+        REFUSED_UNKNOWN,
+        REFUSED_USED_UP,
+        FAILED,
+        FAILED_USED_UP,
+        BLOCKING,
+        BLOCKING_USED_UP,
+        UNREADABLE_FINDINGS,
+        LEFT,
+        HELD,
+        NO_PASS_YET,
+        ENDED,
+        PAST_ITS_END,
+        STOPPED,
+        HALTED,
+        SAVE_IN_FLIGHT,
+        MANUAL,
+        MOVED,
+        BLOCKED
+    }
+
+    @ParameterizedTest
+    @EnumSource(Asks.class)
+    void anAnswerIsNamedExactlyWhereItIsTaken(final Asks asks) {
+        // Harm: a deputy is told it may answer what is then refused, and tries it again and
+        // again; or an answer it could give is never named, and the plan waits for the person.
+        for (final DeputyAnswer answer : DeputyAnswer.values()) {
+            startOver(64);
+            ask(asks);
+            final DeputyAnswers.@org.jspecify.annotations.Nullable Need need =
+                    open().needs().get("AA1");
+            final List<DeputyAnswer> named = need == null ? List.of() : need.answers();
+            final DeputyAnswers.Asked asked =
+                    need == null
+                            ? asked(answer)
+                            : new DeputyAnswers.Asked(
+                                    answer,
+                                    "It was the network.",
+                                    need.issueVersion(),
+                                    need.itemMark());
+
+            final Snapshot stood = f.record.value;
+            final Throwable refused = catchThrowable(() -> give(asked));
+
+            // The same answer sent again is answered and gives nothing.
+            assertThat(named.contains(answer))
+                    .as("%s is named in %s, and its answer ends as %s", answer, asks, refused)
+                    .isEqualTo(f.record.value != stood);
+            if (named.contains(answer)) {
+                assertThat(refused).as("%s in %s", answer, asks).isNull();
+            }
+        }
+    }
+
+    @Test
+    void theStatesAboveHoldAnswersThatAreTakenAndNoneWhereNoneIs() {
+        // Harm: the test above compares nothing with nothing.
+        final Map<Asks, java.util.Set<DeputyAnswer>> named = new java.util.EnumMap<>(Asks.class);
+        for (final Asks asks : Asks.values()) {
+            startOver(64);
+            ask(asks);
+            final DeputyAnswers.@org.jspecify.annotations.Nullable Need need =
+                    open().needs().get("AA1");
+            if (need != null && !need.answers().isEmpty()) {
+                named.put(asks, java.util.Set.copyOf(need.answers()));
+            }
+        }
+
+        final java.util.Set<DeputyAnswer> left = java.util.Set.of(DeputyAnswer.LEAVE);
+        assertThat(named)
+                .containsEntry(
+                        Asks.REFUSED,
+                        java.util.Set.of(DeputyAnswer.RETRY_START, DeputyAnswer.LEAVE))
+                .containsEntry(Asks.REFUSED_USED_UP, left)
+                .containsEntry(
+                        Asks.FAILED,
+                        java.util.Set.of(DeputyAnswer.RETURN_TO_WORKING, DeputyAnswer.LEAVE))
+                .containsEntry(Asks.FAILED_USED_UP, left)
+                .containsEntry(
+                        Asks.BLOCKING,
+                        java.util.Set.of(DeputyAnswer.OFFER_REWORK, DeputyAnswer.LEAVE))
+                .containsEntry(Asks.BLOCKING_USED_UP, left)
+                .containsEntry(Asks.UNREADABLE_FINDINGS, left)
+                .doesNotContainKeys(
+                        Asks.LEFT,
+                        Asks.HELD,
+                        Asks.NO_PASS_YET,
+                        Asks.ENDED,
+                        Asks.PAST_ITS_END,
+                        Asks.STOPPED,
+                        Asks.HALTED,
+                        Asks.SAVE_IN_FLIGHT,
+                        Asks.MANUAL);
+    }
+
+    @Test
+    void anEndedPlanTellsOfNoIssueAndReadsNoBoard() {
+        // Harm: a plan that ended goes on asking for decisions.
+        failedBuild("build");
+        final long before = open().revision();
+        assertThat(before).as("the plan's revision").isEqualTo(plan().revision());
+        plans().end(plan().revision(), "project");
+
+        assertThat(open().needs()).isEmpty();
+        assertThat(open().board()).isNull();
+        assertThat(open().revision()).as("the plan's revision").isGreaterThan(before);
+    }
+
+    @Test
+    void anotherPlansCallerIsToldNothingAndAnUnknownPlanIsNone() {
+        // Harm: a task learns what stands in a plan that is not its own.
+        failedBuild("build");
+        caller = task("deputy-1", DEPUTY, "plan-2");
+        assertThatThrownBy(this::open)
+                .isInstanceOfSatisfying(
+                        WorkRefusal.class,
+                        refusal -> assertThat(refusal.name()).isEqualTo("NotThisPlan"));
+        caller = work -> null;
+        for (final String none : List.of("plan-2", "No plan")) {
+            assertThatThrownBy(() -> run.deputy().open("project", none, caller, hold))
+                    .isInstanceOfSatisfying(
+                            WorkRefusal.class,
+                            refusal -> assertThat(refusal.name()).isEqualTo("NoPlan"));
+        }
+    }
+
+    private void ask(final Asks asks) {
+        switch (asks) {
+            case REFUSED -> refusedStart();
+            case REFUSED_UNKNOWN -> refusedStart(OfferStarts.START_UNKNOWN);
+            case REFUSED_USED_UP -> {
+                retries(0);
+                refusedStart();
+            }
+            case BLOCKING -> blockedReading();
+            case BLOCKING_USED_UP -> {
+                retries(0);
+                blockedReading();
+            }
+            default -> {
+                failedBuild("build");
+                changed(asks);
+            }
+        }
+    }
+
+    /** What changes about a failed task's issue once it asks. */
+    private void changed(final Asks asks) {
+        switch (asks) {
+            case FAILED_USED_UP -> retries(0);
+            case UNREADABLE_FINDINGS -> put(change(work(), "INVALID_FINDINGS"));
+            case LEFT -> answers(DeputyAnswer.LEAVE);
+            case HELD -> hold = DeputyAnswers.Hold.HELD;
+            case NO_PASS_YET -> hold = DeputyAnswers.Hold.UNKNOWN;
+            case ENDED -> plans().end(plan().revision(), "project");
+            case PAST_ITS_END -> now = plan().bounds().end();
+            case STOPPED, HALTED -> {
+                final Draft over = new Draft(work());
+                over.stopped = asks == Asks.STOPPED;
+                over.halted = asks == Asks.HALTED;
+                put(over.freeze());
+            }
+            case SAVE_IN_FLIGHT -> {
+                final Draft saving = new Draft(work());
+                saving.pending =
+                        new PendingSave("00000000-0000-4000-8000-000000000001", List.of("AA1"));
+                put(saving.freeze());
+            }
+            case MANUAL -> issue(i -> with(i, Worker.MANUAL));
+            case MOVED -> f.store.current = WorkRunSupport.moved(f.store.current, "AA1", "Backlog");
+            case BLOCKED -> issue(i -> blockedBy(i, List.of("AA2")));
+            default -> assertThat(asks).isEqualTo(Asks.FAILED);
+        }
+    }
+
+    private void issue(final java.util.function.UnaryOperator<Issue> change) {
+        f.store.current = WorkRunSupport.changed(f.store.current, "AA1", change::apply);
     }
 
     @Test
@@ -793,11 +1044,11 @@ class DeputyAnswersTest {
     }
 
     private DeputyAnswers.Given give(final DeputyAnswers.Asked asked) {
-        return give(asked, false);
+        return run.deputy().answer("project", PLAN, "AA1", asked, caller, hold);
     }
 
-    private DeputyAnswers.Given give(final DeputyAnswers.Asked asked, final boolean held) {
-        return run.deputy().answer("project", PLAN, "AA1", asked, caller, held);
+    private DeputyAnswers.Open open() {
+        return run.deputy().open("project", PLAN, caller, hold);
     }
 
     private void answers(final DeputyAnswer answer) {
@@ -917,7 +1168,7 @@ class DeputyAnswersTest {
                 () -> PlanRules.DEFAULT,
                 () -> PLAN,
                 f.told::add,
-                Installation.Fact::ready,
+                () -> installation,
                 "host-1");
     }
 
@@ -932,6 +1183,31 @@ class DeputyAnswersTest {
 
     private WorkRun opened() {
         return new WorkRun(f.store, f.store.rules, record, clock, f.told::add, f.queue, setup());
+    }
+
+    private static Issue blockedBy(final Issue issue, final List<String> blockers) {
+        return new Issue(
+                        issue.id(),
+                        issue.repository(),
+                        issue.title(),
+                        issue.state(),
+                        issue.size(),
+                        blockers,
+                        issue.parent(),
+                        issue.link(),
+                        issue.text(),
+                        issue.worker(),
+                        issue.risk(),
+                        2.0,
+                        issue.minutes(),
+                        issue.priority(),
+                        issue.warnings(),
+                        issue.waitsOn(),
+                        issue.version(),
+                        issue.labels(),
+                        issue.stateSince(),
+                        issue.created())
+                .withPlan(issue.plan());
     }
 
     private static Issue with(final Issue issue, final Worker worker) {

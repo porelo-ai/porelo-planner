@@ -113,6 +113,7 @@ app.PageReads tracker
 app.PendingBoard tracker
 app.PersonOnly tracker
 app.PlaceWatch planner
+app.PlanAnswersController planner
 app.PlanCallers planner
 app.PlanChanges planner
 app.PlanController planner
@@ -131,6 +132,7 @@ app.PlanService planner
 app.PlanUsages planner
 app.PlanVelocities planner
 app.PlanWatchService planner
+app.PlanWorkService planner
 app.PlannedProjects wiring
 app.PlannedProjectsConfiguration wiring
 app.PlannerApplication wiring

@@ -72,9 +72,17 @@ final class NeedsYouAnswers {
                                 issue,
                                 asked,
                                 work -> read.judge(work, plan, Role.Right.DECIDE),
-                                now != null && now.plan().startsNothing());
+                                hold(now));
         // The plan's next pass places the work that is done again.
         changes.saved(project);
         return given;
+    }
+
+    /** Whether the project's plans start nothing now, unknown before their first pass. */
+    static DeputyAnswers.Hold hold(final PlacedOffers.@Nullable Decision placed) {
+        if (placed == null) {
+            return DeputyAnswers.Hold.UNKNOWN;
+        }
+        return placed.plan().startsNothing() ? DeputyAnswers.Hold.HELD : DeputyAnswers.Hold.GOES_ON;
     }
 }

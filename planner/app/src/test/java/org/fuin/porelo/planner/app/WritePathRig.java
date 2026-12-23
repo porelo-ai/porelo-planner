@@ -427,6 +427,25 @@ final class WritePathRig implements AutoCloseable {
         return new NeedsYouAnswers(projects, changes, callers, placed);
     }
 
+    /** The operations of what a plan's issues ask, as served, over the same projects. */
+    MockMvc planAnswers(
+            final PlanCallers callers,
+            final java.util.function.Function<
+                            String,
+                            org.fuin.porelo.planner.core.porelo.PlacedOffers.@org.jspecify
+                                    .annotations.Nullable
+                            Decision>
+                    placed) {
+        return MockMvcBuilders.standaloneSetup(
+                        new PlanAnswersController(
+                                new PlanService(projects, changes),
+                                new PlanWorkService(projects, callers, new TaskHelds(), placed),
+                                needsYou(callers, placed)))
+                .setMessageConverters(AnswerMvc.converters())
+                .setControllerAdvice(new Problems(projects.tracker()))
+                .build();
+    }
+
     /** The ids of the saves held for the person, the newest last. */
     List<String> heldSaves() {
         final List<String> ids = new ArrayList<>();

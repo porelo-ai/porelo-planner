@@ -610,7 +610,11 @@ baselines and forecasts are kept per story, and per issue of no story.
   once and names the revision of the first. The answer stands until the next one or until the issue asks anew; the
   counts stay as long as a run of the plan does. Each answer is one event ATTENTION_ANSWERED per issue it answers for,
   whose maker is the deputy's task by its role and offer and whose reason is the answer with the words given; one that
-  leaves the issue to the person closes nothing in the plan's report.
+  leaves the issue to the person closes nothing in the plan's report. An answer whose event cannot be written is refused
+  with `WorkRecordUnavailable` and does not stand.
+- **A plan's running work names for each item the answers its deputy may give now**, with the versions they are checked
+  on: exactly those the judge of an answer would take, so none in a plan that is held and none before the plan's first
+  pass after a start, when a deputy's answer is refused as `Busy` because nobody knows yet whether the plan is held.
 - **The rule of an event is the work rule its change was judged by**, named by its working state: a run's order into a
   plan and the plan a Start makes name the state they start, and the save that takes an offer's issues into work names
   the state it takes them to. A move by a call or on the tracker, a person's own decision, a hold and an end are judged

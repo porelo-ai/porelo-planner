@@ -12,6 +12,8 @@ import org.fuin.porelo.contracts.planner.IdeaDiscussionRequest;
 import org.fuin.porelo.contracts.planner.IssueReadingRounds;
 import org.fuin.porelo.contracts.planner.Landing;
 import org.fuin.porelo.contracts.planner.Moves;
+import org.fuin.porelo.contracts.planner.NeedAnswerRequest;
+import org.fuin.porelo.contracts.planner.NeedVersions;
 import org.fuin.porelo.contracts.planner.PlanAssignment;
 import org.fuin.porelo.contracts.planner.PlanAssignmentChoice;
 import org.fuin.porelo.contracts.planner.PlanRepositoryWork;
@@ -24,6 +26,8 @@ import org.fuin.porelo.contracts.planner.TaskEnded;
 import org.fuin.porelo.contracts.planner.TaskEventRequest;
 import org.fuin.porelo.contracts.planner.TaskOutcome;
 import org.fuin.porelo.contracts.planner.TaskRefusal;
+import org.fuin.porelo.planner.core.DeputyAnswer;
+import org.fuin.porelo.planner.core.DeputyAnswers;
 import org.fuin.porelo.planner.core.NextStep;
 import org.fuin.porelo.planner.core.ShownRun;
 import org.fuin.porelo.planner.core.WorkEnds;
@@ -230,6 +234,17 @@ public final class PlanRequests {
                 settings ? given(read.mode()) : null,
                 settings ? given(read.agent()) : null,
                 settings ? given(read.model()) : null);
+    }
+
+    /** Reads an answer to what an issue of a plan asks, with the versions the caller saw. */
+    static DeputyAnswers.Asked needAnswer(final SentBody body) {
+        final NeedAnswerRequest.Draft read = whole(body.as(NeedAnswerRequest::readDraft));
+        final NeedVersions.Draft seen = given(read.seen());
+        return new DeputyAnswers.Asked(
+                DeputyAnswer.valueOf(given(read.answer()).name()),
+                given(read.reason()),
+                given(seen.issue()),
+                given(seen.item()));
     }
 
     /** A whole number from 0 on that fits an int. */

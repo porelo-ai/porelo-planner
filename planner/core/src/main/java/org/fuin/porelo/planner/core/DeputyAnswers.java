@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
@@ -20,6 +21,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.StoreException;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -63,6 +65,46 @@ public final class DeputyAnswers {
      */
     public record Given(String issue, DeputyAnswer answer, long revision) {}
 
+    /** Whether a plan starts nothing now, as its project's last pass decided. */
+    public enum Hold {
+        /** It starts nothing. */
+        HELD,
+        /** Its work goes on. */
+        GOES_ON,
+        /** No pass was made yet, as right after the planner's start. */
+        UNKNOWN
+    }
+
+    /**
+     * An issue of a plan that asks, with what an answer to it names.
+     *
+     * @param issueVersion the issue's own version
+     * @param itemMark the mark of what it asks
+     * @param answers what the plan's deputy may answer now
+     */
+    public record Need(String issueVersion, String itemMark, List<DeputyAnswer> answers) {
+        /** Copies the answers. */
+        public Need {
+            answers = List.copyOf(answers);
+        }
+    }
+
+    /**
+     * A plan's work as one read of the record and the board found it.
+     *
+     * @param work the work record
+     * @param board the board, or null for an ended plan, for which none is read
+     * @param revision the plan's revision
+     * @param needs each issue of the plan's runs that asks, by its id
+     */
+    public record Open(
+            Snapshot work, @Nullable Board board, long revision, Map<String, Need> needs) {
+        /** Copies the issues. */
+        public Open {
+            needs = Map.copyOf(needs);
+        }
+    }
+
     private final PlanningStore store;
     private final ProjectRules rules;
     private final RunSaves saves;
@@ -94,6 +136,8 @@ public final class DeputyAnswers {
      * @param held whether the plan starts nothing now
      * @return the answer as kept
      * @throws WorkRefusal when the answer is refused, the record then being as it was
+     * @throws StoreException.Busy when a deputy answers while it is not known whether the plan is
+     *     held
      */
     public Given answer(
             final String project,
@@ -101,7 +145,7 @@ public final class DeputyAnswers {
             final String issue,
             final Asked asked,
             final Caller caller,
-            final boolean held) {
+            final Hold held) {
         Ids.issue(issue);
         try {
             new Reason(asked.answer().name(), asked.reason());
@@ -112,40 +156,37 @@ public final class DeputyAnswers {
                 session -> {
                     final Snapshot work = saves.read(session);
                     final @Nullable TaskRole role = caller.judge(work);
-                    final @Nullable Plans plans =
-                            recording == null || !PlanIds.valid(plan)
-                                    ? null
-                                    : recording.plans(plan);
-                    final @Nullable Plan now = plans == null ? null : plans.current(work);
-                    if (plans == null || now == null || now.state() == PlanState.DRAFT) {
-                        throw WorkRefusal.noPlan(project, "The project has no such plan.");
-                    }
+                    final Plan now = released(project, plan, work);
                     final String key = DeputyItem.key(plan, issue);
                     final DeputyItem item = work.deputy().getOrDefault(key, DeputyItem.NONE);
                     final DeputyItem.@Nullable Last last = item.last();
                     if (last != null && repeats(last, asked, role)) {
                         return new Given(issue, asked.answer(), last.revision());
                     }
-                    if (!now.running() || !clock.instant().isBefore(now.bounds().end())) {
-                        throw WorkRefusal.planNotRunning(plan, "ENDED");
-                    }
-                    if (held) {
-                        throw WorkRefusal.planNotRunning(plan, "HELD");
-                    }
+                    refuseAtRest(project, plan, now, held, role != null);
                     final Run run = asking(work, plan, issue);
-                    RunGuards.refuseInFlight(work, Set.of(issue), Set.of(run.story()));
                     final Board board = NoStoryRuns.with(store.board(), work.runs().values());
                     final Issue stands =
                             board.issue(issue).orElseThrow(() -> WorkRefusal.noSuchNeed(issue));
                     if (!asked.seenIssue().equals(stands.version().value())
                             || !asked.seenItem().equals(item.mark())) {
                         throw WorkRefusal.itemMoved(
-                                issue, stands.state(), maker(plans, issue), now.revision());
+                                issue,
+                                stands.state(),
+                                maker(Objects.requireNonNull(recording).plans(plan), issue),
+                                now.revision());
                     }
                     final Draft draft = new Draft(run);
                     final Set<String> answered =
-                            new DeputyJudge(work, board, rules.current(), run, plan, role != null)
-                                    .judged(draft, issue, asked.answer());
+                            judged(
+                                    work,
+                                    board,
+                                    plan,
+                                    draft,
+                                    run,
+                                    issue,
+                                    asked.answer(),
+                                    role != null);
                     final Map<String, DeputyItem> items = new LinkedHashMap<>(work.deputy());
                     for (final String id : answered) {
                         final DeputyItem of =
@@ -168,13 +209,143 @@ public final class DeputyAnswers {
                                                 0,
                                                 true)));
                     }
-                    session.write(RunSaves.replace(work, draft.freeze()).withDeputy(items));
+                    try {
+                        session.write(RunSaves.replace(work, draft.freeze()).withDeputy(items));
+                    } catch (final DeputyItems.Unrecorded e) {
+                        throw WorkRefusal.recordUnavailable(
+                                project,
+                                "The plan's event of the answer could not be written, so nothing"
+                                        + " was.");
+                    }
                     final DeputyItem.Last kept =
                             Objects.requireNonNull(
                                     Objects.requireNonNull(session.read().deputy().get(key))
                                             .last());
                     return new Given(issue, asked.answer(), kept.revision());
                 });
+    }
+
+    /**
+     * Reads what the issues of a plan ask and what its deputy may answer to each now: an answer is
+     * named only where {@link #answer} would take it from the deputy on the versions read.
+     *
+     * @param project the project's name, for a refusal
+     * @param plan the plan's id
+     * @param caller judges who reads, before anything of the plan is told
+     * @param held whether the plan starts nothing now
+     * @return the plan's work, no issue asking in a plan that ended
+     * @throws WorkRefusal {@code NoPlan} for a draft and a plan the project does not hold
+     */
+    public Open open(
+            final String project, final String plan, final Caller caller, final Hold held) {
+        final Snapshot work = saves.standing();
+        caller.judge(work);
+        final Plan now = released(project, plan, work);
+        if (ended(now)) {
+            return new Open(work, null, now.revision(), Map.of());
+        }
+        final Board board = NoStoryRuns.with(store.board(), work.runs().values());
+        final Map<String, Need> needs = new LinkedHashMap<>();
+        for (final Run run : work.runs().values()) {
+            if (!plan.equals(run.plan())) {
+                continue;
+            }
+            for (final String issue : run.issues().keySet()) {
+                final @Nullable Issue stands = board.issue(issue).orElse(null);
+                if (stands != null
+                        && !needs.containsKey(issue)
+                        && Objects.requireNonNull(run.issues().get(issue)).needsYou()) {
+                    needs.put(
+                            issue,
+                            new Need(
+                                    stands.version().value(),
+                                    work.deputy()
+                                            .getOrDefault(
+                                                    DeputyItem.key(plan, issue), DeputyItem.NONE)
+                                            .mark(),
+                                    Stream.of(DeputyAnswer.values())
+                                            .filter(
+                                                    answer ->
+                                                            takes(
+                                                                    project, plan, now, held, work,
+                                                                    board, issue, answer))
+                                            .toList()));
+                }
+            }
+        }
+        return new Open(work, board, now.revision(), needs);
+    }
+
+    /** Whether the deputy's answer would be taken now. */
+    private boolean takes(
+            final String project,
+            final String plan,
+            final Plan now,
+            final Hold held,
+            final Snapshot work,
+            final Board board,
+            final String issue,
+            final DeputyAnswer answer) {
+        try {
+            refuseAtRest(project, plan, now, held, true);
+            final Run run = asking(work, plan, issue);
+            judged(work, board, plan, new Draft(run), run, issue, answer, true);
+            return true;
+        } catch (final WorkRefusal | StoreException.Busy refused) {
+            return false;
+        }
+    }
+
+    private boolean ended(final Plan plan) {
+        return !plan.running() || !clock.instant().isBefore(plan.bounds().end());
+    }
+
+    /**
+     * Refuses an answer in a plan of which nothing starts. While no pass of the project decided
+     * that yet, the deputy's waits for it, since the plan may be held.
+     */
+    private void refuseAtRest(
+            final String project,
+            final String plan,
+            final Plan now,
+            final Hold held,
+            final boolean deputy) {
+        if (ended(now)) {
+            throw WorkRefusal.planNotRunning(plan, "ENDED");
+        }
+        if (held == Hold.HELD) {
+            throw WorkRefusal.planNotRunning(plan, "HELD");
+        }
+        if (deputy && held == Hold.UNKNOWN) {
+            throw new StoreException.Busy(project);
+        }
+    }
+
+    /** Plans the answer into the draft, refused while a save of the issue's run is under way. */
+    private Set<String> judged(
+            final Snapshot work,
+            final Board board,
+            final String plan,
+            final Draft draft,
+            final Run run,
+            final String issue,
+            final DeputyAnswer answer,
+            final boolean deputy) {
+        RunGuards.refuseInFlight(work, Set.of(issue), Set.of(run.story()));
+        return new DeputyJudge(work, board, rules.current(), run, plan, deputy)
+                .judged(draft, issue, answer);
+    }
+
+    /** A plan that is no draft. */
+    private Plan released(final String project, final String plan, final Snapshot work) {
+        final @Nullable Plan now =
+                recording == null || !PlanIds.valid(plan)
+                        ? null
+                        : recording.plans(plan).current(work);
+        if (now == null || now.state() == PlanState.DRAFT) {
+            throw WorkRefusal.noPlan(project, "The project has no such plan.");
+        }
+        return now;
     }
 
     /** Whether a caller gives the answer it gave last, on the versions it named then. */

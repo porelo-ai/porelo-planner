@@ -25,6 +25,33 @@ final class DeputyItems {
 
     private DeputyItems() {}
 
+    /** A write that gives an answer none of the plan's events tells of; it must not stand. */
+    static final class Unrecorded extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        private Unrecorded() {
+            super("No event of the plan tells the answer.");
+        }
+    }
+
+    /**
+     * Refuses a write that gives an answer without the event that tells it.
+     *
+     * @param before the record before the write
+     * @param after the record as it would be written
+     * @return the record
+     * @throws Unrecorded when an answer has no event
+     */
+    static Snapshot recorded(final Snapshot before, final Snapshot after) {
+        for (final String key : after.deputy().keySet()) {
+            final DeputyItem.@Nullable Last answer = DeputyItem.given(key, before, after);
+            if (answer != null && answer.revision() == 0) {
+                throw new Unrecorded();
+            }
+        }
+        return after;
+    }
+
     /**
      * The record a write puts in place with its plans' items brought to it; the items of a plan no
      * run names any more go.

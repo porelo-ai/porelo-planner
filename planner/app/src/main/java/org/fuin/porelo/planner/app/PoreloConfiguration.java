@@ -309,6 +309,7 @@ public class PoreloConfiguration {
      * @param stops stops a task
      * @param starter says whether a project's plans are held
      * @param follower follows a stop Porelo has not answered
+     * @param deputies told of each task that calls, which is a deputy's life
      * @return the use case
      */
     @Bean
@@ -320,16 +321,65 @@ public class PoreloConfiguration {
             final TaskSigns signs,
             final RunStops stops,
             final OfferStarter starter,
-            final TaskFollower follower) {
+            final TaskFollower follower,
+            final PlanDeputyService deputies) {
         return new TaskReports(
                 projects,
                 changes,
-                new PlanCallers(new ListedKeys(calls)),
+                new PlanCallers(new ListedKeys(calls), deputies::called),
                 watch,
                 () -> signs.listed(ListedSigns.now(calls)),
                 stops,
                 starter::placed,
                 follower::changed);
+    }
+
+    /**
+     * The running work of each plan.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param helds the held items of the tasks
+     * @param starter tells what the plans decided at the last pass
+     * @param deputies told of each task that calls, which is a deputy's life
+     * @return the service
+     */
+    @Bean
+    PlanWorkService planWorkService(
+            final PoreloCalls calls,
+            final Projects projects,
+            final TaskHelds helds,
+            final OfferStarter starter,
+            final PlanDeputyService deputies) {
+        return new PlanWorkService(
+                projects,
+                new PlanCallers(new ListedKeys(calls), deputies::called),
+                helds,
+                starter::placed);
+    }
+
+    /**
+     * The answers to what the issues of a plan ask.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param changes told of a project whose work changed
+     * @param starter tells what the plans decided at the last pass
+     * @param deputies told of each task that calls, which is a deputy's life
+     * @return the use case
+     */
+    @Bean
+    NeedsYouAnswers needsYouAnswers(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ChangesRegistry changes,
+            final OfferStarter starter,
+            final PlanDeputyService deputies) {
+        return new NeedsYouAnswers(
+                projects,
+                changes,
+                new PlanCallers(new ListedKeys(calls), deputies::called),
+                starter::placed);
     }
 
     /**

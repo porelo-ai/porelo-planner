@@ -445,6 +445,14 @@ final class PlanRecording implements WorkRun.Record {
             final Snapshot changed,
             final boolean saved,
             final Written done) {
+        return DeputyItems.recorded(before, eventful(before, changed, saved, done));
+    }
+
+    private Snapshot eventful(
+            final Snapshot before,
+            final Snapshot changed,
+            final boolean saved,
+            final Written done) {
         if (changed == before) {
             return changed;
         }
