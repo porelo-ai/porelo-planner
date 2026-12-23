@@ -463,7 +463,8 @@ final class StartAcceptance {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     /**

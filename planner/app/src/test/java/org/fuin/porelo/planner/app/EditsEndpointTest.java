@@ -688,7 +688,7 @@ class EditsEndpointTest {
     }
 
     @Test
-    void aNewStoryWithItsIdeaTakesOneMiBAndRefusesOneByteMore() throws Exception {
+    void aNewStoryWithItsIdeaTakesItsBoundAndRefusesOneByteMore() throws Exception {
         // Harm: a new story's idea is refused although a forge accepts its size.
         final String body =
                 "{\"idea\":{\"story\":{\"title\":\""
@@ -698,7 +698,7 @@ class EditsEndpointTest {
                         + "\"mustBeTrue\":\"W\",\"worker\":\"Agent\"}]},\"seen\": "
                         + Seens.of(current)
                         + "}";
-        final String bounded = body + " ".repeat(1048576 - body.length());
+        final String bounded = body + " ".repeat(1056672 - body.length());
         send("POST", "/stories", bounded + " ")
                 .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.title").value("IdeaRefused"));
@@ -707,18 +707,6 @@ class EditsEndpointTest {
         assertThat(written)
                 .as("the full story title reaches the store")
                 .containsExactly("T".repeat(256));
-    }
-
-    @Test
-    void aStoryFromExistingIssuesKeepsItsBodyBound() throws Exception {
-        // Harm: raising the idea limit also admits larger bodies to another kind of request.
-        final String body =
-                "{" + HEAD + ",\"existing\":[\"AB2\"],\"seen\": " + Seens.of(current) + "}";
-        final String bounded = body + " ".repeat(65536 - body.length());
-        send("POST", "/stories", bounded + " ").andExpect(status().isUnprocessableContent());
-        assertThat(written).as("the oversized request writes nothing").isEmpty();
-        send("POST", "/stories", bounded).andExpect(status().isCreated());
-        assertThat(written).as("the original bound still saves").containsExactly("A story [AB2]");
     }
 
     @Test
@@ -1551,7 +1539,7 @@ class EditsEndpointTest {
                         + ", \"issues\": [{\"repository\": \"porelo-store\","
                         + " \"title\": \"An issue\", \"mustBeTrue\": \"It works.\","
                         + " \"worker\": \"Agent\"}]}";
-        final String ids101 = String.join(", ", java.util.Collections.nCopies(101, "\"AB2\""));
+        final String tooMany = String.join(", ", java.util.Collections.nCopies(1_001, "\"AB2\""));
         final Map<String, String> bodies = new java.util.LinkedHashMap<>();
         bodies.put(
                 "{" + idea + ", \"existing\": [\"AB2\"], \"seen\": " + Seens.of(current) + "}",
@@ -1570,7 +1558,7 @@ class EditsEndpointTest {
                 "{"
                         + HEAD
                         + ", \"existing\": ["
-                        + ids101
+                        + tooMany
                         + "], \"seen\": "
                         + Seens.of(current)
                         + "}",

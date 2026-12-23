@@ -31,7 +31,6 @@ class VaultLockedWiringTest {
                                         (access, board) -> {
                                             throw new AssertionError("no tracker is opened");
                                         },
-                                        instance -> null,
                                         Duration.ofSeconds(1))));
         assertThat(taken(tokens)).isEqualTo("token-1");
         assertThat(taken(tokens)).as("held").isEqualTo("token-1");

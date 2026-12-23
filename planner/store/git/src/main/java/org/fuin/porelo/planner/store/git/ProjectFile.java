@@ -223,6 +223,7 @@ public final class ProjectFile {
             final Repository central,
             final PlannerFile.Tracker tracker) {
         URI home = null;
+        String owner = "";
         if (!PlannerFile.Tracker.LOCAL.equals(tracker.kind())) {
             // A local tracker asks no forge, so its repositories may stand anywhere.
             home = home(name, repositories.get(0).url());
@@ -245,11 +246,7 @@ public final class ProjectFile {
                                     + " needs");
                 }
             }
-            final String owner = home.getPath().substring(1);
-            if (!tracker.owner().equalsIgnoreCase(owner)) {
-                throw new StoreException.Unreadable(
-                        name, FILE + ": the tracker's project belongs to another owner");
-            }
+            owner = home.getPath().substring(1);
         }
         final Workflow workflow;
         try {
@@ -262,9 +259,8 @@ public final class ProjectFile {
         }
         return new TrackedProject(
                 home == null ? null : forge(home),
-                tracker.owner(),
+                owner,
                 tracker.kind(),
-                tracker.project(),
                 repositories.stream()
                         .map(
                                 repository ->

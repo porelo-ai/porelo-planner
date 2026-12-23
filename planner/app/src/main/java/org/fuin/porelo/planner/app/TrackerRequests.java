@@ -232,8 +232,8 @@ public final class TrackerRequests {
     }
 
     /**
-     * Reads a new issue's body strictly: at most 1048576 bytes, one JSON object, no other member,
-     * each member a text; a refusal never repeats what was sent.
+     * Reads a new issue's body strictly: at most {@link AccessFilter#MOST_BODY} bytes, one JSON
+     * object, no other member, each member a text; a refusal never repeats what was sent.
      *
      * @param request the request
      * @return the body's members
@@ -242,9 +242,7 @@ public final class TrackerRequests {
     static IssueRequest issue(final HttpServletRequest request) {
         final SentBody.Draft<NewIssueRequest.Draft> body;
         try {
-            body =
-                    SentBody.of(request, AccessFilter.MOST_LARGE_BODY)
-                            .as(NewIssueRequest::readDraft);
+            body = SentBody.of(request, AccessFilter.MOST_BODY).as(NewIssueRequest::readDraft);
         } catch (final WorkRefusal invalid) {
             throw NewIssues.refused("", "The body is no new issue.");
         }

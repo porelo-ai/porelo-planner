@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
@@ -37,6 +38,10 @@ class RulesTest {
         return new Story("ST1", "Story", "Idea", "High", null, issues, "", null, whole);
     }
 
+    /** A tracker that keeps at most 50 blockers of an issue. */
+    private static final Takes FIFTY =
+            new Takes("Elsewhere", 256, 65536, 65536, 100, 50, 100, 50, Story.PRIORITIES);
+
     private static Board board(final List<Issue> issues, final List<Story> stories) {
         return new Board(
                 new Revision("live"),
@@ -53,7 +58,9 @@ class RulesTest {
                 List.of(
                         unlisted("sample#7", UnlistedIssue.Kind.ISSUE),
                         unlisted("sample#8", UnlistedIssue.Kind.STORY),
-                        unlisted("other#9", UnlistedIssue.Kind.STORY)));
+                        unlisted("other#9", UnlistedIssue.Kind.STORY)),
+                List.of(),
+                FIFTY);
     }
 
     private static UnlistedIssue unlisted(final String id, final UnlistedIssue.Kind kind) {

@@ -1892,7 +1892,9 @@ final class RunSaves {
                 board.repositories(),
                 board.faults(),
                 board.owner(),
-                board.unlisted());
+                board.unlisted(),
+                List.of(),
+                board.takes());
     }
 
     static WorkRefusal conflict(final String task, final Event event, final String reason) {

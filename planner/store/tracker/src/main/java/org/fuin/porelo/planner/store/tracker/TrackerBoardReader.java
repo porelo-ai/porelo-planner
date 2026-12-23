@@ -11,11 +11,14 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.TrackerException;
+import org.fuin.porelo.issues.api.model.Author;
 import org.fuin.porelo.issues.api.model.ChangeToken;
 import org.fuin.porelo.issues.api.model.CloseReason;
 import org.fuin.porelo.issues.api.model.Field;
@@ -24,6 +27,7 @@ import org.fuin.porelo.issues.api.model.FieldValue;
 import org.fuin.porelo.issues.api.model.Issue;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.Part;
+import org.fuin.porelo.issues.api.model.Priority;
 import org.fuin.porelo.issues.api.model.Schema;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.BoardContent;
@@ -35,8 +39,11 @@ import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.issues.FieldNames;
-import org.fuin.porelo.planner.store.issues.IssuePriority;
+import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.PriorityOptions;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
@@ -52,9 +59,6 @@ import org.slf4j.LoggerFactory;
 public final class TrackerBoardReader implements BoardReader {
 
     private static final Logger LOG = LoggerFactory.getLogger(TrackerBoardReader.class);
-
-    /** The planner's priorities a field Priority can hold, the highest first: it has no Lowest. */
-    private static final List<String> HOLDABLE = List.of("Highest", "High", "Medium", "Low");
 
     /**
      * The start of the board's fault while the tracker's last answer to a read was a failure: the
@@ -85,6 +89,9 @@ public final class TrackerBoardReader implements BoardReader {
      * answered: it marks the board held unconfirmed and says when to ask again, and is no gate.
      */
     private record Failed(Failure failure, Instant at) {}
+
+    /** The tracker's name in a refusal. */
+    private final Supplier<String> name;
 
     private final AtomicReference<@Nullable Failed> failed = new AtomicReference<>();
 
@@ -202,6 +209,25 @@ public final class TrackerBoardReader implements BoardReader {
             final String board,
             final StoryStates states,
             final InstantSource clock) {
+        this(tracker, board, states, clock, () -> "the tracker");
+    }
+
+    /**
+     * Makes the reader with its own clock and the name its tracker is shown by.
+     *
+     * @param tracker the board's tracker
+     * @param board the board's address, which a snapshot read here names as its project id
+     * @param states derives a story's state from its issues' when its {@code Status} is empty
+     * @param clock tells the time of a failure, from which the tracker's wait is counted
+     * @param name the tracker's name in a refusal, asked after a read, since an adapter tells it
+     *     only once it runs
+     */
+    TrackerBoardReader(
+            final IssueTracker tracker,
+            final String board,
+            final StoryStates states,
+            final InstantSource clock,
+            final Supplier<String> name) {
         if (board.isBlank()) {
             throw new IllegalArgumentException("A board is read by its address");
         }
@@ -209,6 +235,7 @@ public final class TrackerBoardReader implements BoardReader {
         this.board = board;
         this.states = states;
         this.clock = clock;
+        this.name = name;
     }
 
     /**
@@ -336,6 +363,18 @@ public final class TrackerBoardReader implements BoardReader {
         final Schema read = asked(config, new View.BoardSchema());
         schema.compareAndSet(null, read);
         return read;
+    }
+
+    /**
+     * The scope of a repository of the project, by the schema's scopes once the schema was read.
+     *
+     * @param config the project's files
+     * @param repository the repository's name
+     * @return its scope
+     */
+    ScopeRef scope(final ProjectConfig config, final String repository) {
+        final Schema held = schema.get();
+        return Scopes.of(held == null ? config : config.withScopes(held.scopes()), repository);
     }
 
     // ------------------------------------------------------------------ reads by name
@@ -664,6 +703,7 @@ public final class TrackerBoardReader implements BoardReader {
                             new Waited(
                                     ref.repository(),
                                     ref.number(),
+                                    ref.link(),
                                     !blocker.open() && done(blocker)));
                 }
             }
@@ -1287,6 +1327,8 @@ public final class TrackerBoardReader implements BoardReader {
 
     /** What the board is read with: each field and option named by its name, as written. */
     private ProjectConfig mapped(final ProjectConfig config, final Map<String, Field> defined) {
+        final Schema read = schema(config);
+        final PriorityOptions options = priorities(read.priority());
         final Map<String, Map<String, String>> optionIds = new LinkedHashMap<>();
         for (final Field field : defined.values()) {
             if (field.kind() == Field.Kind.SELECT) {
@@ -1297,14 +1339,30 @@ public final class TrackerBoardReader implements BoardReader {
         }
         return new ProjectConfig(
                 config.forge(),
-                config.project(),
+                config.owner(),
                 config.commit(),
                 config.workflow(),
                 config.repositories(),
                 fieldNames(defined),
                 optionIds,
                 board,
-                priorities(defined.get(FieldNames.PRIORITY)));
+                read.scopes(),
+                options,
+                takes(read.limits(), options));
+    }
+
+    /** What the tracker takes, as its schema declares it. */
+    private Takes takes(final Schema.Limits limits, final PriorityOptions options) {
+        return new Takes(
+                Objects.requireNonNull(name.get()),
+                limits.title(),
+                limits.body(),
+                limits.comment(),
+                limits.children(),
+                limits.blockers(),
+                limits.labels(),
+                limits.labelName(),
+                options.words());
     }
 
     private static void checkFields(
@@ -1330,19 +1388,39 @@ public final class TrackerBoardReader implements BoardReader {
     }
 
     /**
-     * The priorities a board's select Priority holds, the highest first; without one, every
-     * priority it can hold is offered, and the tracker refuses a write of one it lacks.
+     * The table of the planner's priorities as the schema declares it, none where it has none. An
+     * option declared for two of them stands for the higher one: no read could tell them apart.
      */
-    private static List<String> priorities(final @Nullable Field field) {
-        if (field == null) {
-            return HOLDABLE;
+    private static PriorityOptions priorities(final @Nullable Priority declared) {
+        if (declared == null) {
+            return PriorityOptions.NONE;
         }
-        if (field.kind() != Field.Kind.SELECT) {
-            return List.of();
+        final Map<String, String> options = new LinkedHashMap<>();
+        final List<@Nullable String> each =
+                java.util.Arrays.asList(
+                        declared.highest(),
+                        declared.high(),
+                        declared.medium(),
+                        declared.low(),
+                        declared.lowest());
+        for (int at = 0; at < each.size(); at++) {
+            final String option = each.get(at);
+            if (option != null && !options.containsValue(option)) {
+                options.put(Story.PRIORITIES.get(at), option);
+            }
         }
-        return HOLDABLE.stream()
-                .filter(priority -> field.options().contains(IssuePriority.option("", priority)))
-                .toList();
+        return new PriorityOptions(declared.field().value(), options);
+    }
+
+    /**
+     * The labels the tracker gives a new repository, as its schema names them.
+     *
+     * @return the labels' names, none before the schema was read or where the tracker names none
+     */
+    List<String> defaultLabels() {
+        final Schema held = schema.get();
+        final List<String> declared = held == null ? null : held.defaultLabels();
+        return declared == null ? List.of() : declared;
     }
 
     /**
@@ -1356,17 +1434,24 @@ public final class TrackerBoardReader implements BoardReader {
             final Map<String, Issue> named,
             final @Nullable Snapshot held,
             final List<String> faults) {
-        final String repository = repository(config, issue.scope());
+        final String repository = Scopes.repository(config, issue.scope());
         final Long number = issue.number();
         if (number == null || number <= 0 || number > Integer.MAX_VALUE) {
             faults.add("An item has no number in its repository and is left out");
             return null;
         }
         final CloseReason why = issue.closeReason();
-        final String state = issue.open() ? "OPEN" : "CLOSED";
-        final String reason = issue.open() || why == null ? null : why.name();
-        final List<BoardModel.ItemValue> values = values(issue, defined);
-        final FieldValue priority = issue.fields().get(new FieldName(FieldNames.PRIORITY));
+        final String state = issue.open() ? BoardMapping.OPEN : "closed";
+        final String reason =
+                issue.open() || why == null
+                        ? null
+                        : switch (why) {
+                            case COMPLETED -> IssueMapping.COMPLETED;
+                            case NOT_PLANNED -> IssueMapping.NOT_PLANNED;
+                        };
+        final String priorityField = config.options().field();
+        final List<BoardModel.ItemValue> values = values(issue, defined, priorityField);
+        final FieldValue priority = issue.fields().get(new FieldName(priorityField));
         final BoardModel.BoardIssue mapped =
                 new BoardModel.BoardIssue(
                         issue.ref().value(),
@@ -1378,6 +1463,7 @@ public final class TrackerBoardReader implements BoardReader {
                         reason,
                         issue.updated(),
                         repository,
+                        issue.url(),
                         issue.labels(),
                         issue.parent() == null ? null : issue.parent().value(),
                         refs(config, issue.children(), named, held),
@@ -1393,7 +1479,7 @@ public final class TrackerBoardReader implements BoardReader {
                         issue.labels().size(),
                         issue.assignees(),
                         issue.author() == null ? null : issue.author().name(),
-                        issue.author() == null ? "NONE" : issue.author().standing().name(),
+                        issue.author() == null ? "none" : standing(issue.author()),
                         created(issue));
         return new BoardModel.ProjectItem(
                 issue.ref().value(),
@@ -1443,7 +1529,8 @@ public final class TrackerBoardReader implements BoardReader {
                                 ref.value(),
                                 0L,
                                 (int) (long) number,
-                                repository(config, issue.scope())));
+                                Scopes.repository(config, issue.scope()),
+                                issue.url()));
             } else if (issue == null && held != null) {
                 // One not read now stands as the board held it, on the board or off it.
                 final BoardModel.IssueRef was = heldRef(held, ref.value());
@@ -1462,12 +1549,17 @@ public final class TrackerBoardReader implements BoardReader {
         final BoardModel.BoardIssue issue = item == null ? null : item.issue();
         if (issue != null) {
             return new BoardModel.IssueRef(
-                    reference, issue.databaseId(), issue.number(), issue.repository());
+                    reference,
+                    issue.databaseId(),
+                    issue.number(),
+                    issue.repository(),
+                    issue.link());
         }
         final Waited wait = held.waits().get(reference);
         return wait == null
                 ? null
-                : new BoardModel.IssueRef(reference, 0L, wait.number(), wait.repository());
+                : new BoardModel.IssueRef(
+                        reference, 0L, wait.number(), wait.repository(), wait.link());
     }
 
     /**
@@ -1475,7 +1567,7 @@ public final class TrackerBoardReader implements BoardReader {
      * name, a number as a number, anything else as text, each with the time it was last set.
      */
     private static List<BoardModel.ItemValue> values(
-            final Issue issue, final Map<String, Field> defined) {
+            final Issue issue, final Map<String, Field> defined, final String priority) {
         final List<BoardModel.ItemValue> values = new ArrayList<>();
         final String column = issue.column();
         if (column != null) {
@@ -1492,6 +1584,7 @@ public final class TrackerBoardReader implements BoardReader {
             final String name = value.getKey().value();
             final Field field = defined.get(name);
             if (field == null
+                    || priority.equals(name)
                     || FieldNames.PRIORITY.equals(name)
                     || FieldNames.STATUS.equals(name)) {
                 continue;
@@ -1513,6 +1606,11 @@ public final class TrackerBoardReader implements BoardReader {
             }
         }
         return values;
+    }
+
+    /** How an author stands to the repository, in the planner's words. */
+    private static String standing(final Author author) {
+        return author.standing().name().toLowerCase(Locale.ROOT);
     }
 
     private static double number(final BigDecimal value) {
@@ -1546,6 +1644,7 @@ public final class TrackerBoardReader implements BoardReader {
                     new Waited(
                             ref.repository(),
                             ref.number(),
+                            ref.link(),
                             issue != null
                                     ? Boolean.valueOf(!issue.open() && done(issue))
                                     : was == null ? null : was.closed()));
@@ -1561,10 +1660,10 @@ public final class TrackerBoardReader implements BoardReader {
     /** The open issues off the board of the project's repositories, as the planner shows them. */
     private static List<Snapshot.Unlisted> unlisted(
             final ProjectConfig config, final List<Issue> issues) {
-        final String owner = config.project().owner().toLowerCase(Locale.ROOT) + "/";
+        final String owner = config.owner().toLowerCase(Locale.ROOT) + "/";
         final List<Snapshot.Unlisted> unlisted = new ArrayList<>();
         for (final Issue issue : issues) {
-            final String repository = repository(config, issue.scope());
+            final String repository = Scopes.repository(config, issue.scope());
             final Long number = issue.number();
             if (number == null
                     || number <= 0
@@ -1577,10 +1676,11 @@ public final class TrackerBoardReader implements BoardReader {
                             issue.ref().value(),
                             repository.substring(owner.length()).toLowerCase(Locale.ROOT),
                             (int) (long) number,
+                            issue.url(),
                             issue.title(),
                             issue.type(),
                             issue.author() == null ? null : issue.author().name(),
-                            issue.author() == null ? null : issue.author().standing().name(),
+                            issue.author() == null ? null : standing(issue.author()),
                             created(issue)));
         }
         return unlisted;
@@ -1608,8 +1708,8 @@ public final class TrackerBoardReader implements BoardReader {
      * @return the id, or null for an issue of another owner or forge or without a number
      */
     static @Nullable String plannerId(final ProjectConfig config, final Issue issue) {
-        final String owner = config.project().owner().toLowerCase(Locale.ROOT) + "/";
-        final String repository = repository(config, issue.scope()).toLowerCase(Locale.ROOT);
+        final String owner = config.owner().toLowerCase(Locale.ROOT) + "/";
+        final String repository = Scopes.repository(config, issue.scope()).toLowerCase(Locale.ROOT);
         final Long number = issue.number();
         if (number == null
                 || number <= 0
@@ -1620,20 +1720,5 @@ public final class TrackerBoardReader implements BoardReader {
             return null;
         }
         return repository.substring(owner.length()) + "#" + number;
-    }
-
-    /**
-     * An issue's repository, owner and name, from its scope on the project's forge; a scope of
-     * another form stays as it is, which the mapping leaves out as outside the project's owner.
-     */
-    static String repository(final ProjectConfig config, final ScopeRef scope) {
-        final String forge = config.forge().toString();
-        final String prefix = forge.endsWith("/") ? forge : forge + "/";
-        final String value = scope.value();
-        if (!value.startsWith(prefix)) {
-            return value;
-        }
-        final String path = value.substring(prefix.length());
-        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
     }
 }

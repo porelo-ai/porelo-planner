@@ -2825,7 +2825,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "blockedBy": [],
           "waitsOn": [],
           "link": "https://example.org/issues/B884",
-          "title": "An issue whose text is longer than GitHub takes",
+          "title": "An issue whose text is longer than Mock tracker takes",
           "size": "S",
           "priority": "Medium",
           "rounds": 0,
@@ -2841,7 +2841,7 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
           "warnings": [
             {
               "kind": "BodyTooLong",
-              "text": "Its text is longer than GitHub takes, so it is shown without it."
+              "text": "Its text is longer than Mock tracker takes, so it is shown without it."
             }
           ]
         },
@@ -3155,8 +3155,11 @@ Map<String, dynamic> mockPlanningBoard() => jsonDecode(r'''
     }
   ],
   "tracker": {
-    "kind": "github"
+    "kind": "adapter",
+    "adapter": "mock",
+    "displayName": "Mock tracker"
   },
+  "priorities": ["Highest", "High", "Medium", "Low", "Lowest"],
   "revision": "design-1",
   "repositories": [
     "porelo-project",
@@ -3474,7 +3477,7 @@ Map<String, dynamic> planningSummary(Map<String, dynamic> board) => {
   if (board['states'] is List) 'noStory': mockPlanningNoStoryIssues(board),
   if (board['repositories'] case final List<dynamic> repositories) 'repositories': repositories,
   // A planner's event is a whole board, so the screen takes changed rules from it.
-  for (final part in const ['states', 'phases', 'faults', 'rules', 'repositoryWarnings'])
+  for (final part in const ['states', 'phases', 'faults', 'priorities', 'rules', 'repositoryWarnings'])
     if (board[part] case final List<dynamic> value) part: value,
   if (board['pendingSaves'] case final List<dynamic> pendingSaves) 'pendingSaves': pendingSaves,
   if (board['unlisted'] case final List<dynamic> unlisted)

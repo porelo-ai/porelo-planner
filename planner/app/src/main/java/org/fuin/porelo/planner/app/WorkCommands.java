@@ -6,8 +6,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
 import org.fuin.porelo.planner.store.git.CloneUrl;
-import org.fuin.porelo.planner.store.git.GitFailure;
-import org.fuin.porelo.planner.store.git.GitProjects;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -23,9 +21,6 @@ final class WorkCommands {
     /** These names must still exit before Spring, so an old script cannot start a server. */
     private static final Set<String> REMOVED =
             Set.of("issues", "stories", "stage", "check-pushes", "check-commits");
-
-    /** The variable that holds a GitHub token, which is used instead of Porelo's lent login. */
-    static final String TOKEN = "GH_TOKEN";
 
     private WorkCommands() {}
 
@@ -104,24 +99,11 @@ final class WorkCommands {
         return ToolAnswers.shown(message == null ? failure.getClass().getSimpleName() : message);
     }
 
-    /** The real opener: the planner's own Git opening, with the environment's login. */
+    /** The real opener: the planner's own Git opening, with the login Porelo lends. */
     static ReleaseNotes.StoreOpener opener(
             final Map<String, String> environment, final LimitFactors limits) {
-        // A present GH_TOKEN, even an empty one, is the only login: Porelo is never asked instead.
-        final boolean chosen = environment.containsKey(TOKEN);
-        return (project, repository, branch) -> {
-            final GitProjects projects;
-            try {
-                projects =
-                        chosen
-                                ? StoreConfiguration.gitProjectsWithToken(
-                                        environment, TOKEN, limits)
-                                : StoreConfiguration.gitProjects(environment, limits);
-            } catch (final IllegalArgumentException refused) {
-                // The message names the variable, never its value.
-                throw new GitFailure(GitFailure.Kind.FAILED, String.valueOf(refused.getMessage()));
-            }
-            return projects.open(project, new CloneUrl(repository), branch);
-        };
+        return (project, repository, branch) ->
+                StoreConfiguration.gitProjects(environment, limits)
+                        .open(project, new CloneUrl(repository), branch);
     }
 }

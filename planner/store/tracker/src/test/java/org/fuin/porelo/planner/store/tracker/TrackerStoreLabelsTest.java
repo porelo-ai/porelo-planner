@@ -62,13 +62,15 @@ class TrackerStoreLabelsTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    FORGE,
-                    new ProjectRef(OWNER, 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    org.fuin.porelo.planner.store.ProjectRepository.named(List.of(OWN, LIB)),
-                    Map.of(),
-                    Map.of());
+                            FORGE,
+                            OWNER,
+                            "c0ffee0",
+                            WORKFLOW,
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of(OWN, LIB)),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
 
@@ -104,7 +106,7 @@ class TrackerStoreLabelsTest {
                     });
 
     TrackerStoreLabelsTest() {
-        TopicLabels.DEFAULTS.forEach(
+        MemoryTracker.OWN_DEFAULTS.forEach(
                 name -> memory.label(scope(OWN), new Label(name, "ededed", "A default")));
         memory.label(scope(OWN), new Label("tests", "ff0000", "Tests and what runs them"));
         memory.label(scope(OWN), new Label("customer", "123456", "Asked for by a customer"));
@@ -312,7 +314,10 @@ class TrackerStoreLabelsTest {
     private TrackerStore store() {
         return store(
                 new RepositoryLabels(
-                        tracker, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
+                        tracker,
+                        TrackerStoreLabelsTest::scope,
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS));
     }
 
     /**
@@ -379,7 +384,7 @@ class TrackerStoreLabelsTest {
         final Board board = labelled(store());
 
         final RepositoryWarning warning = warningOf(board, OWN);
-        assertThat(warning.defaults()).as("defaults").isEqualTo(TopicLabels.DEFAULTS);
+        assertThat(warning.defaults()).as("defaults").isEqualTo(MemoryTracker.OWN_DEFAULTS);
         assertThat(warning.missing())
                 .as("missing")
                 .containsExactly(
@@ -413,7 +418,7 @@ class TrackerStoreLabelsTest {
         final Board after = store.correctLabels(OWN, calls);
 
         final List<String> expected = new ArrayList<>();
-        TopicLabels.DEFAULTS.forEach(name -> expected.add("delete " + OWN + " " + name));
+        MemoryTracker.OWN_DEFAULTS.forEach(name -> expected.add("delete " + OWN + " " + name));
         List.of(
                         "documentation",
                         "security",
@@ -525,7 +530,7 @@ class TrackerStoreLabelsTest {
                 .hasMessageNotContaining("secret words");
         assertThat(held(OWN))
                 .as("every call made but the one refused")
-                .doesNotContainKeys(TopicLabels.DEFAULTS.toArray(String[]::new))
+                .doesNotContainKeys(MemoryTracker.OWN_DEFAULTS.toArray(String[]::new))
                 .containsKeys("documentation", "build")
                 .doesNotContainKey("security");
         assertThat(warningOf(store.board(), OWN).defaults())
@@ -600,7 +605,10 @@ class TrackerStoreLabelsTest {
         return store(
                 tracker,
                 new RepositoryLabels(
-                        tracker, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN),
+                        tracker,
+                        TrackerStoreLabelsTest::scope,
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS),
                 origin -> TOKEN);
     }
 
@@ -708,7 +716,10 @@ class TrackerStoreLabelsTest {
         final TrackerStore store =
                 store(
                         new RepositoryLabels(
-                                held, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
+                                held,
+                                TrackerStoreLabelsTest::scope,
+                                TrackerStore.WRITE_WITHIN,
+                                () -> MemoryTracker.GITHUB_DEFAULTS));
         final AtomicInteger toldTimes = new AtomicInteger();
         final CountDownLatch told = new CountDownLatch(1);
         store.whenChanged(
@@ -748,7 +759,7 @@ class TrackerStoreLabelsTest {
         final Board after = store.board();
         assertThat(warningOf(after, OWN).defaults())
                 .as("the warning once read")
-                .isEqualTo(TopicLabels.DEFAULTS);
+                .isEqualTo(MemoryTracker.OWN_DEFAULTS);
         assertThat(after.faults())
                 .as("no label fault once read")
                 .noneMatch(fault -> fault.startsWith("The labels of repository"));
@@ -769,7 +780,10 @@ class TrackerStoreLabelsTest {
         final TrackerStore store =
                 store(
                         new RepositoryLabels(
-                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
+                                gate,
+                                TrackerStoreLabelsTest::scope,
+                                TrackerStore.WRITE_WITHIN,
+                                () -> MemoryTracker.GITHUB_DEFAULTS));
         final CompletableFuture<Void> ended = readEnds(store);
         final AtomicInteger toldTimes = new AtomicInteger();
         store.whenChanged(toldTimes::incrementAndGet);
@@ -799,7 +813,10 @@ class TrackerStoreLabelsTest {
         final TrackerStore store =
                 store(
                         new RepositoryLabels(
-                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
+                                gate,
+                                TrackerStoreLabelsTest::scope,
+                                TrackerStore.WRITE_WITHIN,
+                                () -> MemoryTracker.GITHUB_DEFAULTS));
         final RepositoryWarning before = warningOf(labelled(store), OWN);
         memory.label(scope(LIB), new Label("bug", "d73a4a", "Something isn't working"));
         final CountDownLatch told = toldTimes(store, 1);
@@ -850,7 +867,8 @@ class TrackerStoreLabelsTest {
                                 new RepositoryLabels(
                                         gate,
                                         TrackerStoreLabelsTest::scope,
-                                        TrackerStore.WRITE_WITHIN))
+                                        TrackerStore.WRITE_WITHIN,
+                                        () -> MemoryTracker.GITHUB_DEFAULTS))
                         .labelReads(
                                 task -> {
                                     begun.add(task);
@@ -886,7 +904,10 @@ class TrackerStoreLabelsTest {
         final TrackerStore store =
                 store(
                         new RepositoryLabels(
-                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN));
+                                gate,
+                                TrackerStoreLabelsTest::scope,
+                                TrackerStore.WRITE_WITHIN,
+                                () -> MemoryTracker.GITHUB_DEFAULTS));
         labelled(store);
         final AtomicInteger begun = new AtomicInteger();
         final CompletableFuture<Void> ended = new CompletableFuture<>();
@@ -948,7 +969,7 @@ class TrackerStoreLabelsTest {
         assertThat(labelFaults(after)).as("no fault once read again").isEmpty();
         assertThat(warningOf(after, OWN).defaults())
                 .as("the warning once read again")
-                .isEqualTo(TopicLabels.DEFAULTS);
+                .isEqualTo(MemoryTracker.OWN_DEFAULTS);
     }
 
     @Test
@@ -960,7 +981,10 @@ class TrackerStoreLabelsTest {
         final TrackerStore store =
                 store(
                         new RepositoryLabels(
-                                gate, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN),
+                                gate,
+                                TrackerStoreLabelsTest::scope,
+                                TrackerStore.WRITE_WITHIN,
+                                () -> MemoryTracker.GITHUB_DEFAULTS),
                         origin -> {
                             if (!lent.get()) {
                                 throw new StoreException.NoForgeAccess(FORGE.toString(), null);
@@ -1001,7 +1025,10 @@ class TrackerStoreLabelsTest {
         final TrackerStore store =
                 store(
                         new RepositoryLabels(
-                                tracker, TrackerStoreLabelsTest::scope, TrackerStore.WRITE_WITHIN),
+                                tracker,
+                                TrackerStoreLabelsTest::scope,
+                                TrackerStore.WRITE_WITHIN,
+                                () -> MemoryTracker.GITHUB_DEFAULTS),
                         origin -> {
                             if (!lent.get()) {
                                 throw new StoreException.NoForgeAccess(FORGE.toString(), null);
@@ -1027,7 +1054,7 @@ class TrackerStoreLabelsTest {
 
         assertThat(warningOf(after, OWN).defaults())
                 .as("the warning once a token is at hand")
-                .isEqualTo(TopicLabels.DEFAULTS);
+                .isEqualTo(MemoryTracker.OWN_DEFAULTS);
         assertThat(labelFaults(after)).as("no label fault once read").isEmpty();
         assertThat(reads()).as("each repository read once").containsExactly(OWN, LIB);
     }

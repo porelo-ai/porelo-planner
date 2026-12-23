@@ -313,7 +313,7 @@ public final class TrackerProjects implements BoardProjects, AutoCloseable {
         @Nullable ProjectQueue kept = null;
         try {
             final CommandQueue queue;
-            if (place != null && store.tracker().kind() == Tracker.Kind.GITHUB) {
+            if (place != null && store.tracker().kind() == Tracker.Kind.ADAPTER) {
                 kept = queues.queue(place, store, () -> told(project));
                 kept.onTried(() -> tells.savesEnded(project));
                 kept.open(

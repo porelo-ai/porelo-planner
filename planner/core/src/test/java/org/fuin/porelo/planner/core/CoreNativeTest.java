@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.core;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import org.fuin.porelo.planner.store.Takes;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -15,7 +16,7 @@ class CoreNativeTest {
     // it reads from the class path was left out of the image.
     @Test
     void readsTheIdeaFormatFromItsResource() {
-        assertThat(IdeaDiscussion.format(List.of("project")))
+        assertThat(IdeaDiscussion.format(List.of("project"), Takes.ALL))
                 .as("the idea format read from idea-1.json")
                 .contains("\"$id\": \"idea-1.json\"", "\"worker\"");
     }

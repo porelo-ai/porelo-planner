@@ -120,7 +120,8 @@ final class PendingBoard {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     /** Whether a command of the group was refused or held, so the group is no longer pending. */

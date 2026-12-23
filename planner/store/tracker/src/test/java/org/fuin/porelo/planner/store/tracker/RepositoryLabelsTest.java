@@ -71,7 +71,8 @@ class RepositoryLabelsTest {
                                     throw new IllegalStateException("slow tracker");
                                 }),
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS);
         final CompletableFuture<?> read =
                 CompletableFuture.runAsync(() -> labels.read(List.of("alpha"), () -> false));
         assertThat(inside.await(5, TimeUnit.SECONDS)).as("the read is at the tracker").isTrue();
@@ -115,7 +116,8 @@ class RepositoryLabelsTest {
                                     return List.of();
                                 }),
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS);
         final List<CompletableFuture<?>> answers = new ArrayList<>();
         for (int answer = 0; answer < 4; answer++) {
             answers.add(
@@ -151,7 +153,8 @@ class RepositoryLabelsTest {
                                                     java.time.Duration.ofSeconds(90), "limit"));
                                 }),
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS);
 
         labels.read(List.of("alpha", "beta"), () -> false);
 
@@ -184,7 +187,10 @@ class RepositoryLabelsTest {
                 };
         final RepositoryLabels labels =
                 new RepositoryLabels(
-                        tracker, RepositoryLabelsTest::scope, TrackerStore.WRITE_WITHIN);
+                        tracker,
+                        RepositoryLabelsTest::scope,
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS);
         labels.read(List.of("alpha"), () -> false);
 
         org.assertj.core.api.Assertions.assertThatThrownBy(

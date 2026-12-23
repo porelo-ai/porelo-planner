@@ -70,7 +70,6 @@ final class StandInBoard {
                 URI.create(StandInTracker.FORGE),
                 StandInTracker.OWNER,
                 "adapter",
-                "7",
                 org.fuin.porelo.planner.store.ProjectRepository.named(REPOSITORIES),
                 workflow,
                 "c0ffee0",

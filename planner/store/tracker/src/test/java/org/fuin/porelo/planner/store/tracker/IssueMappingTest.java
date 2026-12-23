@@ -78,17 +78,17 @@ class IssueMappingTest {
     private static ProjectConfig working() {
         return new ProjectConfig(
                         CONFIG.forge(),
-                        CONFIG.project(),
+                        CONFIG.owner(),
                         CONFIG.commit(),
                         WORKFLOW,
                         CONFIG.repositories(),
                         Map.of(),
                         Map.of())
-                .withPriorities(PRIORITIES.choices());
+                .withOptions(MemoryTracker.PRIORITIES);
     }
 
     private static IssueMapping.Mapped read(final ProjectConfig config, final Item... items) {
-        return GitHubMapping.read(
+        return TrackerMapping.read(
                 java.util.Arrays.stream(items).map(Item::view).toList(), config, FIRST_OPEN);
     }
 
@@ -99,8 +99,14 @@ class IssueMappingTest {
         final Item story = new Item("example-project", 1).story().field(FieldNames.PRIORITY, "");
 
         final IssueMapping.Mapped lacking =
-                read(working().withPriorities(List.of("High", "Medium", "Low")), story);
-        final IssueMapping.Mapped none = read(working().withPriorities(List.of()), story);
+                read(
+                        working()
+                                .withOptions(
+                                        new org.fuin.porelo.planner.store.issues.PriorityOptions(
+                                                Map.of(
+                                                        "High", "High", "Medium", "Medium", "Low",
+                                                        "Low"))),
+                        story);
 
         assertThat(lacking.stories().getFirst().warnings())
                 .as("a field without Urgent offers no Highest")
@@ -110,9 +116,24 @@ class IssueMappingTest {
                                         new org.fuin.porelo.planner.store.Correction(
                                                 org.fuin.porelo.planner.store.Correction.PRIORITY,
                                                 List.of("High", "Medium", "Low"))));
-        assertThat(none.stories().getFirst().warnings())
-                .as("no field, no correction")
-                .containsExactly(Warning.noPriority());
+    }
+
+    @Test
+    void aTrackerThatKeepsNoPriorityWarnsOfNoneMissing() {
+        // Harm: every story of a tracker without priorities asks for one no person can set.
+        final IssueMapping.Mapped mapped =
+                read(
+                        working()
+                                .withOptions(
+                                        new org.fuin.porelo.planner.store.issues.PriorityOptions(
+                                                Map.of())),
+                        new Item("example-project", 1).story().field(FieldNames.PRIORITY, ""),
+                        new Item("example-lib", 2)
+                                .field(FieldNames.STATUS, "Idea")
+                                .field(FieldNames.PRIORITY, "Someday"));
+
+        assertThat(mapped.stories().getFirst().warnings()).as("the story").isEmpty();
+        assertThat(mapped.issues().getFirst().warnings()).as("the issue").isEmpty();
     }
 
     @Test
@@ -183,14 +204,15 @@ class IssueMappingTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    org.fuin.porelo.planner.store.ProjectRepository.named(
-                            List.of("example-project", "example-lib")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("example-project", "example-lib")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final StoryStates FIRST_OPEN = states -> states.isEmpty() ? null : states.get(0);
 
@@ -250,7 +272,7 @@ class IssueMappingTest {
         private @Nullable String parent;
         private @Nullable String type;
         private boolean open = true;
-        private @Nullable String reason = "COMPLETED";
+        private @Nullable String reason = "completed";
         private @Nullable Instant closedAt;
         private boolean archived;
         private String body = SECRET_BODY;
@@ -319,7 +341,16 @@ class IssueMappingTest {
         private Item blockedByElsewhere(
                 final String node, final String repository, final int number) {
             blockers.add(node);
-            named.add(new ItemView.Blocker(node, repository, number));
+            named.add(
+                    new ItemView.Blocker(
+                            node,
+                            repository,
+                            number,
+                            URI.create(
+                                    "https://github.com/"
+                                            + repository.replace(' ', '-')
+                                            + "/issues/"
+                                            + number)));
             return this;
         }
 
@@ -359,12 +390,12 @@ class IssueMappingTest {
     }
 
     private static IssueMapping.Mapped read(final Item... items) {
-        return GitHubMapping.read(
+        return TrackerMapping.read(
                 java.util.Arrays.stream(items).map(Item::view).toList(), CONFIG, FIRST_OPEN);
     }
 
     private static IssueMapping.Mapped read(final Map<String, Waited> waits, final Item... items) {
-        return GitHubMapping.read(
+        return TrackerMapping.read(
                 java.util.Arrays.stream(items).map(Item::view).toList(),
                 java.util.Set.of(),
                 CONFIG,
@@ -392,7 +423,7 @@ class IssueMappingTest {
         story.sub(issue);
 
         final IssueMapping.Mapped mapped =
-                GitHubMapping.read(
+                TrackerMapping.read(
                         java.util.stream.Stream.of(story, issue).map(Item::view).toList(),
                         CONFIG,
                         none);
@@ -482,14 +513,15 @@ class IssueMappingTest {
         final StoryStates states = ruled(porelo);
         final ProjectConfig config =
                 new ProjectConfig(
-                        URI.create("https://github.com"),
-                        new ProjectRef("example-org", 7),
-                        "c0ffee0",
-                        porelo,
-                        org.fuin.porelo.planner.store.ProjectRepository.named(
-                                List.of("example-project", "example-lib")),
-                        Map.of(),
-                        Map.of());
+                                URI.create("https://github.com"),
+                                "example-org",
+                                "c0ffee0",
+                                porelo,
+                                org.fuin.porelo.planner.store.ProjectRepository.named(
+                                        List.of("example-project", "example-lib")),
+                                Map.of(),
+                                Map.of())
+                        .withOptions(MemoryTracker.PRIORITIES);
         final Item story =
                 new Item("example-project", 1)
                         .story()
@@ -501,7 +533,7 @@ class IssueMappingTest {
         story.sub(started).sub(waiting);
 
         final IssueMapping.Mapped mapped =
-                GitHubMapping.read(
+                TrackerMapping.read(
                         java.util.stream.Stream.of(story, started, waiting)
                                 .map(Item::view)
                                 .toList(),
@@ -616,7 +648,7 @@ class IssueMappingTest {
         final Item issue =
                 new Item("example-lib", 2)
                         .field(FieldNames.STATUS, "Idea")
-                        .labeled("x".repeat(51))
+                        .labeled("x".repeat(1_001))
                         .labeled("tests")
                         .labeled("a\u0085b");
         final Item bare = new Item("example-lib", 3).field(FieldNames.STATUS, "Idea");
@@ -815,12 +847,12 @@ class IssueMappingTest {
         final Item building =
                 new Item("example-lib", 1)
                         .field(FieldNames.STATUS, "Implementing")
-                        .closedAs("COMPLETED", at);
+                        .closedAs("completed", at);
         final Item unstated = new Item("example-lib", 2).closedAs(null, at);
         final Item done =
                 new Item("example-lib", 3)
                         .field(FieldNames.STATUS, "Finished")
-                        .closedAs("NOT_PLANNED", at);
+                        .closedAs("notPlanned", at);
         final Item twin =
                 new Item("example-lib", 4)
                         .field(FieldNames.STATUS, "Rejected")
@@ -828,7 +860,7 @@ class IssueMappingTest {
         final Item finishedAsRejected =
                 new Item("example-lib", 5)
                         .field(FieldNames.STATUS, "Rejected")
-                        .closedAs("COMPLETED", at);
+                        .closedAs("completed", at);
 
         final IssueMapping.Mapped mapped = read(building, unstated, done, twin, finishedAsRejected);
 
@@ -924,7 +956,7 @@ class IssueMappingTest {
                         List.of(),
                         List.of());
         final Item item = new Item("example-lib", 1);
-        IssueMapping.fields(issue, "Low", 4).forEach(item::field);
+        IssueMapping.fields(MemoryTracker.PRIORITIES, issue, "Low", 4).forEach(item::field);
 
         assertThat(read(item).issues())
                 .as("the issue read back, with GitHub's version of its item")
@@ -945,7 +977,7 @@ class IssueMappingTest {
                         SECRET_BODY,
                         URI.create("https://github.com/example-org/example-project/issues/1"));
         final Item item = new Item("example-project", 1).story();
-        IssueMapping.fields(story, 2).forEach(item::field);
+        IssueMapping.fields(MemoryTracker.PRIORITIES, story, 2).forEach(item::field);
 
         assertThat(read(item).stories())
                 .as("the story read back, with GitHub's version of its item")
@@ -1062,15 +1094,15 @@ class IssueMappingTest {
                 .containsExactly(Tuple.tuple("example-project#1", false));
         assertThat(mapped.stories().get(0).warnings())
                 .as("the story warned, its body not shown")
-                .containsExactly(Warning.bodyTooLong(), Warning.noState());
+                .containsExactly(Warning.bodyTooLong(null), Warning.noState());
         assertThat(mapped.faults()).as("no fault").isEmpty();
         assertThat(mapped.stories().get(0).description())
-                .as("the board holds no body beyond GitHub's bound")
+                .as("the board holds no body beyond its bound")
                 .isEmpty();
     }
 
     @Test
-    void anIssueBodyBeyondGitHubsBoundStaysOnTheBoardWithoutItsBody() {
+    void anIssueBodyBeyondTheBoundStaysOnTheBoardWithoutItsBody() {
         // Harm: a body of megabytes held and sent to the window on every look at the board.
         final Item issue =
                 new Item("example-lib", 3)
@@ -1085,7 +1117,7 @@ class IssueMappingTest {
                 .containsExactly(Tuple.tuple("example-lib#3", ""));
         assertThat(mapped.issues().get(0).warnings())
                 .as("the issue warned in fixed words, never its body's text")
-                .containsExactly(Warning.bodyTooLong());
+                .containsExactly(Warning.bodyTooLong(null));
         assertThat(mapped.faults()).as("no fault").isEmpty();
     }
 
@@ -1195,7 +1227,12 @@ class IssueMappingTest {
                                 "Medium",
                                 List.of(
                                         Warning.storyUnderIssue(),
-                                        Warning.unknownPriority(),
+                                        Warning.unknownPriority()
+                                                .offering(
+                                                        org.fuin.porelo.planner.store.Correction
+                                                                .ofPriority(
+                                                                        MemoryTracker.PRIORITIES
+                                                                                .words())),
                                         Warning.unknownSize())));
         assertThat(Warning.storyUnderIssue().holdsWork()).as("work goes on").isFalse();
         assertThat(mapped.faults()).as("no fault").isEmpty();
@@ -1261,19 +1298,20 @@ class IssueMappingTest {
         whole.sub(alsoDone);
 
         final IssueMapping.Mapped mapped =
-                GitHubMapping.read(
+                TrackerMapping.read(
                         java.util.stream.Stream.of(partial, done, whole, alsoDone)
                                 .map(Item::view)
                                 .toList(),
                         new ProjectConfig(
-                                URI.create("https://github.com"),
-                                new ProjectRef("example-org", 7),
-                                "c0ffee0",
-                                REVIEWED,
-                                org.fuin.porelo.planner.store.ProjectRepository.named(
-                                        List.of("example-project", "example-lib")),
-                                Map.of(),
-                                Map.of()),
+                                        URI.create("https://github.com"),
+                                        "example-org",
+                                        "c0ffee0",
+                                        REVIEWED,
+                                        org.fuin.porelo.planner.store.ProjectRepository.named(
+                                                List.of("example-project", "example-lib")),
+                                        Map.of(),
+                                        Map.of())
+                                .withOptions(MemoryTracker.PRIORITIES),
                         RULED);
 
         assertThat(mapped.stories())
@@ -1293,7 +1331,7 @@ class IssueMappingTest {
         final Item dropped =
                 new Item("example-project", 2)
                         .field(FieldNames.STATUS, "Rejected")
-                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+                        .closedAs("notPlanned", Instant.parse("2026-02-03T04:05:06Z"));
         rejected.sub(dropped);
         final Item empty =
                 new Item("example-project", 3).story().field(FieldNames.STATUS, "Backlog");
@@ -1309,14 +1347,14 @@ class IssueMappingTest {
         final Item droppedAlso =
                 new Item("example-project", 7)
                         .field(FieldNames.STATUS, "Rejected")
-                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+                        .closedAs("notPlanned", Instant.parse("2026-02-03T04:05:06Z"));
         unseen.sub(droppedAlso);
         // A closed state is no state before building, so the story is told.
         final Item closing =
                 new Item("example-project", 8).story().field(FieldNames.STATUS, "Rejected");
 
         final IssueMapping.Mapped mapped =
-                GitHubMapping.read(
+                TrackerMapping.read(
                         java.util.stream.Stream.of(
                                         rejected,
                                         dropped,
@@ -1329,14 +1367,15 @@ class IssueMappingTest {
                                 .map(Item::view)
                                 .toList(),
                         new ProjectConfig(
-                                URI.create("https://github.com"),
-                                new ProjectRef("example-org", 7),
-                                "c0ffee0",
-                                REVIEWED,
-                                org.fuin.porelo.planner.store.ProjectRepository.named(
-                                        List.of("example-project", "example-lib")),
-                                Map.of(),
-                                Map.of()),
+                                        URI.create("https://github.com"),
+                                        "example-org",
+                                        "c0ffee0",
+                                        REVIEWED,
+                                        org.fuin.porelo.planner.store.ProjectRepository.named(
+                                                List.of("example-project", "example-lib")),
+                                        Map.of(),
+                                        Map.of())
+                                .withOptions(MemoryTracker.PRIORITIES),
                         RULED);
 
         assertThat(mapped.stories())
@@ -1378,7 +1417,7 @@ class IssueMappingTest {
         final Item dropped =
                 new Item("example-project", 2)
                         .field(FieldNames.STATUS, "Rejected")
-                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+                        .closedAs("notPlanned", Instant.parse("2026-02-03T04:05:06Z"));
         rejected.sub(dropped);
         final Item empty =
                 new Item("example-project", 3).story().field(FieldNames.STATUS, "Backlog");
@@ -1390,7 +1429,7 @@ class IssueMappingTest {
         final Item droppedAlso =
                 new Item("example-project", 5)
                         .field(FieldNames.STATUS, "Rejected")
-                        .closedAs("NOT_PLANNED", Instant.parse("2026-02-03T04:05:06Z"));
+                        .closedAs("notPlanned", Instant.parse("2026-02-03T04:05:06Z"));
         unseen.sub(droppedAlso);
         final Item left =
                 new Item("example-project", 6).story().field(FieldNames.STATUS, "Backlog");
@@ -1398,17 +1437,18 @@ class IssueMappingTest {
         left.sub(reviewing);
         final ProjectConfig config =
                 new ProjectConfig(
-                        URI.create("https://github.com"),
-                        new ProjectRef("example-org", 7),
-                        "c0ffee0",
-                        REVIEWED,
-                        org.fuin.porelo.planner.store.ProjectRepository.named(
-                                List.of("example-project", "example-lib")),
-                        Map.of(),
-                        Map.of());
+                                URI.create("https://github.com"),
+                                "example-org",
+                                "c0ffee0",
+                                REVIEWED,
+                                org.fuin.porelo.planner.store.ProjectRepository.named(
+                                        List.of("example-project", "example-lib")),
+                                Map.of(),
+                                Map.of())
+                        .withOptions(MemoryTracker.PRIORITIES);
 
         final IssueMapping.Mapped mapped =
-                GitHubMapping.read(
+                TrackerMapping.read(
                         java.util.stream.Stream.of(
                                         rejected,
                                         dropped,
@@ -1467,7 +1507,9 @@ class IssueMappingTest {
                             Worker.AGENT,
                             Risk.ORDINARY);
             final Item item = new Item("example-lib", number++);
-            IssueMapping.fields(issue, given[0], Integer.parseInt(given[1])).forEach(item::field);
+            IssueMapping.fields(
+                            MemoryTracker.PRIORITIES, issue, given[0], Integer.parseInt(given[1]))
+                    .forEach(item::field);
             items.add(item);
         }
 
@@ -1589,8 +1631,20 @@ class IssueMappingTest {
         final IssueMapping.Mapped mapped =
                 read(
                         Map.of(
-                                "I_far_7", new Waited("other-org/elsewhere", 7, false),
-                                "I_far_8", new Waited("other-org/elsewhere", 8, true)),
+                                "I_far_7",
+                                        new Waited(
+                                                "other-org/elsewhere",
+                                                7,
+                                                URI.create(
+                                                        "https://github.com/other-org/elsewhere/issues/7"),
+                                                false),
+                                "I_far_8",
+                                        new Waited(
+                                                "other-org/elsewhere",
+                                                8,
+                                                URI.create(
+                                                        "https://github.com/other-org/elsewhere/issues/8"),
+                                                true)),
                         story,
                         blocked,
                         part,
@@ -1639,7 +1693,15 @@ class IssueMappingTest {
                         .blockedByElsewhere("I_odd", "no owner", 3);
 
         final IssueMapping.Mapped mapped =
-                read(Map.of("I_far_7", new Waited("other-org/private", 7, null)), blocked);
+                read(
+                        Map.of(
+                                "I_far_7",
+                                new Waited(
+                                        "other-org/private",
+                                        7,
+                                        URI.create("https://github.com/other-org/private/issues/7"),
+                                        null)),
+                        blocked);
 
         assertThat(mapped.issues().getFirst().waitsOn())
                 .as("the unread state unknown, the odd name not readable")

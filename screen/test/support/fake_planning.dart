@@ -144,6 +144,8 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
     'stories': mockVersionedStories(board),
     'noStory': _noStory(board),
     'revision': board['revision'],
+    'priorities': ?board['priorities'],
+    'tracker': ?board['tracker'],
     'repositories': ?board['repositories'],
     'repositoryWarnings': ?board['repositoryWarnings'],
     // The fake writes each save before it answers, so its queue never holds one.

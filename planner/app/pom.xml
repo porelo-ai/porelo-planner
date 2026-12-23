@@ -22,6 +22,10 @@
         <package.glibc.floor>2.34</package.glibc.floor>
         <package.zlib.floor>1.2.2</package.zlib.floor>
         <package.glibc.ceiling>2.41</package.glibc.ceiling>
+        <!-- The last package of the GitHub adapter that does not name its priority field: this one and every older one
+             leave the planner without a priority, so both packages ask for a newer one where the adapter is installed.
+             The run number is the adapters' last Build without it, set right before the push. -->
+        <package.adapter.github.outdated>0.5.1~snapshot.83</package.adapter.github.outdated>
         <!-- The Build's run number makes each snapshot package newer than the last; 0 for a local build. -->
         <planner.snapshot.run>0</planner.snapshot.run>
         <properties-maven-plugin.version>1.3.0</properties-maven-plugin.version>
@@ -680,6 +684,9 @@
                                 <require>libc.so.6(GLIBC_${package.glibc.floor})(64bit)</require>
                                 <require>libz.so.1(ZLIB_${package.zlib.floor})(64bit)</require>
                             </requires>
+                            <conflicts>
+                                <conflict>porelo-adapter-github &lt;= ${package.adapter.github.outdated}</conflict>
+                            </conflicts>
                             <signature>
                                 <skip>true</skip>
                             </signature>
@@ -763,6 +770,7 @@
                                     <systemPropertyVariables>
                                         <planner.deb>${project.build.directory}/${package.name}_${planner.package.version}_amd64.deb</planner.deb>
                                         <planner.rpm>${project.build.directory}/${package.name}-${planner.package.version}-1.x86_64.rpm</planner.rpm>
+                                        <planner.adapter.outdated>${package.adapter.github.outdated}</planner.adapter.outdated>
                                         <planner.unit>${project.basedir}/src/systemd/porelo-planner.service</planner.unit>
                                         <planner.user.manager>${project.basedir}/src/systemd/zz-porelo-planner.conf</planner.user.manager>
                                     </systemPropertyVariables>

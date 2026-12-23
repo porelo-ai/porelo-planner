@@ -135,12 +135,30 @@ at the commit it reads `project.yml` at, and never from Porelo's `project.yml`; 
 refuses it once it no longer reads it:
 
 - **`planner.yml`**, beside `project.yml`, names the tracker that keeps the stories and issues under its one key
-  `tracker`: `{kind: adapter, adapter: <name>, project: <owner>/<number>, board: <https address>}` for a board an installed
+  `tracker`: `{kind: adapter, adapter: <name>, board: <https address>}` for a board an installed
   adapter's issues service serves (the adapter found as Porelo finds it, `adapters/<name>/adapter`, the person's
   token for the instance lent to each call), or `{kind: local}` for a directory on the person's computer. A project
   without the file, with an empty file or one of comments alone, or without the key is refused, saying that
-  `planner.yml` must name a tracker, `adapter` or `local`. A `kind: github` is refused, naming the adapter form; GitHub
+  `planner.yml` must name a tracker, `adapter` or `local`. GitHub
   is reached through the GitHub adapter, `adapter: github`.
+- **A tracker's repositories** are the scopes its schema names. A scope that is a repository's own https address is that
+  repository; a scope of another form is the repository whose name it ends in, unless two scopes end in it or it is
+  another owner's or forge's address. A repository no scope names is its https address. An issue's link is the one the
+  tracker gives.
+- **A tracker's priorities** are options that stand for the planner's five words. A word without an option is not
+  offered and is refused before a save; an option that stands for no word is read as no priority, and one named for two
+  words stands for the higher. Medium, which the planner fills in where nobody named a priority, is left unwritten where
+  it has no option. The field and its options are the ones the adapter names, whether or not the board's own fields hold
+  that field; a tracker whose adapter names none has no priority, and no item is warned of one. The board's answer lists
+  the priorities to offer. A local directory keeps all five words.
+- **A tracker's limits** are the ones its adapter names: the characters of a title, a text, a comment and a label's
+  name, the issues below one parent, the blockers and the labels of an issue. What is over one is refused before a save,
+  naming the tracker as its adapter shows it, the same way by every call; a limit the adapter leaves out is not checked
+  here. Apart from them a request takes at most 1,000 characters of a title, 262,144 of a text or a comment and 1,000
+  entries of a list.
+- **A repository's default labels** are the ones the adapter names, less the planner's own; where it names none, no
+  label is reported as one.
+- **A tracker is shown** by the name its adapter gives once it ran, and by the adapter's own name until then.
 
 A `planner.yml` with a key it does not know or a setting of the wrong shape refuses the project, naming the key.
 
@@ -204,8 +222,8 @@ reads no planner configuration; it answers and exits.
 Markdown, one line per story closed as completed after that UTC day, oldest first: its title, then its id as a link when
 the store knows one. It reads the project the way the server does, in a cache folder of its own that it removes after,
 so a running planner's clones stay as they are. A `--limits` line before it sets the factors of its waits and tries and
-of the login Porelo lends, as it does the server's. When `GH_TOKEN` is set, it is the only login used, for `github.com`
-alone; otherwise the login Porelo lends through `PORELO_EXECUTABLE` is used. It exits 2 with the reason on stderr when a
+of the login Porelo lends, as it does the server's. The login is the one Porelo lends through
+`PORELO_EXECUTABLE`; a token in the environment is not read. It exits 2 with the reason on stderr when a
 store keeps no close times, the login is refused or an option is missing or given twice.
 
 What it answers:
@@ -300,8 +318,8 @@ What it answers:
   bytes, so a signature made for an earlier start fails.
   - **Refused with `401`**, an empty body and one line in the log: a call over `tasks.sock` without one valid task's
     signature, with an `Authorization` header or another `Host`, more than 60 s off the planner's clock, with a nonce
-    already taken, and a call over either socket with a body larger than 267264 bytes. That is the longest title and
-    body GitHub takes with their JSON; the bound is 1048576 bytes for a new idea, story or issue. `GET /run` over `planner.sock` answers `404`.
+    already taken, and a call over either socket with a body larger than 1056672 bytes. That is the longest title and
+    text a request takes, 1,000 and 262,144 characters, with their JSON; a call may take fewer. `GET /run` over `planner.sock` answers `404`.
   - **The run is new on every start**, the mock mode's too.
 
 - **`GET /health` names the planner the window talks to**: its status, the package version (`x.y.z` or
@@ -984,7 +1002,7 @@ starts it, the planner takes the line porelod last gave it, which it keeps in it
 - **`services`**: an answer from a tracker's adapter, a Git host or Porelo; **`machines`**: a git call and a save's wait for the project; **`polling`**: how often a followed project is fetched or asked whether it
   changed; **`retries`**: how often a failed read, write or push is made again, and the pause before each try.
 - **The duration properties follow their factor too**:
-  `planner.poll-interval` and `planner.github.poll-interval` times `polling`; a value of zero or less of these, or of
+  `planner.poll-interval` and `planner.tracker.poll-interval` times `polling`; a value of zero or less of these, or of
   the fixed `planner.keep-alive`, is refused at start, in the mock mode too.
 - **Porelo's own executable is handed the same line** before its verb, for its credential helper.
 - **Protocol values stay fixed**: GitHub's rate-limit window, the window in which a change is taken as the

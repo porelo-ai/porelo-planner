@@ -90,6 +90,7 @@ Map<String, dynamic> _linkedBoard() {
   final board = smallBoard();
   return {
     ...board,
+    'tracker': gitHubTracker,
     'stories': [
       for (final story in (board['stories'] as List).cast<Map<String, dynamic>>())
         {
@@ -487,6 +488,7 @@ void main() {
             child: BoardKeptHeldSavesView(
               saves: [for (final held in _held()) HeldSave.fromJson(held)],
               project: 'demo',
+              tracker: 'GitHub',
             ),
           ),
         ),

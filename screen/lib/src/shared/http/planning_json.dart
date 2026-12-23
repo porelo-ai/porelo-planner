@@ -43,7 +43,7 @@ abstract final class PlanningJson {
   static String labelShown(String label) => _labelName.hasMatch(label) ? label : '';
 
   static final _labelName = RegExp(
-    r'^[^\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\u2028\u2029\u{e0000}-\u{e007f}]{1,50}$',
+    r'^[^\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\u2028\u2029\u{e0000}-\u{e007f}]{1,1000}$',
     unicode: true,
   );
 

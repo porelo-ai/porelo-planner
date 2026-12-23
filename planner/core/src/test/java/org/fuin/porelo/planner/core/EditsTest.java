@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Warning;
@@ -128,8 +129,7 @@ class EditsTest {
                                                 Edits.storyIssues(
                                                         board,
                                                         "ST3",
-                                                        Collections.nCopies(
-                                                                Edits.MOST_ISSUES + 1, "AB5")))
+                                                        Collections.nCopies(Takes.LIST + 1, "AB5")))
                                 .name())
                 .as("a list longer than a story holds")
                 .isEqualTo(Edits.REFUSED);
@@ -178,7 +178,7 @@ class EditsTest {
         // some of its links were written.
         final List<Issue> issues = new java.util.ArrayList<>();
         final List<String> blockers = new java.util.ArrayList<>();
-        for (int number = 10; number < 10 + Edits.MOST_BLOCKERS - 1; number++) {
+        for (int number = 10; number < 10 + Takes.LIST - 1; number++) {
             issues.add(issue("AB" + number, null, List.of()));
             blockers.add("AB" + number);
         }
@@ -223,17 +223,10 @@ class EditsTest {
         assertThat(refusal(() -> Edits.comment(board, "AB1", " \n")).name())
                 .as("a blank comment")
                 .isEqualTo(Edits.REFUSED);
-        assertThat(
-                        refusal(
-                                        () ->
-                                                Edits.comment(
-                                                        board,
-                                                        "AB1",
-                                                        "x".repeat(Edits.MOST_COMMENT + 1)))
-                                .name())
+        assertThat(refusal(() -> Edits.comment(board, "AB1", "x".repeat(Takes.TEXT + 1))).name())
                 .as("a comment past the most")
                 .isEqualTo(Edits.REFUSED);
-        Edits.comment(board, "AB1", "😀".repeat(Edits.MOST_COMMENT));
+        Edits.comment(board, "AB1", "😀".repeat(Takes.TEXT));
     }
 
     @Test
@@ -334,7 +327,7 @@ class EditsTest {
                                         "AB1",
                                         new TextEdit(
                                                 TextEdit.Kind.ISSUE,
-                                                "x".repeat(Edits.MOST_TITLE + 1),
+                                                "x".repeat(Takes.TITLE + 1),
                                                 Map.of(),
                                                 Set.of())));
         assertThat(title.parameters())
@@ -353,7 +346,7 @@ class EditsTest {
                                                 null,
                                                 Map.of(
                                                         TextEdit.Part.PLAN,
-                                                        "x".repeat(Edits.MOST_PART + 1)),
+                                                        "x".repeat(Takes.TEXT + 1)),
                                                 Set.of())));
         assertThat(plan.parameters())
                 .as("the plan length fault")
@@ -406,17 +399,27 @@ class EditsTest {
         // A line break in a title breaks the tracker's one-line head; a blank part would leave a
         // lead or a heading with nothing under it, a part past the tracker's limit is cut off.
         // Harm: an item made with a title a forge takes cannot be given another as long.
-        assertThatCode(() -> Edits.text(board, "AB1", title(TextEdit.Kind.ISSUE, "😀".repeat(256))))
-                .as("a title of 256 characters")
+        assertThatCode(
+                        () ->
+                                Edits.text(
+                                        board,
+                                        "AB1",
+                                        title(TextEdit.Kind.ISSUE, "😀".repeat(Takes.TITLE))))
+                .as("a title of 1,000 characters")
                 .doesNotThrowAnyException();
         for (final String title :
-                List.of("One\nTwo", "One\rTwo", "One\u2028Two", "  ", "x".repeat(257))) {
+                List.of(
+                        "One\nTwo",
+                        "One\rTwo",
+                        "One\u2028Two",
+                        "  ",
+                        "x".repeat(Takes.TITLE + 1))) {
             final Moves.Refused refused =
                     refusal(() -> Edits.text(board, "AB1", title(TextEdit.Kind.ISSUE, title)));
             assertThat(refused.name()).as("the title refused").isEqualTo(Edits.REFUSED);
             assertThat(refused.parameters()).as("its member").containsEntry("field", "title");
         }
-        for (final String text : List.of(" \n ", "x".repeat(Edits.MOST_PART + 1))) {
+        for (final String text : List.of(" \n ", "x".repeat(Takes.TEXT + 1))) {
             final Moves.Refused refused =
                     refusal(
                             () ->
@@ -494,7 +497,7 @@ class EditsTest {
     @Test
     void aLooseParagraphReplacementIsBoundedBeforeTheStoreIsCalled() {
         // Harm: an unbounded or blank paragraph bypasses the text edit's validation.
-        for (final String now : List.of(" ", "x".repeat(Edits.MOST_PART + 1))) {
+        for (final String now : List.of(" ", "x".repeat(Takes.TEXT + 1))) {
             final Moves.Refused refused =
                     refusal(
                             () ->

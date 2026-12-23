@@ -16,7 +16,6 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.tracker.ChangeProbe;
 import org.fuin.porelo.planner.store.tracker.Pace;
 import org.fuin.porelo.planner.store.tracker.ProjectConfig;
-import org.fuin.porelo.planner.store.tracker.ProjectRef;
 import org.fuin.porelo.planner.store.tracker.Snapshot;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.jspecify.annotations.Nullable;
@@ -42,7 +41,7 @@ class GitHubUnlistedStreamTest {
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
                     URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
+                    "example-org",
                     "c0ffee0",
                     WORKFLOW,
                     org.fuin.porelo.planner.store.ProjectRepository.named(

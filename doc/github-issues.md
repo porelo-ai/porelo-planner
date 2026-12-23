@@ -3,6 +3,8 @@
 For what a person does with it, see [Keeping a project in GitHub Issues](github-project.md).
 
 A project whose `planner.yml` names the GitHub adapter's board as its tracker keeps its stories and issues in a GitHub project, which the planner reaches through the installed GitHub adapter. The calls the adapter makes to GitHub are not described here.
+What holds for every tracker - its priorities, limits, default labels and name - stands in
+[How it works](how-it-works.md#the-planning-repositorys-settings).
 This page says where each part of a story and an issue stands there. The workflow and the
 [work rules](task-roles.md) stay files in the project's own repository; for a file it does not keep, the planner takes
 the workflow or the work rules it carries.
@@ -142,7 +144,7 @@ shows each `Status` change with its time, its actor and the states before and af
   - **Close reason:** A closed issue whose `Status` names another closed state than the reason GitHub closed it for
     stands in the state its `Status` names, unwarned; a move between the two closed states sets the reason.
 - **Story state:** A story is closed by GitHub's close alone: closed, it stands in the workflow's first closed state,
-  or in its second when GitHub closed it as not planned or a duplicate, and no `Status` is written when it is closed.
+  or in its second when GitHub closed it as not planned, a duplicate included, and no `Status` is written when it is closed.
   An open story whose `Status` is empty follows its issues in states of the workflow, and one with no issue left to
   follow stands in the state its `Status` names. When its issues all stand outside the workflow, or those inside it
   are all closed while another stands outside it, it takes no state, warned `NoState`.
@@ -159,7 +161,7 @@ shows each `Status` change with its time, its actor and the states before and af
   such as one the board holds back, refuses the issue's priority instead. A story's priority may be set higher than its
   issues' but never lower, and a call that lowers the issues and the story together is saved. A breach made by hand on
   GitHub stays shown on the board as `StoryPriorityBelowIssue` until a person or a later raise sets it right.
-- **Unsupported priority:** GitHub's field has no option for Lowest, so a priority Lowest is refused before any call, as
+- **Unsupported priority:** The adapter names no option for Lowest, so a priority Lowest is refused before any call, as
   a priority the planner does not know is: an edit of an issue's fields or a story's priority as `MoveNotAllowed`, a new
   issue as `IssueNotAllowed` and an idea or a story made from issues as `IdeaRefused`, each HTTP 422.
 - **Writing priority:** A new issue is made with its priority; one the tracker answers without it is partly saved and finished by the next try.
@@ -168,7 +170,7 @@ shows each `Status` change with its time, its actor and the states before and af
 
 - **Warnings that hold no work:** Shown with a warning that holds no work: a story under an issue, without it; a story's
   line under *Also needs* that names no issue the board shows; a story's sub-issue outside the project; a body longer
-  than GitHub takes, without it; a `Size` the planner does not know, as none; and a number field that holds no number in
+  than the planner reads, without it; a `Size` the planner does not know, as none; and a number field that holds no number in
   its range, as none, the warning naming the field.
 - **Story rule breaches:** The board names, as on any store, each breach of the stories' rules: an open issue past the
   first state in no story, a story ranked below its open issues, a story with no issue and no given state, a given
@@ -191,8 +193,8 @@ shows each `Status` change with its time, its actor and the states before and af
 - **Complete reads:** The list is read at each whole read of the board, each repository's to its last page; a
   repository the tracker refuses to list keeps the list last read of it and is named as a fault, and a page whose
   cursor repeats an earlier one ends the read as unreadable.
-- **Author information:** A login of no login's form and an association GitHub does not name are left out, and the
-  window shows none; neither stands in a fault or a log line.
+- **Author information:** A login of no login's form is left out, and the window shows none; the author stands to the
+  repository as `owner`, `member`, `collaborator`, `contributor` or `none`; neither stands in a fault or a log line.
 - **Story or issue:** It is a story when its issue type is `Story` and it is in the project's own repository, and an
   issue otherwise; the label `story` does not decide it.
 - **Complete reads:** The list is read at each whole read of the board; a repository not reached keeps the list last read for it and is named as a fault.
@@ -252,7 +254,7 @@ Every other item a person edited into something the board cannot hold is shown, 
   offered issues' waits once more and refuses on an open or unread one; a run already started goes on when a wait opens
   again.
 - **Wait refresh:** The GitHub adapter reads the waits again as the repositories they stand in change.
-- **Blocker limit:** A blocker counts toward GitHub's 50 blockers of an issue whether the board holds it or not.
+- **Blocker limit:** A blocker counts toward the 50 blockers GitHub takes for an issue whether the board holds it or not.
 - **Fault identity:** A fault names the item by its repository and number, never by its title or body.
 
 ## Writes
@@ -419,7 +421,7 @@ anew and never hands the same idea in again.
   above every other section otherwise, the other form taken out.
 - **Body validation:** The new body is built from the body the board read, part by part, and written only when the body
   splits into sections unambiguously before and after; a part whose text would open a part of its own, leave a code
-  block, an HTML comment, a `pre` or a `details` block open, or grow the body past the 65536 characters GitHub takes is
+  block, an HTML comment, a `pre` or a `details` block open, or grow the body past the 65,536 characters GitHub takes is
   refused before anything is written.
 - **Version and body check:** The edit is checked against the version the window saw of the item, and right before the
   update the item is read again and compared, title and body included; the body sent is built from exactly the body that
@@ -436,7 +438,7 @@ message, a fault or a log line.
 
 - **Held for saves:** A save asks neither Porelo for the token nor Git for the project's files while the planner holds
   them, in memory only, each at most the hold bound old, counted from the start of its ask. The hold bound is
-  `planner.github.poll-interval` (three minutes by default) times the factor `polling`, so a larger factor lengthens it.
+  `planner.tracker.poll-interval` (three minutes by default) times the factor `polling`, so a larger factor lengthens it.
 - **Reads ask:** A poll, a look, a reload and a read of the board ask each time, and renew what is held.
 - **Renewed beside the saves:** At two thirds of the bound, both are asked anew if a save used them since; an idle
   project asks nobody. Where a refresh fails, the save that finds nothing held asks for itself, once within its call.

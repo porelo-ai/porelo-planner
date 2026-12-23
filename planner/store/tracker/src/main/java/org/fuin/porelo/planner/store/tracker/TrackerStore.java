@@ -46,8 +46,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * A project's planning store in GitHub Issues: one lock, the snapshot every answer comes from, and
- * its parts, each behind its own interface, so they are built and tested apart.
+ * A project's planning store in an issue tracker: one lock, the snapshot every answer comes from,
+ * and its parts, each behind its own interface, so they are built and tested apart.
  */
 public final class TrackerStore implements PlanningStore {
 
@@ -63,7 +63,8 @@ public final class TrackerStore implements PlanningStore {
     private static final int SAVE_ROUNDS = 3;
 
     /**
-     * The start of the board's fault naming items a save wrote and GitHub was not asked for again.
+     * The start of the board's fault naming items a save wrote and the tracker was not asked for
+     * again.
      */
     static final String UNREAD_SAVED = "Saved, not read again from the tracker yet: ";
 
@@ -309,10 +310,10 @@ public final class TrackerStore implements PlanningStore {
     private final Object wholeWait = new Object();
 
     /**
-     * What saves made that GitHub could not be asked for again after them; the board held keeps
-     * every other item and names these unread, and each poll reads them by id, until a read lays
-     * them on the project: a look may never name an item the planner made itself. Changed under
-     * {@code holding}.
+     * What saves made that the tracker could not be asked for again after them; the board held
+     * keeps every other item and names these unread, and each poll reads them by id, until a read
+     * lays them on the project: a look may never name an item the planner made itself. Changed
+     * under {@code holding}.
      */
     private volatile Touched.@Nullable Ids unread;
 
@@ -492,7 +493,7 @@ public final class TrackerStore implements PlanningStore {
 
     @Override
     public Tracker tracker() {
-        return Tracker.GITHUB;
+        return Objects.requireNonNull(shownAs.get());
     }
 
     /** Includes archived completions that the ordinary board deliberately hides. */
@@ -658,8 +659,8 @@ public final class TrackerStore implements PlanningStore {
 
     /**
      * Reads the whole project, never asking first whether it changed: a person's reload sees a
-     * field or option made on GitHub, which no change check asks about, and while GitHub's rate
-     * limit is spent it asks once and is told GitHub's refusal.
+     * field or option made on the tracker, which no change check asks about, and while the
+     * tracker's rate limit is spent it asks once and is told the tracker's refusal.
      */
     @Override
     public Board refresh() {
@@ -1021,9 +1022,9 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Asks GitHub whether the project changed and reads it whole only when it did, unless GitHub's
-     * rate limit is spent: then GitHub is not asked until its wait ends, and the board kept is
-     * answered with a fault saying when.
+     * Asks the tracker whether the project changed and reads it whole only when it did, unless the
+     * tracker's rate limit is spent: then the tracker is not asked until its wait ends, and the
+     * board kept is answered with a fault saying when.
      */
     @Override
     public Board poll() {
@@ -1188,9 +1189,9 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * The probe's pace; while the vault is locked a third of the probe's interval, unless GitHub
-     * asked for a longer wait, so an unlock is read within the interval, the read of the project's
-     * files and of GitHub included.
+     * The probe's pace; while the vault is locked a third of the probe's interval, unless the
+     * tracker asked for a longer wait, so an unlock is read within the interval, the read of the
+     * project's files and of the tracker included.
      */
     @Override
     public Duration pollDelay(final Duration fetched, final Duration probed) {
@@ -1251,7 +1252,6 @@ public final class TrackerStore implements PlanningStore {
         }
         final Map<String, String> boardIds = new LinkedHashMap<>();
         held.items().forEach((id, item) -> boardIds.put(item.issueId(), id));
-        final java.net.URI forge = held.config().forge();
         final Map<String, List<Wait>> waits = new LinkedHashMap<>();
         for (final Map.Entry<String, ItemView> each : named.entrySet()) {
             final ItemView item = each.getValue();
@@ -1270,7 +1270,7 @@ public final class TrackerStore implements PlanningStore {
             if (now == null) {
                 for (final String blocker : item.blockedByIds()) {
                     if (held.waits().containsKey(blocker)) {
-                        fresh.add(IssueMapping.wait(item, blocker, read.waits(), forge));
+                        fresh.add(IssueMapping.wait(item, blocker, read.waits()));
                     }
                 }
             } else {
@@ -1279,7 +1279,7 @@ public final class TrackerStore implements PlanningStore {
                     final org.fuin.porelo.planner.store.Issue blocking =
                             boardId == null ? null : held.board().issue(boardId).orElse(null);
                     if (blocking == null) {
-                        fresh.add(IssueMapping.wait(item, ref.id(), read.waits(), forge));
+                        fresh.add(IssueMapping.wait(item, ref.id(), read.waits()));
                     } else if (!item.blockedByIds().contains(ref.id())) {
                         // A blocker of the board added since the board was read, judged by it.
                         fresh.add(
@@ -1291,11 +1291,11 @@ public final class TrackerStore implements PlanningStore {
                                                 new Waited(
                                                         ref.repository(),
                                                         ref.number(),
+                                                        ref.link(),
                                                         held.board()
                                                                 .workflow()
                                                                 .closed()
-                                                                .contains(blocking.state()))),
-                                        forge));
+                                                                .contains(blocking.state())))));
                     }
                 }
             }
@@ -1390,7 +1390,8 @@ public final class TrackerStore implements PlanningStore {
                                         new org.fuin.porelo.issues.api.view.IssueSet(
                                                 Map.of(), List.of()));
         final ReadDependencies dependencies =
-                new ReadDependencies(board, ruled, seen, now.workflow(), parts.storyStates());
+                new ReadDependencies(
+                        board, ruled, seen, now.workflow(), parts.storyStates(), now.options());
         Board labelled = board;
         for (final Recheck recheck : rechecks) {
             // Labels are read afresh for a look-up too: no version tells whether held ones stand.
@@ -1549,7 +1550,10 @@ public final class TrackerStore implements PlanningStore {
             // From here the batches may be sent: a fault of the planner's own in the run or after
             // it is no refusal before writing.
             final PlanRun.Ran ran =
-                    told(now, new PlanRun(reader.tracker(), parts.within()).run(plan));
+                    told(
+                            now,
+                            new PlanRun(reader.tracker(), parts.within(), now.options().field())
+                                    .run(plan));
             limited = limited(now, ran);
             if (limited != null) {
                 throw limited;
@@ -1867,15 +1871,15 @@ public final class TrackerStore implements PlanningStore {
         final String body;
         switch (command) {
             case Command.CreateIssue create -> {
-                scope = scope(config, create.issue().repository());
+                scope = Scopes.of(config, create.issue().repository());
                 body = NewItemTexts.issueBody(create.issue());
             }
             case Command.CreateIdea create -> {
-                scope = scope(config, config.own());
+                scope = Scopes.of(config, config.own());
                 body = NewItemTexts.storyBody(create.idea(), "");
             }
             case Command.CreateStory create -> {
-                scope = scope(config, config.own());
+                scope = Scopes.of(config, config.own());
                 body =
                         NewItemTexts.storyBody(
                                 new org.fuin.porelo.planner.store.NewIdea(
@@ -1929,10 +1933,12 @@ public final class TrackerStore implements PlanningStore {
         return new Batches(
                 seen,
                 now.workflow(),
-                repository -> scope(now, repository),
-                scope(now, now.own()),
+                repository -> Scopes.of(now, repository),
+                Scopes.of(now, now.own()),
                 (story, priority) -> nextRank(dependencies, story, priority),
-                now.fieldIds().containsKey(FieldNames.PLAN));
+                now.options(),
+                now.fieldIds().containsKey(FieldNames.PLAN),
+                now.takes());
     }
 
     /** Reads the comments of the issues named, each with its own read. */
@@ -1967,18 +1973,6 @@ public final class TrackerStore implements PlanningStore {
                     config.own(), "the tracker limited its calls", wait.get());
         }
         return null;
-    }
-
-    /** The scope of a repository of the project: its https address on the project's forge. */
-    private static org.fuin.porelo.issues.api.model.ScopeRef scope(
-            final ProjectConfig config, final String repository) {
-        final String forge = config.forge().toString();
-        // A repository is named alone in the project's files, or with its owner on the board.
-        return new org.fuin.porelo.issues.api.model.ScopeRef(
-                (forge.endsWith("/") ? forge : forge + "/")
-                        + (repository.contains("/")
-                                ? repository
-                                : config.project().owner() + "/" + repository));
     }
 
     /** The rank after the highest an item of the kind and priority holds, 1 for the first. */
@@ -2215,7 +2209,7 @@ public final class TrackerStore implements PlanningStore {
             final ProjectConfig config,
             final org.fuin.porelo.issues.api.model.ScopeRef scope,
             final long number) {
-        final String repository = TrackerBoardReader.repository(config, scope);
+        final String repository = Scopes.repository(config, scope);
         return repository.substring(repository.indexOf('/') + 1).toLowerCase(java.util.Locale.ROOT)
                 + "#"
                 + number;
@@ -2507,7 +2501,7 @@ public final class TrackerStore implements PlanningStore {
         } catch (final RuntimeException e) {
             throw refused(e);
         }
-        // GitHub is asked before the fold, which only lays the answer on the board in memory.
+        // the tracker is asked before the fold, which only lays the answer on the board in memory.
         final long began = order.begin();
         final Reread delta;
         try {
@@ -2681,9 +2675,9 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Reads the whole project beside the saves, so a save goes to GitHub at once against the board
-     * held; what the saves meanwhile touched is read again on top of the result before it becomes
-     * the board. A second whole read asked for meanwhile waits for this one.
+     * Reads the whole project beside the saves, so a save goes to the tracker at once against the
+     * board held; what the saves meanwhile touched is read again on top of the result before it
+     * becomes the board. A second whole read asked for meanwhile waits for this one.
      *
      * @param now what the project is read with
      * @param whole whether the probe forgets what it learned and takes this read's board after it,
@@ -2765,7 +2759,7 @@ public final class TrackerStore implements PlanningStore {
             }
         }
         if (!began) {
-            // A reader waits for the read it joins as long as GitHub keeps answering it.
+            // A reader waits for the read it joins as long as the tracker keeps answering it.
             return awaitRead(mine, saving());
         }
         final long started = System.nanoTime();
@@ -2775,7 +2769,7 @@ public final class TrackerStore implements PlanningStore {
             if (whole) {
                 parts.probe().forget();
             }
-            // Beside the saves, so a wait for GitHub's rate limit holds none of them.
+            // Beside the saves, so a wait for the tracker's rate limit holds none of them.
             final long listBegan = order.begin();
             final Instant wholeReadBegan = parts.reader().now();
             // Only a person's reload has the tracker throw away what it holds and read anew.
@@ -2866,7 +2860,7 @@ public final class TrackerStore implements PlanningStore {
                                 return result;
                             });
             if (whole) {
-                // The change check asks GitHub, so it runs after the fold.
+                // The change check asks the tracker, so it runs after the fold.
                 settle(fresh, false);
             }
             finishing = null;
@@ -2968,7 +2962,8 @@ public final class TrackerStore implements PlanningStore {
             }
         }
         if (parts.probe().pace().hold() != null) {
-            // GitHub asked to wait; the look waits too, and the next poll's look takes this board.
+            // the tracker asked to wait; the look waits too, and the next poll's look takes this
+            // board.
             return;
         }
         try {
@@ -3003,8 +2998,8 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * The board with what the pace says of GitHub's rate limit among its faults; every board the
-     * store answers goes through here, so the window is told the pace with each.
+     * The board with what the pace says of the tracker's rate limit among its faults; every board
+     * the store answers goes through here, so the window is told the pace with each.
      */
     private Board served(final Board board) {
         final RepositoryLabels labels = parts.labels();
@@ -3133,6 +3128,21 @@ public final class TrackerStore implements PlanningStore {
         changed = Objects.requireNonNull(told);
     }
 
+    /** The tracker as the window is told it, asked anew each time. */
+    private volatile Supplier<Tracker> shownAs = () -> Tracker.adapter("tracker", null);
+
+    /**
+     * Names the tracker the window is told, asked at each answer, since an adapter tells its name
+     * only once it runs.
+     *
+     * @param told answers the tracker
+     * @return this store
+     */
+    TrackerStore shownAs(final Supplier<Tracker> told) {
+        shownAs = Objects.requireNonNull(told);
+        return this;
+    }
+
     /**
      * Runs the labels' reads through another executor, given before the first board is read.
      *
@@ -3150,7 +3160,7 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Reads one of the project's repositories' labels anew with the person's token for GitHub
+     * Reads one of the project's repositories' labels anew with the person's token for the tracker
      * alone, and answers the board with them; a repository the board does not name is read nothing
      * for.
      */
@@ -3178,7 +3188,7 @@ public final class TrackerStore implements PlanningStore {
 
     /**
      * Makes a correction's calls on one repository's labels beside the saves, with the person's
-     * token for GitHub alone; the board held is not read again, since no item changed.
+     * token for the tracker alone; the board held is not read again, since no item changed.
      */
     @Override
     public Board correctLabels(final String repository, final List<RepositoryWarning.Call> calls) {
@@ -3373,7 +3383,7 @@ public final class TrackerStore implements PlanningStore {
 
     /**
      * Runs a save's or a read's part beside every other: the board is swapped under {@code holding}
-     * alone, and GitHub's write pace spaces the writes.
+     * alone, and the tracker's write pace spaces the writes.
      */
     private <T extends @Nullable Object> T guarded(final Supplier<T> work) {
         refuseRetired();
@@ -3570,7 +3580,7 @@ public final class TrackerStore implements PlanningStore {
     private RuntimeException refused(final RuntimeException e) {
         if (e instanceof UnsupportedOperationException || e instanceof TextEdit.Refused) {
             // Refused before any call, in fixed words and at most a line of the caller's own text:
-            // the caller's to correct, not GitHub's, and no token is in it.
+            // the caller's to correct, not the tracker's, and no token is in it.
             return e;
         }
         if (e instanceof StoreException.VaultLocked locked) {
@@ -3638,8 +3648,8 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Drops the token held once GitHub refused it, also in a save told as made in part, so the next
-     * forge call asks anew.
+     * Drops the token held once the tracker refused it, also in a save told as made in part, so the
+     * next forge call asks anew.
      */
     private void refusedToken(final StoreException refusal) {
         if (refusal instanceof StoreException.NoForgeAccess
@@ -3685,7 +3695,7 @@ public final class TrackerStore implements PlanningStore {
         snapshot = fresh;
         readAt = readTime == null ? null : new ReadTime(fresh.board().revision(), readTime);
         if (vaultLocked) {
-            // Read from GitHub: the vault is open again.
+            // Read from the tracker: the vault is open again.
             LOG.info("The Porelo-Vault is open again; project {} is read", config.own());
             vaultLocked = false;
         }

@@ -122,7 +122,6 @@ class AdapterTrackerHttpTest {
                 URI.create(FORGE),
                 OWNER,
                 "adapter",
-                "7",
                 org.fuin.porelo.planner.store.ProjectRepository.named(
                         List.of("example-project", "example-lib")),
                 WORKFLOW,
@@ -237,12 +236,14 @@ class AdapterTrackerHttpTest {
                 .as("the log lines")
                 .noneMatch(line -> line.getFormattedMessage().contains(TOKEN));
         assertThat(lent)
-                .as("every access lent the person's token, with github.com's own API")
+                .as("every access lent the person's token, with github.com's web address")
                 .isNotEmpty()
                 .allSatisfy(
                         access -> {
                             assertThat(access.token()).as("the token").isEqualTo(TOKEN);
-                            assertThat(access.api()).as("github.com's own API").isNull();
+                            assertThat(access.api())
+                                    .as("github.com's web address")
+                                    .isEqualTo(java.net.URI.create("https://github.com/"));
                         });
     }
 

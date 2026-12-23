@@ -21,6 +21,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
@@ -36,9 +37,9 @@ final class BoardChangeRequests {
     static final int MOST_ITEMS = 100;
 
     /** The most blockers one item names. */
-    static final int MOST_BLOCKERS = 100;
+    static final int MOST_BLOCKERS = Takes.LIST;
 
-    private static final int LONGEST_TITLE = 256;
+    private static final int LONGEST_TITLE = Takes.TITLE;
 
     private static final int LONGEST_REFERENCE = 200;
 
@@ -128,7 +129,7 @@ final class BoardChangeRequests {
     record Estimate(@Nullable Integer minutes) {}
 
     /**
-     * Reads a board change of at most {@link AccessFilter#MOST_LARGE_BODY} bytes.
+     * Reads a board change of at most {@link AccessFilter#MOST_BODY} bytes.
      *
      * @param request the request
      * @param board the board as it stands, read only when the body holds a new issue
@@ -140,7 +141,7 @@ final class BoardChangeRequests {
     static Change change(final HttpServletRequest request, final Supplier<Board> board) {
         final SentBody.Draft<BoardChange.Draft> body;
         try {
-            body = SentBody.of(request, AccessFilter.MOST_LARGE_BODY).as(BoardChange::readDraft);
+            body = SentBody.of(request, AccessFilter.MOST_BODY).as(BoardChange::readDraft);
         } catch (final WorkRefusal invalid) {
             throw refused("", "The body is not one JSON object of its size.");
         }
@@ -423,8 +424,8 @@ final class BoardChangeRequests {
     }
 
     private static String title(final String title) {
-        if (title.isEmpty() || title.length() > LONGEST_TITLE) {
-            throw refused("title", "The title is 1 to 256 characters.");
+        if (title.isEmpty() || title.codePointCount(0, title.length()) > LONGEST_TITLE) {
+            throw refused("title", "The title is 1 to " + LONGEST_TITLE + " characters.");
         }
         return title;
     }

@@ -29,7 +29,7 @@ import org.fuin.porelo.planner.store.issues.ItemView;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One item file: a JSON head of the form {@code local-item-1}, the body's sections as a GitHub
+ * One item file: a JSON head of the form {@code local-item-1}, the body's sections as a tracker's
  * issue holds them, and the item's stages in a section of their own after a fixed line, which the
  * body's sections never read or edit.
  */
@@ -74,8 +74,8 @@ final class LocalItem {
                     "labels");
 
     /**
-     * The fields a head holds: the GitHub project's fields and Priority, which GitHub keeps in the
-     * organization's issue field and a head beside the others.
+     * The fields a head holds: the tracker board's fields and Priority, which the tracker keeps in
+     * the organization's issue field and a head beside the others.
      */
     static final Set<String> FIELDS = headFields();
 
@@ -447,7 +447,7 @@ final class LocalItem {
     }
 
     /**
-     * The fields the head holds, by name, each as text, as a GitHub item gives them.
+     * The fields the head holds, by name, each as text, as a tracker's item gives them.
      *
      * @return the fields
      */
@@ -463,9 +463,9 @@ final class LocalItem {
     }
 
     /**
-     * The item as the GitHub store's mapping reads one: its id stands for its node id, it is open
+     * The item as the tracker store's mapping reads one: its id stands for its node id, it is open
      * unless its state is closed, a closed state after the first reads as closed not planned, as
-     * the GitHub store writes one, and its link names it alone.
+     * the tracker store writes one, and its link names it alone.
      *
      * @param workflow the project's workflow
      * @param issues the issues a story lists
@@ -482,7 +482,9 @@ final class LocalItem {
                         title(),
                         body,
                         closed < 0,
-                        closed < 0 ? null : closed == 0 ? "COMPLETED" : "NOT_PLANNED",
+                        closed < 0
+                                ? null
+                                : closed == 0 ? IssueMapping.COMPLETED : IssueMapping.NOT_PLANNED,
                         fields(),
                         labels(),
                         parent(),

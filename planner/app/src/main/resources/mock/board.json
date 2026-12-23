@@ -2541,7 +2541,7 @@
     {
       "id": "B884",
       "repository": "porelo",
-      "title": "An issue whose text is longer than GitHub takes",
+      "title": "An issue whose text is longer than Mock tracker takes",
       "state": "Backlog",
       "size": "S",
       "blockedBy": [],
@@ -2555,7 +2555,7 @@
       "minutes": null,
       "priority": "Medium",
       "stateSince": "2026-10-25T21:00:00Z",
-      "warnings": [{"kind": "BodyTooLong", "text": "Its text is longer than GitHub takes, so it is shown without it.", "concerns": ["TEXT"], "correction": null}]
+      "warnings": [{"kind": "BodyTooLong", "text": "Its text is longer than Mock tracker takes, so it is shown without it.", "concerns": ["TEXT"], "correction": null}]
     },
     {
       "id": "B885",

@@ -121,7 +121,6 @@ final class AdapterStart {
                         URI.create("https://" + parts.group(1)),
                         parts.group(2),
                         IssuesStoreOpener.KIND,
-                        parts.group(3),
                         ProjectRepository.named(repositories),
                         workflow,
                         "c0ffee0",
@@ -150,7 +149,6 @@ final class AdapterStart {
         return new IssuesStoreOpener(
                         new TokenHold(origin -> STAND_IN, Duration.ofSeconds(30)),
                         trackers,
-                        instance -> null,
                         Duration.ofSeconds(30))
                 .refreshing(Runnable::run)
                 // A start is measured to its first page, which waits for no label read; the read

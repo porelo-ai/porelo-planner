@@ -60,6 +60,33 @@ import org.jspecify.annotations.Nullable;
  */
 public final class MemoryTracker implements IssueTracker {
 
+    /** The labels GitHub gives a new repository, in its order. */
+    static final List<String> GITHUB_DEFAULTS =
+            List.of(
+                    "bug",
+                    "documentation",
+                    "duplicate",
+                    "enhancement",
+                    "good first issue",
+                    "help wanted",
+                    "invalid",
+                    "question",
+                    "wontfix");
+
+    /** GitHub's default labels that are none of the planner's. */
+    static final List<String> OWN_DEFAULTS =
+            GITHUB_DEFAULTS.stream().filter(name -> !"documentation".equals(name)).toList();
+
+    /** The options of GitHub's issue field Priority for the planner's words; Lowest has none. */
+    static final org.fuin.porelo.issues.api.model.Priority GITHUB_PRIORITY =
+            new org.fuin.porelo.issues.api.model.Priority(
+                    new FieldName("Priority"), "Urgent", "High", "Medium", "Low", null);
+
+    /** The same as the store maps them. */
+    static final org.fuin.porelo.planner.store.issues.PriorityOptions PRIORITIES =
+            new org.fuin.porelo.planner.store.issues.PriorityOptions(
+                    Map.of("Highest", "Urgent", "High", "High", "Medium", "Medium", "Low", "Low"));
+
     private static final String FIELD_PREFIX = "F:";
 
     /**
@@ -118,6 +145,9 @@ public final class MemoryTracker implements IssueTracker {
         }
     }
 
+    private volatile Schema.Limits limits = new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50);
+    private volatile @Nullable List<String> defaultLabels = GITHUB_DEFAULTS;
+    private volatile org.fuin.porelo.issues.api.model.@Nullable Priority priority = GITHUB_PRIORITY;
     private final ReentrantLock lock = new ReentrantLock();
     private final ScopeRef scope;
     private final List<String> columns;
@@ -462,6 +492,23 @@ public final class MemoryTracker implements IssueTracker {
     }
 
     /**
+     * Lets the schema declare another forge's differences than GitHub's, which it declares unless a
+     * test says otherwise.
+     *
+     * @param most the limits
+     * @param labels the labels the forge gives a new repository, or null when it names none
+     * @param table the priority's field and options, or null when it has none
+     */
+    void declares(
+            final Schema.Limits most,
+            final @Nullable List<String> labels,
+            final org.fuin.porelo.issues.api.model.@Nullable Priority table) {
+        limits = most;
+        defaultLabels = labels;
+        priority = table;
+    }
+
+    /**
      * Names the board's fields beside its column in the schema.
      *
      * @param named the fields
@@ -742,7 +789,9 @@ public final class MemoryTracker implements IssueTracker {
                         Capability.LABEL_LIST,
                         Capability.LABEL_EDIT,
                         Capability.CLOSE_REASONS),
-                new Schema.Limits(256, 65536, 65536));
+                limits,
+                defaultLabels,
+                priority);
     }
 
     private BoardContent wholeBoard() {
@@ -913,7 +962,10 @@ public final class MemoryTracker implements IssueTracker {
         return new Issue(
                 e.ref,
                 e.number,
-                URI.create("memory:" + e.number),
+                URI.create(
+                        scope.value().contains("://")
+                                ? scope.value() + "/issues/" + e.number
+                                : "memory:" + e.number),
                 scope,
                 new Version(encode(partHashes(e))),
                 at,

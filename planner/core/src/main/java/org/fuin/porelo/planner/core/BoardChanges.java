@@ -180,7 +180,7 @@ public final class BoardChanges {
         }
         final @Nullable TextEdit text = item.text();
         if (text != null) {
-            Edits.text(name, text);
+            Edits.text(board.takes(), name, text);
         }
         if (story instanceof Key) {
             throw Edits.refused(name, "story", "The story is no story of the project.");
@@ -212,12 +212,7 @@ public final class BoardChanges {
             final List<Target> blockers) {
         final String name = item.issue();
         final int outside = held == null ? 0 : held.waitsOn().size();
-        if (blockers.size() + outside > Edits.MOST_BLOCKERS) {
-            throw Edits.refused(
-                    name,
-                    "blockedBy",
-                    "An issue has at most " + Edits.MOST_BLOCKERS + " blockers.");
-        }
+        Edits.blockersFit(board, name, blockers.size(), outside);
         final String own = held == null ? String.valueOf(item.key()) : name;
         final Set<Target> named = new HashSet<>();
         for (final Target blocker : blockers) {

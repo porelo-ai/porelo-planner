@@ -947,6 +947,39 @@ void main() {
     expect(snapshots.map((each) => each.vaultLocked), [true, true, false]);
   });
 
+  // Harm: the tracker's options change while the window runs, and the menus go on offering a priority it no longer has.
+  test('a change of the priorities replaces them, one that leaves none too, and one without them keeps them', () async {
+    final (planner, source) = await startedSources();
+    final streams = HttpStreams(planner, first: false);
+    final snapshots = <BoardSnapshot>[];
+    final watching = source.tracker.watchStories('demo').listen(snapshots.add);
+    addTearDown(watching.cancel);
+    await untilHolds(() => streams.opened.isNotEmpty, 'the connection');
+
+    streams.opened.last
+      ..add(
+        wholeEvent({
+          ...boardDocument('r1', [storyAnswer('ST1', 'Backlog')], []),
+          'priorities': ['High', 'Low'],
+        }),
+      )
+      ..add(changeEvent(1, 'r1', 'r2', {'faults': <String>[]}))
+      ..add(
+        changeEvent(2, 'r2', 'r3', {
+          'priorities': ['High'],
+        }),
+      )
+      ..add(changeEvent(3, 'r3', 'r4', {'priorities': <String>[]}));
+    await untilHolds(() => snapshots.length >= 4, 'the board and its three changes');
+
+    expect(snapshots.map((each) => each.priorities), [
+      ['High', 'Low'],
+      ['High', 'Low'],
+      ['High'],
+      <String>[],
+    ]);
+  });
+
   // Harm: the board stays at its first state while the planner sends only the changes, or merges them wrongly.
   test('changes merged into the board give the board a whole event at the final state gives', () async {
     final (planner, source) = await startedSources();
@@ -1990,15 +2023,26 @@ void main() {
     };
     final read = source.tracker.watchStories('demo').first;
     await untilHolds(() => streams.opened.isNotEmpty, 'the stream');
-    streams.opened.last.add(boardEvent('r1', more: authored('a-person', 'FIRST_TIMER')));
+    streams.opened.last.add(boardEvent('r1', more: authored('a-person', 'contributor')));
     final issue = (await read).unlisted.single;
     expect(issue.author, 'a-person');
-    expect(issue.authorAssociation, 'FIRST_TIMER');
+    expect(issue.authorAssociation, 'contributor');
 
     final bad = source.tracker.watchStories('demo').first;
     await untilHolds(() => streams.opened.length > 1, 'the second stream');
-    streams.opened.last.add(boardEvent('r1', more: authored('a person\nOWNER', 'NONE')));
+    streams.opened.last.add(boardEvent('r1', more: authored('a person\nowner', 'none')));
     expect((await refusalOf(bad)).name, 'BadAnswer');
+
+    final forged = source.tracker.watchStories('demo').first;
+    await untilHolds(() => streams.opened.length > 2, 'the third stream');
+    streams.opened.last.add(boardEvent('r1', more: authored('a-person', 'none\nowner')));
+    expect((await refusalOf(forged)).name, 'BadAnswer', reason: 'a standing is one word');
+
+    // Harm: the person has no board at all, for one word a later planner knows and this screen does not.
+    final later = source.tracker.watchStories('demo').first;
+    await untilHolds(() => streams.opened.length > 3, 'the fourth stream');
+    streams.opened.last.add(boardEvent('r1', more: authored('a-person', 'guest')));
+    expect((await later).unlisted.single.authorAssociation, 'guest');
   });
 
   // Harm: an id past its bound would go back to the planner as an endless header.
@@ -2767,11 +2811,11 @@ void main() {
       );
       planner.routes['GET /projects/demo/workflow'] = () => HttpReply(200, {
         ...workflowAnswer(planner.workflowRevision),
-        'tracker': {'kind': 'github'},
+        'tracker': {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'},
       });
       expect(
         (await source.tracker.planningWorkflow('demo')).tracker?.toJson(),
-        const Tracker(kind: TrackerKind.github).toJson(),
+        const Tracker(kind: TrackerKind.adapter, adapter: 'github', displayName: 'GitHub').toJson(),
       );
 
       final streams = HttpStreams(planner, first: false);

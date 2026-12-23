@@ -70,29 +70,30 @@ class BoardToolbar extends StatelessWidget {
                   },
           ),
         ),
-      sized(
-        whole: true,
-        Semantics(
-          label: 'Priority',
-          child: DropdownButtonFormField<PriorityLimit>(
-            key: const Key('planning-priority'),
-            initialValue: board.preferences.priority,
-            decoration: dense,
-            isExpanded: narrow,
-            selectedItemBuilder: (context) => [
-              for (final priority in PriorityLimit.values)
-                Text('Priority: ${priority.label}', maxLines: 1, overflow: TextOverflow.ellipsis),
-            ],
-            items: [
-              for (final priority in PriorityLimit.values)
-                DropdownMenuItem(value: priority, child: Text(priority.label)),
-            ],
-            onChanged: (priority) {
-              if (priority != null) board.filter(priority);
-            },
+      if (!board.noPriorities)
+        sized(
+          whole: true,
+          Semantics(
+            label: 'Priority',
+            child: DropdownButtonFormField<PriorityLimit>(
+              key: const Key('planning-priority'),
+              initialValue: board.preferences.priority,
+              decoration: dense,
+              isExpanded: narrow,
+              selectedItemBuilder: (context) => [
+                for (final priority in PriorityLimit.values)
+                  Text('Priority: ${priority.label}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+              items: [
+                for (final priority in PriorityLimit.values)
+                  DropdownMenuItem(value: priority, child: Text(priority.label)),
+              ],
+              onChanged: (priority) {
+                if (priority != null) board.filter(priority);
+              },
+            ),
           ),
         ),
-      ),
       if (model.searchOpen)
         sized(
           CallbackShortcuts(

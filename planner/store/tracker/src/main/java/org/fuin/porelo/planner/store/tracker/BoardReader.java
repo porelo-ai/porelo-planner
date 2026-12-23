@@ -3,7 +3,7 @@ package org.fuin.porelo.planner.store.tracker;
 import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
-/** Reads the whole GitHub project and maps it to a board. */
+/** Reads the whole the tracker project and maps it to a board. */
 @FunctionalInterface
 public interface BoardReader {
 
@@ -12,16 +12,16 @@ public interface BoardReader {
      *
      * @param config what to read and with which ids
      * @return the snapshot, its faults naming each item left out
-     * @throws org.fuin.porelo.planner.store.StoreException if GitHub cannot be read
+     * @throws org.fuin.porelo.planner.store.StoreException if the tracker cannot be read
      */
     Snapshot read(ProjectConfig config);
 
     /**
      * Reads the project as {@link #read(ProjectConfig)} does; a read that holds no lock a save
-     * waits for may also wait out a short rate limit GitHub names, so it is not cut off by it.
+     * waits for may also wait out a short rate limit the tracker names, so it is not cut off by it.
      *
      * @param config what to read with
-     * @param rateWaits whether the read may wait for GitHub's rate limit
+     * @param rateWaits whether the read may wait for the tracker's rate limit
      * @return the snapshot
      */
     default Snapshot read(final ProjectConfig config, final boolean rateWaits) {
@@ -81,8 +81,9 @@ public interface BoardReader {
     }
 
     /**
-     * Reads from GitHub what {@link #reread(ProjectConfig, Snapshot, Touched.Ids, java.util.Map)}
-     * would, without laying it onto a board, so it can be laid onto the newest board held.
+     * Reads from the tracker what {@link #reread(ProjectConfig, Snapshot, Touched.Ids,
+     * java.util.Map)} would, without laying it onto a board, so it can be laid onto the newest
+     * board held.
      *
      * @param config what to read with, as the project's files name it now
      * @param held the snapshot the read is made against
@@ -99,7 +100,7 @@ public interface BoardReader {
     }
 
     /**
-     * Lays what a fetch read onto a board, without asking GitHub.
+     * Lays what a fetch read onto a board, without asking the tracker.
      *
      * @param newest the board to lay it onto, the newest held
      * @param delta what was read
@@ -111,8 +112,8 @@ public interface BoardReader {
     }
 
     /**
-     * Reads again from GitHub the state of the issues the board's issues wait on that are no items
-     * of it, without laying it onto a board.
+     * Reads again from the tracker the state of the issues the board's issues wait on that are no
+     * items of it, without laying it onto a board.
      *
      * @param config what to read with, as the project's files name it now
      * @param held the snapshot whose waits are read again
@@ -139,8 +140,8 @@ public interface BoardReader {
      * What a start reads now of the issues it offers: their own blockers, and the state of those
      * that are no items of the board.
      *
-     * @param blockers each issue's blockers as GitHub names them now, by the issue's node id; an
-     *     issue not read now is absent
+     * @param blockers each issue's blockers as the tracker names them now, by the issue's node id;
+     *     an issue not read now is absent
      * @param unread the node ids of the issues asked for whose blockers could not be read whole
      * @param waits the state of the blockers that are no items of the board, by their node ids; one
      *     whose state was not read is not known done

@@ -9,6 +9,7 @@ import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
@@ -220,12 +221,12 @@ class NewIdeasFromIssuesTest {
     void aStoryOverMoreIssuesThanAStoryHoldsIsRefused() {
         // Harm: a story the reader's bound never saw made over more issues than any story holds.
         final List<String> many = new java.util.ArrayList<>();
-        for (int number = 1; number <= Edits.MOST_ISSUES + 1; number++) {
+        for (int number = 1; number <= Takes.LIST + 1; number++) {
             many.add("a#" + number);
         }
         assertThat(faults(many))
                 .as("the bound named first")
-                .startsWith("existing: A story holds at most 100 issues.");
+                .startsWith("existing: A story holds at most 1000 issues.");
     }
 
     @Test

@@ -37,13 +37,14 @@ class ChangeLaidGrowthTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    ProjectRepository.named(List.of("example-project", "example-lib")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            ProjectRepository.named(List.of("example-project", "example-lib")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final Map<String, String> FIELD_NAMES =
             Map.of("F_status", FieldNames.STATUS, "F_rank", FieldNames.RANK);
@@ -64,7 +65,12 @@ class ChangeLaidGrowthTest {
     }
 
     private static BoardModel.IssueRef ref(final int index) {
-        return new BoardModel.IssueRef(node(index), index + 1L, index + 1, REPOSITORY);
+        return new BoardModel.IssueRef(
+                node(index),
+                index + 1L,
+                index + 1,
+                REPOSITORY,
+                URI.create("https://github.com/" + REPOSITORY + "/issues/" + (index + 1)));
     }
 
     /** The item at an index of a board of the size given, its issue in the state and rank given. */
@@ -84,10 +90,11 @@ class ChangeLaidGrowthTest {
                         index + 1,
                         (story ? "Story " : "Issue ") + index,
                         "",
-                        "OPEN",
+                        "open",
                         null,
                         WHEN,
                         REPOSITORY,
+                        URI.create("https://github.com/" + REPOSITORY + "/issues/" + (index + 1)),
                         List.of(),
                         story ? null : node(index - index % STORY_EVERY),
                         new BoardModel.IssueRefs(subIssues, LAST, subIssues.size()),
@@ -99,7 +106,7 @@ class ChangeLaidGrowthTest {
                         0,
                         List.of(),
                         null,
-                        "NONE");
+                        "none");
         final List<BoardModel.ItemValue> values = new ArrayList<>();
         if (!story) {
             values.add(new BoardModel.ItemValue("F_status", "O_" + state, state, null, null, WHEN));

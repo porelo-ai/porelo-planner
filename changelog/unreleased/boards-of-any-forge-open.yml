@@ -1,0 +1,2 @@
+title: "A board opens with every issue and its own link on a forge that names its repositories in another form than owner and name, and the property `planner.github.poll-interval` is now `planner.tracker.poll-interval`."
+type: changed

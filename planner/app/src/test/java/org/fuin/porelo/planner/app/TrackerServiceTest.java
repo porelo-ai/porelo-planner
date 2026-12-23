@@ -38,7 +38,6 @@ class TrackerServiceTest {
                     null,
                     "",
                     LocalDirectoryStores.KIND,
-                    "",
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("plans")),
                     new Workflow(List.of("Idea", "Backlog", "Done"), List.of(), List.of("Done")),
                     "files",
@@ -99,7 +98,7 @@ class TrackerServiceTest {
 
             @Override
             public Tracker tracker() {
-                return Tracker.GITHUB;
+                return Tracker.adapter("github", "GitHub");
             }
         };
     }

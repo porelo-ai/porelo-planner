@@ -24,9 +24,11 @@ final class BoardAnswers {
     static Tracker tracker(final org.fuin.porelo.planner.store.Tracker tracker) {
         return new Tracker(
                 switch (tracker.kind()) {
-                    case GITHUB -> Tracker.KindWords.GITHUB;
+                    case ADAPTER -> Tracker.KindWords.ADAPTER;
                     case LOCAL -> Tracker.KindWords.LOCAL;
                 },
+                tracker.adapter(),
+                tracker.displayName(),
                 tracker.items(),
                 tracker.defaultItems());
     }
@@ -152,6 +154,12 @@ final class BoardAnswers {
                 workflow.confirmedAt(),
                 workflow.lookFailure(),
                 workflow.tracker(),
+                board.takes().priorities().stream()
+                        .map(
+                                word ->
+                                        org.fuin.porelo.contracts.planner.Priority.valueOf(
+                                                word.toUpperCase(java.util.Locale.ROOT)))
+                        .toList(),
                 board.faults().contains(StoreException.VaultLocked.FAULT) ? Boolean.TRUE : null,
                 board.names(),
                 board.repositoryWarnings().stream().map(BoardAnswers::repositoryWarning).toList(),

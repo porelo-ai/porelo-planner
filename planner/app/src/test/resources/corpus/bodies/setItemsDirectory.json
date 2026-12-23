@@ -46,9 +46,7 @@
     "65537 bytes": {"name":"ItemsDirectoryRefused","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The body is not one JSON object of at most 8192 bytes with exactly the members directory and seen."},
     "131072 bytes": {"name":"ItemsDirectoryRefused","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The body is not one JSON object of at most 8192 bytes with exactly the members directory and seen."},
     "131073 bytes": {"name":"ItemsDirectoryRefused","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The body is not one JSON object of at most 8192 bytes with exactly the members directory and seen."},
-    "267264 bytes": {"name":"ItemsDirectoryRefused","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The body is not one JSON object of at most 8192 bytes with exactly the members directory and seen."},
-    "267265 bytes": {"status":401},
-    "1048576 bytes": {"status":401},
-    "1048577 bytes": {"status":401}
+    "1056672 bytes": {"name":"ItemsDirectoryRefused","parameters":{"project":"<project>"},"status":400,"type":"application/problem+json","words":"The body is not one JSON object of at most 8192 bytes with exactly the members directory and seen."},
+    "1056673 bytes": {"status":401}
   }
 }

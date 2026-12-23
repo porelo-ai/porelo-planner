@@ -23,12 +23,14 @@ import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandWritten;
 import org.fuin.porelo.planner.store.GroupWritten;
+import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
@@ -66,7 +68,6 @@ class IssuesStoreOpenerTest {
                         opened.incrementAndGet();
                         return counting;
                     },
-                    instance -> null,
                     Duration.ofSeconds(1));
 
     private static TrackedProject project(final String board) {
@@ -78,7 +79,6 @@ class IssuesStoreOpenerTest {
                 forge,
                 "example-org",
                 IssuesStoreOpener.KIND,
-                "7",
                 ProjectRepository.named(List.of("example-project")),
                 WORKFLOW,
                 "c0ffee0",
@@ -131,6 +131,73 @@ class IssuesStoreOpenerTest {
         assertThat(asked.get()).as("the token asked again after the vault was locked").isEqualTo(2);
     }
 
+    // Harm: on a forge that names its repositories in another form than owner/name, the board opens
+    // empty, a new issue is made in a scope the tracker does not have, and a link leads nowhere.
+    @Test
+    void aBoardWhoseScopesHaveAnotherFormOpensWithEveryIssue() {
+        final ScopeRef scope =
+                new ScopeRef("https://forge.example/projects/ORG/repos/example-project");
+        final MemoryTracker other = new MemoryTracker(List.of("Idea", "Finished"), scope);
+        other.seed("On the board", "Idea");
+        other.seed("Off the board", null);
+        final TrackedProject project =
+                project(URI.create("https://forge.example"), "https://forge.example/boards/7");
+        final PlanningStore store =
+                new IssuesStoreOpener(tokens, (access, board) -> other, Duration.ofSeconds(1))
+                        .labelling(task -> {})
+                        .refreshing(task -> {})
+                        .open(project, () -> project);
+
+        final org.fuin.porelo.planner.store.Board board = store.board();
+
+        assertThat(board.issues())
+                .as("the issue on the board, by its repository of the project")
+                .singleElement()
+                .satisfies(
+                        issue -> {
+                            assertThat(issue.id()).isEqualTo("example-project#1");
+                            assertThat(issue.link())
+                                    .isEqualTo(URI.create(scope.value() + "/issues/1"));
+                        });
+        assertThat(board.unlisted())
+                .as("the open issue off the board")
+                .singleElement()
+                .satisfies(
+                        issue -> {
+                            assertThat(issue.id()).isEqualTo("example-project#2");
+                            assertThat(issue.link())
+                                    .isEqualTo(URI.create(scope.value() + "/issues/2"));
+                        });
+        final List<Command> commands =
+                List.of(
+                        new Command.CreateIssue(
+                                "make",
+                                new NewIssue(
+                                        "example-project",
+                                        "Made here",
+                                        "It is so.",
+                                        null,
+                                        Worker.AGENT,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        List.of(),
+                                        null,
+                                        Map.of()),
+                                Basis.none(),
+                                Recheck.none()));
+        assertThat(
+                        store.write(store.judgment(new CommandGroup("group", commands)), commands)
+                                .commands())
+                .as("an issue is made in the scope the tracker names")
+                .singleElement()
+                .isInstanceOf(CommandWritten.Done.class);
+        assertThat(store.board().issue("example-project#3"))
+                .as("the issue made, on the board")
+                .isPresent();
+    }
+
     /** A write's real tracker boundary supplies timing without help from the tracker. */
     @Test
     void aWriteSeparatesItsFilesReadAndItsTrackerCallsWithoutAddingCalls() {
@@ -159,11 +226,7 @@ class IssuesStoreOpenerTest {
         final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
         tracker.seed("The issue", "Idea");
         final PlanningStore store =
-                new IssuesStoreOpener(
-                                tokens,
-                                (access, board) -> timed,
-                                instance -> null,
-                                Duration.ofSeconds(1))
+                new IssuesStoreOpener(tokens, (access, board) -> timed, Duration.ofSeconds(1))
                         .timed(nanos::get)
                         .refreshing(task -> {})
                         .labelling(Runnable::run)
@@ -240,11 +303,7 @@ class IssuesStoreOpenerTest {
         final ColdCache restarting = new ColdCache(memory);
         final CountingTracker adapter = new CountingTracker(restarting);
         final IssuesStoreOpener cold =
-                new IssuesStoreOpener(
-                        tokens,
-                        (access, board) -> adapter,
-                        instance -> null,
-                        Duration.ofSeconds(1));
+                new IssuesStoreOpener(tokens, (access, board) -> adapter, Duration.ofSeconds(1));
         final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
         final org.fuin.porelo.planner.store.PlanningStore store = cold.open(project, () -> project);
         final java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
@@ -344,7 +403,6 @@ class IssuesStoreOpenerTest {
                                 board.value().equals(slow)
                                         ? new Hanging(memory, reading, go)
                                         : written,
-                        instance -> null,
                         Duration.ofSeconds(1));
         final TrackedProject first = project(slow);
         final TrackedProject second = project(other);

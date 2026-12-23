@@ -59,6 +59,7 @@ import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
+import org.fuin.porelo.planner.store.issues.PriorityOptions;
 import org.fuin.porelo.planner.store.issues.StageComment;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -67,7 +68,7 @@ import org.slf4j.LoggerFactory;
 /**
  * A project's stories and issues as Markdown files in one directory on the person's computer,
  * outside every repository: one file {@code <repository>-<number>.md} per item, with the fields,
- * body sections and stage entries a GitHub item has. Nothing is committed and no forge is asked.
+ * body sections and stage entries a tracker's item has. Nothing is committed and no forge is asked.
  *
  * <p>Every read and every write checks the directory again - absolute, the account's alone, reached
  * through no link - and never makes it. Reads and writes hold a lock file inside it, so two
@@ -1136,7 +1137,7 @@ public final class LocalDirectoryStore implements PlanningStore {
             return item;
         }
 
-        /** A new story in the project's own repository, its body as a GitHub story's. */
+        /** A new story in the project's own repository, its body as a tracker's story's. */
         LocalItem make(final NewIdea idea, final String marker) {
             final String body = NewItemTexts.storyBody(idea, marker);
             final LocalItem story = make(own, true, idea.title().strip(), body);
@@ -1158,7 +1159,10 @@ public final class LocalDirectoryStore implements PlanningStore {
                                     (last != null
                                                     ? last
                                                     : NewItemTexts.highestRank(
-                                                            views, story, priority))
+                                                            views,
+                                                            PriorityOptions.WORDS,
+                                                            story,
+                                                            priority))
                                             + 1,
                                     IssueMapping.MOST_RANK));
         }

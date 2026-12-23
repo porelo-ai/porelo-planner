@@ -383,7 +383,8 @@ public final class MoveIssues {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     private static List<Integer> live(final @Nullable RuntimeException[] refusals) {

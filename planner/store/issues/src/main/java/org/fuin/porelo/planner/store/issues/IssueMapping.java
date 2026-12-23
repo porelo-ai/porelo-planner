@@ -46,8 +46,11 @@ public final class IssueMapping {
     /** The sizes a {@code Size} field may hold. */
     public static final List<String> SIZES = List.of("XS", "S", "M", "L", "XL");
 
-    /** The reasons GitHub closes an issue for that read as a rejection, lowercased. */
-    private static final Set<String> REJECTING = Set.of("not_planned", "duplicate");
+    /** The reason of an item closed as its work was done. */
+    public static final String COMPLETED = "completed";
+
+    /** The reason of an item closed without its work, which reads as a rejection. */
+    public static final String NOT_PLANNED = "notPlanned";
 
     /** The highest rank, as an issue's head allows it. */
     public static final int MOST_RANK = 99_999;
@@ -57,7 +60,7 @@ public final class IssueMapping {
      *
      * @param stories the stories, by priority and then rank
      * @param issues the issues, by priority and then rank
-     * @param faults one fixed sentence per item left out or shown other than GitHub holds it
+     * @param faults one fixed sentence per item left out or shown other than the tracker holds it
      * @param outside the node ids of the sub-issues a story was named to have outside the project,
      *     each once
      */
@@ -170,10 +173,12 @@ public final class IssueMapping {
      * An item's place in the board's order.
      *
      * @param item the item
+     * @param options the tracker's options for the planner's priorities
      * @return its place
      */
-    public static Place placeOf(final ItemView item) {
-        return new Place(priorityIndex(item), rankOf(item), item.repository(), item.number());
+    public static Place placeOf(final ItemView item, final PriorityOptions options) {
+        return new Place(
+                priorityIndex(item, options), rankOf(item), item.repository(), item.number());
     }
 
     /**
@@ -245,6 +250,8 @@ public final class IssueMapping {
                         config.repositories(),
                         states,
                         workflow,
+                        config.options(),
+                        config.tracker(),
                         new LinkedHashSet<>());
         final Correction priority = Correction.ofPriority(config.priorities());
         return story.withWarnings(
@@ -305,7 +312,15 @@ public final class IssueMapping {
         return read(
                 items,
                 Set.of(),
-                new Mapping(workflow, repositories, null, null, false, List.of()),
+                new Mapping(
+                        workflow,
+                        repositories,
+                        null,
+                        null,
+                        false,
+                        List.of(),
+                        PriorityOptions.WORDS,
+                        null),
                 states,
                 Map.of());
     }
@@ -316,10 +331,12 @@ public final class IssueMapping {
      *
      * @param workflow the workflow
      * @param repositories the project's repositories, its own first
-     * @param forge the forge the links of items outside the project are made on, or null for none
+     * @param forge the forge the items stand on, or null for none
      * @param owner the owner of the project, or null for none
      * @param corrects whether an issue's state outside the workflow is offered a correction
      * @param priorities the priorities the tracker's field holds
+     * @param options the tracker's options for the planner's priorities
+     * @param tracker the name of the tracker to show, or null for one without a name
      */
     public record Mapping(
             Workflow workflow,
@@ -327,7 +344,9 @@ public final class IssueMapping {
             @Nullable URI forge,
             @Nullable String owner,
             boolean corrects,
-            List<String> priorities) {
+            List<String> priorities,
+            PriorityOptions options,
+            @Nullable String tracker) {
 
         /** The repository that holds the stories. */
         String own() {
@@ -520,6 +539,8 @@ public final class IssueMapping {
                                     config.repositories(),
                                     states,
                                     workflow,
+                                    config.options(),
+                                    config.tracker(),
                                     outside),
                             entry.getValue()));
         }
@@ -534,6 +555,8 @@ public final class IssueMapping {
                             config.repositories(),
                             states,
                             workflow,
+                            config.options(),
+                            config.tracker(),
                             outside);
             stories.add(
                     Map.entry(
@@ -546,7 +569,7 @@ public final class IssueMapping {
         // only by hand.
         final Correction move = config.corrects() ? Correction.ofState(workflow) : null;
         final Correction priority = Correction.ofPriority(config.priorities());
-        final Comparator<ItemView> order = byPriorityThenRank();
+        final Comparator<ItemView> order = byPriorityThenRank(config.options());
         final List<Map.Entry<Story, ItemView>> storyOrder =
                 stories.stream().sorted(Comparator.comparing(Map.Entry::getValue, order)).toList();
         final List<Story> sortedStories =
@@ -587,8 +610,12 @@ public final class IssueMapping {
                         .toList();
         return new Placed(
                 new Mapped(sortedStories, sortedIssues, faults, List.copyOf(outside)),
-                storyOrder.stream().map(entry -> placeOf(entry.getValue())).toList(),
-                issueOrder.stream().map(entry -> placeOf(entry.getValue())).toList());
+                storyOrder.stream()
+                        .map(entry -> placeOf(entry.getValue(), config.options()))
+                        .toList(),
+                issueOrder.stream()
+                        .map(entry -> placeOf(entry.getValue(), config.options()))
+                        .toList());
     }
 
     /**
@@ -702,16 +729,20 @@ public final class IssueMapping {
     /**
      * The project values and issue Priority option, by field name, as the planner writes them.
      *
+     * @param options the tracker's options for the planner's priorities
      * @param issue the issue
      * @param priority its priority, one of {@link Story#PRIORITIES}
      * @param rank its rank within its priority
      * @return the values
      */
     public static Map<String, String> fields(
-            final Issue issue, final String priority, final int rank) {
+            final PriorityOptions options,
+            final Issue issue,
+            final String priority,
+            final int rank) {
         final Map<String, String> fields = new LinkedHashMap<>();
         fields.put(FieldNames.STATUS, issue.state());
-        fields.put(FieldNames.PRIORITY, IssuePriority.option(issue.id(), priority));
+        fields.put(FieldNames.PRIORITY, options.option(issue.id(), priority));
         fields.put(FieldNames.RANK, Integer.toString(rank));
         if (issue.size() != null) {
             fields.put(FieldNames.SIZE, issue.size());
@@ -725,13 +756,15 @@ public final class IssueMapping {
      * The project values and issue Priority option of a story, by field name; a story has no {@code
      * Status}, as it follows its issues while open and ends by being closed.
      *
+     * @param options the tracker's options for the planner's priorities
      * @param story the story
      * @param rank its rank within its priority
      * @return the values
      */
-    public static Map<String, String> fields(final Story story, final int rank) {
+    public static Map<String, String> fields(
+            final PriorityOptions options, final Story story, final int rank) {
         final Map<String, String> fields = new LinkedHashMap<>();
-        fields.put(FieldNames.PRIORITY, IssuePriority.option(story.id(), story.priority()));
+        fields.put(FieldNames.PRIORITY, options.option(story.id(), story.priority()));
         fields.put(FieldNames.RANK, Integer.toString(rank));
         if (story.size() != null) {
             fields.put(FieldNames.SIZE, story.size());
@@ -748,7 +781,7 @@ public final class IssueMapping {
             final Map<String, Waited> waits) {
         final Workflow workflow = config.workflow();
         final String status = item.fields().getOrDefault(FieldNames.STATUS, "");
-        // Status is the truth, never GitHub's open or closed nor its close reason: an issue
+        // Status is the truth, never the tracker's open or closed nor its close reason: an issue
         // without a Status stands in the workflow's first state, and none is written.
         final String state = status.isEmpty() ? workflow.states().get(0) : status;
         List<Warning> warnings = new ArrayList<>();
@@ -782,11 +815,10 @@ public final class IssueMapping {
             final ItemView blocking = around.item(blocker);
             if (blocking == null) {
                 // No item of the project: the issue stays on the board and waits on it.
-                final URI forge = config.forge();
-                if (forge == null) {
+                if (config.forge() == null) {
                     warnings = withAdded(warnings, Warning.blockerOutsideProject());
                 } else {
-                    waitsOn.add(wait(item, blocker, waits, forge));
+                    waitsOn.add(wait(item, blocker, waits));
                 }
             } else if (storyOf(config, blocking)) {
                 warnings = withAdded(warnings, Warning.blockedByStory());
@@ -795,7 +827,8 @@ public final class IssueMapping {
                     // Open work archived by hand: the board cannot place it, so the link is cut.
                     warnings = withAdded(warnings, Warning.dependsOnUnplaced());
                 } else {
-                    // Closed and archived, as GitHub archives finished work on its own: a done
+                    // Closed and archived, as a tracker may archive finished work on its own: a
+                    // done
                     // wait, as a closed blocker outside the project is.
                     waitsOn.add(
                             new Wait(
@@ -820,13 +853,13 @@ public final class IssueMapping {
         if (pastPage.contains(item.itemId())) {
             warnings = withAdded(warnings, Warning.pastOnePage());
         }
-        // A blocker GitHub counts but does not name is one the person's login cannot read.
+        // A blocker the tracker counts but does not name is one the person's login cannot read.
         for (int unseen = 0; unseen < item.unseenBlockers(); unseen++) {
             waitsOn.add(Wait.unreadable());
         }
         final List<Warning> found = new ArrayList<>();
         final String size = choice(item, FieldNames.SIZE, SIZES, Warning.unknownSize(), found);
-        final String priority = priority(item, found);
+        final String priority = priority(item, config.options(), found);
         final Double estimate = figure(item, FieldNames.ESTIMATE, found);
         final Double minutes = figure(item, FieldNames.MINUTES, found);
         // The board shows none of the stage sums but Minutes; each is still warned, as no stage
@@ -844,8 +877,8 @@ public final class IssueMapping {
         }
         String body = item.body();
         if (body.length() > BodySections.LONGEST) {
-            // The board holds what GitHub takes; the text itself is a person's and not repeated.
-            found.add(Warning.bodyTooLong());
+            // The text itself is a person's and not repeated.
+            found.add(Warning.bodyTooLong(config.tracker()));
             body = "";
         }
         for (final Warning warning : found) {
@@ -880,27 +913,26 @@ public final class IssueMapping {
                 item.fields().get(FieldNames.PLAN));
     }
 
-    /** An owner's or a repository's name as GitHub allows it in an address. */
+    /** An owner's or a repository's name as the tracker allows it in an address. */
     private static final Pattern REPOSITORY_PART = Pattern.compile("[A-Za-z0-9._-]{1,100}");
 
     /**
-     * The wait on a blocker that is no item of the project: named as GitHub names it, done when
-     * GitHub has it closed, and unknown when it could not be read; a blocker GitHub names in no
-     * form an address can have is a wait on something not readable.
+     * The wait on a blocker that is no item of the project: named as the tracker names it, done
+     * when the tracker has it closed, and unknown when it could not be read; a blocker the tracker
+     * names in no form an address can have is a wait on something not readable.
      */
     public static Wait wait(
-            final ItemView item,
-            final String blocker,
-            final Map<String, Waited> waits,
-            final URI forge) {
+            final ItemView item, final String blocker, final Map<String, Waited> waits) {
         final Waited read = waits.get(blocker);
         String repository = read == null ? null : read.repository();
         int number = read == null ? 0 : read.number();
+        URI link = read == null ? null : read.link();
         if (repository == null) {
             for (final ItemView.Blocker named : item.blockers()) {
                 if (named.issueId().equals(blocker)) {
                     repository = named.repository();
                     number = named.number();
+                    link = named.link();
                     break;
                 }
             }
@@ -913,32 +945,30 @@ public final class IssueMapping {
                 || !REPOSITORY_PART.matcher(repository.substring(slash + 1)).matches()) {
             return Wait.unreadable();
         }
-        return new Wait(
-                repository + "#" + number,
-                read == null ? null : read.closed(),
-                URI.create(forge + "/" + repository + "/issues/" + number));
+        return new Wait(repository + "#" + number, read == null ? null : read.closed(), link);
     }
 
     /** The most minutes an issue's work is read as having taken, its stages together. */
     static final double MOST_TAKEN = 10_000_000;
 
     /**
-     * An item's priority in the planner's words, read from the organization's issue field: none
-     * when it holds no option, and none, warned, for an option the planner does not know.
+     * An item's priority in the planner's words: none when it holds no option or the tracker keeps
+     * no priority, and none, warned, for an option that stands for no word.
      */
-    private static @Nullable String priority(final ItemView item, final List<Warning> found) {
+    private static @Nullable String priority(
+            final ItemView item, final PriorityOptions options, final List<Warning> found) {
         final String option = item.fields().getOrDefault(FieldNames.PRIORITY, "");
-        if (option.isEmpty()) {
+        if (option.isEmpty() || options.words().isEmpty()) {
             return null;
         }
-        final String priority = IssuePriority.read(option);
+        final String priority = options.read(option);
         if (priority == null) {
             found.add(Warning.unknownPriority());
         }
         return priority;
     }
 
-    /** The largest whole number a GitHub number field holds exactly. */
+    /** The largest whole number a tracker's number field holds exactly. */
     static final double MOST_WHOLE = 9_007_199_254_740_991d;
 
     /**
@@ -963,7 +993,7 @@ public final class IssueMapping {
      * of range. The one rule the board reads by and a stage's save adds by.
      *
      * @param field the field's name
-     * @param given the field's value as GitHub holds it, not empty
+     * @param given the field's value as the tracker holds it, not empty
      * @return the value, or null when it is none in range
      */
     public static @Nullable Double bounded(final String field, final String given) {
@@ -1007,6 +1037,8 @@ public final class IssueMapping {
             final List<String> repositories,
             final StoryStates states,
             final Workflow workflow,
+            final PriorityOptions options,
+            final @Nullable String tracker,
             final Set<String> outside) {
         final List<String> own = new ArrayList<>();
         final List<Warning> warnings = new ArrayList<>();
@@ -1035,7 +1067,7 @@ public final class IssueMapping {
         try {
             also = BodySections.read(body).section(ALSO_NEEDS).orElse("");
         } catch (final IllegalArgumentException e) {
-            warnings.add(Warning.bodyTooLong());
+            warnings.add(Warning.bodyTooLong(tracker));
             also = "";
             body = "";
             whole = false;
@@ -1121,10 +1153,12 @@ public final class IssueMapping {
                 }
             }
         }
-        String priority = priority(item, warnings);
+        String priority = priority(item, options, warnings);
         if (priority == null) {
             // A story sorts by its priority, so one without is told; an issue need have none.
-            if (item.fields().getOrDefault(FieldNames.PRIORITY, "").isEmpty()) {
+            // Where the tracker keeps no priority, there is none to set.
+            if (!options.words().isEmpty()
+                    && item.fields().getOrDefault(FieldNames.PRIORITY, "").isEmpty()) {
                 warnings.add(Warning.noPriority());
             }
             priority = "Medium";
@@ -1148,9 +1182,9 @@ public final class IssueMapping {
     }
 
     /**
-     * An item's labels as the board shows them, in GitHub's order: one that breaks a label's name,
-     * or one named again, is left out, as are any past the most an item carries. A label left out
-     * is never written, so it stays on GitHub.
+     * An item's labels as the board shows them, in the tracker's order: one that breaks a label's
+     * name, or one named again, is left out, as are any past the most an item carries. A label left
+     * out is never written, so it stays on the tracker.
      */
     private static List<String> labels(final ItemView item) {
         return item.labels().stream()
@@ -1178,8 +1212,8 @@ public final class IssueMapping {
     }
 
     /**
-     * Cuts the parent of every issue whose parents lead back to it, which GitHub itself refuses but
-     * a race may leave; each is warned and stands without a parent.
+     * Cuts the parent of every issue whose parents lead back to it, which the tracker itself
+     * refuses but a race may leave; each is warned and stands without a parent.
      */
     private static void cutCycles(final Map<String, Issue> issues) {
         final List<String> circle = new ArrayList<>();
@@ -1265,11 +1299,11 @@ public final class IssueMapping {
     }
 
     /**
-     * The closed state an item GitHub has closed stands in, by the reason it was closed for: the
-     * workflow's first closed state for one completed or closed for no reason, its second for one
-     * not planned or a duplicate. A workflow without a closed state cannot place it.
+     * The closed state an item the tracker has closed stands in, by the reason it was closed for:
+     * the workflow's first closed state for one completed or closed for no reason, its second for
+     * one not planned. A workflow without a closed state cannot place it.
      *
-     * @param reason why GitHub closed it, or null
+     * @param reason why the tracker closed it, or null
      * @param workflow the project's workflow
      * @return the state
      */
@@ -1282,13 +1316,13 @@ public final class IssueMapping {
     }
 
     /**
-     * Whether GitHub closed an item for a reason that reads as a rejection.
+     * Whether an item was closed for a reason that reads as a rejection.
      *
-     * @param reason why GitHub closed it, or null
-     * @return true for one not planned or a duplicate
+     * @param reason why it was closed, or null
+     * @return true for one not planned
      */
     public static boolean rejecting(final @Nullable String reason) {
-        return reason != null && REJECTING.contains(reason.toLowerCase(Locale.ROOT));
+        return NOT_PLANNED.equals(reason);
     }
 
     /** An option the planner knows, or null: an unknown one is warned with {@code unknown}. */
@@ -1336,24 +1370,24 @@ public final class IssueMapping {
         }
     }
 
-    private static Comparator<ItemView> byPriorityThenRank() {
-        return Comparator.comparingInt(IssueMapping::priorityIndex)
+    private static Comparator<ItemView> byPriorityThenRank(final PriorityOptions options) {
+        return Comparator.<ItemView>comparingInt(item -> priorityIndex(item, options))
                 .thenComparingInt(IssueMapping::rankOf)
                 .thenComparing(ItemView::repository)
                 .thenComparingInt(ItemView::number);
     }
 
-    private static int priorityIndex(final ItemView item) {
+    private static int priorityIndex(final ItemView item, final PriorityOptions options) {
         final int index =
                 Story.PRIORITIES.indexOf(
                         Objects.requireNonNullElse(
-                                IssuePriority.read(item.fields().get(FieldNames.PRIORITY)), ""));
+                                options.read(item.fields().get(FieldNames.PRIORITY)), ""));
         return index < 0 ? Story.PRIORITIES.indexOf("Medium") : index;
     }
 
     /**
-     * A rank as GitHub's number field holds it, which may carry a fraction; an unreadable one sorts
-     * last.
+     * A rank as the tracker's number field holds it, which may carry a fraction; an unreadable one
+     * sorts last.
      */
     private static int rankOf(final ItemView item) {
         final String value = item.fields().get(FieldNames.RANK);
@@ -1372,7 +1406,7 @@ public final class IssueMapping {
 
     /**
      * Answers an item's id, its tracker reference: its repository, as the reader took it
-     * lowercased, and GitHub's number.
+     * lowercased, and the tracker's number.
      *
      * @param item the item
      * @return the reference, or null when the repository or the number cannot make one

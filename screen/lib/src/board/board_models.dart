@@ -120,9 +120,10 @@ extension CorrectionView on Correction {
       : null;
 }
 
-/// Whether [name] is a label's name as a forge keeps it: 1 to 50 characters, none a control, format, bidi or
-/// zero-width character, a soft hyphen, a combining grapheme joiner, the Mongolian vowel separator or a tag character.
-bool planningLabelName(String name) => name.isNotEmpty && name.runes.length <= 50 && !name.contains(_notInLabelName);
+/// Whether [name] is a label's name as a tracker keeps it: 1 to 1,000 characters, of which one may take fewer, none
+/// a control, format, bidi or zero-width character, a soft hyphen, a combining grapheme joiner, the Mongolian vowel
+/// separator or a tag character.
+bool planningLabelName(String name) => name.isNotEmpty && name.runes.length <= 1000 && !name.contains(_notInLabelName);
 
 final _notInLabelName = RegExp(
   r'[\x00-\x1f\x7f-\x9f\xad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\u2028\u2029\u{e0000}-\u{e007f}]',
@@ -130,7 +131,7 @@ final _notInLabelName = RegExp(
 );
 
 /// What is wrong in one of the project's repositories itself, rather than in a story or an issue: for
-/// [topicLabels], the topic labels it lacks or carries otherwise, and GitHub's defaults it still carries. It holds
+/// [topicLabels], the topic labels it lacks or carries otherwise, and the tracker's defaults it still carries. It holds
 /// back no item and no work.
 extension RepositoryWarningView on RepositoryWarning {
   static final _repository = RegExp(r'^[a-z0-9][a-z0-9._-]{0,99}$');
@@ -145,8 +146,8 @@ extension RepositoryWarningView on RepositoryWarning {
   /// How many labels the planner sets, topics and platforms, the most a list of them holds.
   static const mostTopicLabels = 9;
 
-  /// How many default labels GitHub gives a repository, the most a list of them holds.
-  static const mostDefaultLabels = 8;
+  /// The most default labels a list of them holds, a bound of the answer and no tracker's own number.
+  static const mostDefaultLabels = 1000;
 
   static bool _labels(List<String> labels, int most) =>
       labels.length <= most && labels.every(planningLabelName) && labels.toSet().length == labels.length;
@@ -164,13 +165,13 @@ extension RepositoryWarningView on RepositoryWarning {
   /// The change the store offers to set it right; null when it offers none, or one the window cannot read.
   Correction? get offered => correction?.readable;
 
-  /// What is wrong, in the screen's words.
-  String get words {
+  /// What is wrong, in the screen's words, with [tracker] the name to show of the tracker the repository lies on.
+  String words(String tracker) {
     if (kind != topicLabels) return kind;
     return [
       'Its labels differ from the topic labels',
       if (missing.isNotEmpty) 'it lacks ${missing.join(', ')}',
-      if (defaults.isNotEmpty) "it still carries GitHub's ${defaults.join(', ')}",
+      if (defaults.isNotEmpty) "it still carries $tracker's ${defaults.join(', ')}",
       if (differing.isNotEmpty)
         '${differing.join(', ')} ${differing.length == 1 ? 'has' : 'have'} another color or description',
     ].join('; ');
@@ -416,11 +417,20 @@ extension UnlistedIssueView on UnlistedIssue {
   String get authorStanding => authorAssociation ?? '';
 }
 
-/// Where the planner keeps a project's stories and issues: GitHub's tracker or a directory of this computer the person
-/// may choose.
+/// What a tracker is called that has no name of its own to show, as a directory of this computer has none.
+const planningUnnamedTracker = 'the tracker';
+
+/// Where the planner keeps a project's stories and issues: a tracker behind an adapter or a directory of this computer
+/// the person may choose.
 extension TrackerView on Tracker {
   /// Whether the planner keeps them in a directory of this computer.
   bool get local => kind == TrackerKind.local;
+
+  /// The name to show for it: the one its adapter gives, else the adapter's own; [planningUnnamedTracker] for one with
+  /// neither. Cut to the 64 characters an adapter's name may have.
+  String get shownName => [displayName, adapter]
+      .map((name) => String.fromCharCodes(planningShown(name ?? '', multiline: false).trim().runes.take(64)))
+      .firstWhere((name) => name.isNotEmpty, orElse: () => planningUnnamedTracker);
 
   /// The local project's default directory, which a choice of null goes back to; null for every other kind.
   String? get defaultItems => default_;
@@ -428,10 +438,11 @@ extension TrackerView on Tracker {
   /// Whether a local project keeps another directory than its default, so going back to the default means something.
   bool get awayFromDefault => local && items != defaultItems;
 
-  /// This tracker, or null where the screen cannot name it: an unknown kind, a directory beside a kind that keeps none,
-  /// or a local one without both directories as [planningDirectory] takes them.
+  /// This tracker, or null where the screen cannot name it: an unknown kind, an adapter's without the adapter, a
+  /// directory beside a kind that keeps none, or a local one without both directories as [planningDirectory] takes
+  /// them.
   Tracker? get named => switch ((kind, items, default_)) {
-    (TrackerKind.github, null, null) => this,
+    (TrackerKind.adapter, null, null) when adapter?.trim().isNotEmpty ?? false => this,
     (TrackerKind.local, final String items, final String standard)
         when planningDirectory(items) && planningDirectory(standard) =>
       this,
@@ -479,6 +490,7 @@ class BoardSnapshot {
     this._pendingSaves,
     this._rules,
     this.reasons = false,
+    this._priorities,
     this._repositories,
     this._repositoryWarnings,
     this._states,
@@ -502,6 +514,7 @@ class BoardSnapshot {
             if (breach.item.isNotEmpty && breach.words.isNotEmpty) breach,
         ],
         reasons: board.reasons,
+        priorities: board.priorities,
         repositories: board.repositories,
         repositoryWarnings: _readable(board.repositoryWarnings),
         states: board.states,
@@ -542,6 +555,7 @@ class BoardSnapshot {
         pendingSaves: source._pendingSaves,
         // A save may mend or break a rule; none is shown until the next whole board names them anew.
         reasons: source.reasons,
+        priorities: source._priorities,
         repositories: source._repositories,
         repositoryWarnings: source._repositoryWarnings,
         states: source._states,
@@ -561,6 +575,7 @@ class BoardSnapshot {
         freshness: board.freshness.reported ? board.freshness : workflow.freshness,
         unlisted: board._unlisted ?? workflow._unlisted,
         pendingSaves: board._pendingSaves ?? workflow._pendingSaves,
+        priorities: board._priorities ?? workflow._priorities,
         repositories: board._repositories ?? workflow._repositories,
         repositoryWarnings: board._repositoryWarnings ?? workflow._repositoryWarnings,
         // Only a whole board names the breaches; a story list read beside the workflow names none.
@@ -607,6 +622,7 @@ class BoardSnapshot {
          pendingSaves: source._pendingSaves ?? pendingSaves,
          rules: rules,
          reasons: source.reasons,
+         priorities: source._priorities,
          repositories: source._repositories,
          repositoryWarnings: source._repositoryWarnings,
          states: source._states,
@@ -626,6 +642,7 @@ class BoardSnapshot {
   final List<UnlistedIssue>? _unlisted;
   final List<PendingSave>? _pendingSaves;
   final List<RuleBreach>? _rules;
+  final List<String>? _priorities;
   final List<String>? _repositories;
   final List<RepositoryWarning>? _repositoryWarnings;
   final List<State>? _states;
@@ -674,6 +691,12 @@ class BoardSnapshot {
 
   /// Whether a whole board named the breaches, so [rules] says what this revision breaks.
   bool get rulesReported => _rules != null;
+
+  /// The priorities the tracker offers, the highest first; empty where it has none or none were reported.
+  List<String> get priorities => _priorities ?? const [];
+
+  /// Whether the planner sent the priorities, as a whole board does.
+  bool get prioritiesReported => _priorities != null;
 
   /// The project's repositories, its own first, as a whole board names them; empty when none were reported.
   List<String> get repositories => _repositories ?? const [];

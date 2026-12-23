@@ -55,9 +55,7 @@
     "65537 bytes": {"name":"EditNotAllowed","parameters":{"field":"","item":"","reason":"The body is not one JSON object of its size."},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},
     "131072 bytes": {"name":"EditNotAllowed","parameters":{"field":"","item":"","reason":"The body is not one JSON object of its size."},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},
     "131073 bytes": {"name":"EditNotAllowed","parameters":{"field":"","item":"","reason":"The body is not one JSON object of its size."},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},
-    "267264 bytes": {"name":"EditNotAllowed","parameters":{"field":"","item":"","reason":"The body is not one JSON object of its size."},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},
-    "267265 bytes": {"status":401},
-    "1048576 bytes": {"status":401},
-    "1048577 bytes": {"status":401}
+    "1056672 bytes": {"name":"EditNotAllowed","parameters":{"field":"","item":"","reason":"The body is not one JSON object of its size."},"status":422,"type":"application/problem+json","words":"The body is not one JSON object of its size."},
+    "1056673 bytes": {"status":401}
   }
 }

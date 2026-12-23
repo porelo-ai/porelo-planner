@@ -51,7 +51,9 @@ class StoryTile extends StatelessWidget {
                       width: PlanningStyle.foldedMark,
                       child: Align(
                         alignment: Alignment.centerLeft,
-                        child: priorityBadge(context, story.priority, mark: true),
+                        child: story.priority.isEmpty && board.noPriorities
+                            ? null
+                            : priorityBadge(context, story.priority, mark: true),
                       ),
                     ),
                     // A folded column is too narrow for a repository's name; the tooltip names the whole id.

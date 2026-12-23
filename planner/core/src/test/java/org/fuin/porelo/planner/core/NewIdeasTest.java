@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -47,29 +48,29 @@ class NewIdeasTest {
                         BOARD,
                         new NewIdeas.Idea(
                                 new NewIdeas.Story(
-                                        " " + astral.repeat(256) + " ",
+                                        " " + astral.repeat(Takes.TITLE) + " ",
                                         "G".repeat(400),
                                         "T".repeat(400),
                                         "Lowest"),
                                 List.of(
                                         new NewIdeas.Issue(
                                                 "porelo-other",
-                                                astral.repeat(256),
-                                                astral.repeat(65536),
+                                                astral.repeat(Takes.TITLE),
+                                                astral.repeat(Takes.TEXT),
                                                 null,
                                                 "Manual"),
                                         issue("porelo-project"))),
                         List.of());
 
         assertThat(checked.title())
-                .as("256 code points are taken, without the spaces around them")
-                .isEqualTo(astral.repeat(256));
+                .as("1,000 code points are taken, without the spaces around them")
+                .isEqualTo(astral.repeat(Takes.TITLE));
         assertThat(checked.issues().getFirst().title())
                 .as("the issue's full title")
-                .isEqualTo(astral.repeat(256));
+                .isEqualTo(astral.repeat(Takes.TITLE));
         assertThat(checked.issues().getFirst().mustBeTrue())
                 .as("the issue's full text")
-                .isEqualTo(astral.repeat(65536));
+                .isEqualTo(astral.repeat(Takes.TEXT));
         assertThat(checked.priority()).as("the story's priority").isEqualTo("Lowest");
         assertThat(checked.issues())
                 .as("each issue in the idea's order, its worker as the person chose")
@@ -80,7 +81,15 @@ class NewIdeasTest {
     @Test
     void eachFieldOutOfBoundsIsRefusedNamingThatFieldAlone() {
         // A field let through would reach a file the store writes, or a story nobody can read.
-        assertThat(fault(i -> story(new NewIdeas.Story("T".repeat(257), "G", "T", "High"))))
+        assertThat(
+                        fault(
+                                i ->
+                                        story(
+                                                new NewIdeas.Story(
+                                                        "T".repeat(Takes.TITLE + 1),
+                                                        "G",
+                                                        "T",
+                                                        "High"))))
                 .isEqualTo("story.title");
         assertThat(
                         fault(
@@ -88,7 +97,7 @@ class NewIdeasTest {
                                         issues(
                                                 new NewIdeas.Issue(
                                                         "porelo-other",
-                                                        "𝔸".repeat(257),
+                                                        "𝔸".repeat(Takes.TITLE + 1),
                                                         "W",
                                                         null,
                                                         "Agent"))))
@@ -147,7 +156,7 @@ class NewIdeasTest {
                                                 new NewIdeas.Issue(
                                                         "porelo-other",
                                                         "T",
-                                                        "W".repeat(65537),
+                                                        "W".repeat(Takes.TEXT + 1),
                                                         null,
                                                         "Agent"))))
                 .isEqualTo("issues[0].mustBeTrue");
@@ -307,7 +316,7 @@ class NewIdeasTest {
         // A format wider than the check lets a discussion write an idea the planner then refuses.
         final java.util.regex.Matcher bounds =
                 java.util.regex.Pattern.compile("\"maxLength\": ([0-9]+)")
-                        .matcher(IdeaDiscussion.format(List.of("porelo-project")));
+                        .matcher(IdeaDiscussion.format(List.of("porelo-project"), Takes.ALL));
         final List<Integer> found = new ArrayList<>();
         while (bounds.find()) {
             found.add(Integer.valueOf(bounds.group(1)));
@@ -315,12 +324,12 @@ class NewIdeasTest {
         assertThat(found)
                 .as("the bounds of story title, gain, test, issue title and mustBeTrue in order")
                 .containsExactly(
-                        NewIdeas.MOST_TITLE,
+                        Takes.TITLE,
                         NewIdeas.MOST_LINE,
                         NewIdeas.MOST_LINE,
-                        NewIdeas.MOST_TITLE,
-                        NewIdeas.MOST_TEXT);
-        assertThat(IdeaDiscussion.format(List.of("porelo-project")))
+                        Takes.TITLE,
+                        Takes.TEXT);
+        assertThat(IdeaDiscussion.format(List.of("porelo-project"), Takes.ALL))
                 .as("titles, gain and test are one line without C1 controls or separators")
                 .contains("\\\\u007F-\\\\u009F\\\\u2028\\\\u2029");
     }

@@ -189,15 +189,31 @@ public class IssueCreation {
         // The title and What must be true are judged as they are made, before anything is written.
         BoardTextChecks.judge(BoardTextChecks.newIssue(issue), textConfirmed);
         if (!parts.isEmpty()) {
-            Edits.text("", new TextEdit(TextEdit.Kind.ISSUE, null, parts, Set.of()));
+            Edits.text(board.takes(), "", new TextEdit(TextEdit.Kind.ISSUE, null, parts, Set.of()));
         }
         final String priority = body.priority();
         if (priority != null && !Story.PRIORITIES.contains(priority)) {
             throw NewIssues.refused("priority", "The priority must be Highest to Lowest.");
         }
+        if (priority != null) {
+            board.takes()
+                    .lacks(priority)
+                    .ifPresent(
+                            why -> {
+                                throw NewIssues.refused("priority", why);
+                            });
+        }
         if (!body.labels().isEmpty() && !store.setsLabels()) {
             // Refused before anything is made, so no issue stands without the labels asked.
             throw WorkRefusal.notOffered(name, "This planner does not set labels.");
+        }
+        if (!body.labels().isEmpty()) {
+            try {
+                Edits.labels(board.takes(), "", List.of(), body.labels());
+            } catch (final Moves.Refused e) {
+                // The issue is not made yet, so it is the new issue that is refused.
+                throw NewIssues.refused("labels", String.valueOf(e.getMessage()));
+            }
         }
         final String story = body.story();
         Edits.unchanged(board, seen, Targets.of(board, new Operation.CreateIssue(story)));
@@ -207,6 +223,9 @@ public class IssueCreation {
         }
         if (story != null && board.story(story).isEmpty()) {
             throw NewIssues.refused("story", "The story is no story of the project.");
+        }
+        if (story != null) {
+            NewIssues.joins(board, story);
         }
         final String state = body.state();
         // Refused on every store before anything is made, so no answer ever repeats it.
@@ -384,7 +403,9 @@ public class IssueCreation {
                         board.repositories(),
                         board.faults(),
                         board.owner(),
-                        board.unlisted());
+                        board.unlisted(),
+                        List.of(),
+                        board.takes());
         try {
             Moves.check(withNew, List.of(new Moves.Move(false, placeholder, state)));
         } catch (final Moves.Refused refused) {

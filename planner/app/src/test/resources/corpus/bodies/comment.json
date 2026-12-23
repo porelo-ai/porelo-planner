@@ -42,9 +42,7 @@
     "65537 bytes": {"status":204},
     "131072 bytes": {"status":204},
     "131073 bytes": {"status":204},
-    "267264 bytes": {"status":204},
-    "267265 bytes": {"status":401},
-    "1048576 bytes": {"status":401},
-    "1048577 bytes": {"status":401}
+    "1056672 bytes": {"status":204},
+    "1056673 bytes": {"status":401}
   }
 }

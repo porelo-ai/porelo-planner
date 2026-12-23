@@ -241,7 +241,7 @@ class _StoryHeader extends StatelessWidget {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Text(planningLine(story.id), style: theme.textTheme.labelMedium),
-        priorityBadge(context, story.priority),
+        if (story.priority.isNotEmpty || !board.noPriorities) priorityBadge(context, story.priority),
         ?planningRuleMark(_rules(board, story), key: Key('planning-rule ${story.id}')),
         ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
         ?planningCorrectionOffer(

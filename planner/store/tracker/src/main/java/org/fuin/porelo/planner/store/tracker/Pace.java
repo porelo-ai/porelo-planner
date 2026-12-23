@@ -5,8 +5,8 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /**
- * How often GitHub may be asked about a project: whether its rate limit is spent, how long to wait
- * before the next look, and what the board says of it.
+ * How often the tracker may be asked about a project: whether its rate limit is spent, how long to
+ * wait before the next look, and what the board says of it.
  */
 public interface Pace {
 
@@ -30,9 +30,9 @@ public interface Pace {
             };
 
     /**
-     * Answers why GitHub is not asked now, while its rate limit is spent.
+     * Answers why the tracker is not asked now, while its rate limit is spent.
      *
-     * @return the words of the refusal, free of any secret, or null when GitHub may be asked
+     * @return the words of the refusal, free of any secret, or null when the tracker may be asked
      */
     @Nullable String hold();
 
@@ -40,7 +40,7 @@ public interface Pace {
      * Answers what the board says of the pace: a spent or low rate limit, a change check that
      * failed.
      *
-     * @return the faults, empty when GitHub is asked as usual
+     * @return the faults, empty when the tracker is asked as usual
      */
     List<String> faults();
 

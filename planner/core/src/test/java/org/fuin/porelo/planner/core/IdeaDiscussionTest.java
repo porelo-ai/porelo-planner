@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.ProjectRepository;
+import org.fuin.porelo.planner.store.Takes;
 import org.junit.jupiter.api.Test;
 
 class IdeaDiscussionTest {
@@ -38,7 +39,7 @@ class IdeaDiscussionTest {
                         "with the kind `idea`",
                         "at most 65536 characters")
                 .doesNotContain("idea.json", "result");
-        assertThat(IdeaDiscussion.format(List.of("project")))
+        assertThat(IdeaDiscussion.format(List.of("project"), Takes.ALL))
                 .as("the format asks who works each issue, never assuming it")
                 .contains("\"$id\": \"idea-1.json\"", "\"worker\"", "\"Agent\"", "\"Manual\"");
         assertThat(List.of(offer.agent(), offer.model(), offer.mode()))
@@ -188,7 +189,7 @@ class IdeaDiscussionTest {
         assertThat(offer.prompt())
                 .as("the repository's names as the format's only values, the own one first")
                 .contains("\"repository\": { \"enum\": [\"porelo-project\", \"porelo-pi\"]");
-        assertThat(IdeaDiscussion.format(List.of("porelo-project", "porelo-pi")))
+        assertThat(IdeaDiscussion.format(List.of("porelo-project", "porelo-pi"), Takes.ALL))
                 .as("the format the brief carries")
                 .isSubstringOf(offer.prompt());
     }
@@ -198,7 +199,7 @@ class IdeaDiscussionTest {
         // Harm: a name with a quote breaks the schema the agent is given, and one holding the
         // placeholder is put in place of the names a second time.
         for (final String name : new String[] {"a\"b", "[\"{repositories}\"]", "{repositories}"}) {
-            assertThatThrownBy(() -> IdeaDiscussion.format(List.of("porelo", name)))
+            assertThatThrownBy(() -> IdeaDiscussion.format(List.of("porelo", name), Takes.ALL))
                     .as("the name %s", name)
                     .isInstanceOf(IllegalArgumentException.class);
         }

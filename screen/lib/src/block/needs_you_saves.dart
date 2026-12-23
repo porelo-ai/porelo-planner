@@ -20,6 +20,7 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
     required super.since,
     required this.project,
     required this.saves,
+    required this.tracker,
     this.notes = const [],
     required this.boards,
     required this.openLink,
@@ -30,6 +31,9 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
 
   /// The saves held when the row was read.
   final List<HeldSave> saves;
+
+  /// The name to show of the tracker the saves go to, as the board told it when the row was read.
+  final String tracker;
 
   /// The notes on held saves the planner settled or resent on its own, not closed yet when the row was read.
   final List<HeldNote> notes;
@@ -73,6 +77,7 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
     machine,
     since,
     title,
+    tracker,
     Object.hashAll(saves.map(identityHashCode)),
     Object.hashAll(notes.map(identityHashCode)),
   );
@@ -88,7 +93,7 @@ class NeedsYouHeldSaves extends NeedsYouPanel {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            BoardKeptHeldSavesView(saves: saves, project: project, machine: provider),
+            BoardKeptHeldSavesView(saves: saves, project: project, tracker: tracker, machine: provider),
             Padding(
               padding: const EdgeInsets.all(Space.normal),
               child: Text(
@@ -141,6 +146,7 @@ class NeedsYouSaves extends NeedsYou<NeedsYouHeldSaves> {
         since: sinceOf(id),
         project: board.project,
         saves: List.unmodifiable(board.heldSaves),
+        tracker: board.trackerName,
         notes: board.heldNotes,
         boards: boards,
         openLink: host.openLink,

@@ -10,7 +10,7 @@ import org.fuin.porelo.planner.store.issues.StageComment;
 
 /**
  * A stage in an item file: the JSON block a stage comment holds, checked as one is, and the instant
- * it ended, which the store writes itself where GitHub has the comment's time.
+ * it ended, which the store writes itself where the tracker has the comment's time.
  */
 final class LocalStage {
 

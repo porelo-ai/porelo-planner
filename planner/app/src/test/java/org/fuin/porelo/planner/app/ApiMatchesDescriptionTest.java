@@ -609,10 +609,7 @@ class ApiMatchesDescriptionTest {
     @Test
     void theDescriptionAndTheDocumentNameTheBodyBoundTheFilterKeeps() throws Exception {
         // Harm: the window or a reader told of a bound the planner no longer keeps.
-        final List<String> bounds =
-                List.of(
-                        "larger than " + AccessFilter.MOST_TEXT_BODY + " bytes",
-                        AccessFilter.MOST_LARGE_BODY + " bytes for");
+        final List<String> bounds = List.of("larger than " + AccessFilter.MOST_BODY + " bytes");
         assertThat(description.at("/info/description").asText().replaceAll("\\s+", " "))
                 .as("the description's own words")
                 .contains(bounds);

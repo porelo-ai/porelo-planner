@@ -13,7 +13,6 @@ import '../board_place.dart';
 import 'board_places.dart';
 import 'board_settings.dart';
 import 'new_issue_dialog.dart';
-import '../tracker_source.dart';
 
 /// A card being dragged: its story and the board's revision when the drag began.
 typedef CardDrag = ({String story, String revision});
@@ -184,7 +183,7 @@ class BoardViewModel {
   List<BoardAction> actions(Story story) => [
     ...places.actions(context, story, open: () => settings.onStory(story.id)),
     readAnewAction(board, story.id),
-    for (final priority in planningPriorities) setPriorityAction(board, story, priority),
+    for (final priority in board.priorities) setPriorityAction(board, story, priority),
   ];
 
   /// Whether [story]'s card leads to its page: not without an id, nor for an id that names another story too, whose

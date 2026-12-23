@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.store.BoardIndex;
 import org.fuin.porelo.planner.store.NewIdea;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
@@ -24,14 +25,10 @@ public final class NewIdeas {
     /** The refusal's name the window reads. */
     public static final String REFUSED = "IdeaRefused";
 
-    /** The most code points a story's or an issue's title may have. */
-    public static final int MOST_TITLE = 256;
-
     /** The most code points a story's gain or test may have. */
     public static final int MOST_LINE = 400;
 
-    /** The most code points what must be true may have. */
-    public static final int MOST_TEXT = 65536;
+    private static final Takes.Most LINE = new Takes.Most(MOST_LINE, null);
 
     /** The most faults a refusal lists. */
     public static final int MOST_FAULTS = 100;
@@ -102,9 +99,11 @@ public final class NewIdeas {
     public static NewIdea check(final Board board, final Idea idea, final List<String> shape) {
         final Faults faults = new Faults();
         shape.forEach(faults::add);
-        final Head head = head(faults, idea.story(), "The idea");
+        final Head head = head(faults, board.takes(), idea.story(), "The idea");
         if (idea.issues().isEmpty()) {
             faults.add("issues: The idea must name one issue at least.");
+        } else if (idea.issues().size() > board.takes().mostChildren().most()) {
+            faults.add("issues: " + Edits.tooManyIssues(board.takes().mostChildren()));
         }
         final List<NewIssue> issues = new ArrayList<>();
         final Set<String> named = new HashSet<>();
@@ -151,11 +150,11 @@ public final class NewIdeas {
             final List<String> shape) {
         final Faults faults = new Faults();
         shape.forEach(faults::add);
-        final Head head = head(faults, story, "The body");
+        final Head head = head(faults, board.takes(), story, "The body");
         if (existing.isEmpty()) {
             faults.add("existing: The story must name one issue at least.");
-        } else if (existing.size() > Edits.MOST_ISSUES) {
-            faults.add("existing: A story holds at most " + Edits.MOST_ISSUES + " issues.");
+        } else if (existing.size() > board.takes().mostChildren().most()) {
+            faults.add("existing: " + Edits.tooManyIssues(board.takes().mostChildren()));
         }
         final Set<String> named = new HashSet<>();
         for (int index = 0; index < existing.size() && !faults.full(); index++) {
@@ -266,20 +265,27 @@ public final class NewIdeas {
      */
     private record Head(String title, String gain, String test, String priority) {}
 
-    private static Head head(final Faults faults, final @Nullable Story story, final String whole) {
+    private static Head head(
+            final Faults faults,
+            final Takes takes,
+            final @Nullable Story story,
+            final String whole) {
         if (story == null) {
             faults.add(
                     "story: " + whole + " must hold a story with title, gain, test and priority.");
             return new Head("", "", "", "");
         }
-        final String title = line(faults, "story.title", "The title", story.title(), MOST_TITLE);
-        final String gain =
-                line(faults, "story.gain", "What a user gains", story.gain(), MOST_LINE);
-        final String test = line(faults, "story.test", "The test", story.test(), MOST_LINE);
+        final String title =
+                line(faults, "story.title", "The title", story.title(), takes.mostTitle());
+        final String gain = line(faults, "story.gain", "What a user gains", story.gain(), LINE);
+        final String test = line(faults, "story.test", "The test", story.test(), LINE);
         final String priority = String.valueOf(story.priority());
         if (!org.fuin.porelo.planner.store.Story.PRIORITIES.contains(priority)) {
             faults.add(
                     "story.priority: The priority must be Highest, High, Medium, Low or Lowest.");
+        } else if (!Takes.FILLED_IN.equals(priority)) {
+            // An idea always names a priority, so the one filled in is taken by every tracker.
+            takes.lacks(priority).ifPresent(why -> faults.add("story.priority: " + why));
         }
         return new Head(title, gain, test, priority);
     }
@@ -312,16 +318,21 @@ public final class NewIdeas {
                             + ".repository: The repository is named by another issue of the"
                             + " idea.");
         }
-        final String title = line(faults, field + ".title", "The title", issue.title(), MOST_TITLE);
+        final String title =
+                line(
+                        faults,
+                        field + ".title",
+                        "The title",
+                        issue.title(),
+                        board.takes().mostTitle());
         final String mustBeTrue = issue.mustBeTrue();
-        if (mustBeTrue == null
-                || mustBeTrue.isBlank()
-                || mustBeTrue.codePointCount(0, mustBeTrue.length()) > MOST_TEXT) {
+        final Takes.Most text = board.takes().mostText();
+        if (mustBeTrue == null || mustBeTrue.isBlank() || !text.holds(mustBeTrue)) {
             faults.add(
                     field
-                            + ".mustBeTrue: What must be true must have 1 to "
-                            + MOST_TEXT
-                            + " characters and not be blank.");
+                            + ".mustBeTrue: What must be true must have "
+                            + text.characters()
+                            + " and not be blank.");
         }
         final String size = issue.size();
         if (size != null && !NewIssues.SIZES.contains(size)) {
@@ -348,13 +359,18 @@ public final class NewIdeas {
             final String field,
             final String what,
             final @Nullable String text,
-            final int most) {
+            final Takes.Most most) {
         final String line = text == null ? "" : text.strip();
-        if (text == null
-                || BREAKS.matcher(text).find()
-                || line.isEmpty()
-                || line.codePointCount(0, line.length()) > most) {
-            faults.add(field + ": " + what + " must be one line of 1 to " + most + " characters.");
+        if (text == null || BREAKS.matcher(text).find() || line.isEmpty() || !most.holds(line)) {
+            faults.add(
+                    field
+                            + ": "
+                            + what
+                            + " must be one line of 1 to "
+                            + most.most()
+                            + " characters"
+                            + most.by()
+                            + ".");
         }
         return line;
     }

@@ -133,7 +133,7 @@ class BoardFaultsTest {
                                         URI.create(
                                                 "https://github.com/example-org/porelo-store/issues/4"),
                                         "a-person",
-                                        "FIRST_TIMER"),
+                                        "contributor"),
                                 new UnlistedIssue(
                                         "porelo-other#2",
                                         "porelo-other",
@@ -165,7 +165,7 @@ class BoardFaultsTest {
                         "[{\"id\":\"porelo-store#4\",\"repository\":\"porelo-store\","
                                 + "\"title\":\"A story by hand\",\"kind\":\"story\",\"link\":"
                                 + "\"https://github.com/example-org/porelo-store/issues/4\","
-                                + "\"author\":\"a-person\",\"authorAssociation\":\"FIRST_TIMER\"},"
+                                + "\"author\":\"a-person\",\"authorAssociation\":\"contributor\"},"
                                 + "{\"id\":\"porelo-other#2\",\"repository\":\"porelo-other\","
                                 + "\"title\":\"An issue by hand\",\"kind\":\"issue\",\"link\":"
                                 + "\"https://github.com/example-org/porelo-other/issues/2\"}]");

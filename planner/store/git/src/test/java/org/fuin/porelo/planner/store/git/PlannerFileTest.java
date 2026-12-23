@@ -10,28 +10,11 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class PlannerFileTest {
 
-    // Harm: a planner.yml naming the GitHub transport the planner no longer has opens on a guess,
-    // or is refused without the form that reaches GitHub now.
+    // Harm: a local project cannot open when tracker parsing demands a board.
     @Test
-    void theGitHubKindIsRefusedNamingTheAdapterFormThatReplacesIt() {
-        assertThatThrownBy(
-                        () ->
-                                PlannerFile.tracker(
-                                        "tracker: {kind: github, project: porelo-ai/1}\n"))
-                .as("refused, with the adapter form to write instead")
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(
-                        "planner.yml tracker: the kind github is no longer read; GitHub is reached"
-                                + " through the GitHub adapter: {kind: adapter, adapter: github,"
-                                + " project: <owner>/<number>, board:"
-                                + " https://github.com/orgs/<owner>/projects/<number>}");
-    }
-
-    // Harm: a local project cannot open when tracker parsing demands a forge project.
-    @Test
-    void aLocalTrackerNamesNoForgeProject() {
+    void aLocalTrackerNamesItsKindAlone() {
         assertThat(PlannerFile.tracker("tracker: {kind: local}\n"))
-                .as("a directory tracker needs neither owner nor project")
+                .as("a directory tracker needs neither adapter nor board")
                 .hasValue(new PlannerFile.Tracker("local", "", ""));
     }
 
@@ -50,13 +33,14 @@ class PlannerFileTest {
         assertThat(PlannerFile.tracker(text)).as("no settings, no tracker").isEmpty();
     }
 
-    // Harm: a tracker kind the planner has no store for, such as the removed git, opens as a
-    // GitHub project or is refused without saying which trackers there are.
+    // Harm: a tracker kind the planner has no store for, such as the removed git, opens on
+    // another tracker or is refused without saying which trackers there are.
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
             value = {
                 "tracker: {kind: git}|git",
+                "tracker: {kind: github}|github",
                 "tracker: {kind: git, project: porelo-ai/1}|git",
                 "tracker: {kind: jira, project: porelo-ai/1}|jira",
             })
@@ -70,20 +54,18 @@ class PlannerFileTest {
                                 + "'; the trackers are adapter and local");
     }
 
-    // Harm: a project whose board an adapter's issues service serves opens on GitHub's own
-    // transport, or on another board than the file names.
+    // Harm: a project whose board an adapter's issues service serves opens on
+    // another adapter or another board than the file names.
     @Test
-    void anAdapterTrackerIsReadWithItsAdapterProjectAndBoard() {
+    void anAdapterTrackerIsReadWithItsAdapterAndBoard() {
         assertThat(
                         PlannerFile.tracker(
-                                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1,"
+                                "tracker: {kind: adapter, adapter: github,"
                                         + " board: 'https://github.com/orgs/porelo-ai/projects/1'}\n"))
-                .as("the adapter, the project and the board the file names")
+                .as("the adapter and the board the file names")
                 .hasValue(
                         new PlannerFile.Tracker(
                                 "adapter",
-                                "porelo-ai",
-                                "1",
                                 "github",
                                 "https://github.com/orgs/porelo-ai/projects/1"));
     }
@@ -94,19 +76,17 @@ class PlannerFileTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "tracker: {kind: adapter, project: porelo-ai/1, board: 'https://github.com/x'}"
-                        + "|planner.yml tracker: an adapter tracker names kind, adapter, project and"
-                        + " board",
-                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1}"
-                        + "|planner.yml tracker: an adapter tracker names kind, adapter, project and"
-                        + " board",
-                "tracker: {kind: adapter, adapter: Git_Hub, project: porelo-ai/1,"
+                "tracker: {kind: adapter, board: 'https://github.com/x'}"
+                        + "|planner.yml tracker: an adapter tracker names kind, adapter and board",
+                "tracker: {kind: adapter, adapter: github}"
+                        + "|planner.yml tracker: an adapter tracker names kind, adapter and board",
+                "tracker: {kind: adapter, adapter: Git_Hub,"
                         + " board: 'https://github.com/x'}"
                         + "|planner.yml tracker: adapter must be a lower-case name",
-                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1,"
+                "tracker: {kind: adapter, adapter: github,"
                         + " board: 'http://github.com/x'}"
                         + "|planner.yml tracker: board must be an https address",
-                "tracker: {kind: adapter, adapter: github, project: porelo-ai/1,"
+                "tracker: {kind: adapter, adapter: github,"
                         + " board: 'https://u@github.com/x'}"
                         + "|planner.yml tracker: board must be an https address",
             })
@@ -136,9 +116,6 @@ class PlannerFileTest {
                 "tracker: [local]|planner.yml tracker: expected a mapping that names its kind",
                 "tracker: {project: porelo-ai/1}|"
                         + "planner.yml tracker: expected a mapping that names its kind",
-                "tracker: {kind: adapter, adapter: github, project: porelo-ai,"
-                        + " board: 'https://github.com/x'}|"
-                        + "planner.yml tracker: project must be <owner>/<number>",
                 "tracker: {kind: Adapter, project: porelo-ai/1}|"
                         + "planner.yml tracker: kind must be a lower-case name",
                 "[tracker]|planner.yml: expected a YAML mapping",
@@ -148,5 +125,42 @@ class PlannerFileTest {
                 .as("refused, never a silent default")
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(said);
+    }
+
+    // Harm: a board that names its adapter and its address does not open, for want of a project
+    // the address says already.
+    @Test
+    void anAdapterTrackerNamesItsAdapterAndBoardAlone() {
+        assertThat(
+                        PlannerFile.tracker(
+                                "tracker: {kind: adapter, adapter: other,"
+                                        + " board: 'https://forge.example/boards/7'}\n"))
+                .as("the adapter and the board the file names")
+                .hasValueSatisfying(
+                        tracker -> {
+                            assertThat(tracker.adapter()).isEqualTo("other");
+                            assertThat(tracker.board()).isEqualTo("https://forge.example/boards/7");
+                        });
+    }
+
+    // Harm: a project line that no longer counts is passed over, or refused without the key and
+    // the form to write instead.
+    @Test
+    void aProjectLineIsRefusedAsAnyUnknownKey() {
+        for (final String key : java.util.List.of("project", "extra")) {
+            assertThatThrownBy(
+                            () ->
+                                    PlannerFile.tracker(
+                                            "tracker: {kind: adapter, adapter: other, "
+                                                    + key
+                                                    + ": acme/1,"
+                                                    + " board: 'https://forge.example/boards/7'}\n"))
+                    .as("the key %s", key)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage(
+                            "planner.yml tracker: unknown key '"
+                                    + key
+                                    + "'; an adapter tracker names kind, adapter and board");
+        }
     }
 }

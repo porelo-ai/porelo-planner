@@ -21,8 +21,8 @@ public final class Priorities {
      * @param priority the priority it is to have, one of {@link Story#PRIORITIES}
      * @return what saving the change writes; nothing when the story has that priority already
      * @throws Moves.Refused {@code NoSuchStory} for a story the board lacks, {@code MoveNotAllowed}
-     *     for an id naming two stories, a story the board holds back, or a priority below the
-     *     highest of the story's open issues
+     *     for an id naming two stories, a priority the tracker lacks, a story the board holds back,
+     *     or a priority below the highest of the story's open issues
      * @throws IllegalArgumentException for a priority none of the five
      */
     public static Writes check(final Board board, final String story, final String priority) {
@@ -57,6 +57,13 @@ public final class Priorities {
                                                 "NoSuchStory",
                                                 "There is no story " + story + ".",
                                                 Map.of("story", story)));
+        final java.util.Optional<String> lacks = board.takes().lacks(priority);
+        if (lacks.isPresent() && !found.priority().equals(priority)) {
+            throw new Moves.Refused(
+                    "MoveNotAllowed",
+                    lacks.get(),
+                    Moves.item(story, found.state(), "", lacks.get()));
+        }
         final java.util.Optional<String> held = board.holdsWork(story);
         if (held.isPresent()) {
             // A priority set on a story the store could not fully read builds on a hand edit.

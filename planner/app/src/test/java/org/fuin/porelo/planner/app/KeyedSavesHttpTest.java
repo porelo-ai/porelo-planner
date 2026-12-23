@@ -66,7 +66,6 @@ class KeyedSavesHttpTest {
                         URI.create(FORGE),
                         "example-org",
                         "adapter",
-                        "7",
                         ProjectRepository.named(List.of("porelo-store", "porelo-other")),
                         WORKFLOW,
                         "c0ffee0",

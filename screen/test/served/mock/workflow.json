@@ -2,7 +2,9 @@
   "revision" : "mock@1",
   "confirmedAt" : "2026-12-09T09:00:00Z",
   "tracker" : {
-    "kind" : "github"
+    "kind" : "adapter",
+    "adapter" : "mock",
+    "displayName" : "Mock tracker"
   },
   "states" : [ {
     "name" : "New",

@@ -55,9 +55,7 @@
     "65537 bytes": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#1","reason":"The body is no worker change.","to":""},"status":422,"type":"application/problem+json","words":"The body is no worker change."},
     "131072 bytes": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#1","reason":"The body is no worker change.","to":""},"status":422,"type":"application/problem+json","words":"The body is no worker change."},
     "131073 bytes": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#1","reason":"The body is no worker change.","to":""},"status":422,"type":"application/problem+json","words":"The body is no worker change."},
-    "267264 bytes": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#1","reason":"The body is no worker change.","to":""},"status":422,"type":"application/problem+json","words":"The body is no worker change."},
-    "267265 bytes": {"status":401},
-    "1048576 bytes": {"status":401},
-    "1048577 bytes": {"status":401}
+    "1056672 bytes": {"name":"MoveNotAllowed","parameters":{"from":"","item":"example-app#1","reason":"The body is no worker change.","to":""},"status":422,"type":"application/problem+json","words":"The body is no worker change."},
+    "1056673 bytes": {"status":401}
   }
 }

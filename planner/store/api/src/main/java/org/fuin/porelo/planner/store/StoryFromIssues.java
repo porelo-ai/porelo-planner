@@ -21,7 +21,7 @@ public record StoryFromIssues(
         String title, String gain, String test, String priority, List<String> existing) {
 
     /** The most issues one story is made over. */
-    public static final int MOST_ISSUES = 100;
+    public static final int MOST_ISSUES = Takes.LIST;
 
     /** Checks the ids and copies them to keep the story immutable. */
     public StoryFromIssues {

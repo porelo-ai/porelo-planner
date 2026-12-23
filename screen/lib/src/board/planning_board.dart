@@ -1024,6 +1024,10 @@ class ProjectBoard extends ChangeNotifier {
   // Kept apart from the snapshot: a board read again by its workflow and stories names no repositories.
   List<String> _repositories = const [];
 
+  // Kept apart from the snapshot as the repositories are, which neither the workflow nor a story list names.
+  // Null until a board named them.
+  List<String>? _offeredPriorities;
+
   // Kept apart from the snapshot as the repositories are, which a story list does not name either.
   List<RepositoryWarning> _repositoryWarnings = const [];
 
@@ -1220,6 +1224,7 @@ class ProjectBoard extends ChangeNotifier {
     _shownSynthetic = synthetic;
     // A correction previewed on the board before is confirmed on none: the person asks again on this one.
     if (prior?.revision != reply.revision) correctionQuestion = null;
+    if (reply.prioritiesReported) _offeredPriorities = List.unmodifiable(reply.priorities);
     if (reply.repositoriesReported) _repositories = List.unmodifiable(reply.repositories);
     if (reply.repositoryWarningsReported) _repositoryWarnings = reply.repositoryWarnings;
     if (order > _snapshotOrder) _snapshotOrder = order;

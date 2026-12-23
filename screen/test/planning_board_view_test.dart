@@ -454,6 +454,45 @@ void main() {
     expect(find.byKey(const Key('planning-no-story Ready')), findsNothing);
   });
 
+  // Harm: an issue in no story is offered a priority the tracker has no option for, or a choice of none at all.
+  testWidgets('an issue in no story is offered only the priorities the tracker has', (tester) async {
+    final (backend, _) = await _showBoard(tester);
+    void offer(List<String> priorities) => backend.push('checkout', {
+      ...backend.board('checkout'),
+      'revision': 'offers ${priorities.length}',
+      'priorities': priorities,
+      'issues': [
+        {
+          'id': 'B900',
+          'title': 'Planning work in no story',
+          'repository': 'porelo',
+          'state': 'Ready',
+          'worker': 'AGENT',
+        },
+      ],
+    });
+    offer(const ['Highest', 'High', 'Medium', 'Low']);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('planning-no-story-expand Ready')));
+    await settle(tester);
+
+    await tester.tap(find.byKey(const Key('planning-no-story-menu B900')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('planning-issue-priority B900')));
+    await settle(tester);
+    expect(find.byKey(const Key('planning-issue-priority-to B900 Low')), findsOneWidget, reason: 'the tracker has it');
+    expect(find.byKey(const Key('planning-issue-priority-to B900 Lowest')), findsNothing, reason: 'it has no Lowest');
+    await tester.tapAt(const Offset(5, 5));
+    await settle(tester);
+
+    offer(const []);
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('planning-no-story-menu B900')));
+    await settle(tester);
+    expect(find.byKey(const Key('planning-read-anew B900')), findsOneWidget, reason: 'the menu is open');
+    expect(find.byKey(const Key('planning-issue-priority B900')), findsNothing, reason: 'a tracker without priorities');
+  });
+
   // Harm: issues in no story cannot be seen, especially beyond the first page of rows.
   testWidgets('only states with issues in no story have a folded card that opens twenty rows and then all', (
     tester,

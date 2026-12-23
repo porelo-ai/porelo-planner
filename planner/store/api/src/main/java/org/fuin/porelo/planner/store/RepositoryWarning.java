@@ -3,19 +3,22 @@ package org.fuin.porelo.planner.store;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
  * What is wrong in one of the project's repositories itself, rather than in a story or an issue:
  * for {@link #TOPIC_LABELS}, the topic labels it lacks or carries with another color or
- * description, and GitHub's defaults it still carries. Its own labels are no part of it. It holds
- * back no item and no work.
+ * description, and the tracker's defaults it still carries. Its own labels are no part of it. It
+ * holds back no item and no work.
  *
  * @param repository the repository's name
  * @param kind what is wrong; {@link #TOPIC_LABELS} is the one kind
  * @param missing the topic labels it lacks, in the topic labels' order
- * @param defaults GitHub's defaults it still carries, in GitHub's order
+ * @param defaults the labels its tracker gives a new repository that it still carries, in the
+ *     tracker's order, none of them a topic label
  * @param differing the topic labels it carries with another color or description, in the topic
  *     labels' order
  * @param correction the {@link Correction#LABELS} the store offers, or null when it offers none
@@ -32,8 +35,8 @@ public record RepositoryWarning(
     public static final String TOPIC_LABELS = "TopicLabels";
 
     /**
-     * Checks the repository's name, the kind and each list against the topic labels and GitHub's
-     * defaults, and copies the lists.
+     * Checks the repository's name, the kind and the lists, the defaults for being no topic label,
+     * and copies the lists.
      */
     public RepositoryWarning {
         Ids.name(repository);
@@ -41,7 +44,7 @@ public record RepositoryWarning(
             throw new IllegalArgumentException("Not a repository's warning, " + kind.length());
         }
         missing = within(missing, TopicLabels.NAMES, "missing");
-        defaults = within(defaults, TopicLabels.DEFAULTS, "defaults");
+        defaults = others(defaults);
         differing = within(differing, TopicLabels.NAMES, "differing");
         if (missing.stream().anyMatch(differing::contains)) {
             throw new IllegalArgumentException("A topic label is both missing and differing");
@@ -89,6 +92,24 @@ public record RepositoryWarning(
         final List<String> copied = List.copyOf(names);
         if (!allowed.containsAll(copied) || new HashSet<>(copied).size() != copied.size()) {
             throw new IllegalArgumentException("A repository's " + what + " are no such labels");
+        }
+        return copied;
+    }
+
+    /** The defaults are the tracker's own words; one that is a topic label is never deleted. */
+    private static List<String> others(final List<String> defaults) {
+        final List<String> copied = List.copyOf(defaults);
+        final Set<String> seen = new HashSet<>();
+        for (final String name : copied) {
+            final String key = name.toLowerCase(Locale.ROOT);
+            if (!TopicLabels.wellFormed(name)
+                    || TopicLabels.NAMES.contains(key)
+                    || !seen.add(key)) {
+                throw new IllegalArgumentException("A repository's defaults are no such labels");
+            }
+        }
+        if (copied.size() > Takes.LIST) {
+            throw new IllegalArgumentException("A repository's defaults are too many");
         }
         return copied;
     }

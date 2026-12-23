@@ -7,9 +7,6 @@ import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/src/board.dart';
 
 import 'http_sources.dart';
-
-import 'package:porelo_planning/src/plans.dart';
-
 import 'served_story_work.dart';
 import 'whole_answers.dart';
 
@@ -23,7 +20,7 @@ const sentSeen = {'ST1': servedVersion};
 
 Map<String, dynamic> workflowAnswer(String revision) => wholeWorkflow({
   'revision': revision,
-  'tracker': {'kind': 'github'},
+  'tracker': {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'},
   'states': [
     {'name': 'Backlog', 'kind': 'WAITING'},
     {'name': 'Building', 'kind': 'WORKING'},
@@ -254,7 +251,7 @@ List<int> boardEvent(
   Object? repositories = const ['porelo-project', 'porelo-other'],
   Map<String, Object?> more = const {},
 }) => utf8.encode(
-  'event:board\nid:$revision\ndata:${jsonEncode({...workflowAnswer(revision), 'stories': storiesAnswer(revision)['stories'], 'noStory': const <Object?>[], 'repositoryWarnings': const <Object?>[], 'pendingSaves': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
+  'event:board\nid:$revision\ndata:${jsonEncode({...workflowAnswer(revision), 'priorities': planningPriorities, 'stories': storiesAnswer(revision)['stories'], 'noStory': const <Object?>[], 'repositoryWarnings': const <Object?>[], 'pendingSaves': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
 );
 
 /// The planner's event streams, one per connection the source opened, each fed by the test.
@@ -288,6 +285,7 @@ Map<String, Object?> boardDocument(
 ) => {
   ...workflowAnswer(revision),
   'stories': stories,
+  'priorities': planningPriorities,
   'noStory': noStory,
   'repositories': const ['porelo-project', 'porelo-other'],
   'repositoryWarnings': const <Object?>[],
@@ -299,6 +297,7 @@ Map<String, Object?> shownOf(BoardSnapshot snapshot) => {
   'revision': snapshot.revision,
   'faults': snapshot.faults,
   'states': [for (final state in snapshot.states) state.name],
+  'priorities': snapshot.priorities,
   'repositories': snapshot.repositories,
   'stories': [
     for (final story in snapshot.stories)

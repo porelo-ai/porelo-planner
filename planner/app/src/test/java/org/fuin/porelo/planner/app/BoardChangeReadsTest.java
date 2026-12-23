@@ -70,6 +70,22 @@ class BoardChangeReadsTest {
     }
 
     @Test
+    void anUpdateWithAPriorityTheTrackerLacksSavesNoneOfItsParts() throws Exception {
+        // Harm: the item is answered as refused while its title is written.
+        final String issue = WritePathRig.free(1);
+        final String title = rig.board().issue(issue).orElseThrow().title();
+        final ObjectNode body = WritePathRig.JSON.createObjectNode();
+        update(body, issue).put("title", "Another").put("priority", "Lowest");
+
+        final JsonNode results = applied(body);
+
+        assertThat(results.toString()).as("the answer").contains("A priority on ");
+        assertThat(rig.board().issue(issue).orElseThrow().title())
+                .as("the title stands as it was")
+                .isEqualTo(title);
+    }
+
+    @Test
     void anIssueAPersonEditedBeforeTheCallsReadIsRefusedAsChanged() throws Exception {
         // Harm: the call's one read shows the person's edit and the write goes over it.
         final String edited = WritePathRig.free(1);

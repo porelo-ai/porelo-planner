@@ -83,6 +83,21 @@ class LinuxPackagesIT {
         asWritten(dump, USER_MANAGER, userManager);
     }
 
+    @Test
+    void bothPackagesAskForANewerAdapterWhereOneIsInstalledAndRequireNone() throws Exception {
+        // Harm: a planner upgraded beside an adapter that names no priority field shows every item
+        // without one, or the planner can only be installed with GitHub's adapter.
+        final String outdated = System.getProperty("planner.adapter.outdated", "missing");
+        assertThat(run("dpkg-deb", "--field", deb.toString(), "Breaks").strip())
+                .isEqualTo("porelo-adapter-github (<= " + outdated + ")");
+        assertThat(run("dpkg-deb", "--field", deb.toString(), "Depends"))
+                .doesNotContain("porelo-adapter");
+        assertThat(run("rpm", "-qp", "--conflicts", rpm.toString()).lines().toList())
+                .containsExactly("porelo-adapter-github <= " + outdated);
+        assertThat(run("rpm", "-qp", "--requires", rpm.toString()))
+                .doesNotContain("porelo-adapter");
+    }
+
     private static void asWritten(final String dump, final String installed, final Path written)
             throws IOException {
         final String dumped =

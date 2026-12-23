@@ -52,6 +52,8 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.BodySections;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
+import org.fuin.porelo.planner.store.issues.PriorityOptions;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** Each command of the planner becomes the commands and expectations of a batch, kind by kind. */
@@ -765,6 +767,112 @@ class BatchesTest {
                 .isEqualTo(
                         new SetChildren(
                                 batch.commands().getLast().id(), story, Members.add(local)));
+    }
+
+    /** A tracker whose priorities have no option for Medium. */
+    private static final PriorityOptions WITHOUT_MEDIUM =
+            new PriorityOptions(Map.of("Highest", "Top", "Low", "Bottom"));
+
+    /** The plan of one command on a tracker with the priorities given. */
+    private Batches.Plan planned(final PriorityOptions options, final Command command) {
+        final Seen seen = rig.seen();
+        return rig.batches(seen, options).plan(List.of(command), BatchesRig.board(seen), Map.of());
+    }
+
+    private static Command.CreateIssue newIssue(final @Nullable String priority) {
+        return new Command.CreateIssue(
+                "new",
+                new NewIssue(
+                        "memory",
+                        "Make it",
+                        "It works.",
+                        null,
+                        Worker.AGENT,
+                        null,
+                        priority,
+                        null,
+                        null,
+                        List.of(),
+                        null),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    private static Command.CreateIdea newIdea(final String priority) {
+        return new Command.CreateIdea(
+                "idea",
+                new NewIdea(
+                        "An idea",
+                        "A gain",
+                        "A test",
+                        priority,
+                        List.of(new NewIssue("memory", "First", "One.", "S", Worker.AGENT))),
+                Basis.none(),
+                Recheck.none());
+    }
+
+    // Harm: nobody can make an issue or an idea on a tracker without a Medium, refused for a
+    // priority the person never named.
+    @Test
+    void aPriorityThePlannerFillsInIsLeftUnwrittenWhereTheTrackerHasNoOptionForIt() {
+        for (final Command command : List.of(newIssue(null), newIdea("Medium"))) {
+            final Batch batch = only(planned(WITHOUT_MEDIUM, command));
+
+            assertThat(batch.commands())
+                    .as("%s is made", command.id())
+                    .anyMatch(CreateIssue.class::isInstance);
+            assertThat(batch.commands())
+                    .as("%s is given a rank and no priority", command.id())
+                    .filteredOn(SetField.class::isInstance)
+                    .extracting(c -> ((SetField) c).field().value())
+                    .contains("Rank")
+                    .doesNotContain("Priority");
+        }
+    }
+
+    // Harm: an open issue cannot be put on the board of a tracker without a Medium.
+    @Test
+    void anIssueAddedToTheBoardIsGivenNoPriorityTheTrackerHasNoOptionFor() {
+        final IssueRef ref = rig.tracker.seed("Off the board", null);
+        final Seen seen = rig.seen(ref);
+
+        final Batch batch =
+                only(
+                        rig.batches(seen, WITHOUT_MEDIUM)
+                                .plan(
+                                        List.of(
+                                                new Command.AddUnlisted(
+                                                        "add",
+                                                        ref.value(),
+                                                        Basis.none(),
+                                                        Recheck.none())),
+                                        BatchesRig.board(seen),
+                                        Map.of()));
+
+        assertThat(batch.commands())
+                .as("a rank and no priority")
+                .filteredOn(SetField.class::isInstance)
+                .extracting(c -> ((SetField) c).field().value())
+                .contains("Rank")
+                .doesNotContain("Priority");
+    }
+
+    // Harm: a priority a person chose is dropped unsaid, or written as a word the tracker lacks.
+    @Test
+    void aPriorityAPersonChoseIsRefusedWhereTheTrackerHasNoOptionForIt() {
+        for (final Command command :
+                List.of(newIssue("Medium"), newIssue("High"), newIdea("High"))) {
+            assertThatThrownBy(() -> planned(WITHOUT_MEDIUM, command))
+                    .as("%s", command)
+                    .isInstanceOf(StoreException.NotSavable.class)
+                    .hasMessageContaining("A priority on the tracker is Highest or Low");
+        }
+        assertThat(
+                        only(planned(WITHOUT_MEDIUM, newIssue("Highest"))).commands().stream()
+                                .filter(SetField.class::isInstance)
+                                .map(c -> ((SetField) c).value()))
+                .as("one with an option is written as the tracker's own word")
+                .contains(new FieldValue.Option("Top"));
     }
 
     // Harm: an idea made with its issues in separate calls leaves a story without its issues when

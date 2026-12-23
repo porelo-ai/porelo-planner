@@ -653,7 +653,7 @@ class WorkBesideTrackerTest {
 
         @Override
         public Tracker tracker() {
-            return Tracker.GITHUB;
+            return Tracker.adapter("github", "GitHub");
         }
 
         @Override

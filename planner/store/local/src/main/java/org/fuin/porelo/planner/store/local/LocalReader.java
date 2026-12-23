@@ -428,7 +428,7 @@ final class LocalReader {
     }
 
     /**
-     * Maps what a look found to the board, as the GitHub store maps its items. An item file still
+     * Maps what a look found to the board, as the tracker store maps its items. An item file still
      * being written keeps the item the read before found, once: where that read found none, or kept
      * it already, it is a fault, and the item is left out.
      *
@@ -517,7 +517,7 @@ final class LocalReader {
                         project.workflow(),
                         org.fuin.porelo.planner.store.ProjectRepository.names(
                                 project.repositories()),
-                        // The whole rule, its warnings and its fault with it, as the GitHub store
+                        // The whole rule, its warnings and its fault with it, as the tracker store
                         // takes it.
                         org.fuin.porelo.planner.store.issues.StoryStates.following(
                                 project::storyStates));

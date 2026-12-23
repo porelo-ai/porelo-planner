@@ -60,7 +60,7 @@ public interface AccessRefusals {
                 || failure instanceof UncheckedIOException;
     }
 
-    /** The refusal {@link #DEFAULT} answers, before GitHub's answer is kept on it. */
+    /** The refusal {@link #DEFAULT} answers, before the tracker's answer is kept on it. */
     private static RuntimeException plain(
             final String repository,
             final RuntimeException failure,

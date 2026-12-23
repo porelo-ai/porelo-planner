@@ -38,13 +38,15 @@ class TrackerStoreWaitsTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    org.fuin.porelo.planner.store.ProjectRepository.named(List.of("example-lib")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("example-lib")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final URI FAR_LINK =
             URI.create("https://github.com/other-org/elsewhere/issues/7");
@@ -77,7 +79,9 @@ class TrackerStoreWaitsTest {
                         URI.create("https://github.com/example-org/example-lib/issues/3"),
                         Instant.EPOCH,
                         false,
-                        List.of(new ItemView.Blocker("I_far_7", "other-org/elsewhere", 7)),
+                        List.of(
+                                new ItemView.Blocker(
+                                        "I_far_7", "other-org/elsewhere", 7, FAR_LINK)),
                         hidden ? 1 : 0);
         final Issue issue =
                 new Issue(
@@ -114,7 +118,13 @@ class TrackerStoreWaitsTest {
                 List.of(),
                 Map.of(),
                 Map.of(),
-                Map.of("I_far_7", new Waited("other-org/elsewhere", 7, done)),
+                Map.of(
+                        "I_far_7",
+                        new Waited(
+                                "other-org/elsewhere",
+                                7,
+                                URI.create("https://github.com/other-org/elsewhere/issues/7"),
+                                done)),
                 List.of());
     }
 
@@ -153,7 +163,13 @@ class TrackerStoreWaitsTest {
         private final AtomicInteger waitReads = new AtomicInteger();
 
         private volatile Map<String, Waited> now =
-                Map.of("I_far_7", new Waited("other-org/elsewhere", 7, false));
+                Map.of(
+                        "I_far_7",
+                        new Waited(
+                                "other-org/elsewhere",
+                                7,
+                                URI.create("https://github.com/other-org/elsewhere/issues/7"),
+                                false));
 
         /** Whether the board read names a blocker the tracker counts but does not name. */
         private volatile boolean hidden;
@@ -227,7 +243,14 @@ class TrackerStoreWaitsTest {
                 .as("the board's wait")
                 .extracting(Wait::done)
                 .containsExactly(false);
-        reader.now = Map.of("I_far_7", new Waited("other-org/elsewhere", 7, null));
+        reader.now =
+                Map.of(
+                        "I_far_7",
+                        new Waited(
+                                "other-org/elsewhere",
+                                7,
+                                URI.create("https://github.com/other-org/elsewhere/issues/7"),
+                                null));
 
         assertThat(store.waitsNow(List.of("example-lib#3", "example-lib#99")))
                 .as("the wait as read now, an issue the board lacks left out")
@@ -246,14 +269,36 @@ class TrackerStoreWaitsTest {
         store.refresh();
         reader.now =
                 Map.of(
-                        "I_far_7", new Waited("other-org/elsewhere", 7, true),
-                        "I_new_9", new Waited("other-org/new", 9, null));
+                        "I_far_7",
+                                new Waited(
+                                        "other-org/elsewhere",
+                                        7,
+                                        URI.create(
+                                                "https://github.com/other-org/elsewhere/issues/7"),
+                                        true),
+                        "I_new_9",
+                                new Waited(
+                                        "other-org/new",
+                                        9,
+                                        URI.create("https://github.com/other-org/new/issues/9"),
+                                        null));
         reader.blockersNow =
                 Map.of(
                         "I_lib_3",
                         List.of(
-                                new BoardModel.IssueRef("I_far_7", 70L, 7, "other-org/elsewhere"),
-                                new BoardModel.IssueRef("I_new_9", 90L, 9, "other-org/new")));
+                                new BoardModel.IssueRef(
+                                        "I_far_7",
+                                        70L,
+                                        7,
+                                        "other-org/elsewhere",
+                                        URI.create(
+                                                "https://github.com/other-org/elsewhere/issues/7")),
+                                new BoardModel.IssueRef(
+                                        "I_new_9",
+                                        90L,
+                                        9,
+                                        "other-org/new",
+                                        URI.create("https://github.com/other-org/new/issues/9"))));
 
         assertThat(store.waitsNow(List.of("example-lib#3")).get("example-lib#3"))
                 .as("the known wait done, the new one not known done")
@@ -277,11 +322,25 @@ class TrackerStoreWaitsTest {
         reader.hidden = true;
         final TrackerStore store = store(reader, new Probe());
         store.refresh();
-        reader.now = Map.of("I_far_7", new Waited("other-org/elsewhere", 7, true));
+        reader.now =
+                Map.of(
+                        "I_far_7",
+                        new Waited(
+                                "other-org/elsewhere",
+                                7,
+                                URI.create("https://github.com/other-org/elsewhere/issues/7"),
+                                true));
         reader.blockersNow =
                 Map.of(
                         "I_lib_3",
-                        List.of(new BoardModel.IssueRef("I_far_7", 70L, 7, "other-org/elsewhere")));
+                        List.of(
+                                new BoardModel.IssueRef(
+                                        "I_far_7",
+                                        70L,
+                                        7,
+                                        "other-org/elsewhere",
+                                        URI.create(
+                                                "https://github.com/other-org/elsewhere/issues/7"))));
         reader.unread = Set.of("I_lib_3");
 
         assertThat(store.waitsNow(List.of("example-lib#3")).get("example-lib#3"))

@@ -18,6 +18,7 @@ import org.fuin.porelo.contracts.planner.HeldTry;
 import org.fuin.porelo.contracts.planner.SaveEnding;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -719,7 +720,9 @@ final class HeldSaveLines {
 
     /** Whether a title is told as it is: not empty, bounded and shown. */
     private static boolean shown(final String title) {
-        return !title.isEmpty() && clean(title).equals(title);
+        return !title.isEmpty()
+                && title.codePointCount(0, title.length()) <= Takes.TITLE
+                && title.codePoints().noneMatch(Writes.Reason::unshown);
     }
 
     /**

@@ -41,13 +41,14 @@ class TrackerStoreHoldTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    GITHUB,
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    ProjectRepository.named(List.of("example-project")),
-                    Map.of(),
-                    Map.of());
+                            GITHUB,
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            ProjectRepository.named(List.of("example-project")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private final AtomicLong nanos = new AtomicLong(1_000L);
 

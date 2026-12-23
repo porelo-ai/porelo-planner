@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -11,19 +12,20 @@ import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
 /**
- * One read of the GitHub project: the board the window sees, the items it was mapped from, and what
- * it was read with; a write is checked against it.
+ * One read of the tracker\'s board: the board the window sees, the items it was mapped from, and
+ * what it was read with; a write is checked against it.
  *
  * @param board the board
  * @param items every item read, by its Porelo id
  * @param config what it was read with, the field and option ids included
- * @param raw every project item as GitHub gave it, by its node id in GitHub's order; empty when the
- *     snapshot was not read from GitHub's item list, so it is never read again in part
+ * @param raw every project item as the tracker gave it, by its node id in the tracker's order;
+ *     empty when the snapshot was not read from the tracker's item list, so it is never read again
+ *     in part
  * @param fieldFaults the faults of the project's fields and of its repositories' issue lists, which
  *     a read in part keeps
  * @param fieldNames the fields' names by their ids
- * @param restFieldIds the fields' numeric ids by their ids, which GitHub's REST item list takes to
- *     name the fields whose values it gives; empty when they were not read
+ * @param restFieldIds the fields' numeric ids by their ids, which the tracker's REST item list
+ *     takes to name the fields whose values it gives; empty when they were not read
  * @param waits the issues the items' issues are blocked by that are no items of the project, by
  *     their node ids, each with its state as last read
  * @param unlisted the open issues of the project's repositories as their lists last gave them,
@@ -67,7 +69,7 @@ public record Snapshot(
      * @param board the board
      * @param items every item read, by its Porelo id
      * @param config what it was read with
-     * @param raw every project item as GitHub gave it, by its node id in GitHub's order
+     * @param raw every project item as the tracker gave it, by its node id in the tracker's order
      * @param fieldFaults the faults of the project's fields and of its repositories' issue lists
      * @param fieldNames the fields' names by their ids
      * @param restFieldIds the fields' numeric ids by their ids
@@ -123,6 +125,7 @@ public record Snapshot(
      * @param nodeId its node id
      * @param repository the project's repository whose list gave it
      * @param number its number in its repository
+     * @param link where a person reads it, as the tracker names it
      * @param title its title
      * @param type the name of its issue type, or null when it has none
      * @param author the login of the account that opened it, or null when none of a login's form
@@ -135,6 +138,7 @@ public record Snapshot(
             String nodeId,
             String repository,
             int number,
+            URI link,
             String title,
             @Nullable String type,
             @Nullable String author,
@@ -147,6 +151,7 @@ public record Snapshot(
          * @param nodeId its node id
          * @param repository the project's repository whose list gave it
          * @param number its number in its repository
+         * @param link where a person reads it, as the tracker names it
          * @param title its title
          * @param type the name of its issue type, or null when it has none
          * @param author the login of the account that opened it, or null
@@ -156,11 +161,12 @@ public record Snapshot(
                 final String nodeId,
                 final String repository,
                 final int number,
+                final URI link,
                 final String title,
                 final @Nullable String type,
                 final @Nullable String author,
                 final @Nullable String authorAssociation) {
-            this(nodeId, repository, number, title, type, author, authorAssociation, null);
+            this(nodeId, repository, number, link, title, type, author, authorAssociation, null);
         }
 
         /**
@@ -169,6 +175,7 @@ public record Snapshot(
          * @param nodeId its node id
          * @param repository the project's repository whose list gave it
          * @param number its number in its repository
+         * @param link where a person reads it, as the tracker names it
          * @param title its title
          * @param type the name of its issue type, or null when it has none
          */
@@ -176,9 +183,10 @@ public record Snapshot(
                 final String nodeId,
                 final String repository,
                 final int number,
+                final URI link,
                 final String title,
                 final @Nullable String type) {
-            this(nodeId, repository, number, title, type, null, null);
+            this(nodeId, repository, number, link, title, type, null, null);
         }
     }
 
@@ -209,7 +217,7 @@ public record Snapshot(
      * @param board the board
      * @param items every item read, by its Porelo id
      * @param config what it was read with
-     * @param raw every project item as GitHub gave it, by its node id in GitHub's order
+     * @param raw every project item as the tracker gave it, by its node id in the tracker's order
      * @param fieldFaults the faults of the project's fields
      * @param fieldNames the fields' names by their ids
      * @param restFieldIds the fields' numeric ids by their ids
@@ -231,7 +239,7 @@ public record Snapshot(
      * @param board the board
      * @param items every item read, by its Porelo id
      * @param config what it was read with
-     * @param raw every project item as GitHub gave it, by its node id in GitHub's order
+     * @param raw every project item as the tracker gave it, by its node id in the tracker's order
      * @param fieldFaults the faults of the project's fields
      * @param fieldNames the fields' names by their ids
      */

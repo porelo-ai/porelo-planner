@@ -323,8 +323,9 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                     Objects.requireNonNull(
                             relay.overlay.get(Objects.requireNonNull(IssueMapping.idOf(view))));
             final IssueMapping.Place from =
-                    IssueMapping.placeOf(Objects.requireNonNull(views.get(at)));
-            final IssueMapping.Place to = IssueMapping.placeOf(view);
+                    IssueMapping.placeOf(
+                            Objects.requireNonNull(views.get(at)), shape.config.options());
+            final IssueMapping.Place to = IssueMapping.placeOf(view, shape.config.options());
             final int found = find(nowIssuePlaces, from);
             if (found < 0 || !nowIssues.get(found).id().equals(issue.id())) {
                 return null;
@@ -344,8 +345,9 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
         for (final int at : storiesAgain) {
             final ItemView view = Objects.requireNonNull(nowViews.get(at));
             final IssueMapping.Place from =
-                    IssueMapping.placeOf(Objects.requireNonNull(views.get(at)));
-            final IssueMapping.Place to = IssueMapping.placeOf(view);
+                    IssueMapping.placeOf(
+                            Objects.requireNonNull(views.get(at)), shape.config.options());
+            final IssueMapping.Place to = IssueMapping.placeOf(view, shape.config.options());
             final int found = find(nowStoryPlaces, from);
             final String id = Objects.requireNonNull(IssueMapping.idOf(view));
             if (found < 0 || !nowStories.get(found).id().equals(id)) {
@@ -386,7 +388,9 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                         board.repositories(),
                         board.faults(),
                         board.owner(),
-                        board.unlisted());
+                        board.unlisted(),
+                        List.of(),
+                        board.takes());
         final LaidItems now =
                 new LaidItems(
                         shape,
@@ -546,7 +550,7 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
         /** The issue of the item at a place as the board before holds it. */
         private Issue held(final int at) {
             final ItemView view = Objects.requireNonNull(views.get(at));
-            final int found = find(issuePlaces, IssueMapping.placeOf(view));
+            final int found = find(issuePlaces, IssueMapping.placeOf(view, shape.config.options()));
             if (found < 0) {
                 throw new NotLocal();
             }
@@ -736,7 +740,7 @@ final class LaidItems extends AbstractMap<String, BoardModel.ProjectItem> {
                 final Board board,
                 final List<Snapshot.Unlisted> repositoryIssues) {
             this.config = whole.config();
-            this.mapping = GitHubMapping.mapping(config);
+            this.mapping = TrackerMapping.mapping(config);
             this.fieldNames = Collections.unmodifiableMap(new LinkedHashMap<>(whole.fieldNames()));
             this.rule = whole.states().rule();
             this.overflowing = Set.copyOf(whole.overflowing());

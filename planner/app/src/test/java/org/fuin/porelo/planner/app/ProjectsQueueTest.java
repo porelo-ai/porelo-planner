@@ -69,7 +69,7 @@ class ProjectsQueueTest {
 
     private final List<Store> stores = new ArrayList<>();
 
-    private Tracker tracker = Tracker.GITHUB;
+    private Tracker tracker = Tracker.adapter("github", "GitHub");
 
     /** Null makes the outbox fail to open. */
     private @Nullable List<CommandOutbox.Group> pending = List.of();
@@ -902,7 +902,7 @@ class ProjectsQueueTest {
         tracker = Tracker.LOCAL_REFUSED;
         final Projects local = projects(durable());
         local.put("alpha", A, null);
-        tracker = Tracker.GITHUB;
+        tracker = Tracker.adapter("github", "GitHub");
         final Projects memory = projects(new WorkRecord(Map.of(), true));
         memory.put("alpha", A, null);
 

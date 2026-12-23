@@ -389,6 +389,7 @@ store.StatesBefore tracker
 store.StoreException tracker
 store.Story tracker
 store.StoryFromIssues tracker
+store.Takes tracker
 store.TaskName neutral
 store.TextEdit tracker
 store.TextFormat tracker

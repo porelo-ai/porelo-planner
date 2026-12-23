@@ -4,19 +4,22 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.planner.store.StageResult;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.jspecify.annotations.Nullable;
 
 /**
- * An issue's or a story's body on GitHub, read as its parts: the leading paragraphs ({@code
+ * An issue's or a story's body on the tracker, read as its parts: the leading paragraphs ({@code
  * covers}, <em>Why this size</em>, <em>What must be true</em>, a story's <em>What a user gains</em>
  * and <em>The test</em>) and its second-level sections. A part is overwritten, added or removed,
  * and every other byte of the body stays as it was, its line endings too.
  */
 public final class BodySections {
 
-    /** The longest body GitHub takes for an issue. */
-    public static final int LONGEST = 65_536;
+    /** The longest body the planner reads and writes, its own bound beside the tracker's limit. */
+    public static final int LONGEST = Takes.TEXT;
+
+    private static final Takes.Most OWN = new Takes.Most(LONGEST, null);
 
     /**
      * The heading of what must be true written as a section, for a text of more than one paragraph
@@ -90,12 +93,12 @@ public final class BodySections {
         }
     }
 
-    /** The refusal of a body longer than the {@value #LONGEST} characters GitHub takes. */
+    /** The refusal of a body longer than the planner reads or its tracker takes. */
     public static final class TooLong extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
-        private TooLong() {
-            super("The issue body is longer than the " + LONGEST + " characters GitHub takes");
+        private TooLong(final Takes.Most most) {
+            super("The item's whole text would be " + most.longer());
         }
     }
 
@@ -169,9 +172,9 @@ public final class BodySections {
     /**
      * Reads a body.
      *
-     * @param body the issue's body as GitHub holds it
+     * @param body the issue's body as the tracker holds it
      * @return its parts
-     * @throws IllegalArgumentException when the body is longer than GitHub takes
+     * @throws IllegalArgumentException when the body is longer than the planner takes
      */
     public static BodySections read(final String body) {
         bounded(body);
@@ -228,7 +231,25 @@ public final class BodySections {
      *     written as asked
      */
     public static String edited(final String id, final String held, final TextEdit edit) {
+        return edited(id, held, edit, OWN);
+    }
+
+    /**
+     * Applies a person's edit to a body as {@link #edited(String, String, TextEdit)} does, for a
+     * tracker that takes no longer one than given.
+     *
+     * @param id the item's id, named in a refusal
+     * @param held the body as the store holds it
+     * @param edit the parts to remove and write
+     * @param most the longest body the tracker takes
+     * @return the new body
+     * @throws TextEdit.Refused naming the part, fault and bounded offending line when it cannot be
+     *     written as asked; for a body grown too long, the part it grew over the bound with
+     */
+    public static String edited(
+            final String id, final String held, final TextEdit edit, final Takes.Most most) {
         String named = "";
+        String over = null;
         try {
             BodySections body = read(held);
             if (!edit.written().isEmpty()
@@ -244,6 +265,7 @@ public final class BodySections {
             if (!edit.paragraphs().isEmpty()) {
                 named = "paragraphs";
                 body = body.withLooseParagraphs(edit.paragraphs());
+                over = over(over, named, body, most);
             }
             for (final TextEdit.Part part : TextEdit.Part.values()) {
                 if (edit.removed().contains(part)) {
@@ -256,11 +278,17 @@ public final class BodySections {
                 if (text != null) {
                     named = part.heading();
                     body = body.withEdited(Part.of(part), text);
+                    over = over(over, named, body, most);
                 }
             }
             for (final TextEdit.Section section : edit.sections()) {
                 named = section.heading();
                 body = body.withOwnSection(section.heading(), section.text(), section.as());
+                over = over(over, named, body, most);
+            }
+            if (over != null) {
+                named = over;
+                throw new TooLong(most);
             }
             return body.text();
         } catch (final ContentFault e) {
@@ -273,6 +301,18 @@ public final class BodySections {
                     "",
                     String.valueOf(e.getMessage()));
         }
+    }
+
+    /** The part a body grew over the bound with, or null for one within it. */
+    private static @Nullable String over(
+            final @Nullable String before,
+            final String named,
+            final BodySections body,
+            final Takes.Most most) {
+        if (most.holds(body.text())) {
+            return null;
+        }
+        return before == null ? named : before;
     }
 
     /** Keeps the fault where it is detected, before the edit supplies its part's real name. */
@@ -348,7 +388,7 @@ public final class BodySections {
      * @return the body with the part written
      * @throws Ambiguous when the body's sections cannot be told apart for certain
      * @throws IllegalArgumentException when the text is blank, would open a part of its own, would
-     *     leave the body's sections unclear, or the body would grow longer than GitHub takes
+     *     leave the body's sections unclear, or the body would grow longer than the planner takes
      */
     public BodySections with(final Part part, final String text) {
         unambiguous();
@@ -421,7 +461,7 @@ public final class BodySections {
      * @return the body with it written
      * @throws Ambiguous when the body's sections cannot be told apart for certain
      * @throws IllegalArgumentException when even a section cannot hold the text, or the body would
-     *     grow longer than GitHub takes
+     *     grow longer than the planner takes
      */
     public BodySections withWhatMustBeTrue(final String text) {
         unambiguous();
@@ -502,7 +542,7 @@ public final class BodySections {
      * @throws ContentFault when the heading is one of a part's, or the text would open a section of
      *     its own
      * @throws IllegalArgumentException when the heading stands twice, or the body would grow longer
-     *     than GitHub takes
+     *     than the planner takes
      */
     private BodySections withOwnSection(
             final String heading, final @Nullable String text, final @Nullable String as) {
@@ -751,7 +791,7 @@ public final class BodySections {
      * @return the body with the part written
      * @throws Ambiguous when the body's sections cannot be told apart for certain
      * @throws IllegalArgumentException when neither form can hold the text, or the body would grow
-     *     longer than GitHub takes
+     *     longer than the planner takes
      */
     public BodySections withEdited(final Part part, final String text) {
         if (part != Part.WHAT_MUST_BE_TRUE) {
@@ -1225,13 +1265,13 @@ public final class BodySections {
 
     private static void bounded(final String body) {
         if (body.length() > LONGEST) {
-            throw new TooLong();
+            throw new TooLong(OWN);
         }
     }
 
     /**
-     * A body written from one that could be told apart: refused when it grew past what GitHub
-     * takes, or when what was written left a block open across its sections, since every later
+     * A body written from one that could be told apart: refused when it grew past the planner's
+     * bound, or when what was written left a block open across its sections, since every later
      * write would then skip it.
      */
     private static BodySections checked(final List<Line> out) {

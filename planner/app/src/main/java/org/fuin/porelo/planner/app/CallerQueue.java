@@ -18,9 +18,9 @@ import org.slf4j.LoggerFactory;
  * services submit on the thread serving the call. A group submitted on a thread that serves no
  * call, such as a run going on alone, is the window's.
  *
- * <p>The save's log line names the task: the command runner of a GitHub project writes it for every
- * run of the group, so a group resumed or sent again names it too; over any other queue this one
- * writes it, since no group of it is kept to run again.
+ * <p>The save's log line names the task: the command runner of a tracker's project writes it for
+ * every run of the group, so a group resumed or sent again names it too; over any other queue this
+ * one writes it, since no group of it is kept to run again.
  */
 final class CallerQueue implements CommandQueue {
 

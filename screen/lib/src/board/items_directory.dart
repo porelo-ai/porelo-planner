@@ -15,7 +15,7 @@ typedef BoardChooseDirectory = Future<String?> Function(String? initial);
 const itemsDirectoryRefused = 'ItemsDirectoryRefused';
 
 /// Where the planner keeps a local project's stories and issues, in the planning header, with a choice of another
-/// directory; nothing for a project GitHub's tracker keeps.
+/// directory; nothing for a project a tracker keeps.
 ///
 /// A directory the planner refused at a read stands in its place with the planner's words, and the choice opens
 /// there. A choice refused here is named with the planner's words beside the directory still in use, where the choice

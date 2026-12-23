@@ -5,6 +5,7 @@ library;
 import 'package:porelo_contracts_planner/planner.dart' show Board, IssueWorker, StoryList, TrackerKind, Workflow;
 
 import '../board/board_models.dart';
+import '../board/tracker_source.dart';
 
 /// [value] as [whole] makes each of its records; anything but a list stands as it is.
 Object? _each(Object? value, Map<String, dynamic> Function(Map<String, dynamic>) whole) =>
@@ -152,7 +153,7 @@ Map<String, dynamic> wholeWorkflow(Map<String, dynamic> named) => _within(
   {
     'revision': '',
     'confirmedAt': '',
-    'tracker': {'kind': TrackerKind.github},
+    'tracker': {'kind': TrackerKind.adapter, 'adapter': 'mock', 'displayName': 'Mock tracker'},
     'states': <Object>[],
     'phases': <Object>[],
     'faults': <String>[],
@@ -165,6 +166,7 @@ Map<String, dynamic> wholeWorkflow(Map<String, dynamic> named) => _within(
 /// A whole board with the members [named], as [wholeWorkflow] makes its workflow.
 Map<String, dynamic> wholeBoard(Map<String, dynamic> named) => _within(
   {
+    'priorities': planningPriorities,
     'repositories': <String>[],
     'repositoryWarnings': <Object>[],
     'stories': <Object>[],

@@ -147,7 +147,9 @@ class TaskCallerTest {
 
                     @Override
                     public Tracker tracker() {
-                        return onGitHub ? Tracker.GITHUB : PlanningStore.super.tracker();
+                        return onGitHub
+                                ? Tracker.adapter("github", "GitHub")
+                                : PlanningStore.super.tracker();
                     }
                 };
         projects = TestProjects.of((project, repository, branch) -> store);

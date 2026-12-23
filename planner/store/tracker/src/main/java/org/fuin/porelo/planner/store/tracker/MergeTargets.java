@@ -64,7 +64,7 @@ record MergeTargets(
      * A state as the item shows it.
      *
      * @param status the {@code Status} option of an issue, in an open state or a closed one; null
-     *     for a story, whose closed state is GitHub's close alone
+     *     for a story, whose closed state is the tracker's close alone
      * @param open whether the item is open
      * @param notPlanned whether a closed item closed as not planned
      */

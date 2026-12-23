@@ -18,7 +18,6 @@ import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.tracker.BoardReader;
 import org.fuin.porelo.planner.store.tracker.ProjectConfig;
-import org.fuin.porelo.planner.store.tracker.ProjectRef;
 import org.fuin.porelo.planner.store.tracker.Snapshot;
 import org.fuin.porelo.planner.store.tracker.TrackerStore;
 import org.junit.jupiter.api.Test;
@@ -43,7 +42,7 @@ class GitHubFirstReadStreamTest {
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
                     URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
+                    "example-org",
                     "c0ffee0",
                     WORKFLOW,
                     org.fuin.porelo.planner.store.ProjectRepository.named(List.of("porelo-store")),

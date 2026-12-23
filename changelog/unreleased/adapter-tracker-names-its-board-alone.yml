@@ -1,0 +1,2 @@
+title: "An adapter tracker in `planner.yml` names its adapter and its board alone, and the line `project` is refused as an unknown key."
+type: changed

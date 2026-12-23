@@ -165,6 +165,9 @@ final class PlanRun {
 
     private final Duration within;
 
+    /** The tracker's field that holds the priority, which a conflict names as such. */
+    private final String priority;
+
     /**
      * Makes the run for one tracker.
      *
@@ -172,8 +175,20 @@ final class PlanRun {
      * @param within how long the tracker may take for them, its lookup of a lost answer included
      */
     PlanRun(final IssueTracker tracker, final Duration within) {
+        this(tracker, within, FieldNames.PRIORITY);
+    }
+
+    /**
+     * Makes the run for one tracker that names the field of the priority itself.
+     *
+     * @param tracker the tracker the batches go to
+     * @param within how long the tracker may take for them, its lookup of a lost answer included
+     * @param priority the name of the tracker's field that holds the priority
+     */
+    PlanRun(final IssueTracker tracker, final Duration within, final String priority) {
         this.tracker = tracker;
         this.within = within;
+        this.priority = priority;
     }
 
     /**
@@ -429,7 +444,7 @@ final class PlanRun {
         return true;
     }
 
-    private static Map<String, CommandWritten> outcome(
+    private Map<String, CommandWritten> outcome(
             final Batches.Planned planned,
             final BatchResult result,
             final Map<IssueRef, Issue> issues,
@@ -726,7 +741,7 @@ final class PlanRun {
     }
 
     /** The changed parts as the store's places, each once; an issue is named by none of them. */
-    private static List<String> places(final Map<IssueRef, Set<Part>> changed) {
+    private List<String> places(final Map<IssueRef, Set<Part>> changed) {
         final Set<String> places = new LinkedHashSet<>();
         changed.values().forEach(parts -> parts.forEach(part -> places.add(place(part))));
         final List<String> named = new ArrayList<>(places);
@@ -738,7 +753,7 @@ final class PlanRun {
                 : named;
     }
 
-    private static String place(final Part part) {
+    private String place(final Part part) {
         return switch (part) {
             case Part.Own own ->
                     switch (own) {
@@ -757,7 +772,7 @@ final class PlanRun {
                 if (FieldNames.WORKER.equals(name)) {
                     yield Place.Kind.WORKER.name();
                 }
-                if (FieldNames.PRIORITY.equals(name)) {
+                if (priority.equals(name)) {
                     yield Place.Kind.PRIORITY.name();
                 }
                 final String named = Place.Kind.FIELD.name() + ":" + name;

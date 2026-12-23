@@ -1058,7 +1058,8 @@ public class MoveService {
                 held.faults(),
                 held.owner(),
                 held.unlisted(),
-                held.repositoryWarnings());
+                held.repositoryWarnings(),
+                held.takes());
     }
 
     /** Answers an ask whose step was refused or failed, naming the steps of it that stood. */
@@ -1399,7 +1400,8 @@ public class MoveService {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     /** The answer of a batch every move of which is answered alone already. */

@@ -56,7 +56,6 @@ class TrackerItemsEndpointTest {
                     null,
                     "",
                     LocalDirectoryStores.KIND,
-                    "",
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("plans", "engine")),
                     new Workflow(List.of("Idea", "Backlog", "Done"), List.of(), List.of("Done")),
@@ -112,7 +111,7 @@ class TrackerItemsEndpointTest {
                         (project, repository, branch) -> {
                             opened.add(project);
                             return switch (project) {
-                                case "github" -> fake(Tracker.GITHUB, null);
+                                case "github" -> fake(Tracker.adapter("github", "GitHub"), null);
                                 case "slow" ->
                                         fake(
                                                 Tracker.local("/kept/items", "/kept/default"),

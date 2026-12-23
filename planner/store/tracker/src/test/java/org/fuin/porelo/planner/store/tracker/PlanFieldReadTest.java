@@ -33,13 +33,14 @@ class PlanFieldReadTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    ProjectRepository.named(List.of("example-project")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            ProjectRepository.named(List.of("example-project")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final StoryStates STATES = states -> states.isEmpty() ? null : states.getFirst();
 
@@ -75,10 +76,11 @@ class PlanFieldReadTest {
                         index + 1,
                         (story ? "Story " : "Issue ") + index,
                         "",
-                        "OPEN",
+                        "open",
                         null,
                         WHEN,
                         REPOSITORY,
+                        URI.create("https://github.com/" + REPOSITORY + "/issues/" + (index + 1)),
                         List.of(),
                         parent == null ? null : node(parent),
                         new BoardModel.IssueRefs(
@@ -89,7 +91,12 @@ class PlanFieldReadTest {
                                                                 node(sub),
                                                                 sub + 1L,
                                                                 sub + 1,
-                                                                REPOSITORY))
+                                                                REPOSITORY,
+                                                                URI.create(
+                                                                        "https://github.com/"
+                                                                                + REPOSITORY
+                                                                                + "/issues/"
+                                                                                + (sub + 1))))
                                         .toList(),
                                 LAST,
                                 subIssues.size()),
@@ -101,7 +108,7 @@ class PlanFieldReadTest {
                         0,
                         List.of(),
                         null,
-                        "NONE");
+                        "none");
         final List<BoardModel.ItemValue> values = new ArrayList<>();
         if (!story) {
             values.add(new BoardModel.ItemValue("F_status", "O_Idea", "Idea", null, null, WHEN));

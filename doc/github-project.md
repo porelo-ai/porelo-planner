@@ -6,10 +6,10 @@ The planner can keep a project's stories and issues in a GitHub project.
 
 1. Put a file `planner.yml` beside the project's `project.yml` in its planning repository:
 
-       tracker: {kind: adapter, adapter: github, project: <owner>/<number>, board: https://github.com/orgs/<owner>/projects/<number>}
+       tracker: {kind: adapter, adapter: github, board: https://github.com/orgs/<owner>/projects/<number>}
 
-   `<owner>/<number>` is the GitHub project, for example `porelo-ai/1`. The planner reaches it through Porelo's
-   installed GitHub adapter, which must be installed on the computer. A `kind: github` is refused, naming this form.
+   The board is the GitHub project's address, for example `https://github.com/orgs/porelo-ai/projects/1`. The planner
+   reaches it through Porelo's installed GitHub adapter, which must be installed on the computer.
    The board's address lies on the forge of the project's own repository; another host is refused.
 2. Give the project's `Status` field one option for each state of the project's workflow, in the workflow's order,
    the closed states such as Finished and Rejected included.

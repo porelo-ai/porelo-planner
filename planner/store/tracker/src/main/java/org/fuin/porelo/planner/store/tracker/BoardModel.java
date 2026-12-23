@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.net.URI;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -35,13 +36,15 @@ public final class BoardModel {
      * @param databaseId the issue's numeric id, 0 where the tracker has none
      * @param number the issue's number in its repository
      * @param repository the repository, {@code <owner>/<name>}
+     * @param link where a person reads it, as the tracker names it
      */
-    public record IssueRef(String id, long databaseId, int number, String repository) {
+    public record IssueRef(String id, long databaseId, int number, String repository, URI link) {
 
         /** Checks the id and repository. */
         public IssueRef {
             Objects.requireNonNull(id, "id");
             Objects.requireNonNull(repository, "repository");
+            Objects.requireNonNull(link, "link");
         }
     }
 
@@ -89,6 +92,7 @@ public final class BoardModel {
      * @param stateReason why it was closed, or null
      * @param updatedAt when it last changed
      * @param repository the repository, {@code <owner>/<name>}
+     * @param link where a person reads it, as the tracker names it
      * @param labels the labels read
      * @param parentId the parent issue's id, or null
      * @param subIssues the sub-issues
@@ -113,6 +117,7 @@ public final class BoardModel {
             @Nullable String stateReason,
             Instant updatedAt,
             String repository,
+            URI link,
             List<String> labels,
             @Nullable String parentId,
             IssueRefs subIssues,
@@ -137,6 +142,7 @@ public final class BoardModel {
             Objects.requireNonNull(state, "state");
             Objects.requireNonNull(updatedAt, "updatedAt");
             Objects.requireNonNull(repository, "repository");
+            Objects.requireNonNull(link, "link");
             labels = List.copyOf(labels);
             Objects.requireNonNull(subIssues, "subIssues");
             Objects.requireNonNull(blockedBy, "blockedBy");
@@ -156,6 +162,7 @@ public final class BoardModel {
          * @param stateReason why it was closed, or null
          * @param updatedAt when it last changed
          * @param repository the repository, {@code <owner>/<name>}
+         * @param link where a person reads it, as the tracker names it
          * @param labels the labels read
          * @param parentId the parent issue's id, or null
          * @param subIssues the sub-issues
@@ -179,6 +186,7 @@ public final class BoardModel {
                 final @Nullable String stateReason,
                 final Instant updatedAt,
                 final String repository,
+                final URI link,
                 final List<String> labels,
                 final @Nullable String parentId,
                 final IssueRefs subIssues,
@@ -201,6 +209,7 @@ public final class BoardModel {
                     stateReason,
                     updatedAt,
                     repository,
+                    link,
                     labels,
                     parentId,
                     subIssues,

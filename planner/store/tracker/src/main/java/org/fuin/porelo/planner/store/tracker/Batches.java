@@ -54,6 +54,7 @@ import org.fuin.porelo.planner.store.StageEntry;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.Warning;
@@ -64,8 +65,8 @@ import org.fuin.porelo.planner.store.issues.BodySections;
 import org.fuin.porelo.planner.store.issues.CommentView;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
-import org.fuin.porelo.planner.store.issues.IssuePriority;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
+import org.fuin.porelo.planner.store.issues.PriorityOptions;
 import org.fuin.porelo.planner.store.issues.ResultParts;
 import org.fuin.porelo.planner.store.issues.StageComment;
 import org.jspecify.annotations.Nullable;
@@ -172,6 +173,10 @@ final class Batches {
 
     private final Ranker ranker;
 
+    private final PriorityOptions options;
+
+    private final Takes takes;
+
     /** Whether the project's board holds the field {@code Plan}. */
     private final boolean planField;
 
@@ -186,8 +191,10 @@ final class Batches {
      * @param scopes the scope of a repository's issues, by the repository's name
      * @param own the scope of the project's own repository, which a story is made in
      * @param ranker gives the rank of a new item
+     * @param options the tracker's options for the planner's priorities
      * @param planField whether the project's board holds the field {@code Plan}; without it a
      *     plan's mark is refused, never sent
+     * @param takes what the tracker takes, whose limit of a text each body is held to
      */
     Batches(
             final Seen seen,
@@ -195,12 +202,16 @@ final class Batches {
             final Function<String, ScopeRef> scopes,
             final ScopeRef own,
             final Ranker ranker,
-            final boolean planField) {
+            final PriorityOptions options,
+            final boolean planField,
+            final Takes takes) {
+        this.takes = takes;
         this.seen = seen;
         this.workflow = workflow;
         this.scopes = scopes;
         this.own = own;
         this.ranker = ranker;
+        this.options = options;
         this.planField = planField;
     }
 
@@ -212,14 +223,24 @@ final class Batches {
      * @param scopes the scope of a repository's issues, by the repository's name
      * @param own the scope of the project's own repository, which a story is made in
      * @param ranker gives the rank of a new item
+     * @param options the tracker's options for the planner's priorities
      */
     Batches(
             final Seen seen,
             final Workflow workflow,
             final Function<String, ScopeRef> scopes,
             final ScopeRef own,
-            final Ranker ranker) {
-        this(seen, workflow, scopes, own, ranker, true);
+            final Ranker ranker,
+            final PriorityOptions options) {
+        this(
+                seen,
+                workflow,
+                scopes,
+                own,
+                ranker,
+                options,
+                true,
+                Takes.ALL.withPriorities(options.words()));
     }
 
     /**
@@ -530,7 +551,13 @@ final class Batches {
     private @Nullable String resultBody(
             final StageResult.ForIssue given, final Issue held, final StageResult result) {
         try {
-            return BodySections.read(held.body()).withResult(result.kind(), given).text();
+            final String text =
+                    BodySections.read(held.body()).withResult(result.kind(), given).text();
+            if (!text.equals(held.body()) && !takes.mostText().holds(text)) {
+                throw new StoreException.NotSavable(
+                        given.id(), "with the result its text is " + takes.mostText().longer());
+            }
+            return text;
         } catch (final BodySections.Ambiguous e) {
             // Never written over a guess; the board names the body for a person to repair.
             return null;
@@ -717,8 +744,8 @@ final class Batches {
                     out,
                     command.id(),
                     held,
-                    FieldNames.PRIORITY,
-                    new FieldValue.Option(IssuePriority.option(id, priority)));
+                    options.field(),
+                    new FieldValue.Option(option(id, priority)));
         }
         final String plan = writes.plans().get(id);
         if (plan != null) {
@@ -853,9 +880,8 @@ final class Batches {
                                 out,
                                 command.id(),
                                 held,
-                                FieldNames.PRIORITY,
-                                new FieldValue.Option(
-                                        IssuePriority.option(command.issue(), fields.priority())));
+                                options.field(),
+                                new FieldValue.Option(option(command.issue(), fields.priority())));
                 case RANK -> {
                     final Integer rank = fields.rank();
                     field(
@@ -878,7 +904,8 @@ final class Batches {
         if (title != null && !title.equals(held.title())) {
             out.add(new SetTitle(id(command.id(), "title"), held.ref(), title));
         }
-        final String body = BodySections.edited(command.item(), held.body(), edit);
+        final String body =
+                BodySections.edited(command.item(), held.body(), edit, takes.mostText());
         if (!body.equals(held.body())) {
             out.add(new SetBody(id(command.id(), "body"), held.ref(), body));
         }
@@ -1130,7 +1157,8 @@ final class Batches {
                         "",
                         issueLocal(command.id(), 0),
                         issue,
-                        Objects.requireNonNullElse(issue.priority(), "Medium"),
+                        Objects.requireNonNullElse(issue.priority(), FILLED_IN),
+                        issue.priority() != null,
                         story == null ? null : story.ref(),
                         board,
                         new HashSet<>(),
@@ -1172,6 +1200,7 @@ final class Batches {
      * an earlier try of the same command left, finished with what it lacks; a value that stands on
      * it is never changed, and one closed since gets nothing.
      *
+     * @param chosen whether a person chose the priority, or the planner filled it in
      * @param since when the earliest such try began, or null when there was none
      * @return the issue the later commands name: its local id, or the reference of the one left
      */
@@ -1182,6 +1211,7 @@ final class Batches {
             final LocalId local,
             final NewIssue issue,
             final String priority,
+            final boolean chosen,
             final @Nullable IssueRef parent,
             final Board board,
             final Set<IssueRef> taken,
@@ -1255,14 +1285,7 @@ final class Batches {
                 left,
                 FieldNames.WORKER,
                 new FieldValue.Option(issue.worker() == Worker.MANUAL ? "Manual" : "Agent"));
-        value(
-                out,
-                command,
-                prefix,
-                target,
-                left,
-                FieldNames.PRIORITY,
-                new FieldValue.Option(IssuePriority.option("", priority)));
+        newPriority(out, command, prefix, target, left, priority, chosen);
         value(
                 out,
                 command,
@@ -1272,6 +1295,41 @@ final class Batches {
                 FieldNames.RANK,
                 number(ranker.next(false, priority)));
         return target;
+    }
+
+    /** The priority the planner gives an item whose person named none. */
+    private static final String FILLED_IN = Takes.FILLED_IN;
+
+    /**
+     * Whether a new idea's or story's priority was chosen by a person. Neither says whether it was
+     * named, so the one the planner fills in counts as filled in.
+     */
+    private static boolean chosen(final String priority) {
+        return !FILLED_IN.equals(priority);
+    }
+
+    /**
+     * Sets the priority of an item made or taken; one the planner filled in is left unwritten where
+     * the tracker has no option for it, and one a person chose is refused there.
+     */
+    private void newPriority(
+            final List<org.fuin.porelo.issues.api.command.Command> out,
+            final String command,
+            final String prefix,
+            final IssueId issue,
+            final @Nullable Issue left,
+            final String priority,
+            final boolean chosen) {
+        if (chosen || options.holds(priority)) {
+            value(
+                    out,
+                    command,
+                    prefix,
+                    issue,
+                    left,
+                    options.field(),
+                    new FieldValue.Option(option("", priority)));
+        }
     }
 
     /**
@@ -1293,11 +1351,23 @@ final class Batches {
         out.add(new SetField(id(command, prefix + "field-" + name), issue, field, value));
     }
 
+    /** The tracker's option for a priority; one it has none for is refused with its name. */
+    private String option(final String id, final @Nullable String priority) {
+        final String asked = Objects.requireNonNullElse(priority, "");
+        takes.lacks(asked)
+                .ifPresent(
+                        why -> {
+                            throw new StoreException.NotSavable(id, why);
+                        });
+        return options.option(id, asked);
+    }
+
     /** Refuses a body the tracker does not take. */
-    private static String longest(final String body) {
-        if (body.length() > BodySections.LONGEST) {
+    private String longest(final String body) {
+        final Takes.Most most = takes.mostText();
+        if (!most.holds(body)) {
             throw new StoreException.NotSavable(
-                    "", "the body of a new issue is longer than the tracker takes");
+                    "", "The new item's text is " + most.longer() + ".");
         }
         return body;
     }
@@ -1410,14 +1480,7 @@ final class Batches {
         if (left == null || !left.onBoard()) {
             out.add(new PutOnBoard(id(command, "story-board"), target));
         }
-        value(
-                out,
-                command,
-                "story-",
-                target,
-                left,
-                FieldNames.PRIORITY,
-                new FieldValue.Option(IssuePriority.option("", idea.priority())));
+        newPriority(out, command, "story-", target, left, idea.priority(), chosen(idea.priority()));
         value(
                 out,
                 command,
@@ -1463,6 +1526,7 @@ final class Batches {
                             issueLocal(command.id(), index),
                             issue,
                             idea.priority(),
+                            chosen(idea.priority()),
                             storyRef,
                             board,
                             taken,
@@ -1573,14 +1637,14 @@ final class Batches {
             if (!marked.onBoard()) {
                 out.add(new PutOnBoard(id(command.id(), "story-board"), marked.ref()));
             }
-            value(
+            newPriority(
                     out,
                     command.id(),
                     "story-",
                     marked.ref(),
                     marked,
-                    FieldNames.PRIORITY,
-                    new FieldValue.Option(IssuePriority.option("", story.priority())));
+                    story.priority(),
+                    chosen(story.priority()));
             value(
                     out,
                     command.id(),
@@ -1641,18 +1705,17 @@ final class Batches {
             field(out, command.id(), held, FieldNames.WORKER, new FieldValue.Option("Manual"));
         }
         // A Priority the planner does not know is kept as it is and ranked with Medium.
-        final FieldValue heldPriority = held.fields().get(new FieldName(FieldNames.PRIORITY));
+        final FieldValue heldPriority = held.fields().get(new FieldName(options.field()));
         final String words = FieldValues.words(heldPriority);
         final String priority =
-                Objects.requireNonNullElse(
-                        words == null ? null : IssuePriority.read(words), "Medium");
-        if (heldPriority == null) {
+                Objects.requireNonNullElse(words == null ? null : options.read(words), FILLED_IN);
+        if (heldPriority == null && options.holds(priority)) {
             field(
                     out,
                     command.id(),
                     held,
-                    FieldNames.PRIORITY,
-                    new FieldValue.Option(IssuePriority.option(command.issue(), priority)));
+                    options.field(),
+                    new FieldValue.Option(option(command.issue(), priority)));
         }
         field(out, command.id(), held, FieldNames.RANK, number(ranker.next(story, priority)));
         final Map<IssueRef, Set<Part>> extra = new LinkedHashMap<>();
@@ -1787,13 +1850,20 @@ final class Batches {
         return new CommandId(command + "/" + suffix);
     }
 
-    /** A comment's text, a refusal made the item's own. */
-    private static String comment(
-            final String item, final java.util.function.Supplier<String> text) {
+    /**
+     * A comment's text, a refusal made the item's own; one the tracker does not take is refused.
+     */
+    private String comment(final String item, final java.util.function.Supplier<String> text) {
+        final String written;
         try {
-            return text.get();
+            written = text.get();
         } catch (final IllegalArgumentException e) {
             throw new StoreException.NotSavable(item, "its reason " + e.getMessage());
         }
+        if (!takes.mostComment().holds(written)) {
+            throw new StoreException.NotSavable(
+                    item, "its comment is " + takes.mostComment().longer());
+        }
+        return written;
     }
 }

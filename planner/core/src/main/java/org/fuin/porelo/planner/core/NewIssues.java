@@ -7,6 +7,7 @@ import java.util.regex.Pattern;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.NewIssue;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Worker;
 import org.jspecify.annotations.Nullable;
 
@@ -18,12 +19,6 @@ public final class NewIssues {
 
     /** The refusal's name the window reads. */
     public static final String REFUSED = "IssueNotAllowed";
-
-    /** The most code points an issue's title may have. */
-    public static final int MOST_TITLE = 256;
-
-    /** The most code points what must be true may have. */
-    public static final int MOST_TEXT = 65536;
 
     /** The sizes an issue may be given. */
     public static final List<String> SIZES = List.of("XS", "S", "M", "L", "XL");
@@ -84,14 +79,25 @@ public final class NewIssues {
             throw refused("title", "The title must be one line without control characters.");
         }
         final String line = title.strip();
-        if (line.isEmpty() || line.codePointCount(0, line.length()) > MOST_TITLE) {
-            throw refused("title", "The title must have 1 to " + MOST_TITLE + " characters.");
-        }
-        if (mustBeTrue == null
-                || mustBeTrue.isBlank()
-                || mustBeTrue.codePointCount(0, mustBeTrue.length()) > MOST_TEXT) {
+        final Takes.Most longest = board.takes().mostTitle();
+        if (line.isEmpty() || !longest.holds(line)) {
             throw refused(
-                    "mustBeTrue", "What must be true must have 1 to " + MOST_TEXT + " characters.");
+                    "title",
+                    "The title must have 1 to "
+                            + longest.most()
+                            + " characters"
+                            + longest.by()
+                            + ".");
+        }
+        final Takes.Most text = board.takes().mostText();
+        if (mustBeTrue == null || mustBeTrue.isBlank() || !text.holds(mustBeTrue)) {
+            throw refused(
+                    "mustBeTrue",
+                    "What must be true must have 1 to "
+                            + text.most()
+                            + " characters"
+                            + text.by()
+                            + ".");
         }
         if (size != null && !SIZES.contains(size)) {
             throw refused("size", "The size must be one of " + String.join(", ", SIZES) + ".");
@@ -127,6 +133,21 @@ public final class NewIssues {
         parameters.put("field", field);
         parameters.put("reason", reason);
         return new Moves.Refused(REFUSED, reason, parameters);
+    }
+
+    /**
+     * Refuses a new issue in a story that holds as many as the tracker takes, before it is made:
+     * made first, it would stand outside the story.
+     *
+     * @param board the board the window shows
+     * @param story the story it is to join
+     * @throws Moves.Refused {@code IssueNotAllowed} when the story is full
+     */
+    public static void joins(final Board board, final String story) {
+        final Takes.Most most = board.takes().mostChildren();
+        if (board.story(story).map(held -> held.issues().size() >= most.most()).orElse(false)) {
+            throw refused("story", Edits.tooManyIssues(most));
+        }
     }
 
     /**

@@ -205,7 +205,11 @@ class _BoardRepositoryWarningsState extends State<BoardRepositoryWarnings> {
                 spacing: Space.small,
                 children: [
                   Icon(Icons.warning_amber_outlined, size: PlanningStyle.rowIcon, color: theme.colorScheme.error),
-                  Flexible(child: Text(planningShown('${warning.repository}: ${warning.words}.', multiline: false))),
+                  Flexible(
+                    child: Text(
+                      planningShown('${warning.repository}: ${warning.words(board.trackerName)}.', multiline: false),
+                    ),
+                  ),
                 ],
               ),
               ..._offer(warning),

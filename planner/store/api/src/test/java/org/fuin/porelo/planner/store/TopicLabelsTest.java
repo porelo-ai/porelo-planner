@@ -11,11 +11,11 @@ import org.junit.jupiter.api.Test;
 class TopicLabelsTest {
 
     @Test
-    void aLabelNameHoldsOneToFiftyCharactersAndNothingThatHidesOrTurnsText() {
+    void aLabelNameHoldsOneToAThousandCharactersAndNothingThatHidesOrTurnsText() {
         assertThat(TopicLabels.wellFormed("needs-design")).isTrue();
         assertThat(TopicLabels.wellFormed("Größe 🙂")).isTrue();
-        assertThat(TopicLabels.wellFormed("🙂".repeat(50))).as("fifty characters").isTrue();
-        assertThat(TopicLabels.wellFormed("a".repeat(51))).as("fifty-one characters").isFalse();
+        assertThat(TopicLabels.wellFormed("🙂".repeat(1_000))).as("a thousand characters").isTrue();
+        assertThat(TopicLabels.wellFormed("a".repeat(1_001))).as("one more").isFalse();
         assertThat(TopicLabels.wellFormed("")).isFalse();
         // Named by their code points, so no character that hides or turns text stands in the
         // source.

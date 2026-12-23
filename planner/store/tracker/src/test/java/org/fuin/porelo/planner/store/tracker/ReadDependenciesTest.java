@@ -47,7 +47,8 @@ class ReadDependenciesTest {
                         new View.Issues(
                                 List.of(refs),
                                 Set.of(Related.BLOCKERS, Related.CHILDREN, Related.PARENT)));
-        return new ReadDependencies(held, answer, seen, BatchesRig.WORKFLOW, states -> null);
+        return new ReadDependencies(
+                held, answer, seen, BatchesRig.WORKFLOW, states -> null, MemoryTracker.PRIORITIES);
     }
 
     /** A story stands in Doing once any of its issues does, else in the first state. */
@@ -359,7 +360,14 @@ class ReadDependenciesTest {
                                 List.of(story, x, also), Set.of(Related.CHILDREN, Related.PARENT)));
 
         final Board shown =
-                new ReadDependencies(held, answer, seen, BatchesRig.WORKFLOW, DOING_WINS).board();
+                new ReadDependencies(
+                                held,
+                                answer,
+                                seen,
+                                BatchesRig.WORKFLOW,
+                                DOING_WINS,
+                                MemoryTracker.PRIORITIES)
+                        .board();
 
         assertThat(shown.story(story.value()).orElseThrow().state())
                 .as("the issue only its body names moved into Doing, and the story with it")

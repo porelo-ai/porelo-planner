@@ -46,7 +46,6 @@ class LocalStoreNativeTest {
                         null,
                         "",
                         "local",
-                        "",
                         ProjectRepository.named(List.of("plans", "engine")),
                         new Workflow(
                                 List.of("Idea", "Backlog", "Analyzing", "Analyzed", "Done"),

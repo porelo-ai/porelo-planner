@@ -456,10 +456,10 @@ public final class MockStore implements PlanningStore {
         return chosen;
     }
 
-    /** The mock board stands for a project GitHub's tracker keeps. */
+    /** The mock board stands for a project a tracker keeps, one no forge is behind. */
     @Override
     public Tracker tracker() {
-        return Tracker.GITHUB;
+        return Tracker.adapter("mock", "Mock tracker");
     }
 
     @Override
@@ -639,7 +639,11 @@ public final class MockStore implements PlanningStore {
                         board.stories(),
                         issues,
                         board.repositories(),
-                        board.faults());
+                        board.faults(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        board.takes());
         current = saved(sized, new Writes(states, Map.of()));
         keep(notReady);
         return current;
@@ -841,7 +845,7 @@ public final class MockStore implements PlanningStore {
     }
 
     /**
-     * Sets a story's or an issue's title and named parts in memory, through the GitHub store's
+     * Sets a story's or an issue's title and named parts in memory, through the tracker store's
      * reading of a body, so every byte outside the parts named stays; an equal text keeps the
      * revision.
      */
@@ -969,7 +973,11 @@ public final class MockStore implements PlanningStore {
                 stories,
                 issues,
                 board.repositories(),
-                board.faults());
+                board.faults(),
+                null,
+                List.of(),
+                List.of(),
+                board.takes());
     }
 
     /** Answers Markdown, as the stores it stands in for do. */
@@ -999,7 +1007,7 @@ public final class MockStore implements PlanningStore {
                 workflow, closed.isEmpty() ? List.of() : closed.subList(1, closed.size()));
     }
 
-    /** The mock makes a story over issues of its board, as the GitHub store does. */
+    /** The mock makes a story over issues of its board, as the tracker store does. */
     @Override
     public boolean makesStoriesFromIssues() {
         return true;
@@ -1011,7 +1019,7 @@ public final class MockStore implements PlanningStore {
      * nothing reaches a repository. The same request sent again takes the story carrying its marker
      * that holds named issues alone, hangs the ones it lacks, and answers the board unchanged when
      * it lacks none, so no story is made twice. A closed issue or a sub-issue is refused, as the
-     * GitHub store refuses it; an issue another story holds leaves that story.
+     * tracker store refuses it; an issue another story holds leaves that story.
      */
     @Override
     public synchronized NewIdea.Added createStoryFromIssues(
@@ -1158,7 +1166,11 @@ public final class MockStore implements PlanningStore {
                         stories,
                         issues,
                         board.repositories(),
-                        board.faults());
+                        board.faults(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        board.takes());
         return new NewIdea.Added(id, ids, current);
     }
 
@@ -1364,14 +1376,18 @@ public final class MockStore implements PlanningStore {
                         stories,
                         issues,
                         board.repositories(),
-                        board.faults());
+                        board.faults(),
+                        null,
+                        List.of(),
+                        List.of(),
+                        board.takes());
         saves++;
         return next;
     }
 
     /**
      * A story closed or reopened by the writes, or else as it stood: a closed one stays closed, as
-     * a closed issue on GitHub does, and an open one follows its issues' states, never into a
+     * a closed issue on the tracker does, and an open one follows its issues' states, never into a
      * close.
      */
     private Story story(

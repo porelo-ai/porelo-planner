@@ -15,7 +15,9 @@ import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.TopicLabels;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.jspecify.annotations.Nullable;
 
@@ -32,23 +34,8 @@ public final class Edits {
     /** The refusal's name of an add of an issue the board does not offer. */
     public static final String NOT_UNLISTED = "NotUnlisted";
 
-    /** The most issues one story's list may hold. */
-    public static final int MOST_ISSUES = 100;
-
-    /** The most blockers one issue may have. */
-    public static final int MOST_BLOCKERS = 50;
-
     /** How every comment the planner writes as its own record opens. */
     public static final String MARKER = "<!-- porelo:";
-
-    /** The most code points one comment may have. */
-    public static final int MOST_COMMENT = 65536;
-
-    /** The most code points a title may have. */
-    public static final int MOST_TITLE = 256;
-
-    /** The most code points one part of a text may have, as the longest body GitHub takes. */
-    public static final int MOST_PART = 65536;
 
     /**
      * Anything that breaks one line: a C0 or C1 control character, NEL or a line or paragraph
@@ -113,13 +100,22 @@ public final class Edits {
      * @param issue the issue's id
      * @param fields the fields to set
      * @throws Moves.Refused {@code NoSuchIssue} for an issue the board lacks, {@value #REFUSED} for
-     *     a change that names no field
+     *     a change that names no field or a priority the tracker lacks
      */
     public static void fields(final Board board, final String issue, final Fields fields) {
         known(board, issue);
         notHeld(board, issue);
         if (fields.none()) {
             throw refused(issue, "", "The body names no field to set.");
+        }
+        final String priority = fields.priority();
+        if (fields.named().contains(Fields.Field.PRIORITY) && priority != null) {
+            board.takes()
+                    .lacks(priority)
+                    .ifPresent(
+                            why -> {
+                                throw refused(issue, "priority", why);
+                            });
         }
     }
 
@@ -243,8 +239,9 @@ public final class Edits {
             // An issue the board left out would be dropped from a list written whole.
             throw refused(story, "issues", "The board does not show every issue of the story.");
         }
-        if (issues.size() > MOST_ISSUES) {
-            throw refused(story, "issues", "A story holds at most " + MOST_ISSUES + " issues.");
+        final Takes.Most most = board.takes().mostChildren();
+        if (issues.size() > most.most()) {
+            throw refused(story, "issues", tooManyIssues(most));
         }
         final Map<String, String> holder = new HashMap<>();
         for (final Story other : board.stories()) {
@@ -254,7 +251,7 @@ public final class Edits {
         }
         for (final String id : found.issues()) {
             if (!issues.contains(id)) {
-                // Taken out, it would lose its story on GitHub, a write on an item held back.
+                // Taken out, it would lose its story on the tracker, a write on an item held back.
                 notHeld(board, id, story, "issues");
             }
         }
@@ -300,21 +297,7 @@ public final class Edits {
             final Board board, final String issue, final List<String> blockedBy) {
         final Issue found = known(board, issue);
         notHeld(board, issue);
-        // GitHub counts the issues it waits on outside the board among its blockers too.
-        final int outside = found.waitsOn().size();
-        if (blockedBy.size() + outside > MOST_BLOCKERS) {
-            throw refused(
-                    issue,
-                    "blockedBy",
-                    "An issue has at most "
-                            + MOST_BLOCKERS
-                            + " blockers"
-                            + (outside == 0
-                                    ? "."
-                                    : ", the "
-                                            + outside
-                                            + " it waits on outside the board included."));
-        }
+        blockersFit(board, issue, blockedBy.size(), found.waitsOn().size());
         final Set<String> named = new HashSet<>();
         for (final String id : blockedBy) {
             known(board, id);
@@ -348,11 +331,44 @@ public final class Edits {
     }
 
     /**
+     * Checks how many blockers an issue is to have, the same way for every save that sets them.
+     *
+     * @param board the board, which knows what its tracker takes
+     * @param issue the issue's id, empty for a new one
+     * @param blockers how many are named
+     * @param outside how many issues outside the board it waits on, which the tracker counts too
+     * @throws Moves.Refused {@value #REFUSED} for more than the tracker takes
+     */
+    static void blockersFit(
+            final Board board, final String issue, final int blockers, final int outside) {
+        final Takes.Most most = board.takes().mostBlockers();
+        if (blockers + outside > most.most()) {
+            throw refused(
+                    issue,
+                    "blockedBy",
+                    "An issue has at most "
+                            + most.most()
+                            + " blockers"
+                            + most.by()
+                            + (outside == 0
+                                    ? "."
+                                    : ", the "
+                                            + outside
+                                            + " it waits on outside the board included."));
+        }
+    }
+
+    /** The words of a refusal of more issues than a story may hold. */
+    static String tooManyIssues(final Takes.Most most) {
+        return "A story holds at most " + most.most() + " issues" + most.by() + ".";
+    }
+
+    /**
      * Checks a change of a story's or an issue's title and named parts: the item stands on the
-     * board the store holds, the change names anything, the title is one line of 1 to {@value
-     * #MOST_TITLE} characters without control characters, and each part written is not blank and at
-     * most {@value #MOST_PART} characters. A task at work on the issue does not refuse it: its
-     * result is checked against the versions it read, as every write is.
+     * board the store holds, the change names anything, the title is one line without control
+     * characters, no part written is blank, and none of them, nor the labels it is left with, are
+     * more than the tracker takes. A task at work on the issue does not refuse it: its result is
+     * checked against the versions it read, as every write is.
      *
      * @param board the board the store holds
      * @param id the story's or the issue's id
@@ -362,27 +378,32 @@ public final class Edits {
      *     {@value #REFUSED} for a change that names nothing or a title or part out of bounds
      */
     public static TextEdit text(final Board board, final String id, final TextEdit edit) {
-        if (edit.kind() == TextEdit.Kind.STORY) {
-            story(board, id);
-        } else {
-            known(board, id);
-        }
+        final List<String> carried =
+                edit.kind() == TextEdit.Kind.STORY
+                        ? story(board, id).labels()
+                        : known(board, id).labels();
         notHeld(board, id);
-        return text(id, edit);
+        final List<String> labels = edit.labels();
+        if (labels != null) {
+            labels(board.takes(), id, carried, labels);
+        }
+        return text(board.takes(), id, edit);
     }
 
     /**
      * Checks what of a change of an item's title and named parts needs no board: the change names
-     * anything, the title is one line of 1 to {@value #MOST_TITLE} characters without control
-     * characters, and each part written is not blank and at most {@value #MOST_PART} characters.
+     * anything, the title is one line without control characters, no part written is blank, and
+     * none is longer than the tracker takes.
      *
+     * @param takes what the tracker takes
      * @param id the story's or the issue's id, empty for an issue not made yet
      * @param edit the change
      * @return the change with its title without the spaces around it
      * @throws Moves.Refused {@value #REFUSED} for a change that names nothing or a title or part
      *     out of bounds
      */
-    public static TextEdit text(final String id, final TextEdit edit) {
+    public static TextEdit text(final Takes takes, final String id, final TextEdit edit) {
+        final Takes.Most part = takes.mostText();
         if (edit.none()) {
             throw refused(id, "", "The body names no title and no part to write.");
         }
@@ -400,63 +421,61 @@ public final class Edits {
                         "title");
             }
             title = title.strip();
-            if (title.isEmpty() || title.codePointCount(0, title.length()) > MOST_TITLE) {
+            final Takes.Most most = takes.mostTitle();
+            if (title.isEmpty() || !most.holds(title)) {
                 throw refused(
                         new TextEdit.Refused(
                                 id,
                                 "title",
                                 TextEdit.Fault.LENGTH,
                                 "",
-                                "The title must have 1 to " + MOST_TITLE + " characters."),
+                                "The title must have 1 to "
+                                        + most.most()
+                                        + " characters"
+                                        + most.by()
+                                        + "."),
                         "title");
             }
         }
-        for (final Map.Entry<TextEdit.Part, String> part : edit.written().entrySet()) {
-            final String text = part.getValue();
-            if (text.isBlank() || text.codePointCount(0, text.length()) > MOST_PART) {
+        for (final Map.Entry<TextEdit.Part, String> written : edit.written().entrySet()) {
+            final String text = written.getValue();
+            if (text.isBlank() || !part.holds(text)) {
                 throw refused(
                         new TextEdit.Refused(
                                 id,
-                                part.getKey().heading(),
+                                written.getKey().heading(),
                                 text.isBlank() ? TextEdit.Fault.BLANK_LINE : TextEdit.Fault.LENGTH,
                                 text,
-                                "A part must have 1 to "
-                                        + MOST_PART
-                                        + " characters and not be blank."),
-                        member(part.getKey()));
+                                "A part must have " + part.characters() + " and not be blank."),
+                        member(written.getKey()));
             }
         }
         for (final TextEdit.Section section : edit.sections()) {
             final String text = section.text();
-            if (text != null
-                    && (text.isBlank() || text.codePointCount(0, text.length()) > MOST_PART)) {
+            if (text != null && (text.isBlank() || !part.holds(text))) {
                 throw refused(
                         new TextEdit.Refused(
                                 id,
                                 section.heading(),
                                 text.isBlank() ? TextEdit.Fault.BLANK_LINE : TextEdit.Fault.LENGTH,
                                 text,
-                                "A section must have 1 to "
-                                        + MOST_PART
-                                        + " characters and not be blank."),
+                                "A section must have " + part.characters() + " and not be blank."),
                         "sections");
             }
         }
         for (final TextEdit.Paragraph paragraph : edit.paragraphs()) {
             final String now = paragraph.now();
             final boolean blank = paragraph.text().isBlank() || now != null && now.isBlank();
-            if (blank
-                    || paragraph.text().codePointCount(0, paragraph.text().length()) > MOST_PART
-                    || now != null && now.codePointCount(0, now.length()) > MOST_PART) {
+            if (blank || !part.holds(paragraph.text()) || now != null && !part.holds(now)) {
                 throw refused(
                         new TextEdit.Refused(
                                 id,
                                 "paragraphs",
                                 blank ? TextEdit.Fault.BLANK_LINE : TextEdit.Fault.LENGTH,
                                 "",
-                                "A loose paragraph must have 1 to "
-                                        + MOST_PART
-                                        + " characters and not be blank."),
+                                "A loose paragraph must have "
+                                        + part.characters()
+                                        + " and not be blank."),
                         "paragraphs");
             }
         }
@@ -468,6 +487,35 @@ public final class Edits {
                 edit.labels(),
                 edit.sections(),
                 edit.paragraphs());
+    }
+
+    /**
+     * Checks the labels a save leaves an item with: those it carries that the planner never sets,
+     * and the planner's own the save names.
+     *
+     * @param takes what the tracker takes
+     * @param item the item's id, empty for one not made yet
+     * @param carried the labels it carries
+     * @param asked the planner's labels the save names
+     * @throws Moves.Refused {@value #REFUSED} for more labels, or a longer one, than it takes
+     */
+    public static void labels(
+            final Takes takes,
+            final String item,
+            final List<String> carried,
+            final List<String> asked) {
+        final Integer most = takes.labels();
+        final String by = takes.tracker() == null ? "" : ", the most " + takes.tracker() + " takes";
+        if (most != null && !asked.isEmpty() && TopicLabels.after(carried, asked).size() > most) {
+            throw refused(item, "labels", "An item has at most " + most + " labels" + by + ".");
+        }
+        final Integer longest = takes.labelName();
+        if (longest != null
+                && asked.stream()
+                        .anyMatch(name -> name.codePointCount(0, name.length()) > longest)) {
+            throw refused(
+                    item, "labels", "A label has at most " + longest + " characters" + by + ".");
+        }
     }
 
     /**
@@ -492,8 +540,8 @@ public final class Edits {
     }
 
     /**
-     * Checks a comment: its issue stands on the board, and its text is not blank and at most
-     * {@value #MOST_COMMENT} characters.
+     * Checks a comment: its issue stands on the board, and its text is not blank and no longer than
+     * the tracker takes.
      *
      * @param board the board the store holds
      * @param issue the issue's id
@@ -503,11 +551,12 @@ public final class Edits {
      */
     public static void comment(final Board board, final String issue, final String text) {
         known(board, issue);
-        if (text.isBlank() || text.codePointCount(0, text.length()) > MOST_COMMENT) {
+        final Takes.Most most = board.takes().mostComment();
+        if (text.isBlank() || !most.holds(text)) {
             throw refused(
                     issue,
                     "text",
-                    "The comment must have 1 to " + MOST_COMMENT + " characters and not be blank.");
+                    "The comment must have " + most.characters() + " and not be blank.");
         }
         if (text.strip().startsWith(MARKER)) {
             // The planner reads its own records from comments that open with its marker.
@@ -563,7 +612,7 @@ public final class Edits {
 
     /**
      * Refuses an edit of another item's list that adds or takes out an item held back, which a
-     * write would link or unlink on GitHub; one kept in the list is neither.
+     * write would link or unlink on the tracker; one kept in the list is neither.
      */
     private static void notHeld(
             final Board board, final String id, final String edited, final String field) {

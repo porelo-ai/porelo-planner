@@ -51,7 +51,7 @@ class PlanningLoad {
   /// When it read the last item, where it said so.
   final DateTime? readAt;
 
-  /// Where the planner reads from, in its words ("GitHub"), where it said so.
+  /// Where the planner reads from, in its words, where it said so.
   final String? place;
 
   /// Whether the planner only looks at the board's item list for what changed, not reads the board whole.

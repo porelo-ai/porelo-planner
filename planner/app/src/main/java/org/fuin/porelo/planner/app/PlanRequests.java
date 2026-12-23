@@ -333,7 +333,7 @@ public final class PlanRequests {
      * @return the stop asked for
      */
     static Stop stop(final HttpServletRequest request) {
-        final byte[] bytes = SentBody.bytes(request, AccessFilter.MOST_TEXT_BODY);
+        final byte[] bytes = SentBody.bytes(request, AccessFilter.MOST_BODY);
         if (bytes.length == 0) {
             return new Stop(new ShownRun(null, null, null), null);
         }

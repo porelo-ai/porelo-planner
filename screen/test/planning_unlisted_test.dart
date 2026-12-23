@@ -200,12 +200,12 @@ void main() {
       tester,
       TestHost(),
       unlisted: [
-        _issue('own#1', 'By a stranger', author: 'a-person', association: 'FIRST_TIMER'),
+        _issue('own#1', 'By a stranger', author: 'a-person', association: 'contributor'),
         _issue('own#2', 'By nobody named'),
       ],
     );
 
-    expect(_inRow('own#1', find.text('Issue  by a-person  FIRST_TIMER')), findsOneWidget);
+    expect(_inRow('own#1', find.text('Issue  by a-person  contributor')), findsOneWidget);
     expect(_inRow('own#2', find.text('Issue')), findsOneWidget, reason: 'no author is made up');
   });
 

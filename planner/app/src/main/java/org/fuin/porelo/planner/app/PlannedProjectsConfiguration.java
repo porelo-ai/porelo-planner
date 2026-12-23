@@ -33,7 +33,7 @@ public class PlannedProjectsConfiguration {
     }
 
     /**
-     * What opens the projects the rule plans, trying one again after the GitHub poll interval.
+     * What opens the projects the rule plans, trying one again after the tracker's poll interval.
      *
      * @param projects the registry the planned projects are given to
      * @param changes follows each one opened
@@ -45,12 +45,12 @@ public class PlannedProjectsConfiguration {
     PlannedProjects plannedProjects(
             final Projects projects,
             final ChangesRegistry changes,
-            @Value("${planner.github.poll-interval:30s}") final Duration interval,
+            @Value("${planner.tracker.poll-interval:30s}") final Duration interval,
             final ObjectProvider<LimitFactors> limits) {
         return new PlannedProjects(
                 projects,
                 changes,
-                StoreConfiguration.positive("planner.github.poll-interval", interval),
+                StoreConfiguration.positive("planner.tracker.poll-interval", interval),
                 limits.getIfAvailable(() -> LimitFactors.DEFAULT)
                         .machines(PlannedProjects.STOP_WAIT));
     }

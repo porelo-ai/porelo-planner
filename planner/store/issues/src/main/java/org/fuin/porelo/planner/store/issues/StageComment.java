@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  * The comment that holds one stage of an issue: the marker line, one line of words for a person,
  * and its context as a JSON block, with the number fields as they stood before the stage was added
  * to them. The comments are the course of the work a person reads; the board never reads them, and
- * its number fields are what GitHub holds.
+ * its number fields are what the tracker holds.
  */
 public final class StageComment {
 
@@ -72,7 +72,7 @@ public final class StageComment {
 
     private static final Pattern TOKEN_KIND = Pattern.compile("[a-z][a-z0-9_]{0,63}");
 
-    /** A node id as GitHub gives it; anything else is not named in a fault. */
+    /** A node id as the tracker gives it; anything else is not named in a fault. */
     private static final Pattern NODE_ID = Pattern.compile("[A-Za-z0-9_=-]{1,128}");
 
     private static final String OPENING = "```json";

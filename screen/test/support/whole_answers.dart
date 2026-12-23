@@ -7,6 +7,9 @@ import 'package:porelo_planning/src/plans/plan_read.dart';
 
 export 'package:porelo_planning/src/fake/whole_answers.dart';
 
+/// A tracker behind the adapter `github`, whose product has a name to show.
+const gitHubTracker = <String, dynamic>{'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'};
+
 /// A held save with the members [named].
 Map<String, dynamic> wholeHeldSave(Map<String, dynamic> named) => {
   'saves': [named['id']],

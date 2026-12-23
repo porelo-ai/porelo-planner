@@ -87,7 +87,6 @@ final class TrackerAlone {
                         null,
                         "",
                         "local",
-                        "",
                         ProjectRepository.named(List.of("engine")),
                         new Workflow(
                                         List.of("Backlog", "Building", "Review", "Finished"),
@@ -183,7 +182,7 @@ final class TrackerAlone {
                 PlanningStore.class,
                 (proxy, method, args) ->
                         method.getName().equals("tracker") && opens.getAndSet(false)
-                                ? Tracker.GITHUB
+                                ? Tracker.adapter("github", "GitHub")
                                 : through(store, method, args));
     }
 

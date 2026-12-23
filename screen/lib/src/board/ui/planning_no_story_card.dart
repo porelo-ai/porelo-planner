@@ -11,7 +11,6 @@ import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_issue_row.dart';
 import '../../shared/ui/style.dart';
-import '../tracker_source.dart';
 
 /// One state's issues in no story, folded independently of its stories.
 class BoardNoStoryCard extends StatelessWidget {
@@ -153,12 +152,13 @@ class BoardNoStoryCard extends StatelessWidget {
         enabled: board.readAnewUnavailable(issue.id) == null,
         child: const Text('Read anew'),
       ),
-      PopupMenuItem(
-        key: Key('planning-issue-priority ${issue.id}'),
-        value: ('priority', board.snapshot!.revision, board.generation),
-        enabled: planningPriorities.any((priority) => board.issuePriorityUnavailable(issue, priority) == null),
-        child: const Text('Priority…'),
-      ),
+      if (board.priorities.isNotEmpty)
+        PopupMenuItem(
+          key: Key('planning-issue-priority ${issue.id}'),
+          value: ('priority', board.snapshot!.revision, board.generation),
+          enabled: board.priorities.any((priority) => board.issuePriorityUnavailable(issue, priority) == null),
+          child: const Text('Priority…'),
+        ),
     ],
     onSelected: (choice) => unawaited(_choose(context, issue, choice.$1, choice.$2, choice.$3)),
   );
@@ -175,7 +175,7 @@ class BoardNoStoryCard extends StatelessWidget {
         builder: (context) => SimpleDialog(
           title: Text(planningShown('Priority of ${issue.id}', multiline: false)),
           children: [
-            for (final priority in planningPriorities)
+            for (final priority in board.priorities)
               SimpleDialogOption(
                 key: Key('planning-issue-priority-to ${issue.id} $priority'),
                 onPressed: board.issuePriorityUnavailable(issue, priority) == null

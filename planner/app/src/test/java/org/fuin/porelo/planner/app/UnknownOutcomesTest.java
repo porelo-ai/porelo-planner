@@ -263,6 +263,11 @@ class UnknownOutcomesTest {
     }
 
     private static CommandOutbox.Group create(final List<CommandOutbox.Try> tries) {
+        return create(tries, TITLE);
+    }
+
+    private static CommandOutbox.Group create(
+            final List<CommandOutbox.Try> tries, final String title) {
         return held(
                 "createIssue",
                 REPOSITORY,
@@ -270,7 +275,7 @@ class UnknownOutcomesTest {
                         Map.of(),
                         List.of(
                                 new CommandOutbox.IssueData(
-                                        REPOSITORY, TITLE, "", "AGENT", List.of(), Map.of()))),
+                                        REPOSITORY, title, "", "AGENT", List.of(), Map.of()))),
                 tries);
     }
 
@@ -1216,6 +1221,21 @@ class UnknownOutcomesTest {
     }
 
     @Test
+    void aHeldCreateWithALongTitleStillSaysThatItsOutcomeIsUnknown() {
+        // Harm: a title the tracker takes hides what the save makes, so it is resent blindly and
+        // the item stands twice.
+        final String longTitle = "A long title ".repeat(25).strip();
+        final Kept saves = new Kept();
+        saves.groups.add(create(List.of(untold(TRIED)), longTitle));
+
+        final HeldCommand command = only(saves, board(), TRIED.plusSeconds(30));
+
+        assertThat(command.creates()).as("what the save makes").isNotNull();
+        assertThat(command.creates().title()).isEqualTo(longTitle);
+        assertThat(command.creates().outcomeKnown()).isFalse();
+    }
+
+    @Test
     void aHeldCreateNamesNoStandingItemWhenTheBoardHoldsNoneOrMoreThanOne() {
         // Harm: the person is pointed at an item as the one the save made when there is none, or
         // at one of two while the other is the save's.
@@ -1354,7 +1374,7 @@ class UnknownOutcomesTest {
                                 List.of(
                                         new CommandOutbox.IssueData(
                                                 REPOSITORY,
-                                                "x".repeat(257),
+                                                "x".repeat(1_001),
                                                 "",
                                                 "AGENT",
                                                 List.of(),

@@ -34,7 +34,10 @@ class RepositoryLabelsCorrectTest {
 
     private final RepositoryLabels labels =
             new RepositoryLabels(
-                    counting, RepositoryLabelsCorrectTest::scope, TrackerStore.WRITE_WITHIN);
+                    counting,
+                    RepositoryLabelsCorrectTest::scope,
+                    TrackerStore.WRITE_WITHIN,
+                    () -> MemoryTracker.GITHUB_DEFAULTS);
 
     private static ScopeRef scope(final String repository) {
         return new ScopeRef("https://github.com/o/" + repository);
@@ -84,7 +87,10 @@ class RepositoryLabelsCorrectTest {
     private List<RepositoryWarning> warningsAsTheTrackerHolds(final String repository) {
         final RepositoryLabels fresh =
                 new RepositoryLabels(
-                        memory, RepositoryLabelsCorrectTest::scope, TrackerStore.WRITE_WITHIN);
+                        memory,
+                        RepositoryLabelsCorrectTest::scope,
+                        TrackerStore.WRITE_WITHIN,
+                        () -> MemoryTracker.GITHUB_DEFAULTS);
         fresh.read(List.of(repository), () -> false);
         return fresh.warnings(List.of(repository));
     }

@@ -205,7 +205,6 @@ class InstalledAdapterSavesTest {
                         URI.create(FORGE),
                         "example-org",
                         IssuesStoreOpener.KIND,
-                        "7",
                         ProjectRepository.named(List.of("example-project")),
                         new Workflow(
                                 STATES,
@@ -221,7 +220,6 @@ class InstalledAdapterSavesTest {
                                         origin -> "invented-token-0123456789",
                                         Duration.ofMinutes(1)),
                                 trackers,
-                                instance -> null,
                                 Duration.ofSeconds(2))
                         .labelling(Runnable::run)
                         .open(project, () -> project);

@@ -295,7 +295,6 @@ final class BodiesRig {
                                 null,
                                 "",
                                 "local",
-                                "",
                                 ProjectRepository.named(List.of("engine")),
                                 new Workflow(
                                                 List.of("Backlog", "Building", "Review"),

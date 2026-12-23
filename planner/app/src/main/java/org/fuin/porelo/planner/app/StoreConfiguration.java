@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.app;
 
-import java.net.URI;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -183,11 +182,7 @@ public class StoreConfiguration {
             final TokenHold tokens,
             @Value("${planner.state.base:}") final String base) {
         return gitProjects(
-                System.getenv(),
-                limits.getIfAvailable(() -> LimitFactors.DEFAULT),
-                null,
-                tokens,
-                base);
+                System.getenv(), limits.getIfAvailable(() -> LimitFactors.DEFAULT), tokens, base);
     }
 
     /**
@@ -201,12 +196,12 @@ public class StoreConfiguration {
     @Bean(destroyMethod = "close")
     @Lazy
     public TokenHold tokenHold(
-            @Value("${planner.github.poll-interval:3m}") final Duration interval,
+            @Value("${planner.tracker.poll-interval:3m}") final Duration interval,
             final ObjectProvider<LimitFactors> limits) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
         return tokenHold(
                 ForgeTokens.of(System.getenv(), factors),
-                factors.polling(positive("planner.github.poll-interval", interval)));
+                factors.polling(positive("planner.tracker.poll-interval", interval)));
     }
 
     private static TokenHold tokenHold(final ForgeTokens tokens, final Duration bound) {
@@ -249,42 +244,19 @@ public class StoreConfiguration {
      */
     static GitProjects gitProjects(
             final Map<String, String> environment, final LimitFactors limits) {
-        return gitProjects(environment, limits, null, commandTokens(environment, limits, null), "");
-    }
-
-    /**
-     * Opens projects reading their tracker with a token the environment's variable holds instead of
-     * Porelo's login, for one command that runs where Porelo is not.
-     *
-     * @param environment the environment, which holds the variable
-     * @param variable the variable's name
-     * @param limits the factors every limit follows
-     * @return the opener
-     */
-    static GitProjects gitProjectsWithToken(
-            final Map<String, String> environment,
-            final String variable,
-            final LimitFactors limits) {
-        return gitProjects(
-                environment, limits, variable, commandTokens(environment, limits, variable), "");
+        return gitProjects(environment, limits, commandTokens(environment, limits), "");
     }
 
     /** The tokens of a planner without the bean's hold, under the interval's default. */
     private static TokenHold commandTokens(
-            final Map<String, String> environment,
-            final LimitFactors limits,
-            final @Nullable String variable) {
+            final Map<String, String> environment, final LimitFactors limits) {
         return tokenHold(
-                variable == null
-                        ? ForgeTokens.of(environment, limits)
-                        : ForgeTokens.fromVariable(environment, variable, limits),
-                limits.polling(TrackerStore.HOLD_BOUND));
+                ForgeTokens.of(environment, limits), limits.polling(TrackerStore.HOLD_BOUND));
     }
 
     private static GitProjects gitProjects(
             final Map<String, String> environment,
             final LimitFactors limits,
-            final @Nullable String tokenVariable,
             final TokenHold tokens,
             final String base) {
         return new GitProjects(
@@ -296,8 +268,7 @@ public class StoreConfiguration {
                         1 << 20,
                         64),
                 tracked(environment, limits, tokens, base),
-                limits,
-                tokenVariable);
+                limits);
     }
 
     /**
@@ -340,9 +311,6 @@ public class StoreConfiguration {
 
     /** Where Porelo keeps the account's own adapters, below the account's data directory. */
     private static final String PORELO_DATA = "porelo";
-
-    /** github.com's own host, whose API the adapter reaches without an address given. */
-    private static final String GITHUB_COM = "github.com";
 
     /**
      * Opens the projects whose board an adapter's issue trackers serve: the adapter of the name
@@ -458,10 +426,7 @@ public class StoreConfiguration {
                                 name ->
                                         shaped.apply(
                                                 new IssuesStoreOpener(
-                                                        tokens,
-                                                        trackers.apply(name),
-                                                        StoreConfiguration::api,
-                                                        lockWait)))
+                                                        tokens, trackers.apply(name), lockWait)))
                         .open(project, again);
             }
 
@@ -471,22 +436,6 @@ public class StoreConfiguration {
                 tokens.locked();
             }
         };
-    }
-
-    /**
-     * The address of a GitHub instance, as the adapter's access names it: none for github.com,
-     * which the adapter knows, and the instance's web root for an Enterprise Server; the adapter
-     * derives the API addresses from it.
-     *
-     * @param instance the instance's web address, as the project's files name it
-     * @return the web root, or null for github.com
-     */
-    static @Nullable URI api(final URI instance) {
-        if (GITHUB_COM.equalsIgnoreCase(instance.getHost()) && instance.getPort() == -1) {
-            return null;
-        }
-        final String root = instance.toString();
-        return URI.create(root.endsWith("/") ? root : root + "/");
     }
 
     /** Starts the installed adapter of a name for its issue trackers. */
@@ -525,7 +474,7 @@ public class StoreConfiguration {
     public ChangesRegistry changesRegistry(
             final TrackerProjects tracker,
             @Value("${planner.poll-interval:3m}") final Duration interval,
-            @Value("${planner.github.poll-interval:3m}") final Duration probed,
+            @Value("${planner.tracker.poll-interval:3m}") final Duration probed,
             final ObjectProvider<LimitFactors> limits,
             final HeldSavesOf held) {
         final LimitFactors factors = limits.getIfAvailable(() -> LimitFactors.DEFAULT);
@@ -533,7 +482,7 @@ public class StoreConfiguration {
                 new ChangesRegistry(
                         tracker,
                         factors.polling(positive("planner.poll-interval", interval)),
-                        factors.polling(positive("planner.github.poll-interval", probed)),
+                        factors.polling(positive("planner.tracker.poll-interval", probed)),
                         Executors.newSingleThreadScheduledExecutor(
                                 Thread.ofVirtual().name("poll-", 0).factory()),
                         factors.polling(ChangesRegistry.LONGEST_WAIT),

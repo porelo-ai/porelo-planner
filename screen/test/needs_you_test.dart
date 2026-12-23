@@ -294,7 +294,7 @@ void main() {
             ': ${'x' * 20000}\n'
                 'event: board\ndata: ${jsonEncode(wholeBoard({
                   ..._snapshot('first'),
-                  'tracker': {'kind': 'github'},
+                  'tracker': {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'},
                   // A whole board names its repositories; the stream refuses one without them.
                   'repositories': ['repo'],
                   'pendingSaves': <Object>[],

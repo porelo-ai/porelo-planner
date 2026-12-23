@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.issues.api.Access;
 import org.fuin.porelo.issues.api.IssueTracker;
@@ -16,7 +15,6 @@ import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.model.BoardRef;
-import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -25,6 +23,7 @@ import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
+import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.jspecify.annotations.Nullable;
 
@@ -53,17 +52,7 @@ public final class IssuesStoreOpener implements TrackedStores {
     private final Executor labelReads;
 
     /** Opens the board's tracker through the issues interface. */
-    private final Trackers trackers;
-
-    /**
-     * The tracker kind a board is read through, and the API address the access names for an
-     * instance.
-     *
-     * @param kind opens a board of the tracker
-     * @param api the tracker's API address for the instance the project's files name, or null for
-     *     the tracker's public one
-     */
-    private record Trackers(IssueTrackers kind, Function<URI, @Nullable URI> api) {}
+    private final IssueTrackers trackers;
 
     /** The turns of each board, one for every store that opens it, kept as long as the opener. */
     private final Boards boards;
@@ -81,15 +70,10 @@ public final class IssuesStoreOpener implements TrackedStores {
      *
      * @param tokens the person's token for an instance, held for a bound time
      * @param trackers opens a board of the tracker
-     * @param api the tracker's API address for the instance the project's files name, or null for
-     *     the tracker's public one
      * @param lockWait how long a save waits for another of the same project
      */
     public IssuesStoreOpener(
-            final TokenHold tokens,
-            final IssueTrackers trackers,
-            final Function<URI, @Nullable URI> api,
-            final Duration lockWait) {
+            final TokenHold tokens, final IssueTrackers trackers, final Duration lockWait) {
         this(
                 tokens,
                 lockWait,
@@ -97,7 +81,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                 System::nanoTime,
                 TrackerStore.Holding.REFRESHES,
                 TrackerStore.LABEL_READS,
-                new Trackers(Objects.requireNonNull(trackers), Objects.requireNonNull(api)),
+                Objects.requireNonNull(trackers),
                 new Boards(new java.util.concurrent.ConcurrentHashMap<>()));
     }
 
@@ -108,7 +92,7 @@ public final class IssuesStoreOpener implements TrackedStores {
             final LongSupplier nanos,
             final Executor refreshes,
             final Executor labelReads,
-            final Trackers trackers,
+            final IssueTrackers trackers,
             final Boards boards) {
         this.boards = boards;
         this.tokens = tokens;
@@ -208,14 +192,19 @@ public final class IssuesStoreOpener implements TrackedStores {
         final BoardTurns turns = boards.of(board);
         final IssueTracker lent =
                 new FilledCache(new Lent(trackers, instance, board, turns), turns);
-        final TrackerBoardReader reader = new TrackerBoardReader(lent, project.board(), states);
-        // A repository's scope is its https address, as the board's issues name it.
+        final TrackerBoardReader reader =
+                new TrackerBoardReader(
+                        lent,
+                        project.board(),
+                        states,
+                        java.time.InstantSource.system(),
+                        () -> Objects.requireNonNullElse(displayName(), project.adapter()));
         final RepositoryLabels labels =
                 new RepositoryLabels(
                         lent,
-                        repository ->
-                                new ScopeRef(instance + "/" + project.owner() + "/" + repository),
-                        within);
+                        repository -> reader.scope(first, repository),
+                        within,
+                        reader::defaultLabels);
         return new TrackerStore(
                         first,
                         () -> {
@@ -224,14 +213,12 @@ public final class IssuesStoreOpener implements TrackedStores {
                             if (!now.adapter().equals(project.adapter())
                                     || !now.board().equals(project.board())
                                     || !Objects.equals(now.forge(), project.forge())
-                                    || !now.owner().equals(project.owner())
-                                    || !now.project().equals(project.project())) {
-                                // Another adapter, board or project is another store, whose writer
+                                    || !now.owner().equals(project.owner())) {
+                                // Another adapter, board or owner is another store, whose writer
                                 // writes another owner's repositories; the window opens it anew.
                                 throw new StoreException.Unreadable(
                                         now.repositories().get(0).name(),
-                                        "planner.yml names another adapter, board or project than the one"
-                                                + " open");
+                                        "planner.yml names another adapter or board than the one open");
                             }
                             final ProjectConfig config = config(now);
                             latest.set(now);
@@ -252,6 +239,7 @@ public final class IssuesStoreOpener implements TrackedStores {
                         TrackerStore.LOAD_WAIT,
                         new TrackerStore.Holding(
                                 TrackerStore.HOLD_BOUND, nanos, refreshes, Thread::sleep))
+                .shownAs(() -> Tracker.adapter(project.adapter(), displayName()))
                 .labelReads(labelReads);
     }
 
@@ -261,7 +249,7 @@ public final class IssuesStoreOpener implements TrackedStores {
      */
     private final class Lent implements IssueTracker {
 
-        private final Trackers through;
+        private final IssueTrackers through;
 
         private final URI instance;
 
@@ -270,7 +258,7 @@ public final class IssuesStoreOpener implements TrackedStores {
         private final BoardTurns turns;
 
         Lent(
-                final Trackers through,
+                final IssueTrackers through,
                 final URI instance,
                 final BoardRef board,
                 final BoardTurns turns) {
@@ -281,8 +269,7 @@ public final class IssuesStoreOpener implements TrackedStores {
         }
 
         private IssueTracker opened() {
-            return through.kind()
-                    .open(new Access(through.api().apply(instance), tokens.token(instance)), board);
+            return through.open(new Access(root(instance), tokens.token(instance)), board);
         }
 
         @Override
@@ -308,6 +295,20 @@ public final class IssuesStoreOpener implements TrackedStores {
                                 "execute", () -> tracker.execute(batches, within));
                     });
         }
+    }
+
+    /**
+     * The web root of an instance, which every adapter is given, the one it knows itself among
+     * them; the adapter derives its API's addresses from it.
+     */
+    private static URI root(final URI instance) {
+        final String root = instance.toString();
+        return URI.create(root.endsWith("/") ? root : root + "/");
+    }
+
+    /** The name the product shows a person, or null when the adapter gives none. */
+    private @Nullable String displayName() {
+        return trackers instanceof NamedTrackers named ? named.displayName() : null;
     }
 
     @Override
@@ -338,15 +339,9 @@ public final class IssuesStoreOpener implements TrackedStores {
             throw new StoreException.Unreadable(
                     own, "planner.yml names a board on another host than the project's forge");
         }
-        final ProjectRef ref;
-        try {
-            ref = ProjectRef.parse(project.owner() + "/" + project.project());
-        } catch (final IllegalArgumentException e) {
-            throw new StoreException.Unreadable(own, "planner.yml names no project");
-        }
         return new ProjectConfig(
                 Objects.requireNonNull(project.forge()),
-                ref,
+                project.owner(),
                 project.filesCommit(),
                 project.workflow(),
                 project.repositories(),

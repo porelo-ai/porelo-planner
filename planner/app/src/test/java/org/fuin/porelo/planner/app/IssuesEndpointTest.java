@@ -290,7 +290,7 @@ class IssuesEndpointTest {
     }
 
     @Test
-    void aNewIssueBodyAtOneMiBIsSavedAndOneByteMoreIsRefused() throws Exception {
+    void aNewIssueBodyAtItsBoundIsSavedAndOneByteMoreIsRefused() throws Exception {
         // Harm: a task's new issue is refused although a forge accepts its size.
         final String body =
                 "{\"repository\":\"porelo-other\",\"title\":\""
@@ -301,7 +301,7 @@ class IssuesEndpointTest {
                         + Seens.of(current)
                         + "}";
         final String bounded =
-                body + " ".repeat(1048576 - body.getBytes(StandardCharsets.UTF_8).length);
+                body + " ".repeat(1056672 - body.getBytes(StandardCharsets.UTF_8).length);
         mvc.perform(
                         post("/projects/alpha/issues")
                                 .contentType(MediaType.APPLICATION_JSON)
@@ -638,6 +638,52 @@ class IssuesEndpointTest {
         assertThat(added).as("the confirmed issue made").hasSize(1);
     }
 
+    @Test
+    void whatTheTrackerHasNoneOfIsRefusedBeforeTheIssueIsMadeWithItsName() throws Exception {
+        // Harm: the issue is made first and then stands without the priority or the label asked.
+        final Board held = current;
+        current =
+                new Board(
+                        held.revision(),
+                        held.workflow(),
+                        held.stories(),
+                        held.issues(),
+                        held.repositories(),
+                        held.faults(),
+                        held.owner(),
+                        held.unlisted(),
+                        held.repositoryWarnings(),
+                        new org.fuin.porelo.planner.store.Takes(
+                                "Elsewhere",
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                8,
+                                List.of("High", "Medium")));
+        final String base =
+                "{\"repository\":\"porelo-other\",\"title\":\"T\",\"mustBeTrue\":\"W\","
+                        + "\"seen\": "
+                        + Seens.of(current);
+
+        issue(base + ",\"priority\":\"Lowest\"}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("IssueNotAllowed"))
+                .andExpect(jsonPath("$.parameters.field").value("priority"))
+                .andExpect(
+                        jsonPath("$.detail").value("A priority on Elsewhere is High or Medium."));
+        issue(base + ",\"labels\":[\"documentation\"]}")
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.title").value("IssueNotAllowed"))
+                .andExpect(jsonPath("$.parameters.field").value("labels"))
+                .andExpect(
+                        jsonPath("$.detail")
+                                .value(org.hamcrest.Matchers.containsString("Elsewhere takes")));
+        assertThat(added).as("nothing made").isEmpty();
+    }
+
     private ResultActions issueInState(final String state) throws Exception {
         return issue(
                 "{\"repository\": \"porelo-other\", \"title\": \"T\","
@@ -744,7 +790,7 @@ class IssuesEndpointTest {
                 "repository");
         refused(
                 "{\"repository\": \"porelo-other\", \"title\": \""
-                        + "T".repeat(257)
+                        + "T".repeat(1_001)
                         + "\", \"mustBeTrue\": \"W\", \"seen\": "
                         + Seens.of(current)
                         + "}",
@@ -803,7 +849,7 @@ class IssuesEndpointTest {
         refused("{\"revision\": token123secret}", "");
         refused(
                 "{\"repository\": \"porelo-other\", \"title\": \"T\", \"mustBeTrue\": \""
-                        + "W".repeat(1048576)
+                        + "W".repeat(1056672)
                         + "\", \"seen\": "
                         + Seens.of(current)
                         + "}",
@@ -836,7 +882,7 @@ class IssuesEndpointTest {
         // again at every start.
         failure =
                 new StoreException.NotSavable(
-                        "", "what must be true is longer than GitHub takes", "mustBeTrue");
+                        "", "what must be true is longer than the tracker takes", "mustBeTrue");
         issue(
                         "{\"repository\": \"porelo-store\", \"title\": \"T\", \"mustBeTrue\":"
                                 + " \"W\", \"seen\": "

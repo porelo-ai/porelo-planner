@@ -23,8 +23,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Semaphore;
-import java.util.regex.Pattern;
 import org.fuin.porelo.planner.client.PlannerSignature;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -52,12 +52,6 @@ public final class AccessFilter implements Filter {
      */
     static final int MOST_VERIFICATIONS = 4;
 
-    /** The most characters of an issue's title GitHub takes. */
-    static final int MOST_TITLE = 256;
-
-    /** The most characters of an issue's or a comment's body GitHub takes. */
-    static final int MOST_TEXT = 65536;
-
     /**
      * The most UTF-8 bytes one character takes: a character beyond the Basic Multilingual Plane.
      */
@@ -67,23 +61,11 @@ public final class AccessFilter implements Filter {
     static final int ENVELOPE = 4096;
 
     /**
-     * The largest body of a request that carries text from or for an issue's body: the longest
-     * title and body GitHub takes, each character in its longest UTF-8 form, with their envelope.
+     * The largest body of any request: the longest title and text one takes, each character in its
+     * longest UTF-8 form, with their envelope. A body larger than this is refused before it is
+     * read; an operation may take fewer, which its own reader checks.
      */
-    static final int MOST_TEXT_BODY = (MOST_TITLE + MOST_TEXT) * MOST_UTF8_CHAR + ENVELOPE;
-
-    /** The largest body of a new idea, story or issue. */
-    static final int MOST_LARGE_BODY = 1048576;
-
-    /**
-     * The largest body of any request: the largest of the three bounds {@link #most} gives, so a
-     * body larger than any request is refused before it is read.
-     */
-    static final int MOST_BODY = Math.max(MOST_LARGE_BODY, MOST_TEXT_BODY);
-
-    /** The raw paths that create a story or an issue, or several issues in one board change. */
-    private static final Pattern CREATION_PATH =
-            Pattern.compile("/projects/[^/?#;%]+/(stories|issues|changes)");
+    static final int MOST_BODY = (Takes.TITLE + Takes.TEXT) * MOST_UTF8_CHAR + ENVELOPE;
 
     private static final Logger LOG = LoggerFactory.getLogger(AccessFilter.class);
 
@@ -218,7 +200,7 @@ public final class AccessFilter implements Filter {
             return;
         }
         // The person's: read no more than its operation takes.
-        final int most = most(request);
+        final int most = MOST_BODY;
         if (request.getContentLengthLong() > most) {
             tooLarge(response);
             return;
@@ -301,7 +283,7 @@ public final class AccessFilter implements Filter {
             notCertified(response, project, "The certificate names a task of another project");
             return;
         }
-        final int most = most(request);
+        final int most = MOST_BODY;
         if (request.getContentLengthLong() > most) {
             refuse(response);
             return;
@@ -413,20 +395,6 @@ public final class AccessFilter implements Filter {
         response.getOutputStream().write(bytes);
     }
 
-    /**
-     * The most bytes the request's operation can legally carry, by its method and raw path: a new
-     * story or issue {@link #MOST_LARGE_BODY}, every other request {@link #MOST_TEXT_BODY}; never
-     * more than {@link #MOST_BODY}.
-     */
-    static int most(final HttpServletRequest request) {
-        if (!"POST".equals(request.getMethod())) {
-            return MOST_TEXT_BODY;
-        }
-        return CREATION_PATH.matcher(request.getRequestURI()).matches()
-                ? MOST_LARGE_BODY
-                : MOST_TEXT_BODY;
-    }
-
     /** An async or error dispatch of a request the filter verified, and nothing else. */
     private static void dispatched(
             final HttpServletRequest request,
@@ -444,9 +412,9 @@ public final class AccessFilter implements Filter {
         return Collections.list(request.getHeaders(name));
     }
 
-    /** Refuses the person's body larger than its operation takes, before more of it is read. */
+    /** Refuses the person's body larger than any operation takes, before more of it is read. */
     private static void tooLarge(final HttpServletResponse response) {
-        LOG.info("A call whose body is larger than its operation takes was refused");
+        LOG.info("A call whose body is larger than any operation takes was refused");
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentLength(0);
     }

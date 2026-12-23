@@ -8,13 +8,13 @@ import org.fuin.porelo.issues.api.Access;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.InstalledIssueTrackers;
 import org.fuin.porelo.issues.api.IssueTracker;
-import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.model.BoardRef;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.tracker.NamedTrackers;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  * boards, not when the planner starts or a board is opened: a planner whose projects name no
  * adapter, or whose vault stays locked, starts none.
  */
-final class AdapterTrackers implements IssueTrackers, AutoCloseable {
+final class AdapterTrackers implements NamedTrackers, AutoCloseable {
 
     private final String name;
 
@@ -30,6 +30,9 @@ final class AdapterTrackers implements IssueTrackers, AutoCloseable {
 
     // Guarded by this.
     private @Nullable InstalledIssueTrackers started;
+
+    // Guarded by this; kept from the last start, since the name outlives a process.
+    private @Nullable String displayName;
 
     // Guarded by this.
     private boolean closed;
@@ -43,6 +46,12 @@ final class AdapterTrackers implements IssueTrackers, AutoCloseable {
     AdapterTrackers(final String name, final Supplier<InstalledIssueTrackers> start) {
         this.name = name;
         this.start = start;
+    }
+
+    /** Answers the name the running adapter gives, without starting one. */
+    @Override
+    public synchronized @Nullable String displayName() {
+        return displayName;
     }
 
     @Override
@@ -83,6 +92,7 @@ final class AdapterTrackers implements IssueTrackers, AutoCloseable {
                         e);
             }
             started = running;
+            displayName = running.displayName();
         }
         return running;
     }

@@ -9,6 +9,8 @@ Maintainer: Michael Schnell <michael@fuin.org>
 Homepage: https://github.com/porelo-ai/porelo-planner
 # The native executable links against both; jdeb does not read it to find out. check-linkage holds these floors to it.
 Depends: libc6 (>= [[package.glibc.floor]]), zlib1g (>= 1:[[package.zlib.floor]])
+# An older adapter names no priority field; it is upgraded beside the planner where it is installed, never required.
+Breaks: porelo-adapter-github (<= [[package.adapter.github.outdated]])
 Description: Porelo's planner: a project's stories and issues for the Porelo window
  Serves a project's stories and issues to the Porelo window over a REST API on
  Unix sockets only its account reaches, and writes their state changes to the planning store in

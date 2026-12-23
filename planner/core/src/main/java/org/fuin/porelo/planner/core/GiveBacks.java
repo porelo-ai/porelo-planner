@@ -314,6 +314,8 @@ final class GiveBacks {
                 board.repositories(),
                 board.faults(),
                 board.owner(),
-                board.unlisted());
+                board.unlisted(),
+                List.of(),
+                board.takes());
     }
 }

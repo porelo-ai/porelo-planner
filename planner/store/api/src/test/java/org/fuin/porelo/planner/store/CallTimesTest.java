@@ -33,7 +33,7 @@ class CallTimesTest {
                 .startsWith("moves took ")
                 .contains("; waited for the work record 7000 ms")
                 .contains("; recheck ")
-                .contains("; GitHub 3 calls: GitHubGraphQl.issueBoard 200 2500 ms")
+                .contains("; tracker 3 calls: GitHubGraphQl.issueBoard 200 2500 ms")
                 .contains("GitHubGraphQl.setFieldValues 502 1 ms")
                 .contains("GitHubClient.updateIssue no answer 2 ms");
     }
@@ -56,7 +56,7 @@ class CallTimesTest {
         assertThat(CallTimes.open("inner")).as("no second times while one is open").isNull();
         CallTimes.forge("GitHubGraphQl.issueBoard", 200, 1_000_000L);
 
-        assertThat(outer.end()).as("the inner call's forge call").contains("GitHub 1 calls");
+        assertThat(outer.end()).as("the inner call's forge call").contains("tracker 1 calls");
     }
 
     @Test
@@ -114,7 +114,7 @@ class CallTimesTest {
         assertThat(times.end())
                 .as(
                         "a save of many items keeps its line bounded and still says how many calls it made")
-                .contains("GitHub " + (CallTimes.MOST_CALLS + 3) + " calls")
+                .contains("tracker " + (CallTimes.MOST_CALLS + 3) + " calls")
                 .endsWith(", other 3");
     }
 }

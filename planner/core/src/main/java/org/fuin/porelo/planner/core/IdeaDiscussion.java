@@ -12,6 +12,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Risk;
+import org.fuin.porelo.planner.store.Takes;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -71,6 +72,14 @@ public record IdeaDiscussion(
 
     /** What stands in the idea format where a project's repositories' names go. */
     private static final String REPOSITORIES = "[\"{repositories}\"]";
+
+    /** What stands in it where the most characters of a title and of a text go. */
+    private static final String TITLE = "\"{title}\"";
+
+    private static final String TEXT = "\"{text}\"";
+
+    /** What stands in it where the priorities go. */
+    private static final String PRIORITIES = "[\"{priorities}\"]";
 
     /** The idea format, {@code idea-1.json}, a JSON schema, without the project's names. */
     private static final String TEMPLATE = template();
@@ -151,20 +160,33 @@ public record IdeaDiscussion(
 
     /**
      * The idea format for a project: {@code idea-1.json}, a JSON schema that allows only the
-     * project's repositories by name.
+     * project's repositories by name, the priorities its tracker has and texts no longer than the
+     * tracker takes.
      *
      * @param repositories the names of the project's repositories
+     * @param takes what the project's tracker takes
      * @return the format
      * @throws IllegalArgumentException when one is no repository's name
      */
-    public static String format(final List<String> repositories) {
+    public static String format(final List<String> repositories, final Takes takes) {
         // A name holds no quote, backslash or brace, so it needs no escaping in JSON.
         repositories.forEach(Ids::name);
-        return TEMPLATE.replace(
-                REPOSITORIES,
-                repositories.stream()
-                        .map(name -> "\"" + name + "\"")
-                        .collect(Collectors.joining(", ", "[", "]")));
+        return TEMPLATE.replace(REPOSITORIES, listed(repositories))
+                .replace(
+                        PRIORITIES,
+                        // An idea names a priority even where the tracker keeps none.
+                        listed(
+                                takes.priorities().isEmpty()
+                                        ? List.of(Takes.FILLED_IN)
+                                        : takes.priorities()))
+                .replace(TITLE, String.valueOf(takes.mostTitle().most()))
+                .replace(TEXT, String.valueOf(takes.mostText().most()));
+    }
+
+    private static String listed(final List<String> names) {
+        return names.stream()
+                .map(name -> "\"" + name + "\"")
+                .collect(Collectors.joining(", ", "[", "]"));
     }
 
     private static boolean named(final String name) {
@@ -204,7 +226,7 @@ public record IdeaDiscussion(
                 + "` and as its text the idea as one JSON object, at most "
                 + TaskReport.MOST_TEXT
                 + " characters, valid against this schema:\n```json\n"
-                + format(board.names())
+                + format(board.names(), board.takes())
                 + "```\n";
     }
 

@@ -356,6 +356,58 @@ void main() {
     expect(help, isNot(contains('once GitHub answers again')));
   });
 
+  // Harm: on a tracker of another name the person is told to resend a save that is refused each time, since the advice
+  // hung on the words a person reads; or reads the name of a forge the project does not use.
+  for (final (tracker, name) in [
+    ({'kind': 'adapter', 'adapter': 'acme', 'displayName': 'Acme Forge'}, 'Acme Forge'),
+    ({'kind': 'adapter', 'adapter': 'acme'}, 'acme'),
+  ]) {
+    for (final reason in ['Changed', 'StaleRevision']) {
+      testWidgets('a save refused as $reason on $name says that resending it is refused again', (tester) async {
+        final held = _held().first;
+        await _shown(tester, [
+          {
+            ...held,
+            'ending': 'REFUSED',
+            'commands': [
+              for (final command in (held['commands'] as List).cast<Map<String, dynamic>>())
+                command['state'] == 'REFUSED' ? {...command, 'reason': reason} : command,
+            ],
+          },
+        ], tracker: tracker);
+        await tester.tap(find.byKey(const Key('held-save-open $_window')));
+        await settle(tester);
+
+        expect(find.text('Changed on $name'), findsOneWidget, reason: 'the tracker by its own name');
+        final help = tester.widget<Text>(find.byKey(const Key('held-save-help $_window'))).data!;
+        expect(help, startsWith('The item was changed on $name after you made this save.'));
+        expect(help, contains('so it is refused again while that change stands'));
+        expect(find.textContaining('GitHub'), findsNothing, reason: 'no forge the project does not use');
+      });
+    }
+  }
+
+  // Harm: the person is told to check the issue and try again, for a save that can never pass.
+  testWidgets('a save refused for what it would write says that sending it again cannot pass', (tester) async {
+    final held = _held().first;
+    await _shown(tester, [
+      {
+        ...held,
+        'ending': 'REFUSED',
+        'resendable': false,
+        'commands': [
+          for (final command in (held['commands'] as List).cast<Map<String, dynamic>>())
+            command['state'] == 'REFUSED' ? {...command, 'reason': 'NotSavable'} : command,
+        ],
+      },
+    ]);
+    await tester.tap(find.byKey(const Key('held-save-open $_window')));
+    await settle(tester);
+
+    final help = tester.widget<Text>(find.byKey(const Key('held-save-help $_window'))).data!;
+    expect(help, contains('sending it again cannot pass'));
+  });
+
   // Harm: the person cannot tell which of two items is the save's, so it is made a third time or the wrong one is kept.
   testWidgets('a save two items read like names both and says what to do', (tester) async {
     final held = {
@@ -694,7 +746,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: SingleChildScrollView(
-            child: BoardKeptHeldSavesView(saves: saves, project: 'demo', machine: 'laptop'),
+            child: BoardKeptHeldSavesView(saves: saves, project: 'demo', tracker: 'GitHub', machine: 'laptop'),
           ),
         ),
       ),
@@ -729,7 +781,7 @@ void main() {
     await tester.pump();
     expect(copied, [
       'C0DE:9',
-      planningHeldSaveDetails(saves.first, project: 'demo', machine: 'laptop'),
+      planningHeldSaveDetails(saves.first, project: 'demo', tracker: 'GitHub', machine: 'laptop'),
     ], reason: 'Copy as in the live view');
     expect(copied.last, startsWith('Held saves · demo on laptop\nA save made on the board.\n'));
   });
@@ -739,7 +791,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: BoardKeptHeldSavesView(saves: [], project: 'demo'),
+          body: BoardKeptHeldSavesView(saves: [], project: 'demo', tracker: 'GitHub'),
         ),
       ),
     );
@@ -860,6 +912,7 @@ void main() {
               HeldSave.fromJson({..._held().first, 'saves': <dynamic>[]}),
             ],
             project: 'demo',
+            tracker: 'GitHub',
           ),
         ),
       ),
@@ -1101,9 +1154,13 @@ void _desktop(WidgetTester tester) {
   addTearDown(tester.view.reset);
 }
 
-Future<_Source> _shown(WidgetTester tester, List<Map<String, dynamic>> held) async {
+Future<_Source> _shown(
+  WidgetTester tester,
+  List<Map<String, dynamic>> held, {
+  Map<String, dynamic> tracker = gitHubTracker,
+}) async {
   _desktop(tester);
-  final source = _Source({...smallBoard(), 'heldSaves': held});
+  final source = _Source({...smallBoard(), 'tracker': tracker, 'heldSaves': held});
   final client = FakePlanningClient([provider('local', source)]);
   final plans = MachinePlans(client);
   addTearDown(() async {

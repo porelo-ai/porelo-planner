@@ -54,8 +54,13 @@ Map<String, dynamic> _board() => {
 };
 
 /// The page of story ST1, or of its [issue], [width] wide, and the source it reads.
-Future<MockPlanningSource> _show(WidgetTester tester, {String? issue, double width = 1600}) async {
-  final source = MockPlanningSource()..boards['demo'] = _board();
+Future<MockPlanningSource> _show(
+  WidgetTester tester, {
+  String? issue,
+  double width = 1600,
+  List<String> priorities = planningPriorities,
+}) async {
+  final source = MockPlanningSource()..boards['demo'] = {..._board(), 'priorities': priorities};
   final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
   tester.view
@@ -202,6 +207,34 @@ void main() {
     );
     expect(_text(tester, 'planning-issue-priority-text PL1'), 'Highest', reason: 'the row names the saved priority');
     expect(_text(tester, 'planning-issue-priority-text PL2'), '—', reason: 'the other issue keeps none');
+  });
+
+  // Harm: an issue's row offers a priority the tracker has no option for, so the choice is refused after it was made.
+  testWidgets('a story\'s issue row offers only the priorities the tracker has', (tester) async {
+    final source = await _show(tester, priorities: const ['Highest', 'High', 'Medium', 'Low']);
+
+    await tester.tap(find.byKey(const Key('planning-issue-menu PL1')));
+    await settle(tester);
+    await tester.tap(find.widgetWithText(SubmenuButton, 'Priority'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey<String>('planning-issue-priority PL1 Low')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('planning-issue-priority PL1 Lowest')), findsNothing);
+
+    // A choice still open from before the tracker lost the priority is stopped by the board itself.
+    final board = tester.widget<BoardStoryView>(find.byType(BoardStoryView)).detail.board;
+    final issue = board.stories.expand((story) => story.issues).firstWhere((issue) => issue.id == 'PL1');
+    expect(await board.setIssuePriority(issue, 'Lowest'), isFalse);
+    expect(source.issuePriorityCalls, isEmpty, reason: 'nothing reached the planner');
+  });
+
+  // Harm: a tracker without priorities still offers to set one, which it can never keep.
+  testWidgets('a story\'s issue row offers no priority where the tracker has none', (tester) async {
+    await _show(tester, priorities: const []);
+
+    await tester.tap(find.byKey(const Key('planning-issue-menu PL1')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey<String>('planning-read-anew PL1')), findsOneWidget, reason: 'the menu is open');
+    expect(find.widgetWithText(SubmenuButton, 'Priority'), findsNothing);
   });
 
   // Harm: an issue changed by hand on the tracker is read anew only from the board, not where its story is read.

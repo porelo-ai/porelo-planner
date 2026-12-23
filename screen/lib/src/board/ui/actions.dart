@@ -9,7 +9,6 @@ import '../../shared/reading.dart';
 import '../planning_board.dart';
 import '../../shared/ui/planning_menu.dart';
 import '../../shared/ui/style.dart';
-import '../tracker_source.dart';
 
 /// One planning action: what it is called, what it does, and why it cannot run now.
 ///
@@ -136,7 +135,7 @@ BoardAction setIssuePriorityAction(ProjectBoard board, Issue issue, String prior
 /// What an issue's row offers: Read anew, and its priority.
 List<BoardAction> issueRowActions(ProjectBoard board, Issue issue) => [
   readAnewAction(board, issue.id),
-  for (final priority in planningPriorities) setIssuePriorityAction(board, issue, priority),
+  for (final priority in board.priorities) setIssuePriorityAction(board, issue, priority),
 ];
 
 /// The menu of an issue's row, the same wherever the issue is listed: what [issueRowActions] offers of [board], read

@@ -5,14 +5,14 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What the writes of each save touched on GitHub, so the store reads again only those issues and
- * not the whole project. Each save records in its own scope on its own thread, so saves made at
+ * What the writes of each save touched on the tracker, so the store reads again only those issues
+ * and not the whole project. Each save records in its own scope on its own thread, so saves made at
  * once never take or miss each other's items.
  */
 public final class Touched {
 
     /**
-     * The issues and items one save touched, each as GitHub's calls named it.
+     * The issues and items one save touched, each as the tracker's calls named it.
      *
      * @param issues the issues' node ids
      * @param items the project items' node ids

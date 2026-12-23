@@ -197,8 +197,9 @@ class BoardTest {
     }
 
     @Test
-    void anIssuesAuthorIsOnlyALoginAndAnAssociationTheForgeNames() {
-        // Harm: a text that is no login, or an association GitHub never gives, reaches the window
+    void anIssuesAuthorIsOnlyALoginAndAStandingThePlannerKnows() {
+        // Harm: a text that is no login, or a standing the planner knows none of, reaches the
+        // window
         // as the account that wrote an issue the person is about to add.
         final URI link = URI.create("https://github.com/porelo-ai/porelo-lib/issues/7");
         assertThat(
@@ -209,7 +210,7 @@ class BoardTest {
                                         UnlistedIssue.Kind.ISSUE,
                                         link,
                                         "dependabot[bot]",
-                                        "NONE")
+                                        "none")
                                 .author())
                 .as("a bot's login")
                 .isEqualTo("dependabot[bot]");
@@ -224,7 +225,7 @@ class BoardTest {
                                             UnlistedIssue.Kind.ISSUE,
                                             link,
                                             login,
-                                            "OWNER"))
+                                            "owner"))
                     .as("an author %s", login)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("An author is named by a login");
@@ -239,9 +240,9 @@ class BoardTest {
                                         link,
                                         "a-person",
                                         "ADMIN"))
-                .as("an association GitHub never gives")
+                .as("a standing the planner does not know")
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("An author's association is none the forge names");
+                .hasMessage("An author's standing is none the planner knows");
     }
 
     private static UnlistedIssue unlisted(final String repository, final int number) {

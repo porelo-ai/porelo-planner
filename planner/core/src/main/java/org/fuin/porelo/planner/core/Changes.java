@@ -301,9 +301,9 @@ public final class Changes {
 
         /**
          * What makes a frame new, compared by value: its revision, its faults, its repositories'
-         * warnings and its held saves, since a fault such as GitHub's spent rate limit, a warning a
-         * correction of a repository's labels lifts, or a held save dropped, comes and goes while
-         * the revision stays.
+         * warnings and its held saves, since a fault such as the tracker's spent rate limit, a
+         * warning a correction of a repository's labels lifts, or a held save dropped, comes and
+         * goes while the revision stays.
          */
         private static List<Object> identity(final Frame frame) {
             return List.of(

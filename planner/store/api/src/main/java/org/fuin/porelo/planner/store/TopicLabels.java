@@ -14,9 +14,7 @@ import org.jspecify.annotations.Nullable;
  * their colors and descriptions: seven topic labels and two platform labels, {@code windows} (WSL
  * included, which has no label of its own) and {@code macos}, which a write sets as it sets a
  * topic; an item's labels on its tracker, the topic labels the planner sets and any label of the
- * person's own, which it shows and keeps but never sets; and the default labels GitHub gives a new
- * repository, which no repository of a project keeps since an issue's type and the reason it was
- * closed say what they said.
+ * person's own, which it shows and keeps but never sets.
  */
 public final class TopicLabels {
 
@@ -49,26 +47,11 @@ public final class TopicLabels {
     /** The planner's labels' names, in their order. */
     public static final List<String> NAMES = ALL.stream().map(Label::name).toList();
 
-    /**
-     * GitHub's default labels but documentation, which is a topic label, in GitHub's order; each is
-     * deleted from a repository by its name.
-     */
-    public static final List<String> DEFAULTS =
-            List.of(
-                    "bug",
-                    "duplicate",
-                    "enhancement",
-                    "good first issue",
-                    "help wanted",
-                    "invalid",
-                    "question",
-                    "wontfix");
+    /** The most labels of one item the planner holds, its own bound beside the tracker's limit. */
+    public static final int MOST = Takes.LIST;
 
-    /** The most labels an item carries, GitHub's own limit. */
-    public static final int MOST = 100;
-
-    /** The most characters a label's name holds, GitHub's own limit. */
-    public static final int MOST_NAME = 50;
+    /** The most characters of a label's name the planner holds, its own bound. */
+    public static final int MOST_NAME = 1_000;
 
     private static final Pattern HIDDEN =
             Pattern.compile(
@@ -97,7 +80,7 @@ public final class TopicLabels {
      * @param item the item's id, which a refusal names
      * @param labels its labels, each once
      * @return the copy
-     * @throws IllegalArgumentException for more than {@value #MOST} labels, a malformed one or one
+     * @throws IllegalArgumentException for more than {@link #MOST} labels, a malformed one or one
      *     named twice
      */
     public static List<String> checked(final String item, final List<String> labels) {

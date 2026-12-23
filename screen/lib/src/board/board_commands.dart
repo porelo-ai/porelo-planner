@@ -229,15 +229,17 @@ extension BoardCommands on ProjectBoard {
             ));
 
   /// Why [story]'s priority cannot be set to [choice] now, or null when it can: as [priorityUnavailable], and a
-  /// choice below the highest priority of the story's open issues, which the planner refuses.
+  /// choice the tracker has no option for or below the highest priority of the story's open issues, which the planner
+  /// refuses.
   String? priorityChoiceUnavailable(String story, String choice) {
     if (priorityUnavailable(story) case final reason?) return reason;
+    if (!priorities.contains(choice)) return '$trackerName has no priority $choice';
     final least = snapshot!.stories.firstWhere((reported) => reported.id == story).leastPriority;
     final floor = least == null ? -1 : planningPriorities.indexOf(least);
     return floor >= 0 && planningPriorities.indexOf(choice) > floor ? 'its open issues ask for $least or higher' : null;
   }
 
-  /// Sets [story]'s priority, one of [planningPriorities], against the revision the board shows; the choice stays
+  /// Sets [story]'s priority, one of [priorities], against the revision the board shows; the choice stays
   /// pending until a board carries it. Answers whether the planner took it; a refusal's words stand in
   /// [actionProblem] as every board action's do.
   Future<bool> setPriority(String story, String priority) async {
@@ -347,7 +349,8 @@ extension BoardCommands on ProjectBoard {
     }
   }
 
-  /// Why [issue]'s priority cannot be set to [choice] now, or null when it can: as a story's, and its own priority.
+  /// Why [issue]'s priority cannot be set to [choice] now, or null when it can: as a story's, a choice the tracker has
+  /// no option for, and its own priority.
   String? issuePriorityUnavailable(Issue issue, String choice) =>
       unavailableActions['SetIssueFields'] ??
       (_disposed || !live
@@ -358,12 +361,14 @@ extension BoardCommands on ProjectBoard {
           ? waitingWords
           : seenOf([issue.id]).isEmpty
           ? 'the issue is not on the board'
+          : !priorities.contains(choice)
+          ? '$trackerName has no priority $choice'
           : ProjectBoard.heldBy(issue.warnings, change: true) ??
                 ((_issuePriorities[issue.id]?.priority ?? issue.priority) == choice
                     ? 'it is the issue\'s priority'
                     : null));
 
-  /// Sets [issue]'s priority, one of [planningPriorities], against the version the board shows; a priority above its
+  /// Sets [issue]'s priority, one of [priorities], against the version the board shows; a priority above its
   /// story's raises the story in the same save, as the planner answers. Answers whether the planner took it; a
   /// refusal's words stand in [actionProblem].
   Future<bool> setIssuePriority(Issue issue, String priority) async {
@@ -807,6 +812,7 @@ extension BoardCommands on ProjectBoard {
       _shownSynthetic = false;
       _readSince = null;
       _repositories = const [];
+      _offeredPriorities = null;
       _repositoryWarnings = const [];
       _pending.clear();
       _priorities.clear();
@@ -1044,7 +1050,13 @@ extension BoardCommands on ProjectBoard {
     }
     await _askCorrection(
       CorrectionRequest(repository: repository, warning: warning),
-      ItemWarning(kind: warning, text: found.single.words, holds: false, holdsChange: false, correction: offered),
+      ItemWarning(
+        kind: warning,
+        text: found.single.words(trackerName),
+        holds: false,
+        holdsChange: false,
+        correction: offered,
+      ),
     );
   }
 

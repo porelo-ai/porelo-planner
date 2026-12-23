@@ -35,22 +35,22 @@ class TrackerStoreTest {
         final Map<String, ItemView> items = new java.util.LinkedHashMap<>();
         items.put(
                 "example-project#9",
-                releaseItem(9, false, "COMPLETED", false, "2026-01-04T00:00:00Z"));
+                releaseItem(9, false, "completed", false, "2026-01-04T00:00:00Z"));
         items.put(
                 "example-project#2",
-                releaseItem(2, false, "COMPLETED", true, "2026-01-03T00:00:00Z"));
+                releaseItem(2, false, "completed", true, "2026-01-03T00:00:00Z"));
         items.put(
                 "example-project#1",
-                releaseItem(1, false, "COMPLETED", true, "2026-01-02T23:59:59Z"));
+                releaseItem(1, false, "completed", true, "2026-01-02T23:59:59Z"));
         items.put(
                 "example-project#3",
-                releaseItem(3, true, "COMPLETED", true, "2026-01-05T00:00:00Z"));
+                releaseItem(3, true, "completed", true, "2026-01-05T00:00:00Z"));
         items.put(
                 "example-project#4",
-                releaseItem(4, false, "NOT_PLANNED", true, "2026-01-05T00:00:00Z"));
+                releaseItem(4, false, "notPlanned", true, "2026-01-05T00:00:00Z"));
         items.put(
                 "example-project#5",
-                releaseItem(5, false, "COMPLETED", true, "2026-01-05T00:00:00Z").typed(null));
+                releaseItem(5, false, "completed", true, "2026-01-05T00:00:00Z").typed(null));
         items.put("example-project#6", releaseItem(6, false, null, false, "2026-01-05T00:00:00Z"));
         items.put(
                 "example-lib#7",
@@ -62,7 +62,7 @@ class TrackerStoreTest {
                                 "Outside story",
                                 "",
                                 false,
-                                "COMPLETED",
+                                "completed",
                                 Map.of(),
                                 List.of(),
                                 null,
@@ -108,7 +108,7 @@ class TrackerStoreTest {
                         snapshot("release").board(),
                         Map.of(
                                 "example-project#1",
-                                releaseItem(1, false, "COMPLETED", true, "2026-01-03T00:00:00Z")
+                                releaseItem(1, false, "completed", true, "2026-01-03T00:00:00Z")
                                         .withClosedAt(null)),
                         CONFIG);
         final TrackerStore store =
@@ -155,14 +155,15 @@ class TrackerStoreTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    org.fuin.porelo.planner.store.ProjectRepository.named(
-                            List.of("example-project")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            org.fuin.porelo.planner.store.ProjectRepository.named(
+                                    List.of("example-project")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static Snapshot snapshot(final String revision) {
         return new Snapshot(
@@ -567,16 +568,17 @@ class TrackerStoreTest {
         // as GitHub's items stayed as they were.
         final ProjectConfig moved =
                 new ProjectConfig(
-                        CONFIG.forge(),
-                        CONFIG.project(),
-                        "d00d1e5",
-                        new Workflow(
-                                List.of("Idea", "Doing", "Finished"),
-                                List.of(),
-                                List.of("Finished")),
-                        CONFIG.repositories(),
-                        Map.of(),
-                        Map.of());
+                                CONFIG.forge(),
+                                CONFIG.owner(),
+                                "d00d1e5",
+                                new Workflow(
+                                        List.of("Idea", "Doing", "Finished"),
+                                        List.of(),
+                                        List.of("Finished")),
+                                CONFIG.repositories(),
+                                Map.of(),
+                                Map.of())
+                        .withOptions(MemoryTracker.PRIORITIES);
         final java.util.concurrent.atomic.AtomicReference<ProjectConfig> files =
                 new java.util.concurrent.atomic.AtomicReference<>(CONFIG);
         final List<ProjectConfig> read = new java.util.ArrayList<>();
@@ -646,7 +648,6 @@ class TrackerStoreTest {
                         opened.forge(),
                         opened.owner(),
                         opened.kind(),
-                        opened.project(),
                         opened.repositories(),
                         new Workflow(
                                 List.of("Idea", "Backlog", "Ready", "Finished", "Rejected"),
@@ -885,7 +886,6 @@ class TrackerStoreTest {
                 opened.forge(),
                 opened.owner(),
                 opened.kind(),
-                opened.project(),
                 opened.repositories(),
                 new Workflow(
                         states,

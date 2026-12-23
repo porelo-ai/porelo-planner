@@ -2821,7 +2821,7 @@
           "blockedBy": [],
           "waitsOn": [],
           "link": "https://example.org/issues/B884",
-          "title": "An issue whose text is longer than GitHub takes",
+          "title": "An issue whose text is longer than Mock tracker takes",
           "size": "S",
           "priority": "Medium",
           "rounds": 0,
@@ -2837,7 +2837,7 @@
           "warnings": [
             {
               "kind": "BodyTooLong",
-              "text": "Its text is longer than GitHub takes, so it is shown without it."
+              "text": "Its text is longer than Mock tracker takes, so it is shown without it."
             }
           ]
         },
@@ -3151,8 +3151,11 @@
     }
   ],
   "tracker": {
-    "kind": "github"
+    "kind": "adapter",
+    "adapter": "mock",
+    "displayName": "Mock tracker"
   },
+  "priorities": ["Highest", "High", "Medium", "Low", "Lowest"],
   "revision": "design-1",
   "repositories": [
     "porelo-project",

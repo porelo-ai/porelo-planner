@@ -1,7 +1,7 @@
 package org.fuin.porelo.planner.store.tracker;
 
 /**
- * Tells cheaply whether the GitHub project changed since the snapshot, so an unchanged one is not
+ * Tells cheaply whether the tracker\'s board changed since the snapshot, so an unchanged one is not
  * read again.
  */
 @FunctionalInterface
@@ -14,7 +14,7 @@ public interface ChangeProbe {
      * Answers whether nothing changed since the snapshot was read.
      *
      * @param current the snapshot the store holds
-     * @return true only when GitHub says nothing changed
+     * @return true only when the tracker says nothing changed
      */
     boolean unchanged(Snapshot current);
 
@@ -85,7 +85,7 @@ public interface ChangeProbe {
     }
 
     /**
-     * Answers the pace GitHub asks for; a probe that knows none never holds.
+     * Answers the pace the tracker asks for; a probe that knows none never holds.
      *
      * @return the pace
      */
@@ -94,8 +94,8 @@ public interface ChangeProbe {
     }
 
     /**
-     * Forgets what the probe learned of GitHub's answers, after the store read the project whole
-     * outside it, so the next look starts anew rather than taking tags from before that read.
+     * Forgets what the probe learned of the tracker's answers, after the store read the project
+     * whole outside it, so the next look starts anew rather than taking tags from before that read.
      */
     default void forget() {
         // A probe that keeps nothing has nothing to forget.
@@ -153,8 +153,8 @@ public interface ChangeProbe {
     }
 
     /**
-     * Takes every change a look sees for a while as the store's own save, which GitHub's lists show
-     * only a moment after it was written.
+     * Takes every change a look sees for a while as the store's own save, which the tracker's lists
+     * show only a moment after it was written.
      */
     default void adoptSave() {
         adoptNext();

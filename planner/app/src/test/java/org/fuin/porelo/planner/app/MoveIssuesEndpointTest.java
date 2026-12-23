@@ -253,7 +253,7 @@ class MoveIssuesEndpointTest {
                     @Override
                     public org.fuin.porelo.planner.store.Tracker tracker() {
                         return onGitHub
-                                ? org.fuin.porelo.planner.store.Tracker.GITHUB
+                                ? org.fuin.porelo.planner.store.Tracker.adapter("github", "GitHub")
                                 : PlanningStore.super.tracker();
                     }
                 };

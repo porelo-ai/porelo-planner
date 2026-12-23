@@ -24,6 +24,20 @@ extension BoardViewing on ProjectBoard {
   /// The project's repositories, its own first, as the last whole board named them; empty before one did.
   List<String> get repositories => _repositories;
 
+  /// The priorities the project's tracker offers, the highest first, as the last whole board named them; empty where it
+  /// has none and before a board named them, so none is offered the tracker may lack.
+  List<String> get priorities => _offeredPriorities ?? const [];
+
+  /// Whether the tracker said that it has no priorities, so an item without one lacks nothing. Before it said so the
+  /// priority counts as not reported.
+  bool get noPriorities => _offeredPriorities?.isEmpty ?? false;
+
+  /// The priority filter, which hides nothing where the tracker has no priorities: no filter is shown there.
+  PriorityLimit get _limit => noPriorities ? PriorityLimit.all : preferences.priority;
+
+  /// The name to show for the project's tracker; [planningUnnamedTracker] before a board named it.
+  String get trackerName => snapshot?.tracker?.shownName ?? planningUnnamedTracker;
+
   /// What the last whole board found wrong in the project's repositories themselves; empty before one named it.
   List<RepositoryWarning> get repositoryWarnings => _repositoryWarnings;
 
@@ -171,7 +185,7 @@ extension BoardViewing on ProjectBoard {
   /// Issues in no story shown in [name], where a move of this window not yet ended takes them, under the board's
   /// search and priority filter; they have no story priority.
   List<Issue> noStoryIn(String name) {
-    if (preferences.priority.maximum != null && ProjectBoard.rank(null) > preferences.priority.maximum!) {
+    if (_limit.maximum != null && ProjectBoard.rank(null) > _limit.maximum!) {
       return const [];
     }
     final query = preferences.search.trim().toLowerCase();
@@ -246,8 +260,7 @@ extension BoardViewing on ProjectBoard {
 
   bool _matches(Story story, String query) {
     final keys = _keysOf(story);
-    return (preferences.priority.maximum == null ||
-            ProjectBoard.rank(story.priority) <= preferences.priority.maximum!) &&
+    return (_limit.maximum == null || ProjectBoard.rank(story.priority) <= _limit.maximum!) &&
         (query.isEmpty || keys.$1.contains(query) || keys.$2.contains(query) || _issuesFound(story, query).isNotEmpty);
   }
 
@@ -266,7 +279,7 @@ extension BoardViewing on ProjectBoard {
     final inputs = <Object?>[
       snapshot,
       preferences.search,
-      preferences.priority,
+      _limit,
       for (final move in _pending.entries) ...[move.key, move.value.to],
     ];
     final columns = _columns;
@@ -285,7 +298,7 @@ extension BoardViewing on ProjectBoard {
     final inputs = <Object?>[
       snapshot,
       preferences.search,
-      preferences.priority,
+      _limit,
       for (final move in _pending.entries) ...[move.key, move.value.to],
     ];
     final known = _unplaced;
@@ -319,7 +332,7 @@ extension BoardViewing on ProjectBoard {
 
   /// The ids of the issues the current search finds in the stories it keeps, empty without a search.
   Set<String> get foundIssues {
-    final inputs = <Object?>[snapshot, preferences.search, preferences.priority];
+    final inputs = <Object?>[snapshot, preferences.search, _limit];
     final found = _found;
     if (found != null && listEquals(found.$1, inputs)) return found.$2;
     final query = preferences.search.trim().toLowerCase();

@@ -280,7 +280,6 @@ class ProjectFileTest {
             tracker:
                 kind: adapter
                 adapter: github
-                project: porelo-ai/7
                 board: "https://github.com/orgs/porelo-ai/projects/7"
             """;
 
@@ -314,14 +313,9 @@ class ProjectFileTest {
         assertThat(project.forge())
                 .as("the own repository's host")
                 .isEqualTo(java.net.URI.create("https://github.com"));
-        assertThat(
-                        List.of(
-                                project.owner(),
-                                project.kind(),
-                                project.project(),
-                                project.filesCommit()))
+        assertThat(List.of(project.owner(), project.kind(), project.filesCommit()))
                 .as("the tracker as the file names it, and the commit its files were read at")
-                .containsExactly("porelo-ai", "adapter", "7", "c1");
+                .containsExactly("porelo-ai", "adapter", "c1");
         assertThat(project.repositories())
                 .as("the repositories, the own first, each with the folder Porelo reads it in")
                 .containsExactly(
@@ -357,7 +351,7 @@ class ProjectFileTest {
         // Harm: a project kept in a local directory cannot open, or is asked of a forge.
         final String text =
                 TRACKED.replace(
-                                "kind: adapter\n    adapter: github\n    project: porelo-ai/7\n    board: \"https://github.com/orgs/porelo-ai/projects/7\"",
+                                "kind: adapter\n    adapter: github\n    board: \"https://github.com/orgs/porelo-ai/projects/7\"",
                                 "kind: local")
                         .replace(
                                 "https://github.com/porelo-ai/porelo-frontend",
@@ -367,9 +361,9 @@ class ProjectFileTest {
 
         assertThat(project).as("a tracker named").isNotNull();
         assertThat(project.forge()).as("no forge is asked").isNull();
-        assertThat(List.of(project.kind(), project.owner(), project.project()))
+        assertThat(List.of(project.kind(), project.owner()))
                 .as("the kind alone")
-                .containsExactly("local", "", "");
+                .containsExactly("local", "");
         assertThat(project.repositories())
                 .as("repositories on any host")
                 .containsExactly(
@@ -406,19 +400,17 @@ class ProjectFileTest {
     @CsvSource(
             delimiter = '|',
             value = {
-                "project: other-org/7|another owner's project",
-                "project: porelo-ai/7\\n    extra: 1|a key the planner does not know",
-                "project: porelo-ai|no number",
-                "project: porelo-ai/0|a project number GitHub never gives",
+                "project: porelo-ai/7|a project beside the board",
+                "extra: 1|a key the planner does not know",
             })
-    void aTrackerTheFileShapesWronglyOrPointsElsewhereIsRefused(
-            final String tracker, final String why) throws Exception {
-        // Harm: the person's token used on a project of another owner, or a tracker read halfway.
-        final String text = TRACKED.replace("project: porelo-ai/7", tracker.replace("\\n", "\n"));
+    void aTrackerWithAKeyOfNoAdapterTrackerIsRefused(final String tracker, final String why)
+            throws Exception {
+        // Harm: a setting that no longer counts passed over, so the person believes it holds.
+        final String text = TRACKED.replace("adapter: github", "adapter: github\n    " + tracker);
         assertThatThrownBy(() -> ProjectFile.read(tracked(text), HTTPS_OWN, null, 10))
                 .as(why)
                 .isInstanceOf(StoreException.Unreadable.class)
-                .hasMessageNotContaining("other-org");
+                .hasMessageContaining("an adapter tracker names kind, adapter and board");
     }
 
     @ParameterizedTest
@@ -637,7 +629,7 @@ class ProjectFileTest {
                 java.util.Objects.requireNonNull(
                         ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked());
         assertThat(atHead.filesCommit()).as("read at the head").isEqualTo("c1");
-        assertThat(atHead.project()).as("the head's tracker").isEqualTo("7");
+        assertThat(atHead.kind()).as("the head's tracker").isEqualTo("adapter");
 
         remote.commit = "c2";
         assertThatThrownBy(() -> ProjectFile.read(remote, HTTPS_OWN, null, 10))

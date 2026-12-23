@@ -214,7 +214,8 @@ final class BoardChangeCreates {
         final boolean unwritten =
                 outcome instanceof CommandOutcome.Refused refused && !refused.mayHaveWritten();
         if (!unwritten) {
-            // One request writes the blockers of several issues, and one GitHub refuses stops none
+            // One request writes the blockers of several issues, and one the tracker refuses stops
+            // none
             // after it: what stands is told as it stands, after the read the queue made.
             final Board now = store.board();
             final Set<String> standing = new LinkedHashSet<>();

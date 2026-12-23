@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.TrackerException;
@@ -24,6 +25,7 @@ import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -57,6 +59,9 @@ public final class RepositoryLabels {
 
     private final Duration within;
 
+    /** The labels the tracker gives a new repository, asked anew for each warning. */
+    private final Supplier<List<String>> defaults;
+
     /** Each repository's labels as last read, by repository, then by lower-cased label name. */
     private final Map<String, Map<String, Kept>> kept = new LinkedHashMap<>();
 
@@ -78,11 +83,14 @@ public final class RepositoryLabels {
      * @param tracker the board's tracker, lent the person's token at each call
      * @param scopes the scope of a repository of the project, by its name
      * @param within how long the tracker may take for one write
+     * @param defaults the labels the tracker gives a new repository, as it last named them
      */
     public RepositoryLabels(
             final IssueTracker tracker,
             final Function<String, ScopeRef> scopes,
-            final Duration within) {
+            final Duration within,
+            final Supplier<List<String>> defaults) {
+        this.defaults = Objects.requireNonNull(defaults);
         this.within = Objects.requireNonNull(within);
         this.tracker = Objects.requireNonNull(tracker);
         this.scopes = Objects.requireNonNull(scopes);
@@ -90,6 +98,7 @@ public final class RepositoryLabels {
 
     private RepositoryLabels() {
         this.within = TrackerStore.WRITE_WITHIN;
+        this.defaults = List::of;
         this.tracker = null;
         this.scopes =
                 repository -> {
@@ -334,7 +343,7 @@ public final class RepositoryLabels {
         return List.copyOf(found);
     }
 
-    private static @Nullable RepositoryWarning compared(
+    private @Nullable RepositoryWarning compared(
             final String repository, final Map<String, Kept> labels) {
         final List<String> missing = new ArrayList<>();
         final List<String> differing = new ArrayList<>();
@@ -347,8 +356,7 @@ public final class RepositoryLabels {
                 differing.add(topic.name());
             }
         }
-        final List<String> defaults =
-                TopicLabels.DEFAULTS.stream().filter(labels::containsKey).toList();
+        final List<String> defaults = carried(labels);
         if (missing.isEmpty() && defaults.isEmpty() && differing.isEmpty()) {
             return null;
         }
@@ -360,6 +368,24 @@ public final class RepositoryLabels {
                         differing,
                         null)
                 .offered();
+    }
+
+    /**
+     * The tracker's default labels a repository still carries, less the planner's own: a topic
+     * label a tracker also gives by default is wanted, never deleted.
+     */
+    private List<String> carried(final Map<String, Kept> labels) {
+        final Map<String, String> found = new LinkedHashMap<>();
+        for (final String name : defaults.get()) {
+            final String key = name.toLowerCase(Locale.ROOT);
+            if (labels.containsKey(key)
+                    && !TopicLabels.NAMES.contains(key)
+                    && TopicLabels.wellFormed(name)
+                    && found.size() < Takes.LIST) {
+                found.putIfAbsent(key, name);
+            }
+        }
+        return List.copyOf(found.values());
     }
 
     /**

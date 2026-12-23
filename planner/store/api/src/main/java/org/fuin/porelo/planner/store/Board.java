@@ -33,6 +33,7 @@ import org.jspecify.annotations.Nullable;
  * @param repositoryWarnings what is wrong in the project's repositories themselves, at most one of
  *     a kind per repository, in the repositories' order; empty for a store that keeps no
  *     repository's labels
+ * @param takes what the project's tracker takes of an item, and the priorities it has
  */
 public record Board(
         Revision revision,
@@ -43,7 +44,8 @@ public record Board(
         List<String> faults,
         @Nullable String owner,
         List<UnlistedIssue> unlisted,
-        List<RepositoryWarning> repositoryWarnings) {
+        List<RepositoryWarning> repositoryWarnings,
+        Takes takes) {
 
     private static final Pattern OWNER = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,99}");
 
@@ -53,6 +55,42 @@ public record Board(
      */
     public static final String UNLISTED_CUT_SHORT =
             "The issues outside the project were not all read";
+
+    /**
+     * A board of a store without a tracker's limits, which keeps each of the planner's priorities.
+     *
+     * @param revision the commits it was read from
+     * @param workflow the states and phases
+     * @param stories every story
+     * @param issues every issue of every repository
+     * @param repositories the project's repositories, its own first
+     * @param faults what has no place on the board at all
+     * @param owner the owner of the tracker that keeps the stories and issues, or null
+     * @param unlisted the open issues of the project's repositories that are no items of it
+     * @param repositoryWarnings what is wrong in the project's repositories themselves
+     */
+    public Board(
+            final Revision revision,
+            final Workflow workflow,
+            final List<Story> stories,
+            final List<Issue> issues,
+            final List<ProjectRepository> repositories,
+            final List<String> faults,
+            final @Nullable String owner,
+            final List<UnlistedIssue> unlisted,
+            final List<RepositoryWarning> repositoryWarnings) {
+        this(
+                revision,
+                workflow,
+                stories,
+                issues,
+                repositories,
+                faults,
+                owner,
+                unlisted,
+                repositoryWarnings,
+                Takes.ALL);
+    }
 
     /**
      * A board without a warning about a repository itself.
@@ -89,7 +127,16 @@ public record Board(
         final List<String> all = new java.util.ArrayList<>(faults);
         all.addAll(more);
         return new Board(
-                revision, workflow, stories, issues, repositories, all, owner, unlisted, warnings);
+                revision,
+                workflow,
+                stories,
+                issues,
+                repositories,
+                all,
+                owner,
+                unlisted,
+                warnings,
+                takes);
     }
 
     /**
@@ -118,7 +165,8 @@ public record Board(
                 faults,
                 owner,
                 unlisted,
-                repositoryWarnings);
+                repositoryWarnings,
+                takes);
     }
 
     /**

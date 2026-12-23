@@ -460,7 +460,8 @@ class BatchesRefusalsTest {
                         BatchesRig.WORKFLOW,
                         repository -> rig.tracker.scope(),
                         new ScopeRef("elsewhere"),
-                        (s, priority) -> BatchesRig.RANK);
+                        (s, priority) -> BatchesRig.RANK,
+                        MemoryTracker.PRIORITIES);
         assertThatThrownBy(() -> elsewhere.plan(List.of(add(foreign)), plans.board(), Map.of()))
                 .as("a story outside the own repository")
                 .isInstanceOf(StoreException.NotSavable.class)
@@ -595,7 +596,7 @@ class BatchesRefusalsTest {
                                                 Recheck.none())))
                 .as("a body longer than the tracker takes")
                 .isInstanceOf(StoreException.NotSavable.class)
-                .hasMessageContaining("longer than the");
+                .hasMessageContaining("longer than");
         final Batch batch =
                 BatchesRig.only(
                         plans.plan(

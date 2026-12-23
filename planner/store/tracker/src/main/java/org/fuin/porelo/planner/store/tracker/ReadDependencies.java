@@ -20,7 +20,7 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
-import org.fuin.porelo.planner.store.issues.IssuePriority;
+import org.fuin.porelo.planner.store.issues.PriorityOptions;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.jspecify.annotations.Nullable;
 
@@ -42,6 +42,8 @@ final class ReadDependencies implements Dependencies {
 
     private final StoryStates storyStates;
 
+    private final PriorityOptions options;
+
     /**
      * Lays what a read found onto the board held.
      *
@@ -50,13 +52,16 @@ final class ReadDependencies implements Dependencies {
      * @param seen what the window saw, which names each issue read by the planner's id
      * @param workflow the project's workflow, to name the state an item stands in
      * @param storyStates the project's rule that gives a story its state from its issues' states
+     * @param options the tracker's options for the planner's priorities
      */
     ReadDependencies(
             final Board held,
             final IssueSet read,
             final Seen seen,
             final Workflow workflow,
-            final StoryStates storyStates) {
+            final StoryStates storyStates,
+            final PriorityOptions options) {
+        this.options = options;
         this.storyStates = storyStates;
         this.read = read;
         this.seen = seen;
@@ -151,10 +156,9 @@ final class ReadDependencies implements Dependencies {
         return id == null ? ref.value() : id;
     }
 
-    private static @Nullable String priorityOf(final org.fuin.porelo.issues.api.model.Issue item) {
-        final String words =
-                FieldValues.words(item.fields().get(new FieldName(FieldNames.PRIORITY)));
-        final String read = words == null ? null : IssuePriority.read(words);
+    private String priorityOf(final org.fuin.porelo.issues.api.model.Issue item) {
+        final String words = FieldValues.words(item.fields().get(new FieldName(options.field())));
+        final String read = words == null ? null : options.read(words);
         return read == null ? "Medium" : read;
     }
 
@@ -178,7 +182,8 @@ final class ReadDependencies implements Dependencies {
                 held.faults(),
                 held.owner(),
                 held.unlisted(),
-                held.repositoryWarnings());
+                held.repositoryWarnings(),
+                held.takes());
     }
 
     private org.fuin.porelo.issues.api.model.@Nullable Issue now(final String id) {
@@ -215,8 +220,7 @@ final class ReadDependencies implements Dependencies {
                 item.risk(),
                 item.estimate(),
                 item.minutes(),
-                IssuePriority.read(
-                        FieldValues.words(now.fields().get(new FieldName(FieldNames.PRIORITY)))),
+                options.read(FieldValues.words(now.fields().get(new FieldName(options.field())))),
                 item.warnings(),
                 item.waitsOn(),
                 item.version(),

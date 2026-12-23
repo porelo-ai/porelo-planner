@@ -8,10 +8,10 @@ import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.fuin.porelo.planner.store.issues.Waited;
 
-/** Maps a GitHub project's items by what its project reading holds. */
-final class GitHubMapping {
+/** Maps a board's items by what its configuration names. */
+final class TrackerMapping {
 
-    private GitHubMapping() {}
+    private TrackerMapping() {}
 
     /**
      * Maps the items, each known by its tracker reference. Archived items are not on the board.
@@ -31,10 +31,10 @@ final class GitHubMapping {
     /**
      * Maps the items, each known by its tracker reference. Archived items are not on the board; an
      * item read past one page is shown warned, and a link to an item the board does not place is
-     * cut and warned, or, to an archived issue GitHub has closed, a wait that is done.
+     * cut and warned, or, to an archived issue the tracker has closed, a wait that is done.
      *
      * @param items every item of the project
-     * @param pastPage the item ids of items read past one page of GitHub's answer, each shown
+     * @param pastPage the item ids of items read past one page of the tracker's answer, each shown
      *     warned
      * @param config the project's repositories and workflow
      * @param states derives an open story's state from its issues'
@@ -53,7 +53,7 @@ final class GitHubMapping {
      * blocked by an issue that is no item of the project waits on it, with its state as read.
      *
      * @param items every item of the project
-     * @param pastPage the item ids of items read past one page of GitHub's answer, each shown
+     * @param pastPage the item ids of items read past one page of the tracker's answer, each shown
      *     warned
      * @param config the project's repositories and workflow
      * @param states derives an open story's state from its issues'
@@ -74,7 +74,7 @@ final class GitHubMapping {
      * each story's and issue's place in the board's order.
      *
      * @param items every item of the project
-     * @param pastPage the item ids of items read past one page of GitHub's answer
+     * @param pastPage the item ids of items read past one page of the tracker's answer
      * @param config the project's repositories and workflow
      * @param states derives an open story's state from its issues'
      * @param waits the blockers that are no items of the project, by their node ids, as last read
@@ -100,8 +100,10 @@ final class GitHubMapping {
                 config.workflow(),
                 config.names(),
                 config.forge(),
-                config.project().owner(),
+                config.owner(),
                 true,
-                config.priorities());
+                config.priorities(),
+                config.options(),
+                config.takes().tracker());
     }
 }

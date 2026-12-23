@@ -330,4 +330,19 @@ class ForgeTokensTest {
         projects.lockFound(LentLogin.of(person("answer")), own, "own");
         assertThat(told.get()).as("an open vault is no lock").isEqualTo(2);
     }
+
+    @Test
+    void aMissingTokenForAForgeWithItsOwnPortNamesTheOriginWithThatPort() {
+        // Harm: the window offered to hand on a token for the forge's default port, which the
+        // planner never asks with, so the token handed on never reaches the forge refused.
+        final ForgeTokens tokens = ForgeTokens.of(person("none"));
+
+        assertThatThrownBy(() -> tokens.token(URI.create("https://forge.example:8443"), "repo"))
+                .isInstanceOfSatisfying(
+                        StoreException.NoForgeAccess.class,
+                        missing ->
+                                assertThat(missing.subject())
+                                        .as("the origin, port included")
+                                        .isEqualTo("https://forge.example:8443"));
+    }
 }

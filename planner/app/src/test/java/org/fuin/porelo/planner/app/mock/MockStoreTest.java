@@ -1266,12 +1266,17 @@ class MockStoreTest {
                                 || List.of(method.getParameterTypes())
                                         .equals(List.of(String.class)))) {
                     // A warning naming a field is made as the mock names it, for Minutes; one
-                    // naming places is the same kind as its factory without them.
+                    // naming places is the same kind as its factory without them; one naming the
+                    // tracker names the mock's.
                     made.add(
                             (org.fuin.porelo.planner.store.Warning)
                                     (method.getParameterCount() == 0
                                             ? method.invoke(null)
-                                            : method.invoke(null, "Minutes")));
+                                            : method.invoke(
+                                                    null,
+                                                    "bodyTooLong".equals(method.getName())
+                                                            ? "Mock tracker"
+                                                            : "Minutes")));
                 }
             }
             // A story ahead of its issues names them and its state, as the mock's ST72 is.

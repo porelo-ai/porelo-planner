@@ -73,6 +73,24 @@ import org.jspecify.annotations.Nullable;
  */
 final class StandInTracker implements IssueTracker {
 
+    /** The labels GitHub gives a new repository, in its order. */
+    static final List<String> GITHUB_DEFAULTS =
+            List.of(
+                    "bug",
+                    "documentation",
+                    "duplicate",
+                    "enhancement",
+                    "good first issue",
+                    "help wanted",
+                    "invalid",
+                    "question",
+                    "wontfix");
+
+    /** The options of GitHub's issue field Priority for the planner's words; Lowest has none. */
+    static final org.fuin.porelo.issues.api.model.Priority GITHUB_PRIORITY =
+            new org.fuin.porelo.issues.api.model.Priority(
+                    new FieldName(FieldNames.PRIORITY), "Urgent", "High", "Medium", "Low", null);
+
     static final String FORGE = "https://github.com";
     static final String OWNER = "example-org";
     static final String BOARD = FORGE + "/orgs/" + OWNER + "/projects/7";
@@ -803,7 +821,9 @@ final class StandInTracker implements IssueTracker {
                         Capability.UNLISTED,
                         Capability.LABEL_LIST,
                         Capability.LABEL_EDIT),
-                new Schema.Limits(256, 65536, 65536));
+                new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50),
+                GITHUB_DEFAULTS,
+                GITHUB_PRIORITY);
     }
 
     private List<Issue> onBoard() {

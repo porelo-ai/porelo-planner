@@ -939,6 +939,7 @@ class EventsStreamTest {
                         "phases",
                         "faults",
                         "repositories",
+                        "priorities",
                         "repositoryWarnings",
                         "unlisted",
                         "rules",
@@ -956,6 +957,7 @@ class EventsStreamTest {
                         "phases",
                         "faults",
                         "repositories",
+                        "priorities",
                         "repositoryWarnings",
                         "unlisted",
                         "rules",
@@ -967,6 +969,34 @@ class EventsStreamTest {
         assertThat(apply(events.data(0), events.data(1)))
                 .as("all top-level replacements applied")
                 .isEqualTo(AnswerMvc.tree(after));
+    }
+
+    @Test
+    void theTrackersPrioritiesAreAnsweredAndTheirChangeAloneIsSent() throws IOException {
+        // Harm: the window offers a priority the tracker has none for, or keeps offering it after
+        // the tracker lost it.
+        final org.fuin.porelo.planner.store.Board board = oneIssue("r1", "Ready");
+        final Board before = answer(board);
+        final Board after =
+                answer(
+                        new org.fuin.porelo.planner.store.Board(
+                                board.revision(),
+                                board.workflow(),
+                                board.stories(),
+                                board.issues(),
+                                board.repositories(),
+                                board.faults(),
+                                board.owner(),
+                                board.unlisted(),
+                                board.repositoryWarnings(),
+                                org.fuin.porelo.planner.store.Takes.ALL.withPriorities(
+                                        List.of("High", "Low"))));
+
+        final CapturingEmitter events = changes(before, after);
+
+        assertThat(events.data(0).path("priorities").toString())
+                .isEqualTo("[\"Highest\",\"High\",\"Medium\",\"Low\",\"Lowest\"]");
+        assertThat(events.data(1).path("priorities").toString()).isEqualTo("[\"High\",\"Low\"]");
     }
 
     private static org.fuin.porelo.planner.store.Board storeBoard(
@@ -1012,7 +1042,7 @@ class EventsStreamTest {
         return BoardController.boardOf(
                 board,
                 false,
-                Tracker.GITHUB,
+                Tracker.adapter("github", "GitHub"),
                 new BoardAnswers.Freshness(java.time.Instant.parse("2026-12-09T09:00:00Z"), null));
     }
 

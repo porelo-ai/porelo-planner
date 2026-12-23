@@ -743,8 +743,8 @@ public abstract sealed class StoreException extends RuntimeException
 
     /**
      * The tracker, read back after a write of an item's labels, does not carry the topic labels
-     * asked, as GitHub drops them without an error for an account that may not set them; what else
-     * the write saved stands.
+     * asked, as a tracker may drop them without an error for an account that may not set them; what
+     * else the write saved stands.
      */
     public static final class LabelsNotKept extends StoreException {
         private static final long serialVersionUID = 1L;

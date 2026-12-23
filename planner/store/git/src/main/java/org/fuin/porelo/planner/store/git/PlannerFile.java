@@ -17,6 +17,9 @@ public final class PlannerFile {
     /** The keys the file may name. */
     private static final Set<String> KEYS = Set.of("tracker");
 
+    /** The keys an adapter tracker names, each of them. */
+    private static final Set<String> ADAPTER_KEYS = Set.of("kind", "adapter", "board");
+
     private PlannerFile() {}
 
     /**
@@ -25,56 +28,28 @@ public final class PlannerFile {
      *
      * @param kind the tracker's kind: {@code adapter} for a board an installed adapter's issues
      *     service serves, or {@code local} for a directory on the person's computer
-     * @param owner the owner the tracker's project belongs to; empty for a local tracker
-     * @param project the tracker's project within the owner; empty for a local tracker
      * @param adapter the adapter whose issues service serves the board, as Porelo names its
      *     adapters; empty unless the kind is {@code adapter}
      * @param board the board's https address, the scope the adapter's issues service reads; empty
      *     unless the kind is {@code adapter}
      */
-    public record Tracker(String kind, String owner, String project, String adapter, String board) {
+    public record Tracker(String kind, String adapter, String board) {
 
         /** The kind of a tracker that is a directory on the person's computer. */
         public static final String LOCAL = "local";
-
-        /** The kind GitHub's own transport had, refused with the form that replaces it. */
-        private static final String GITHUB = "github";
 
         /** The kind of a tracker an adapter's issues service serves. */
         public static final String ADAPTER = "adapter";
 
         private static final java.util.regex.Pattern KIND =
                 java.util.regex.Pattern.compile("[a-z][a-z0-9-]{0,19}");
-        private static final java.util.regex.Pattern REFERENCE =
-                java.util.regex.Pattern.compile(
-                        "([A-Za-z0-9][A-Za-z0-9-]{0,38})/([1-9][0-9]{0,8})");
 
         /** The longest board address, the bound of a scope in the issues service. */
         private static final int MOST_BOARD = 256;
 
-        /**
-         * A tracker that names no adapter or board, as a local one.
-         *
-         * @param kind the tracker's kind
-         * @param owner the owner; empty for a local tracker
-         * @param project the project within the owner; empty for a local tracker
-         */
-        public Tracker(final String kind, final String owner, final String project) {
-            this(kind, owner, project, "", "");
-        }
-
-        /** Checks the kind, the project's form, and the adapter and board of an adapter tracker. */
+        /** Checks the kind, and the adapter and board of an adapter tracker. */
         public Tracker {
             known(kind);
-            if (LOCAL.equals(kind)) {
-                if (!owner.isEmpty() || !project.isEmpty()) {
-                    throw new IllegalArgumentException(
-                            FILE + " tracker: a local tracker names its kind alone");
-                }
-            } else if (!REFERENCE.matcher(owner + "/" + project).matches()) {
-                throw new IllegalArgumentException(
-                        FILE + " tracker: project must be <owner>/<number>, the number from 1");
-            }
             if (ADAPTER.equals(kind)) {
                 if (!KIND.matcher(adapter).matches()) {
                     throw new IllegalArgumentException(
@@ -119,16 +94,6 @@ public final class PlannerFile {
                 throw new IllegalArgumentException(
                         FILE + " tracker: kind must be a lower-case name");
             }
-            if (GITHUB.equals(kind)) {
-                // The planner keeps no GitHub transport of its own; GitHub is one adapter's
-                // tracker.
-                throw new IllegalArgumentException(
-                        FILE
-                                + " tracker: the kind github is no longer read; GitHub is reached"
-                                + " through the GitHub adapter: {kind: adapter, adapter: github,"
-                                + " project: <owner>/<number>, board:"
-                                + " https://github.com/orgs/<owner>/projects/<number>}");
-            }
             if (!ADAPTER.equals(kind) && !LOCAL.equals(kind)) {
                 // The kind is a short lower-case name here, so it is shown as it stands.
                 throw new IllegalArgumentException(
@@ -141,9 +106,9 @@ public final class PlannerFile {
     }
 
     /**
-     * Reads the tracker the file names: a mapping of {@code kind: adapter} with its {@code
-     * adapter}, {@code project} ({@code <owner>/<number>}) and {@code board}, or of {@code kind:
-     * local} alone. A key the file does not know is refused by its name, never passed over.
+     * Reads the tracker the file names: a mapping of {@code kind: adapter} with its {@code adapter}
+     * and {@code board}, or of {@code kind: local} alone. A key the file does not know is refused
+     * by its name, never passed over.
      *
      * @param text the file's text
      * @return the tracker, or empty when the file names none or is empty or comments alone
@@ -183,23 +148,25 @@ public final class PlannerFile {
             Tracker.known(tracker.path("kind").asText());
         }
         if (tracker.isObject() && Tracker.ADAPTER.equals(tracker.path("kind").asText())) {
-            if (tracker.size() != 4
-                    || !tracker.has("adapter")
-                    || !tracker.has("project")
-                    || !tracker.has("board")) {
-                throw new IllegalArgumentException(
-                        where + ": an adapter tracker names kind, adapter, project and board");
-            }
-            final String reference = Project.string(tracker, "project", where);
-            final int slash = reference.indexOf('/');
-            if (slash < 0) {
-                throw new IllegalArgumentException(where + ": project must be <owner>/<number>");
+            final String form = "an adapter tracker names kind, adapter and board";
+            tracker.fieldNames()
+                    .forEachRemaining(
+                            key -> {
+                                if (!ADAPTER_KEYS.contains(key)) {
+                                    throw new IllegalArgumentException(
+                                            where
+                                                    + ": unknown key '"
+                                                    + Central.shown(key)
+                                                    + "'; "
+                                                    + form);
+                                }
+                            });
+            if (tracker.size() != ADAPTER_KEYS.size()) {
+                throw new IllegalArgumentException(where + ": " + form);
             }
             return Optional.of(
                     new Tracker(
                             Tracker.ADAPTER,
-                            reference.substring(0, slash),
-                            reference.substring(slash + 1),
                             Project.string(tracker, "adapter", where),
                             Project.string(tracker, "board", where)));
         }

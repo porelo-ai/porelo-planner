@@ -10,16 +10,8 @@ import 'board_models.dart';
 abstract final class BoardJson {
   static final _login = RegExp(r'^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}(?:\[bot\])?$');
 
-  static const _associations = {
-    'OWNER',
-    'MEMBER',
-    'COLLABORATOR',
-    'CONTRIBUTOR',
-    'FIRST_TIME_CONTRIBUTOR',
-    'FIRST_TIMER',
-    'MANNEQUIN',
-    'NONE',
-  };
+  // One word, which a later planner may add to: an unknown one is shown as it came.
+  static final _standing = RegExp(r'^[a-zA-Z_-]{1,40}$');
 
   /// [correction] with each member checked before it leaves the window.
   static CorrectionRequest correction(CorrectionRequest correction) {
@@ -86,6 +78,7 @@ abstract final class BoardJson {
       confirmedAt: delta.confirmedAt ?? board.confirmedAt,
       lookFailure: delta.lookFailure ?? board.lookFailure,
       tracker: delta.tracker ?? board.tracker,
+      priorities: delta.priorities ?? board.priorities,
       vaultLocked: delta.vaultLocked ?? board.vaultLocked,
       repositories: delta.repositories ?? board.repositories,
       repositoryWarnings: delta.repositoryWarnings ?? board.repositoryWarnings,
@@ -174,7 +167,7 @@ abstract final class BoardJson {
           held.contains(issue.id) ||
           !named.add(issue.id) ||
           issue.authorName.isNotEmpty && !_login.hasMatch(issue.authorName) ||
-          issue.authorStanding.isNotEmpty && !_associations.contains(issue.authorStanding),
+          issue.authorStanding.isNotEmpty && !_standing.hasMatch(issue.authorStanding),
     )) {
       throw const PlanningRefusal('BadAnswer', {}, 'the planner streamed an issue outside the project it cannot name');
     }

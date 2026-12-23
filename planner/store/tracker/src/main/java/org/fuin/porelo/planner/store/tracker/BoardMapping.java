@@ -1,6 +1,5 @@
 package org.fuin.porelo.planner.store.tracker;
 
-import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -56,6 +55,9 @@ final class BoardMapping {
     private static final Map<String, String> RENAMED_STATES =
             Map.of("Backlog check", "Preparing for Backlog");
 
+    /** The state of an issue that is open, as {@link BoardModel.BoardIssue#state()} holds it. */
+    static final String OPEN = "open";
+
     static final String CUT_SHORT = Board.UNLISTED_CUT_SHORT;
 
     private BoardMapping() {}
@@ -100,19 +102,19 @@ final class BoardMapping {
         return blockers;
     }
 
-    /** Whether GitHub's name of a repository is one of the project's, under its owner. */
+    /** Whether the tracker's name of a repository is one of the project's, under its owner. */
     private static boolean planned(final String nameWithOwner, final ProjectConfig config) {
         final int slash = nameWithOwner.indexOf('/');
         return slash > 0
-                && nameWithOwner.substring(0, slash).equalsIgnoreCase(config.project().owner())
+                && nameWithOwner.substring(0, slash).equalsIgnoreCase(config.owner())
                 && config.names()
                         .contains(nameWithOwner.substring(slash + 1).toLowerCase(Locale.ROOT));
     }
 
     /**
      * Maps a board's items, as read or as held, to the board and the snapshot that holds it, as a
-     * read of GitHub's item list maps them; a reader of another tracker that gives its items in
-     * GitHub's form gives the store the same snapshot.
+     * read of the tracker's item list maps them; a reader of another tracker that gives its items
+     * in the tracker's form gives the store the same snapshot.
      *
      * @param read what the items were read with, the fields' and options' ids included
      * @param faults the faults of the board's fields and of its repositories' issue lists
@@ -175,8 +177,10 @@ final class BoardMapping {
                         ItemList.of(mapped.issues()),
                         read.repositories(),
                         boardFaults,
-                        read.project().owner(),
-                        unlistedIssues);
+                        read.owner(),
+                        unlistedIssues,
+                        List.of(),
+                        read.takes());
         final LaidItems laid =
                 LaidItems.whole(
                         new LaidItems.Whole(
@@ -397,14 +401,7 @@ final class BoardMapping {
                                     repository,
                                     issue.title(),
                                     story ? UnlistedIssue.Kind.STORY : UnlistedIssue.Kind.ISSUE,
-                                    URI.create(
-                                            read.forge()
-                                                    + "/"
-                                                    + read.project().owner()
-                                                    + "/"
-                                                    + repository
-                                                    + "/issues/"
-                                                    + issue.number()),
+                                    issue.link(),
                                     // Tracker text outside the known form is left out.
                                     author(issue.author()),
                                     association(issue.authorAssociation()))
@@ -416,7 +413,7 @@ final class BoardMapping {
     /**
      * One read of the project's item list and what it maps to.
      *
-     * @param items the items by their ids, in GitHub's order
+     * @param items the items by their ids, in the tracker's order
      * @param views the items the board maps
      * @param positioned each item's view in the items' order, null for one the board leaves out
      * @param faults the faults of the items and their mapping, in that order
@@ -472,7 +469,7 @@ final class BoardMapping {
             }
         }
         final IssueMapping.Placed placed =
-                GitHubMapping.readPlaced(views, overflowing, read, states, waits);
+                TrackerMapping.readPlaced(views, overflowing, read, states, waits);
         final IssueMapping.Mapped mapped = placed.mapped();
         faults.addAll(mapped.faults());
         // A sub-issue the list holds lies in a repository the project does not plan: no lag.
@@ -570,20 +567,19 @@ final class BoardMapping {
         }
         final String nameWithOwner = issue.repository();
         final int slash = nameWithOwner.indexOf('/');
-        // GitHub's words reach a fault only in a form a repository's address can have.
+        // the tracker's words reach a fault only in a form a repository's address can have.
         final boolean shaped =
                 slash > 0
                         && REPOSITORY_PART.matcher(nameWithOwner.substring(0, slash)).matches()
                         && REPOSITORY_PART.matcher(nameWithOwner.substring(slash + 1)).matches();
         final String where = shaped ? "Item " + nameWithOwner + "#" + issue.number() : "An item";
-        if (!shaped
-                || !nameWithOwner.substring(0, slash).equalsIgnoreCase(config.project().owner())) {
+        if (!shaped || !nameWithOwner.substring(0, slash).equalsIgnoreCase(config.owner())) {
             faults.add(where + " lies outside the project's owner and is left out");
             return null;
         }
         final String repository;
         try {
-            // GitHub keeps a repository's name in the case it was made with; an id takes it
+            // the tracker keeps a repository's name in the case it was made with; an id takes it
             // lowercased.
             repository = Ids.name(nameWithOwner.substring(slash + 1).toLowerCase(Locale.ROOT));
         } catch (final IllegalArgumentException e) {
@@ -602,25 +598,24 @@ final class BoardMapping {
                 issue.number(),
                 issue.title(),
                 Objects.requireNonNullElse(issue.body(), ""),
-                "OPEN".equals(issue.state()),
-                reason == null ? null : reason.toLowerCase(Locale.ROOT),
+                OPEN.equals(issue.state()),
+                reason,
                 values(item, fieldNames),
                 issue.labels(),
                 issue.parentId(),
                 issue.subIssues().nodes().stream().map(BoardModel.IssueRef::id).toList(),
                 issue.blockedBy().nodes().stream().map(BoardModel.IssueRef::id).toList(),
-                URI.create(
-                        config.forge()
-                                + "/"
-                                + config.project().owner()
-                                + "/"
-                                + repository
-                                + "/issues/"
-                                + issue.number()),
+                issue.link(),
                 issue.updatedAt(),
                 item.archived(),
                 issue.blockedBy().nodes().stream()
-                        .map(ref -> new ItemView.Blocker(ref.id(), ref.repository(), ref.number()))
+                        .map(
+                                ref ->
+                                        new ItemView.Blocker(
+                                                ref.id(),
+                                                ref.repository(),
+                                                ref.number(),
+                                                ref.link()))
                         .toList(),
                 unseen(issue.blockedBy()),
                 issue.issueType(),
@@ -635,8 +630,8 @@ final class BoardMapping {
     }
 
     /**
-     * When GitHub last changed the project's Status value on an item: the time of its option value,
-     * or null when the item has none or GitHub told no time.
+     * When the tracker last changed the project's Status value on an item: the time of its option
+     * value, or null when the item has none or the tracker told no time.
      */
     static @Nullable Instant statusSince(
             final List<BoardModel.ItemValue> given, final Map<String, String> fieldNames) {
@@ -656,8 +651,9 @@ final class BoardMapping {
     }
 
     /**
-     * How many more issues GitHub counts in a whole first page than it names, as it leaves out one
-     * the person's login cannot read; none where more pages follow, as such an item is left out.
+     * How many more issues the tracker counts in a whole first page than it names, as it leaves out
+     * one the person's login cannot read; none where more pages follow, as such an item is left
+     * out.
      */
     static int unseen(final BoardModel.IssueRefs refs) {
         return Boolean.TRUE.equals(refs.pageInfo().hasNextPage())
@@ -675,10 +671,10 @@ final class BoardMapping {
 
     /**
      * Field values by field name, each as text as the board reads it; a field not named is skipped.
-     * GitHub's own field Title repeats the issue's title, which the item holds, so a title a save
-     * wrote would look like a field somebody else changed.
+     * The tracker's own field Title repeats the issue's title, which the item holds, so a title a
+     * save wrote would look like a field somebody else changed.
      *
-     * @param given the values as GitHub gives them
+     * @param given the values as the tracker gives them
      * @param fieldNames the fields' names by their ids
      * @return the values
      */
@@ -777,7 +773,7 @@ final class BoardMapping {
             final List<UnlistedIssue> unlisted) {
         final MessageDigest digest = sha256();
         add(digest, commit);
-        // The faults follow GitHub's order of the items, which may shift between two reads.
+        // The faults follow the tracker's order of the items, which may shift between two reads.
         add(
                 digest,
                 faults.stream()
@@ -836,7 +832,7 @@ final class BoardMapping {
             // Whether labels or values lie past one page decides a warning on its own.
             add(digest, String.valueOf(Boolean.TRUE.equals(issue.labelsPage().hasNextPage())));
             add(digest, String.valueOf(Boolean.TRUE.equals(item.valuesPage().hasNextPage())));
-            // GitHub's counts tell a label or value added past that page.
+            // the tracker's counts tell a label or value added past that page.
             add(digest, Integer.toString(issue.labelCount()));
             add(digest, Integer.toString(item.valueCount()));
             // The type makes an item a story or an issue.

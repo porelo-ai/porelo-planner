@@ -903,7 +903,7 @@ public final class WorkRecord implements AutoCloseable {
             store(next);
         }
 
-        /** Says where a call that wrote or reached GitHub spent its time, once it ended. */
+        /** Says where a call that wrote or reached the tracker spent its time, once it ended. */
         private void told(final @Nullable CallTimes times) {
             if (times == null) {
                 return;

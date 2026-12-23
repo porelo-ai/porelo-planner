@@ -152,9 +152,10 @@ public final class Rules {
                         .findFirst()
                         .orElseThrow(() -> Edits.notUnlisted(id));
         final Dependencies.UnlistedLinks links = dependencies.unlisted(id);
-        if (!links.blockersWhole() || links.blockers().size() > Edits.MOST_BLOCKERS) {
+        if (!links.blockersWhole()
+                || links.blockers().size() > board.takes().mostBlockers().most()) {
             throw new StoreException.NotSavable(
-                    id, "Not every blocker can be read within the blocker limit.");
+                    id, "Not every blocker can be read, or there are more than an issue may have.");
         }
         final boolean story = offered.kind() == UnlistedIssue.Kind.STORY;
         if (story

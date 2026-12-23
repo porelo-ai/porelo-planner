@@ -102,6 +102,7 @@ final class BoardChanges {
                 && (before.confirmedAt() == null) == (board.confirmedAt() == null)
                 && Objects.equals(before.lookFailure(), board.lookFailure())
                 && Objects.equals(before.tracker(), board.tracker())
+                && Objects.equals(before.priorities(), board.priorities())
                 && Objects.equals(before.vaultLocked(), board.vaultLocked())
                 && Objects.equals(before.repositories(), board.repositories())
                 && Objects.equals(before.repositoryWarnings(), board.repositoryWarnings())
@@ -176,6 +177,7 @@ final class BoardChanges {
                 changed(before.rules(), board.rules()),
                 changed(before.pendingSaves(), board.pendingSaves()),
                 changed(before.tracker(), board.tracker()),
+                changed(before.priorities(), board.priorities()),
                 changed(confirmedSent, board.confirmedAt()),
                 changed(before.lookFailure(), board.lookFailure()));
     }

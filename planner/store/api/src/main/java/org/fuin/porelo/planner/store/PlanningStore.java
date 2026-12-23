@@ -1053,10 +1053,10 @@ public interface PlanningStore {
     /**
      * Answers where the store keeps the project's stories and issues, without reading them.
      *
-     * @return the tracker; GitHub's unless the store names its own
+     * @return the tracker; one reached through an adapter unless the store names its own
      */
     default Tracker tracker() {
-        return Tracker.GITHUB;
+        return Tracker.adapter("tracker", null);
     }
 
     /**

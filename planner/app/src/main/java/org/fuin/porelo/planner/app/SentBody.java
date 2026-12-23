@@ -56,7 +56,7 @@ final class SentBody {
             final Supplier<RuntimeException> unreadable) {
         final Draft<D> body;
         try {
-            body = of(request, AccessFilter.MOST_TEXT_BODY).as(reading);
+            body = of(request, AccessFilter.MOST_BODY).as(reading);
         } catch (final WorkRefusal invalid) {
             throw unreadable.get();
         }

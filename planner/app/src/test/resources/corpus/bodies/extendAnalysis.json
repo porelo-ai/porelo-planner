@@ -53,9 +53,7 @@
     "65537 bytes": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "131072 bytes": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
     "131073 bytes": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
-    "267264 bytes": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
-    "267265 bytes": {"status":401},
-    "1048576 bytes": {"status":401},
-    "1048577 bytes": {"status":401}
+    "1056672 bytes": {"name":"InvalidSettings","parameters":{"detail":"The work request is invalid."},"status":400,"type":"application/problem+json","words":"The work request is invalid."},
+    "1056673 bytes": {"status":401}
   }
 }

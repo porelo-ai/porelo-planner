@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TopicLabels;
 import org.jspecify.annotations.Nullable;
@@ -123,6 +124,9 @@ final class EditRequests {
     /** The most states a move passes on its way to its target. */
     static final int MOST_THROUGH = 20;
 
+    /** The most ids a list of issues or blockers names, the planner's own bound. */
+    static final int MOST_LISTED = Takes.LIST;
+
     /**
      * Reads the states a move passes before its target: a list of at most {@link #MOST_THROUGH}
      * states' names.
@@ -193,9 +197,9 @@ final class EditRequests {
             "seen: The versions seen must be an object of at most 2000 versions by item id.";
 
     /**
-     * Reads a new story: at most 1048576 bytes with exactly an idea object and the versions seen,
-     * or at most 65536 bytes with exactly a story, a list of existing issues' ids and the versions
-     * seen.
+     * Reads a new story: at most {@link AccessFilter#MOST_BODY} bytes with exactly an idea object
+     * and the versions seen, or with exactly a story, a list of existing issues' ids and the
+     * versions seen.
      *
      * @param request the request
      * @param fromIssuesOffered refuses a body naming existing issues when the store makes no story
@@ -206,10 +210,7 @@ final class EditRequests {
     static StoryBody story(final HttpServletRequest request, final Runnable fromIssuesOffered) {
         final SentBody body;
         try {
-            body = SentBody.of(request, AccessFilter.MOST_LARGE_BODY);
-            if (body.names("existing") && body.size() > SentBody.MOST) {
-                throw WorkRefusal.invalidSettings();
-            }
+            body = SentBody.of(request, AccessFilter.MOST_BODY);
         } catch (final WorkRefusal invalid) {
             throw noStory("body: " + NO_STORY);
         }
@@ -276,10 +277,10 @@ final class EditRequests {
             throw noStory(SEEN);
         }
         final List<@Nullable String> list = body.read().existing();
-        if (list == null || list.isEmpty() || list.size() > Edits.MOST_ISSUES) {
+        if (list == null || list.isEmpty() || list.size() > MOST_LISTED) {
             throw noStory(
                     "existing: The existing issues must be a list of 1 to "
-                            + Edits.MOST_ISSUES
+                            + MOST_LISTED
                             + " issues' ids.");
         }
         final List<String> existing = new ArrayList<>();
@@ -346,8 +347,8 @@ final class EditRequests {
     }
 
     /**
-     * Reads a story's whole issue list: at most 65536 bytes, one JSON object with exactly a list of
-     * issue ids and the versions seen.
+     * Reads a story's whole issue list: at most {@link AccessFilter#MOST_BODY} bytes, one JSON
+     * object with exactly a list of issue ids and the versions seen.
      *
      * @param request the request
      * @param story the story's checked id, which a refusal names
@@ -359,13 +360,13 @@ final class EditRequests {
         final SentBody.Draft<org.fuin.porelo.contracts.planner.StoryIssuesRequest.Draft> body =
                 body(
                         request,
-                        SentBody.MOST,
+                        AccessFilter.MOST_BODY,
                         story,
                         org.fuin.porelo.contracts.planner.StoryIssuesRequest::readDraft);
         known(body, story);
         exactly(body, story, "issues", "seen");
         return new StoryIssuesRequest(
-                ids(body.read().issues(), "issues", story, Edits.MOST_ISSUES),
+                ids(body.read().issues(), "issues", story, MOST_LISTED),
                 seen(body.read().seen(), story));
     }
 
@@ -391,8 +392,8 @@ final class EditRequests {
     }
 
     /**
-     * Reads an issue's whole list of blockers: at most 65536 bytes, one JSON object with exactly a
-     * list of issue ids and the versions seen.
+     * Reads an issue's whole list of blockers: at most {@link AccessFilter#MOST_BODY} bytes, one
+     * JSON object with exactly a list of issue ids and the versions seen.
      *
      * @param request the request
      * @param issue the issue's checked id, which a refusal names
@@ -404,13 +405,13 @@ final class EditRequests {
         final SentBody.Draft<org.fuin.porelo.contracts.planner.BlockedByRequest.Draft> body =
                 body(
                         request,
-                        SentBody.MOST,
+                        AccessFilter.MOST_BODY,
                         issue,
                         org.fuin.porelo.contracts.planner.BlockedByRequest::readDraft);
         known(body, issue);
         exactly(body, issue, "blockedBy", "seen");
         return new BlockedByRequest(
-                ids(body.read().blockedBy(), "blockedBy", issue, Edits.MOST_BLOCKERS),
+                ids(body.read().blockedBy(), "blockedBy", issue, MOST_LISTED),
                 seen(body.read().seen(), issue));
     }
 
@@ -492,8 +493,8 @@ final class EditRequests {
     }
 
     /**
-     * Reads a comment: at most {@link AccessFilter#MOST_TEXT_BODY} bytes, one JSON object with
-     * exactly a text.
+     * Reads a comment: at most {@link AccessFilter#MOST_BODY} bytes, one JSON object with exactly a
+     * text.
      *
      * @param request the request
      * @param issue the issue's checked id, which a refusal names
@@ -505,7 +506,7 @@ final class EditRequests {
         final SentBody.Draft<org.fuin.porelo.contracts.planner.CommentRequest.Draft> body =
                 body(
                         request,
-                        AccessFilter.MOST_TEXT_BODY,
+                        AccessFilter.MOST_BODY,
                         issue,
                         org.fuin.porelo.contracts.planner.CommentRequest::readDraft);
         exactly(body, issue, "text");
@@ -518,9 +519,9 @@ final class EditRequests {
 
     /**
      * Reads a story's or an issue's title, named parts and own sections, and an issue's loose
-     * paragraphs: at most {@link AccessFilter#MOST_TEXT_BODY} bytes, one JSON object with the
-     * versions seen and any of a title and the kind's parts, each a text, null removing a part that
-     * may be removed.
+     * paragraphs: at most {@link AccessFilter#MOST_BODY} bytes, one JSON object with the versions
+     * seen and any of a title and the kind's parts, each a text, null removing a part that may be
+     * removed.
      *
      * @param request the request
      * @param id the item's checked id, which a refusal names
@@ -536,7 +537,7 @@ final class EditRequests {
 
     private static TextRequest storyText(final HttpServletRequest request, final String id) {
         final SentBody.Draft<StoryTextRequest.Draft> body =
-                body(request, AccessFilter.MOST_TEXT_BODY, id, StoryTextRequest::readDraft);
+                body(request, AccessFilter.MOST_BODY, id, StoryTextRequest::readDraft);
         final StoryTextRequest.Draft read = body.read();
         known(body, id);
         final Basis seen = seen(read.seen(), id);
@@ -562,7 +563,7 @@ final class EditRequests {
 
     private static TextRequest issueText(final HttpServletRequest request, final String id) {
         final SentBody.Draft<IssueTextRequest.Draft> body =
-                body(request, AccessFilter.MOST_TEXT_BODY, id, IssueTextRequest::readDraft);
+                body(request, AccessFilter.MOST_BODY, id, IssueTextRequest::readDraft);
         final IssueTextRequest.Draft read = body.read();
         known(body, id);
         final Basis seen = seen(read.seen(), id);

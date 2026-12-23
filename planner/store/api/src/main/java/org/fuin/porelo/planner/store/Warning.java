@@ -219,7 +219,9 @@ public record Warning(
     /** The kind of a sub-issue of a sub-issue. */
     public static final String SUB_ISSUE_OF_SUB_ISSUE = "SubIssueOfSubIssue";
 
-    /** The kind of an item with more links, labels or values than one page of GitHub's answer. */
+    /**
+     * The kind of an item with more links, labels or values than one page of the tracker's answer.
+     */
     public static final String PAST_ONE_PAGE = "PastOnePage";
 
     /** The kind of an issue whose parent or blocker the board cannot place. */
@@ -237,7 +239,7 @@ public record Warning(
     /** The kind of a story with a line under Also needs that names no issue the board shows. */
     public static final String ALSO_NEEDS_NOT_ON_BOARD = "AlsoNeedsNotOnBoard";
 
-    /** The kind of an item whose text is longer than GitHub takes. */
+    /** The kind of an item whose text is longer than the tracker takes. */
     public static final String BODY_TOO_LONG = "BodyTooLong";
 
     /** The kind of an item whose size is none the planner knows. */
@@ -647,14 +649,17 @@ public record Warning(
     }
 
     /**
-     * An item whose text is longer than GitHub takes, shown without it.
+     * An item whose text is longer than the tracker takes, shown without it.
      *
+     * @param tracker the name of the tracker to show, or null for one without a name
      * @return the warning
      */
-    public static Warning bodyTooLong() {
+    public static Warning bodyTooLong(final @Nullable String tracker) {
         return new Warning(
                 BODY_TOO_LONG,
-                "Its text is longer than GitHub takes, so it is shown without it.",
+                "Its text is longer than "
+                        + (tracker == null ? "the tracker" : tracker)
+                        + " takes, so it is shown without it.",
                 Set.of(Concern.TEXT));
     }
 

@@ -121,7 +121,7 @@ class RequestBodiesCorpusTest {
     }
 
     /** The largest bodies the readers and the planner's filter take, each beside its excess. */
-    private static final List<Integer> SIZES = List.of(8192, 65536, 131072, 267264, 1048576);
+    private static final List<Integer> SIZES = List.of(8192, 65536, 131072, 1056672);
 
     private static final int TOO_DEEP = 1500;
 

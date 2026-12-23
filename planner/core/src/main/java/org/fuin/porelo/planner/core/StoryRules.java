@@ -469,7 +469,8 @@ public final class StoryRules {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     /**
@@ -495,7 +496,8 @@ public final class StoryRules {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     /**

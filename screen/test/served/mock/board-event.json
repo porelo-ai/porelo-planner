@@ -2,8 +2,11 @@
   "revision" : "mock@1",
   "confirmedAt" : "2026-12-09T09:00:00Z",
   "tracker" : {
-    "kind" : "github"
+    "kind" : "adapter",
+    "adapter" : "mock",
+    "displayName" : "Mock tracker"
   },
+  "priorities" : [ "Highest", "High", "Medium", "Low", "Lowest" ],
   "repositories" : [ "porelo-project", "porelo-forge-clients", "porelo-ai.github.io", "porelo", "porelo-host", "porelo-frontend", "porelo-message-matrix", "porelo-intellij", "porelo-buildtools", "porelo-pi", "porelo-omp", "porelo-claude-code", "porelo-message-sluice", "porelo-adapters" ],
   "repositoryWarnings" : [ ],
   "states" : [ {
@@ -2070,10 +2073,10 @@
         "correction" : null
       } ]
     }, {
-      "version" : "053af971cfd468b2c56dee6811daf13fcc236e9ab3bbb3f4e2fc7ab21640f5d8",
+      "version" : "42f06e8a6e5b6997cdee94347b4b71f8adc2ac651374c934455f0a24c0a2fe4d",
       "id" : "B884",
       "repository" : "porelo",
-      "title" : "An issue whose text is longer than GitHub takes",
+      "title" : "An issue whose text is longer than Mock tracker takes",
       "state" : "Backlog",
       "stateSince" : "2026-10-25T21:00:00Z",
       "size" : "S",
@@ -2087,7 +2090,7 @@
       "worker" : "AGENT",
       "warnings" : [ {
         "kind" : "BodyTooLong",
-        "text" : "Its text is longer than GitHub takes, so it is shown without it.",
+        "text" : "Its text is longer than Mock tracker takes, so it is shown without it.",
         "holds" : false,
         "holdsChange" : false,
         "correction" : null

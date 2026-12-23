@@ -158,13 +158,14 @@ final class TrackerBoards {
     /** The project's files as the store opened reads them, for a reader alone. */
     static ProjectConfig config() {
         return new ProjectConfig(
-                URI.create(FORGE),
-                new ProjectRef(OWNER, 7),
-                "c0ffee0",
-                WORKFLOW,
-                ProjectRepository.named(List.of("example-project")),
-                Map.of(),
-                Map.of());
+                        URI.create(FORGE),
+                        OWNER,
+                        "c0ffee0",
+                        WORKFLOW,
+                        ProjectRepository.named(List.of("example-project")),
+                        Map.of(),
+                        Map.of())
+                .withOptions(MemoryTracker.PRIORITIES);
     }
 
     /** A reader of the board alone, through the counting tracker. */
@@ -183,7 +184,6 @@ final class TrackerBoards {
                         URI.create(FORGE),
                         OWNER,
                         IssuesStoreOpener.KIND,
-                        "7",
                         ProjectRepository.named(List.of("example-project")),
                         WORKFLOW,
                         "c0ffee0",
@@ -194,7 +194,6 @@ final class TrackerBoards {
                         new org.fuin.porelo.planner.store.TokenHold(
                                 origin -> "invented-token-0123456789", Duration.ofMinutes(1)),
                         (access, board) -> served,
-                        instance -> null,
                         Duration.ofSeconds(2))
                 // The labels' first read on the answer's thread, so the reads a test counts
                 // never meet one running beside them.
@@ -217,7 +216,6 @@ final class TrackerBoards {
                         URI.create(FORGE),
                         OWNER,
                         IssuesStoreOpener.KIND,
-                        "7",
                         ProjectRepository.named(List.of("example-project")),
                         WORKFLOW,
                         "c0ffee0",
@@ -230,7 +228,6 @@ final class TrackerBoards {
                         new org.fuin.porelo.planner.store.TokenHold(
                                 origin -> "invented-token-0123456789", Duration.ofMinutes(1)),
                         (access, board) -> served,
-                        instance -> null,
                         Duration.ofSeconds(2));
         // The labels' first read on the answer's thread, so the reads a test counts never meet
         // one running beside them.

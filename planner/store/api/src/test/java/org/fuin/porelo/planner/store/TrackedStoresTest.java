@@ -19,7 +19,6 @@ class TrackedStoresTest {
                 local ? null : java.net.URI.create("https://forge.example.org"),
                 local ? "" : "acme",
                 kind,
-                local ? "" : "1",
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("plans")),
                 WORKFLOW,
                 "c1",

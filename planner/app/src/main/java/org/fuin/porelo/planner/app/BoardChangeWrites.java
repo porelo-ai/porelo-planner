@@ -257,7 +257,12 @@ final class BoardChangeWrites {
     private @Nullable RuntimeException judge(
             final String group, final Item item, final List<Step> steps) {
         final String issue = item.issue();
+        final Fields set = item.fields();
         try {
+            if (set != null) {
+                // Before the text, so a field the tracker lacks leaves nothing half saved.
+                Edits.fields(board(), issue, set);
+            }
             final TextEdit text = item.text();
             if (text != null) {
                 final Board board = board();
@@ -275,9 +280,7 @@ final class BoardChangeWrites {
                                             Recheck.none())));
                 }
             }
-            final Fields set = item.fields();
             if (set != null) {
-                Edits.fields(board(), issue, set);
                 readRaised(Edits.raisedByFields(board(), issue, set).keySet());
                 final Board board = board();
                 final Map<String, String> raises = Edits.raisedByFields(board, issue, set);
@@ -750,7 +753,8 @@ final class BoardChangeWrites {
                 board.faults(),
                 board.owner(),
                 board.unlisted(),
-                board.repositoryWarnings());
+                board.repositoryWarnings(),
+                board.takes());
     }
 
     private static Story withIssues(final Story story, final List<String> issues) {

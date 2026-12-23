@@ -7,6 +7,6 @@ import java.time.Instant;
  *
  * @param id the comment's node id
  * @param body its text
- * @param createdAt when GitHub took it
+ * @param createdAt when the tracker took it
  */
 public record CommentView(String id, String body, Instant createdAt) {}

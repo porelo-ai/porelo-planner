@@ -55,9 +55,7 @@
     "65537 bytes": {"name":"PriorityNotAllowed","parameters":{"story":"example-project#1"},"status":400,"type":"application/problem+json","words":"The body is no priority change."},
     "131072 bytes": {"name":"PriorityNotAllowed","parameters":{"story":"example-project#1"},"status":400,"type":"application/problem+json","words":"The body is no priority change."},
     "131073 bytes": {"name":"PriorityNotAllowed","parameters":{"story":"example-project#1"},"status":400,"type":"application/problem+json","words":"The body is no priority change."},
-    "267264 bytes": {"name":"PriorityNotAllowed","parameters":{"story":"example-project#1"},"status":400,"type":"application/problem+json","words":"The body is no priority change."},
-    "267265 bytes": {"status":401},
-    "1048576 bytes": {"status":401},
-    "1048577 bytes": {"status":401}
+    "1056672 bytes": {"name":"PriorityNotAllowed","parameters":{"story":"example-project#1"},"status":400,"type":"application/problem+json","words":"The body is no priority change."},
+    "1056673 bytes": {"status":401}
   }
 }

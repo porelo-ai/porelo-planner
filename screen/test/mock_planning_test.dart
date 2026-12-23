@@ -877,7 +877,8 @@ void main() {
         reason: 'nothing kept on a refusal',
       );
 
-      source.boards['other'] = smallBoard()..['tracker'] = {'kind': 'github'};
+      source.boards['other'] = smallBoard()
+        ..['tracker'] = {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'};
       final github = await source
           .setItemsDirectory('other', '/home/mock/other', const {})
           .then<Object?>((_) => null, onError: (Object error) => error);

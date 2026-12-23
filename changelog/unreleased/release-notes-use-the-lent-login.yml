@@ -1,0 +1,2 @@
+title: "The command `release-notes` always uses the login Porelo lends and no longer reads `GH_TOKEN`."
+type: changed

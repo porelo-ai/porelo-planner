@@ -61,7 +61,7 @@ void main() {
                   'faults': <String>[],
                   'reasons': false,
                   'confirmedAt': null,
-                  'tracker': {'kind': 'github'},
+                  'tracker': {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'},
                 }
               : {'revision': 'r1', 'stories': <Object>[]},
         ),

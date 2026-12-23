@@ -55,9 +55,6 @@ public final class GitProjects {
 
     private final LimitFactors limits;
 
-    /** The variable holding a GitHub token to use instead of Porelo's login, or null. */
-    private final @Nullable String tokenVariable;
-
     /**
      * Makes an opener.
      *
@@ -87,31 +84,10 @@ public final class GitProjects {
             final Settings settings,
             final TrackedStores tracked,
             final LimitFactors limits) {
-        this(environment, settings, tracked, limits, null);
-    }
-
-    /**
-     * Makes an opener that reads GitHub with a token held in an environment variable instead of
-     * Porelo's login; Porelo is never asked, so a refused token is never replaced by another login.
-     *
-     * @param environment the environment, which holds the variable
-     * @param settings the bounds of each store
-     * @param tracked opens a project whose {@code planner.yml} names a tracker; it must take its
-     *     token from the same variable
-     * @param limits the factors the stores' waits and tries follow
-     * @param tokenVariable the variable's name, or null for Porelo's login
-     */
-    public GitProjects(
-            final Map<String, String> environment,
-            final Settings settings,
-            final TrackedStores tracked,
-            final LimitFactors limits,
-            final @Nullable String tokenVariable) {
         this.environment = Map.copyOf(environment);
         this.settings = settings;
         this.tracked = tracked;
         this.limits = limits;
-        this.tokenVariable = tokenVariable;
     }
 
     /**
@@ -172,10 +148,7 @@ public final class GitProjects {
         final Path directory = CacheDirectory.of(environment, project);
         final FileProjectLock lock = new FileProjectLock(directory);
         final GitRunner runner = new GitRunner(settings.callLimit(), settings.outputBytes());
-        final LentLogin login =
-                tokenVariable == null
-                        ? LentLogin.of(environment, limits)
-                        : LentLogin.fromVariable(environment, tokenVariable, limits);
+        final LentLogin login = LentLogin.of(environment, limits);
         final GitRemote remote =
                 new GitRemote(
                         directory,
@@ -208,7 +181,7 @@ public final class GitProjects {
         }
         throw new StoreException.Unreadable(
                 ProjectFile.checkedName(own),
-                "planner.yml must name a tracker; available trackers are github, adapter and local"
+                "planner.yml must name a tracker; available trackers are adapter and local"
                         + " (tracker: {kind: local} for a local directory)");
     }
 

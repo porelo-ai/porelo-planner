@@ -33,13 +33,14 @@ class BoardMappingTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    ProjectRepository.named(List.of("example-project", "example-lib")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            ProjectRepository.named(List.of("example-project", "example-lib")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final Map<String, String> NAMES =
             Map.of("F_status", FieldNames.STATUS, "F_priority", FieldNames.PRIORITY);
@@ -56,10 +57,11 @@ class BoardMappingTest {
                 1,
                 "One",
                 null,
-                "OPEN",
+                "open",
                 null,
                 Instant.parse("2026-11-20T10:00:00Z"),
                 repository,
+                URI.create("https://github.com/" + repository + "/issues/" + 1),
                 List.of(),
                 null,
                 NONE,
@@ -71,7 +73,7 @@ class BoardMappingTest {
                 0,
                 List.of(),
                 null,
-                "NONE");
+                "none");
     }
 
     private static BoardModel.BoardIssue issue(final String id, final String repository) {
@@ -83,7 +85,12 @@ class BoardMappingTest {
     }
 
     private static BoardModel.IssueRef ref(final String id, final String repository) {
-        return new BoardModel.IssueRef(id, 9L, 9, repository);
+        return new BoardModel.IssueRef(
+                id,
+                9L,
+                9,
+                repository,
+                URI.create("https://github.com/" + repository + "/issues/" + 9));
     }
 
     /** Every field the store uses, of its kind, each select with every option it writes. */
@@ -178,13 +185,14 @@ class BoardMappingTest {
 
     private static ProjectConfig renamedConfig(final Map<String, Map<String, String>> options) {
         return new ProjectConfig(
-                CONFIG.forge(),
-                CONFIG.project(),
-                CONFIG.commit(),
-                RENAMED,
-                CONFIG.repositories(),
-                Map.of(),
-                options);
+                        CONFIG.forge(),
+                        CONFIG.owner(),
+                        CONFIG.commit(),
+                        RENAMED,
+                        CONFIG.repositories(),
+                        Map.of(),
+                        options)
+                .withOptions(MemoryTracker.PRIORITIES);
     }
 
     private static Map<String, Map<String, String>> statusBeforeTheRename() {
@@ -236,13 +244,14 @@ class BoardMappingTest {
         options.put(FieldNames.STATUS, ids(List.of("Idea", "Preparing for Backlog", "Finished")));
         final ProjectConfig config =
                 new ProjectConfig(
-                        CONFIG.forge(),
-                        CONFIG.project(),
-                        CONFIG.commit(),
-                        both,
-                        CONFIG.repositories(),
-                        Map.of(),
-                        options);
+                                CONFIG.forge(),
+                                CONFIG.owner(),
+                                CONFIG.commit(),
+                                both,
+                                CONFIG.repositories(),
+                                Map.of(),
+                                options)
+                        .withOptions(MemoryTracker.PRIORITIES);
         final List<String> faults = new ArrayList<>();
         BoardMapping.checkFields(config, dataTypes(), options, faults);
 

@@ -43,13 +43,14 @@ class ChangeLaidTest {
 
     private static final ProjectConfig CONFIG =
             new ProjectConfig(
-                    URI.create("https://github.com"),
-                    new ProjectRef("example-org", 7),
-                    "c0ffee0",
-                    WORKFLOW,
-                    ProjectRepository.named(List.of("example-project", "example-lib")),
-                    Map.of(),
-                    Map.of());
+                            URI.create("https://github.com"),
+                            "example-org",
+                            "c0ffee0",
+                            WORKFLOW,
+                            ProjectRepository.named(List.of("example-project", "example-lib")),
+                            Map.of(),
+                            Map.of())
+                    .withOptions(MemoryTracker.PRIORITIES);
 
     private static final Map<String, String> FIELD_NAMES =
             Map.of(
@@ -67,7 +68,13 @@ class ChangeLaidTest {
 
     /** The blocker off the board an issue waits on, open. */
     private static final Map<String, Waited> OPEN_WAIT =
-            Map.of(BLOCKER, new Waited("example-org/other", 9, false));
+            Map.of(
+                    BLOCKER,
+                    new Waited(
+                            "example-org/other",
+                            9,
+                            URI.create("https://github.com/example-org/other/issues/9"),
+                            false));
 
     /** The story holding the parent and the waiting issue. */
     private static final int STORY = 0;
@@ -96,7 +103,12 @@ class ChangeLaidTest {
     }
 
     private static BoardModel.IssueRef ref(final int index) {
-        return new BoardModel.IssueRef(node(index), index + 1L, index + 1, REPOSITORY);
+        return new BoardModel.IssueRef(
+                node(index),
+                index + 1L,
+                index + 1,
+                REPOSITORY,
+                URI.create("https://github.com/" + REPOSITORY + "/issues/" + (index + 1)));
     }
 
     private static BoardModel.IssueRefs refs(final List<Integer> indexes) {
@@ -190,10 +202,12 @@ class ChangeLaidTest {
                             index + 1,
                             (story ? "Story " : "Issue ") + index,
                             "",
-                            "OPEN",
+                            "open",
                             null,
                             WHEN,
                             REPOSITORY,
+                            URI.create(
+                                    "https://github.com/" + REPOSITORY + "/issues/" + (index + 1)),
                             List.of(),
                             parent == null ? null : node(parent),
                             subIssues,
@@ -205,7 +219,7 @@ class ChangeLaidTest {
                             0,
                             List.of(),
                             null,
-                            "NONE");
+                            "none");
             final List<BoardModel.ItemValue> values = new ArrayList<>();
             if (!state.isEmpty()) {
                 values.add(
@@ -244,7 +258,12 @@ class ChangeLaidTest {
                                 new BoardModel.IssueRefs(
                                         List.of(
                                                 new BoardModel.IssueRef(
-                                                        BLOCKER, 99L, 9, "example-org/other")),
+                                                        BLOCKER,
+                                                        99L,
+                                                        9,
+                                                        "example-org/other",
+                                                        URI.create(
+                                                                "https://github.com/example-org/other/issues/9"))),
                                         LAST,
                                         1)));
         items.put(OTHER_STORY, Item.story(OTHER_STORY, 70, List.of(OTHER_ISSUE)));
@@ -346,7 +365,13 @@ class ChangeLaidTest {
         final Map<Integer, Item> items = board();
         final Snapshot base = whole(items, OPEN_WAIT);
         final Map<String, Waited> closed =
-                Map.of(BLOCKER, new Waited("example-org/other", 9, true));
+                Map.of(
+                        BLOCKER,
+                        new Waited(
+                                "example-org/other",
+                                9,
+                                URI.create("https://github.com/example-org/other/issues/9"),
+                                true));
 
         final Snapshot laid =
                 laidAlone(base, new Reread(CONFIG, Map.of(), Set.of(), Map.of(), closed));

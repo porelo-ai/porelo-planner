@@ -7,6 +7,7 @@ import java.util.List;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
@@ -31,14 +32,19 @@ class NewIssuesTest {
                 NewIssues.check(
                         board,
                         "porelo-other",
-                        " " + "T".repeat(256) + " ",
-                        "W".repeat(65536),
+                        " " + "T".repeat(Takes.TITLE) + " ",
+                        "W".repeat(Takes.TEXT),
                         "XL",
                         null);
 
         assertThat(issue)
                 .as("the title without the spaces around it")
-                .isEqualTo(new NewIssue("porelo-other", "T".repeat(256), "W".repeat(65536), "XL"));
+                .isEqualTo(
+                        new NewIssue(
+                                "porelo-other",
+                                "T".repeat(Takes.TITLE),
+                                "W".repeat(Takes.TEXT),
+                                "XL"));
         assertThat(NewIssues.check(board, "porelo-store", "T", "W", null, null).size())
                 .as("a size is optional")
                 .isNull();
@@ -47,11 +53,11 @@ class NewIssuesTest {
     @Test
     void supplementaryCharactersCountOnceInANewIssuesTitleAndText() {
         // Harm: an issue a forge accepts is refused because UTF-16 units count twice.
-        final String title = "𝔸".repeat(256);
-        final String text = "𝔸".repeat(65536);
+        final String title = "𝔸".repeat(Takes.TITLE);
+        final String text = "𝔸".repeat(Takes.TEXT);
         final NewIssue issue = NewIssues.check(board, "porelo-other", title, text, null, null);
-        assertThat(issue.title()).as("256 code points are kept").isEqualTo(title);
-        assertThat(issue.mustBeTrue()).as("65536 code points are kept").isEqualTo(text);
+        assertThat(issue.title()).as("1,000 code points are kept").isEqualTo(title);
+        assertThat(issue.mustBeTrue()).as("262,144 code points are kept").isEqualTo(text);
         assertThat(field("porelo-other", title + "𝔸", "W", null))
                 .as("one code point beyond the title bound")
                 .isEqualTo("title");
@@ -68,10 +74,12 @@ class NewIssuesTest {
         assertThat(field("porelo-store", "A\nB", "W", null)).isEqualTo("title");
         assertThat(field("porelo-store", "A\u0007", "W", null)).isEqualTo("title");
         assertThat(field("porelo-store", "   ", "W", null)).isEqualTo("title");
-        assertThat(field("porelo-store", "T".repeat(257), "W", null)).isEqualTo("title");
+        assertThat(field("porelo-store", "T".repeat(Takes.TITLE + 1), "W", null))
+                .isEqualTo("title");
         assertThat(field("porelo-store", "T", "", null)).isEqualTo("mustBeTrue");
         assertThat(field("porelo-store", "T", " \n ", null)).isEqualTo("mustBeTrue");
-        assertThat(field("porelo-store", "T", "W".repeat(65537), null)).isEqualTo("mustBeTrue");
+        assertThat(field("porelo-store", "T", "W".repeat(Takes.TEXT + 1), null))
+                .isEqualTo("mustBeTrue");
         assertThat(field("porelo-store", "T", "W", "XXL")).isEqualTo("size");
     }
 

@@ -67,7 +67,6 @@ class DirectSaveEndingsTest {
                         null,
                         "",
                         "local",
-                        "",
                         ProjectRepository.named(List.of("engine")),
                         new Workflow(
                                 List.of("Idea", "Backlog", "Done"), List.of(), List.of("Done")),

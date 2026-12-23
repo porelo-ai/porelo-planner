@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.store.FinishedStory;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.git.GitHttpsServer;
 import org.fuin.porelo.wire.LimitFactors;
 import org.junit.jupiter.api.Test;
 
@@ -201,10 +202,15 @@ class ReleaseNotesTest {
         assertThat(ReleaseNotes.escaped("two\nlines")).as("one line").isEqualTo("two lines");
     }
 
-    @Test
-    void aSetGhTokenIsTheOnlyLoginAndPoreloIsNotAskedWhenItIsRefused() throws java.io.IOException {
-        // Harm: a token the forge refuses silently replaced by another login.
-        final java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("token");
+    // Harm: a token that happens to lie in the environment is sent to a forge in place of the login
+    // Porelo lends, or stands in the output of the run.
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ghp_secret_value", ""})
+    void aTokenInTheEnvironmentIsNotReadAndPoreloIsAsked(final String token) throws Exception {
+        // The stand-in lies in a directory only this account may change, as its check demands.
+        final java.nio.file.Path dir =
+                java.nio.file.Files.createTempDirectory(
+                        java.nio.file.Path.of("target").toAbsolutePath(), "token-");
         final java.nio.file.Path porelo = dir.resolve("porelo");
         java.nio.file.Files.writeString(
                 porelo, "#!/bin/sh\ntouch '" + dir.resolve("asked") + "'\nexit 1\n");
@@ -215,63 +221,43 @@ class ReleaseNotesTest {
         environment.put("HOME", dir.toString());
         environment.put("XDG_CACHE_HOME", dir.toString());
         environment.put("PORELO_EXECUTABLE", porelo.toString());
-        environment.put("GH_TOKEN", "ghp_secret_value");
-        final int code =
-                ReleaseNotes.runReal(
-                        List.of(
-                                "--after",
-                                "2026-01-02",
-                                "--project",
-                                "p",
-                                "--repository",
-                                "https://example.org/o/p.git"),
-                        new PrintStream(out, true, StandardCharsets.UTF_8),
-                        new PrintStream(err, true, StandardCharsets.UTF_8),
-                        environment,
-                        own -> WorkCommands.opener(own, LimitFactors.DEFAULT));
+        environment.put("GH_TOKEN", token);
+        environment.put("GIT_CONFIG_NOSYSTEM", "1");
+        final int code;
+        try (GitHttpsServer forge =
+                GitHttpsServer.start(
+                        java.nio.file.Files.createDirectory(dir.resolve("served")),
+                        dir,
+                        "person:lent")) {
+            environment.put(
+                    "GIT_CONFIG_GLOBAL",
+                    java.nio.file.Files.writeString(
+                                    dir.resolve("gitconfig"),
+                                    "[http]\n\tsslCAInfo = " + forge.ca() + "\n")
+                            .toString());
+            code =
+                    ReleaseNotes.runReal(
+                            List.of(
+                                    "--after",
+                                    "2026-01-02",
+                                    "--project",
+                                    "p",
+                                    "--repository",
+                                    forge.url("p.git")),
+                            new PrintStream(out, true, StandardCharsets.UTF_8),
+                            new PrintStream(err, true, StandardCharsets.UTF_8),
+                            environment,
+                            own -> WorkCommands.opener(own, LimitFactors.DEFAULT));
+            assertThat(forge.authorizations())
+                    .as("no login but Porelo's was sent, and Porelo lent none")
+                    .allMatch(String::isEmpty);
+        }
 
         assertThat(code).as("exit code").isEqualTo(2);
-        assertThat(err.toString(StandardCharsets.UTF_8))
-                .as("the refusal is said and holds no token")
-                .contains("could not be read")
-                .doesNotContain("ghp_secret_value");
-        assertThat(dir.resolve("asked")).as("Porelo was asked").doesNotExist();
-    }
-
-    @Test
-    void anEmptyGhTokenIsRefusedAndPoreloIsNotAsked() throws java.io.IOException {
-        // Harm: an empty GH_TOKEN silently replaced by Porelo's lent login.
-        final java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("empty-token");
-        final java.nio.file.Path porelo = dir.resolve("porelo");
-        java.nio.file.Files.writeString(
-                porelo, "#!/bin/sh\ntouch '" + dir.resolve("asked") + "'\nexit 1\n");
-        java.nio.file.Files.setPosixFilePermissions(
-                porelo, java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
-        final java.util.Map<String, String> environment = new java.util.HashMap<>();
-        environment.put("PATH", "/usr/bin:/bin");
-        environment.put("HOME", dir.toString());
-        environment.put("XDG_CACHE_HOME", dir.toString());
-        environment.put("PORELO_EXECUTABLE", porelo.toString());
-        environment.put("GH_TOKEN", "");
-        final int code =
-                ReleaseNotes.runReal(
-                        List.of(
-                                "--after",
-                                "2026-01-02",
-                                "--project",
-                                "p",
-                                "--repository",
-                                "https://example.org/o/p.git"),
-                        new PrintStream(out, true, StandardCharsets.UTF_8),
-                        new PrintStream(err, true, StandardCharsets.UTF_8),
-                        environment,
-                        own -> WorkCommands.opener(own, LimitFactors.DEFAULT));
-
-        assertThat(code).as("exit code").isEqualTo(2);
-        assertThat(err.toString(StandardCharsets.UTF_8))
-                .as("the variable is named")
-                .contains("GH_TOKEN");
-        assertThat(dir.resolve("asked")).as("Porelo was asked").doesNotExist();
+        assertThat(dir.resolve("asked")).as("Porelo's lent login was asked").exists();
+        assertThat(out.toString(StandardCharsets.UTF_8) + err.toString(StandardCharsets.UTF_8))
+                .as("the output names neither the token nor its variable")
+                .doesNotContain("ghp_secret_value", "GH_TOKEN");
     }
 
     @Test

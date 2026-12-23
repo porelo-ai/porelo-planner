@@ -73,7 +73,6 @@ class LocalDirectoryStoreTest {
                     null,
                     "",
                     "local",
-                    "",
                     org.fuin.porelo.planner.store.ProjectRepository.named(
                             List.of("plans", "engine")),
                     WORKFLOW,
@@ -111,7 +110,6 @@ class LocalDirectoryStoreTest {
                 null,
                 "",
                 "local",
-                "",
                 org.fuin.porelo.planner.store.ProjectRepository.named(List.of("plans", "engine")),
                 WORKFLOW,
                 "files",
@@ -126,7 +124,6 @@ class LocalDirectoryStoreTest {
                         null,
                         "",
                         "local",
-                        "",
                         List.of(
                                 new org.fuin.porelo.planner.store.ProjectRepository(
                                         "plans", "example"),
@@ -958,6 +955,45 @@ class LocalDirectoryStoreTest {
                         "**The test.** Read it",
                         "## What must be true\n\nEvery read.\n\nEvery write.")
                 .doesNotContain("**What must be true.**");
+    }
+
+    @Test
+    void everyPriorityOfAStoryAndAnIssueIsReadBackAsItWasSet() {
+        // Harm: a story or an issue a person set to Highest or Lowest comes back without a
+        // priority, sorted among those of Medium and warned of a priority nobody knows.
+        final LocalDirectoryStore store = store();
+        final String issue = issue(store).id();
+        final String story =
+                store.createStoryFromIssues(
+                                store.board().revision(),
+                                new StoryFromIssues(
+                                        "A story", "Keep data", "Read it", "Low", List.of(issue)))
+                        .story();
+        for (final String priority : Story.PRIORITIES) {
+            store.save(
+                    store.board().revision(),
+                    new Writes(Map.of(), Map.of(), Map.of(), Map.of(story, priority)));
+            store.setFields(
+                    store.board().revision(),
+                    issue,
+                    new Fields(Set.of(Fields.Field.PRIORITY), null, null, priority, null));
+
+            final Board read = store().board();
+
+            assertThat(read.story(story).orElseThrow().priority())
+                    .as("the story set to %s", priority)
+                    .isEqualTo(priority);
+            assertThat(read.issue(issue).orElseThrow().priority())
+                    .as("the issue set to %s", priority)
+                    .isEqualTo(priority);
+            assertThat(
+                            java.util.stream.Stream.concat(
+                                            read.story(story).orElseThrow().warnings().stream(),
+                                            read.issue(issue).orElseThrow().warnings().stream())
+                                    .map(Warning::kind))
+                    .as("no warning of a priority set to %s", priority)
+                    .doesNotContain(Warning.UNKNOWN_PRIORITY, Warning.NO_PRIORITY);
+        }
     }
 
     @Test

@@ -5,17 +5,16 @@
 Porelo Planner is a Spring Boot application, built as a GraalVM native executable, that serves a project's stories
 and issues to the Porelo window over a REST API described in OpenAPI, with Server-Sent Events for changes. It runs on
 the computer the window runs on, and the window talks to it directly over HTTP. It reads the project's
-settings from its Git repository with the person's own login and keeps the stories and issues in a tracker: GitHub's
-Issues and Projects, reached over GitHub's own API or through an adapter's issues service, or a local directory; a
+settings from its Git repository with the person's own login and keeps the stories and issues in a tracker
+reached through an installed adapter's issues service, such as GitHub's Issues and Projects, or in a local directory; a
 state change is saved straight to the tracker, with no gate and no review. Porelo itself knows no stories or issues;
 the planner starts each task through Porelo's own `Start` over the account's socket, and the window
 follows it.
 
 - **Spring Boot comes in as a BOM** (`spring-boot-dependencies`, import scope) under `porelo-parent`, never as a parent.
 - **The store sits behind an interface** (`store/api`); the tracker store (`store/tracker`), which reaches its
-  tracker over GitHub's own API or, for an adapter tracker, through an installed adapter's issues service, and the
-  local directory store (`store/local`) implement it; nothing outside `store/git` knows Git, which reads the
-  project's settings.
+  tracker through an installed adapter's issues service and names no forge itself, and the local directory store
+  (`store/local`) implement it; nothing outside `store/git` knows Git, which reads the project's settings.
 - **The flow - story states, moves, work rules, the work proposal, reading rounds - is plain Java in `core`**, without
   Spring, proven by unit tests over fakes; the app only wires it to HTTP.
 - **The OpenAPI description is the contract with the window**, written first; the app serves exactly what it describes.

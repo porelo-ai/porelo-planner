@@ -235,7 +235,7 @@ public final class CallTimes {
         if (!phases.isEmpty()) {
             line.append("; ").append(String.join(", ", phases));
         }
-        line.append("; GitHub ");
+        line.append("; tracker ");
         if (calls.isEmpty()) {
             line.append("not called");
         } else {

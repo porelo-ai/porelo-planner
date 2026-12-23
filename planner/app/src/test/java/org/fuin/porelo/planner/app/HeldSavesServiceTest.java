@@ -133,7 +133,7 @@ class HeldSavesServiceTest {
 
                     @Override
                     public org.fuin.porelo.planner.store.Tracker tracker() {
-                        return org.fuin.porelo.planner.store.Tracker.GITHUB;
+                        return org.fuin.porelo.planner.store.Tracker.adapter("github", "GitHub");
                     }
                 };
         saves =

@@ -78,7 +78,7 @@ void main() {
                   'revision': 'r1',
                   'states': <Object>[],
                   'phases': <Object>[],
-                  'tracker': {'kind': 'github'},
+                  'tracker': {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'},
                 }
               : {'revision': 'r1', 'stories': <Object>[]},
         ),

@@ -169,7 +169,7 @@ class SaveStatesHttpTest {
 
                     @Override
                     public org.fuin.porelo.planner.store.Tracker tracker() {
-                        return org.fuin.porelo.planner.store.Tracker.GITHUB;
+                        return org.fuin.porelo.planner.store.Tracker.adapter("github", "GitHub");
                     }
                 };
         records = new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false);

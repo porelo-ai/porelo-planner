@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
  * @param read the items read so far
  * @param total the items the last read held, or null when none was read before
  * @param lastRead the tracker reference of the last item read, or null before the first
- * @param from the place read, named for a person, such as {@code GitHub}
+ * @param from the place read, named for a person, such as the tracker's name
  * @param kind whether the board is read whole or only looked at for changes
  * @param waitsFor what the read waits for now, such as {@code save}, or null while it reads
  */

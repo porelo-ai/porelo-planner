@@ -51,7 +51,7 @@ class _Answers {
           'revision': 'r1',
           'states': <Object>[],
           'phases': <Object>[],
-          'tracker': {'kind': 'github'},
+          'tracker': {'kind': 'adapter', 'adapter': 'github', 'displayName': 'GitHub'},
         }),
       );
     }

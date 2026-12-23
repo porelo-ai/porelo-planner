@@ -9,9 +9,9 @@ import java.util.List;
  *
  * @param forge the forge's origin, {@code https://<host>[:<port>]}, taken from the own repository's
  *     address Porelo listed, never from the project's files
- * @param owner the owner both the own repository and the tracker's project belong to
+ * @param owner the owner the own repository belongs to, as its address names it; empty for a local
+ *     tracker
  * @param kind the tracker's kind, as {@code planner.yml} names it
- * @param project the tracker's project within the owner, as {@code planner.yml} names it
  * @param repositories the project's repositories, its own first, each with its folder
  * @param workflow the project's workflow
  * @param filesCommit the own repository's commit the files were read from
@@ -25,7 +25,6 @@ public record TrackedProject(
         @org.jspecify.annotations.Nullable URI forge,
         String owner,
         String kind,
-        String project,
         List<ProjectRepository> repositories,
         Workflow workflow,
         String filesCommit,
@@ -34,12 +33,11 @@ public record TrackedProject(
         String board) {
 
     /**
-     * A project of a tracker that names no adapter: GitHub's own transport or a local directory.
+     * A project of a tracker that names no adapter, as a local directory.
      *
      * @param forge the forge's origin, or null for a local tracker
      * @param owner the owner
      * @param kind the tracker's kind
-     * @param project the tracker's project
      * @param repositories the project's repositories
      * @param workflow the project's workflow
      * @param filesCommit the commit the files were read from
@@ -49,12 +47,11 @@ public record TrackedProject(
             final @org.jspecify.annotations.Nullable URI forge,
             final String owner,
             final String kind,
-            final String project,
             final List<ProjectRepository> repositories,
             final Workflow workflow,
             final String filesCommit,
             final StoryStates storyStates) {
-        this(forge, owner, kind, project, repositories, workflow, filesCommit, storyStates, "", "");
+        this(forge, owner, kind, repositories, workflow, filesCommit, storyStates, "", "");
     }
 
     /** Derives a story's state from its issues' states, as the project's workflow says. */
@@ -98,8 +95,8 @@ public record TrackedProject(
     /** Checks the origin and copies the list. */
     public TrackedProject {
         if (kind.equals("local")) {
-            if (forge != null || !owner.isEmpty() || !project.isEmpty()) {
-                throw new IllegalArgumentException("A local tracker names no forge or project");
+            if (forge != null || !owner.isEmpty()) {
+                throw new IllegalArgumentException("A local tracker names no forge or owner");
             }
         } else {
             TokenSource.checkedOrigin(java.util.Objects.requireNonNull(forge));

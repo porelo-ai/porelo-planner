@@ -9,8 +9,9 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.TextEdit;
 
 /**
- * The texts and ranks of a new story or issue, as every store that keeps GitHub's item shape writes
- * them: the body's sections, the one-line checks and the rank after the last item of a priority.
+ * The texts and ranks of a new story or issue, as every store that keeps the tracker's item shape
+ * writes them: the body's sections, the one-line checks and the rank after the last item of a
+ * priority.
  */
 public final class NewItemTexts {
 
@@ -100,9 +101,9 @@ public final class NewItemTexts {
     private static StoreException.NotSavable tooLong() {
         return new StoreException.NotSavable(
                 "",
-                "what must be true and the new issue's other text are longer than the "
+                "what must be true and the new issue's other text are longer than "
                         + BodySections.LONGEST
-                        + " characters a GitHub issue's body takes",
+                        + " characters",
                 "mustBeTrue");
     }
 
@@ -139,12 +140,16 @@ public final class NewItemTexts {
      * Medium, and a rank no number in range gives none to follow.
      *
      * @param items the items
+     * @param options the store's options for the planner's priorities
      * @param story whether stories are counted, or issues
      * @param priority the priority
      * @return the highest rank, or 0 when none holds one
      */
     public static int highestRank(
-            final Collection<ItemView> items, final boolean story, final String priority) {
+            final Collection<ItemView> items,
+            final PriorityOptions options,
+            final boolean story,
+            final String priority) {
         int most = 0;
         for (final ItemView item : items) {
             if (IssueMapping.isStory(item) != story) {
@@ -153,7 +158,7 @@ public final class NewItemTexts {
             // One without a priority the planner knows sorts as Medium, so it counts as Medium.
             final String its =
                     java.util.Objects.requireNonNullElse(
-                            IssuePriority.read(item.fields().get(FieldNames.PRIORITY)), "Medium");
+                            options.read(item.fields().get(FieldNames.PRIORITY)), "Medium");
             if (!priority.equals(its)) {
                 continue;
             }

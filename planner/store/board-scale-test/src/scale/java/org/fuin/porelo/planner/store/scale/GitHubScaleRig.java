@@ -25,6 +25,7 @@ import org.fuin.porelo.forge.github.fake.Edits;
 import org.fuin.porelo.forge.github.fake.FakeGitHub;
 import org.fuin.porelo.forge.github.fake.FieldSpec;
 import org.fuin.porelo.forge.github.fake.Served;
+import org.fuin.porelo.issues.api.Access;
 import org.fuin.porelo.issues.api.IssueTrackers;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.ProjectRepository;
@@ -287,8 +288,9 @@ final class GitHubScaleRig implements AutoCloseable {
         final IssuesStoreOpener opener =
                 new IssuesStoreOpener(
                         new TokenHold(origin -> TOKEN, Duration.ofSeconds(30)),
-                        trackers,
-                        instance -> github.base(),
+                        // Every board is asked at the stand-in, whatever its instance is.
+                        (access, board) ->
+                                trackers.open(new Access(github.base(), access.token()), board),
                         Duration.ofSeconds(30));
         return opener.open(project, () -> project);
     }
@@ -302,7 +304,6 @@ final class GitHubScaleRig implements AutoCloseable {
                 FORGE,
                 ORG,
                 IssuesStoreOpener.KIND,
-                "1",
                 ProjectRepository.named(repositories),
                 WORKFLOW,
                 "c0ffee0",

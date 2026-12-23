@@ -24,6 +24,7 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
+import org.fuin.porelo.planner.store.issues.PriorityOptions;
 
 /**
  * A memory tracker, a workflow and the planner's commands made short, for the tests of the mapping
@@ -120,6 +121,17 @@ final class BatchesRig {
         return batches(seen, true);
     }
 
+    /** The mapping on a tracker that keeps the priorities given as its options. */
+    Batches batches(final Seen seen, final PriorityOptions options) {
+        return new Batches(
+                seen,
+                WORKFLOW,
+                repository -> tracker.scope(),
+                tracker.scope(),
+                (story, priority) -> RANK,
+                options);
+    }
+
     /** The mapping on a board that holds the field Plan or not. */
     Batches batches(final Seen seen, final boolean planField) {
         return new Batches(
@@ -128,7 +140,10 @@ final class BatchesRig {
                 repository -> tracker.scope(),
                 tracker.scope(),
                 (story, priority) -> RANK,
-                planField);
+                MemoryTracker.PRIORITIES,
+                planField,
+                org.fuin.porelo.planner.store.Takes.ALL.withPriorities(
+                        MemoryTracker.PRIORITIES.words()));
     }
 
     /** The one batch a plan holds. */

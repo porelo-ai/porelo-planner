@@ -61,7 +61,6 @@ class TrackerAddsHttpTest {
                         URI.create(FORGE),
                         "example-org",
                         "adapter",
-                        "7",
                         org.fuin.porelo.planner.store.ProjectRepository.named(
                                 List.of("porelo-store", "porelo-other")),
                         WORKFLOW,

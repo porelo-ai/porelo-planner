@@ -26,6 +26,11 @@ class NewIssueDialog extends StatefulWidget {
 class _NewIssueDialogState extends State<NewIssueDialog> {
   static const _sizes = ['XS', 'S', 'M', 'L', 'XL'];
 
+  /// The most characters a request carries, whatever the tracker; a limit of the tracker's own is the planner's to
+  /// refuse.
+  static const _mostTitle = 1000;
+  static const _mostText = 262144;
+
   final _title = TextEditingController();
   final _mustBeTrue = TextEditingController();
   // Only a single repository is chosen for the person: with several, an unseen default sends the issue astray.
@@ -56,9 +61,9 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
   bool get _complete =>
       _repository != null &&
       _title.text.trim().isNotEmpty &&
-      _title.text.trim().runes.length <= 256 &&
+      _title.text.trim().runes.length <= _mostTitle &&
       _mustBeTrue.text.trim().isNotEmpty &&
-      _mustBeTrue.text.trim().runes.length <= 65536;
+      _mustBeTrue.text.trim().runes.length <= _mostText;
 
   Future<void> _create() async {
     final repository = _repository;
@@ -126,7 +131,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
               key: const Key('new-issue-title'),
               controller: _title,
               enabled: !_sending,
-              maxLength: 256,
+              maxLength: _mostTitle,
               decoration: const InputDecoration(labelText: 'Title'),
               onChanged: (_) => setState(() => _warnings = const []),
             ),
@@ -134,7 +139,7 @@ class _NewIssueDialogState extends State<NewIssueDialog> {
               key: const Key('new-issue-must-be-true'),
               controller: _mustBeTrue,
               enabled: !_sending,
-              maxLength: 65536,
+              maxLength: _mostText,
               minLines: 3,
               maxLines: 8,
               decoration: const InputDecoration(labelText: 'What must be true'),

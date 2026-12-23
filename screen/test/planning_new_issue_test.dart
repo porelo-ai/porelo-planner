@@ -218,15 +218,15 @@ void main() {
     await _show(tester, source);
     await _openForm(tester);
     await _pick(tester, 'repo');
-    final title = List.filled(256, 'T').join();
-    final text = List.filled(65536, 'W').join();
+    final title = List.filled(1000, 'T').join();
+    final text = List.filled(262144, 'W').join();
     await tester.enterText(find.byKey(const Key('new-issue-title')), title);
     await tester.enterText(find.byKey(const Key('new-issue-must-be-true')), text);
     await settle(tester);
     await tester.tap(find.byKey(const Key('new-issue-create')));
     await settle(tester);
-    expect(source.added.single.$3, title, reason: 'the entire 256-character title is sent');
-    expect(source.added.single.$4, text, reason: 'the entire 65536-character text is sent');
+    expect(source.added.single.$3, title, reason: 'the entire 1,000-character title is sent');
+    expect(source.added.single.$4, text, reason: 'the entire 262,144-character text is sent');
   });
 
   // Harm: the form sends a title or text above the planner's bounds and loses the person's submission.
@@ -235,8 +235,8 @@ void main() {
     await _show(tester, source);
     await _openForm(tester);
     await _pick(tester, 'repo');
-    final title = List.filled(256, 'T').join();
-    final text = List.filled(65536, 'W').join();
+    final title = List.filled(1000, 'T').join();
+    final text = List.filled(262144, 'W').join();
     await tester.enterText(find.byKey(const Key('new-issue-title')), '${title}X');
     await tester.enterText(find.byKey(const Key('new-issue-must-be-true')), '${text}X');
     await settle(tester);
@@ -253,19 +253,19 @@ void main() {
     expect(source.added, isEmpty, reason: 'editing alone submits nothing');
   });
 
-  // Harm: a title the form takes as 256 characters but the planner counts as more is sent and refused.
+  // Harm: a title the form takes as 1,000 characters but the planner counts as more is sent and refused.
   testWidgets('the form sends no title of more code points than the planner takes', (tester) async {
     final source = _Source();
     await _show(tester, source);
     await _openForm(tester);
     await _pick(tester, 'repo');
-    final title = List.filled(256, 'e\u0301').join();
+    final title = List.filled(1000, 'e\u0301').join();
     await tester.enterText(find.byKey(const Key('new-issue-title')), title);
     await tester.enterText(find.byKey(const Key('new-issue-must-be-true')), 'It holds.');
     await settle(tester);
     await tester.tap(find.byKey(const Key('new-issue-create')), warnIfMissed: false);
     await settle(tester);
-    expect(source.added, isEmpty, reason: '256 accented letters are 512 code points');
+    expect(source.added, isEmpty, reason: '1,000 accented letters are 2,000 code points');
   });
 
   // Harm: an idea sent against another board than the one shown could take a number someone took since.

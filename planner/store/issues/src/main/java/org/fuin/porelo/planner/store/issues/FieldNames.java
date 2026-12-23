@@ -5,7 +5,7 @@ import java.util.Map;
 /** The project field names and the organization's issue field Priority. */
 public final class FieldNames {
 
-    /** The kinds of field GitHub offers that the store uses. */
+    /** The kinds of field the tracker offers that the store uses. */
     public enum Kind {
         /** One option of a fixed list. */
         SINGLE_SELECT,
@@ -13,10 +13,10 @@ public final class FieldNames {
         NUMBER
     }
 
-    /** GitHub's own field, the title of the item's issue. */
+    /** The tracker's own field, the title of the item's issue. */
     public static final String TITLE = "Title";
 
-    /** The state, GitHub's own field, its options the workflow's states. */
+    /** The state, the tracker's own field, its options the workflow's states. */
     public static final String STATUS = "Status";
 
     /** The organization's issue field for an issue's or story's priority. */

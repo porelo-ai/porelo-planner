@@ -21,7 +21,6 @@ import 'planning_state_kind.dart';
 import 'planning_text.dart';
 import 'planning_move_warning.dart';
 import '../../shared/ui/style.dart';
-import '../tracker_source.dart';
 
 /// The machine's standalone story and separately read issue list.
 class BoardStoryView extends StatefulWidget {
@@ -132,7 +131,7 @@ class _BoardStoryViewState extends State<BoardStoryView> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(planningShown(story.id)),
-                    _priority(story.id, story.priority),
+                    ?_priority(story.id, story.priority),
                     Chip(label: Text(planningValue(story.state))),
                     ?planningWarningMark(story.warnings, key: Key('planning-warned ${story.id}')),
                     ?planningCorrectionOffer(
@@ -636,8 +635,11 @@ class _BoardStoryViewState extends State<BoardStoryView> {
     ];
   }
 
-  /// The story's priority as a choice of the five, the reported one marked, none when it reported none.
-  Widget _priority(String id, String? priority) {
+  /// The story's priority as a choice of those the tracker offers, the reported one marked, none when it reported none;
+  /// where the tracker offers none the reported one stands alone, and null where there is none either.
+  Widget? _priority(String id, String? priority) {
+    final offered = detail.board.priorities;
+    if (offered.isEmpty) return priority?.isEmpty ?? true ? null : Chip(label: Text(planningValue(priority!)));
     final unavailable = detail.board.priorityUnavailable(id);
     final pending = detail.board.pendingPriorities[id];
     return Column(
@@ -648,12 +650,12 @@ class _BoardStoryViewState extends State<BoardStoryView> {
           key: Key('planning-priority $id'),
           tooltip: unavailable ?? 'Change the priority of $id',
           enabled: unavailable == null,
-          initialValue: planningPriorities.contains(priority) ? priority : null,
+          initialValue: offered.contains(priority) ? priority : null,
           onSelected: (chosen) {
             if (chosen != priority) unawaited(detail.board.setPriority(id, chosen));
           },
           itemBuilder: (_) => [
-            for (final choice in planningPriorities)
+            for (final choice in offered)
               if (detail.board.priorityChoiceUnavailable(id, choice) case final below?)
                 PopupMenuItem(
                   value: choice,

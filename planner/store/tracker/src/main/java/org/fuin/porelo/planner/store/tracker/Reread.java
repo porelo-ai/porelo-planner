@@ -9,12 +9,12 @@ import org.fuin.porelo.planner.store.issues.Waited;
 import org.jspecify.annotations.Nullable;
 
 /**
- * What a read by id after a save or a look found on GitHub, apart from the board it is laid onto,
- * so it can be laid onto the newest board held without asking GitHub again.
+ * What a read by id after a save or a look found on the tracker, apart from the board it is laid
+ * onto, so it can be laid onto the newest board held without asking the tracker again.
  *
  * @param read what the items were read with
  * @param whole a board read whole that replaces the board held, or null for a delta
- * @param put the items read, by their item ids, as GitHub gave them
+ * @param put the items read, by their item ids, as the tracker gave them
  * @param issues the node ids of the issues read; each one's item on the board is replaced or gone
  * @param archived each item's archived flag as a look's list showed it, by the items' ids
  * @param waits the waits read for the issues read

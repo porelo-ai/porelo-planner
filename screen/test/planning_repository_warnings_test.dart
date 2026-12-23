@@ -353,7 +353,7 @@ void main() {
     );
     expect(Correction.fromJson({'kind': 'Move', 'choices': <String>[]}).readable, isNull, reason: 'a Move picks one');
 
-    expect(RepositoryWarning.fromJson(_labels()).words, contains('it lacks documentation'));
+    expect(RepositoryWarning.fromJson(_labels()).words('GitHub'), contains('it lacks documentation'));
     // A repository lacking every one of the planner's labels, the platforms included, is still told.
     expect(
       RepositoryWarning.fromJson({..._labels(), 'missing': planningTopicLabels, 'differing': <String>[]}).readable,
@@ -382,7 +382,7 @@ void main() {
       (
         {
           ..._labels(),
-          'defaults': ['x' * 51],
+          'defaults': ['x' * 1001],
         },
         'a label too long',
       ),

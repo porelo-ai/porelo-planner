@@ -3,7 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.net.URI;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.build.api.BuildReaderException;
 import org.fuin.porelo.issues.api.Access;
@@ -83,23 +82,5 @@ class AdapterTrackersTest {
                 .as("a question after the close")
                 .isInstanceOf(TrackerException.class);
         assertThat(starts).as("no start after the close").hasValue(0);
-    }
-
-    @Test
-    void githubComIsNamedByNoAddressAndAnotherInstanceByItsWebRoot() {
-        // Harm: the token sent to an API address the adapter does not take, or to github.com's
-        // web host, so every read of the board is refused.
-        assertThat(StoreConfiguration.api(URI.create("https://github.com")))
-                .as("github.com: its own public API")
-                .isNull();
-        assertThat(StoreConfiguration.api(URI.create("https://GitHub.com/")))
-                .as("github.com named otherwise")
-                .isNull();
-        assertThat(StoreConfiguration.api(URI.create("https://git.example.org")))
-                .as("an Enterprise Server")
-                .isEqualTo(URI.create("https://git.example.org/"));
-        assertThat(StoreConfiguration.api(URI.create("https://git.example.org:8443/")))
-                .as("an Enterprise Server on a port of its own")
-                .isEqualTo(URI.create("https://git.example.org:8443/"));
     }
 }

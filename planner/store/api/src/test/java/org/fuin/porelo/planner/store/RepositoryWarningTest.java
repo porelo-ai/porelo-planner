@@ -3,7 +3,9 @@ package org.fuin.porelo.planner.store;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 /** A repository's warning about its labels, its calls, and the one correction with no choice. */
@@ -50,17 +52,21 @@ class RepositoryWarningTest {
     void theCallsOfTheWidestWarningFitTheContractsBound() {
         // Harm: the preview answered more calls than the contract allows, and the window refused
         // the whole answer.
-        assertThat(warning(TopicLabels.NAMES, TopicLabels.DEFAULTS, List.of()).calls())
-                .hasSizeLessThanOrEqualTo(17);
+        final List<String> most =
+                IntStream.range(0, 1_000).mapToObj(number -> "default " + number).toList();
+        assertThat(warning(TopicLabels.NAMES, most, List.of()).calls()).hasSize(1_009);
         assertThat(TopicLabels.NAMES).hasSize(9).doesNotHaveDuplicates();
-        assertThat(TopicLabels.DEFAULTS).doesNotContainAnyElementsOf(TopicLabels.NAMES);
+        final List<String> more = new ArrayList<>(most);
+        more.add("one more");
+        assertThatThrownBy(() -> warning(List.of(), more, List.of()))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void aWarningNamingNoSuchLabelNothingOrALabelTwiceIsRefused() {
-        // Harm: a warning offered to delete the project's own label, or to create one twice.
-        assertThatThrownBy(() -> warning(List.of(), List.of("customer"), List.of()))
-                .as("the own label as a default")
+        // Harm: a warning offered to delete one of the planner's labels, or to create one twice.
+        assertThatThrownBy(() -> warning(List.of(), List.of("Documentation"), List.of()))
+                .as("a topic label as a default")
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> warning(List.of("customer"), List.of(), List.of()))
                 .as("the own label as missing")

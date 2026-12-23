@@ -248,13 +248,12 @@ class AccessFilterTest {
                 "PUT /projects/p/tasks/analyze/result",
                 "GET /projects/p/issues"
             })
-    void anOrdinaryBodyLargerThanGitHubsLongestTextIsRefusedWithoutBeingHeld(final String call)
+    void aBodyLargerThanAnyOperationTakesIsRefusedWithoutBeingHeld(final String call)
             throws Exception {
-        // Harm: a stranger's large, endless or chunked body held in memory before it is checked,
-        // up to the bound of a stage's result on a request that never carries more than a text.
+        // Harm: a stranger's large, endless or chunked body held in memory before it is checked.
         final String method = call.substring(0, call.indexOf(' '));
         final String path = call.substring(call.indexOf(' ') + 1);
-        final long most = 267264;
+        final long most = 1056672;
         final Counted declared = new Counted(most + 1);
         final MockHttpServletResponse response = new MockHttpServletResponse();
         final Chain chain = new Chain();
@@ -282,18 +281,18 @@ class AccessFilterTest {
                 "PUT /projects/p/issues/I1/text",
                 "PUT /projects/p/stories/S1/text"
             })
-    void theLargestTextGitHubTakesPassesWithItsJsonEnvelope(final String call) throws Exception {
-        // Harm: a comment or an edit GitHub takes, refused by the access filter
+    void theLongestTextARequestTakesPassesWithItsJsonEnvelope(final String call) throws Exception {
+        // Harm: a comment or an edit a tracker takes, refused by the access filter
         // before its parser sees it.
         final String method = call.substring(0, call.indexOf(' '));
         final String path = call.substring(call.indexOf(' ') + 1);
-        // A title of 256 and a body of 65536 characters, each one in its longest UTF-8 form.
+        // A title of 1000 and a text of 262144 characters, each one in its longest UTF-8 form.
         final String largest = new String(Character.toChars(0x1F600));
         final String body =
                 "{\"title\":\""
-                        + largest.repeat(256)
+                        + largest.repeat(1_000)
                         + "\",\"body\":\""
-                        + largest.repeat(65536)
+                        + largest.repeat(262_144)
                         + "\",\"revision\":\"r1\"}";
         final Chain chain = new Chain();
         final MockHttpServletResponse response = new MockHttpServletResponse();
@@ -305,11 +304,11 @@ class AccessFilterTest {
     @ParameterizedTest
     @ValueSource(
             strings = {
-                "POST /projects/p/stories 1048576",
-                "POST /projects/p/issues 1048576",
-                "POST /projects/p/issues/I1/comments 267264",
-                "PUT /projects/p/issues/I1/text 267264",
-                "PUT /projects/p/stories/S1/text 267264"
+                "POST /projects/p/stories 1056672",
+                "POST /projects/p/issues 1056672",
+                "POST /projects/p/issues/I1/comments 1056672",
+                "PUT /projects/p/issues/I1/text 1056672",
+                "PUT /projects/p/stories/S1/text 1056672"
             })
     void aBodyPassesAtItsOperationsBoundAndIsRefusedOneByteBeyond(final String call)
             throws Exception {
@@ -414,7 +413,7 @@ class AccessFilterTest {
                 .as("the lines with %s", kind)
                 .extracting(ILoggingEvent::getFormattedMessage)
                 .containsExactly(
-                        "A call whose body is larger than its operation takes was refused");
+                        "A call whose body is larger than any operation takes was refused");
     }
 
     /** A request that came through the person's socket. */

@@ -34,7 +34,6 @@ import org.fuin.porelo.planner.store.issues.IssueMapping;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.fuin.porelo.planner.store.tracker.IssuesStoreOpener;
 import org.fuin.porelo.planner.store.tracker.ProjectConfig;
-import org.fuin.porelo.planner.store.tracker.ProjectRef;
 import org.fuin.porelo.planner.store.tracker.Snapshot;
 import org.fuin.porelo.planner.store.tracker.TrackerBoardReader;
 
@@ -76,7 +75,6 @@ final class ScaleRig implements AutoCloseable {
                         FORGE,
                         ORG,
                         IssuesStoreOpener.KIND,
-                        "1",
                         ProjectRepository.named(List.of(REPOSITORY)),
                         WORKFLOW,
                         "c0ffee0",
@@ -85,13 +83,18 @@ final class ScaleRig implements AutoCloseable {
                         BOARD);
         this.config =
                 new ProjectConfig(
-                        FORGE,
-                        new ProjectRef(ORG, 1),
-                        "c0ffee0",
-                        WORKFLOW,
-                        project.repositories(),
-                        Map.of(),
-                        Map.of());
+                                FORGE,
+                                ORG,
+                                "c0ffee0",
+                                WORKFLOW,
+                                project.repositories(),
+                                Map.of(),
+                                Map.of())
+                        .withOptions(
+                                new org.fuin.porelo.planner.store.issues.PriorityOptions(
+                                        Map.of(
+                                                "Highest", "Urgent", "High", "High", "Medium",
+                                                "Medium", "Low", "Low")));
         final List<Issue> issues = new ArrayList<>();
         for (int story = 1; story <= stories; story++) {
             final int first = stories + (story - 1) * 10 + 1;
@@ -124,7 +127,15 @@ final class ScaleRig implements AutoCloseable {
                         List.of(scope()),
                         // As a GitHub board: stories are their issues' parents.
                         Set.of(Capability.PARENTS, Capability.BLOCKERS),
-                        new Schema.Limits(256, 65536, 65536));
+                        new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50),
+                        List.of("bug", "documentation"),
+                        new org.fuin.porelo.issues.api.model.Priority(
+                                new org.fuin.porelo.issues.api.model.FieldName(FieldNames.PRIORITY),
+                                "Urgent",
+                                "High",
+                                "Medium",
+                                "Low",
+                                null));
         this.tracker =
                 new BoardWireFake(
                         socket,
@@ -206,7 +217,6 @@ final class ScaleRig implements AutoCloseable {
         return new IssuesStoreOpener(
                         new TokenHold(origin -> BoardWireFake.MARKER, Duration.ofSeconds(30)),
                         (access, board) -> tracker.wire(),
-                        instance -> null,
                         Duration.ofSeconds(30))
                 .refreshing(Runnable::run)
                 // The labels' first read runs on the answer's thread, so no thread of it runs
