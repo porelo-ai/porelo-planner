@@ -75,6 +75,7 @@ public final class Refusal extends RuntimeException {
                             "NoPlan",
                             "NotThisPlan",
                             "NoSuchNeed",
+                            "NoSuchTask",
                             "NoVariant" ->
                             HttpStatus.NOT_FOUND;
                     case "WorkRunning",
@@ -95,6 +96,7 @@ public final class Refusal extends RuntimeException {
                             "SaveNotHeld",
                             "PlanChanged",
                             "PlanRunning",
+                            "ReportNotConfirmed",
                             "VariantLimit",
                             "DraftNotReady",
                             "DraftAnalysisNotAccepted",

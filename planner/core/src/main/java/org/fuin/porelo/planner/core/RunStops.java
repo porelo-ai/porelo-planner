@@ -46,6 +46,8 @@ public final class RunStops {
     public enum Kind {
         /** The task is stopped. */
         STOPPED,
+        /** The task had ended by itself before the stop, so nothing was stopped. */
+        HAD_ENDED,
         /** No task of that key exists, so nothing is left to stop. */
         NO_TASK,
         /** The task holds work, so it stays and its lane with it. */
@@ -60,10 +62,10 @@ public final class RunStops {
         /**
          * Whether the task is gone for the run's purposes.
          *
-         * @return true when it is stopped or never existed
+         * @return true when it is stopped, had ended or never existed
          */
         public boolean gone() {
-            return this == STOPPED || this == NO_TASK;
+            return this == STOPPED || this == HAD_ENDED || this == NO_TASK;
         }
     }
 
@@ -148,11 +150,11 @@ public final class RunStops {
         };
     }
 
-    /** Nothing to stop counts as a stop only when the record then shows the end. */
+    /** Nothing to stop counts as gone only when the record then shows the end. */
     private Outcome ended(final String project, final String key) {
         return switch (lookup.byCallerKey(project, key)) {
             case TaskLookup.Found.Task task when task.state() == TaskLookup.State.ENDED ->
-                    new Outcome(key, Kind.STOPPED, "");
+                    new Outcome(key, Kind.HAD_ENDED, "");
             case TaskLookup.Found.NotReadable unread -> new Outcome(key, Kind.UNREAD, "");
             default -> new Outcome(key, Kind.LOOK_AGAIN, "");
         };

@@ -90,6 +90,14 @@ final class RecordValidation {
                             planId(plan);
                             deputy.acts().forEach(act -> Ids.issue(act.issue()));
                         });
+        // What a report must hold beside its names is refused by the report itself.
+        doc.reported()
+                .forEach(
+                        (offer, report) -> {
+                            planId(report.plan());
+                            Ids.task(report.task());
+                            report.issues().forEach(Ids::issue);
+                        });
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(

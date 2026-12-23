@@ -79,7 +79,7 @@ class RunStopsTest {
         stops.script().then(new Outcome.NothingToStop());
         assertThat(runStops.stop("example", KEY, null).kind())
                 .as("an end recorded is a stop")
-                .isEqualTo(Kind.STOPPED);
+                .isEqualTo(Kind.HAD_ENDED);
     }
 
     // Harm: a name Porelo did not create taken as stopped hides a task that still runs.

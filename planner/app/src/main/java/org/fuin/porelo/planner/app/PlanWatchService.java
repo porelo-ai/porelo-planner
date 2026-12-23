@@ -70,9 +70,21 @@ public final class PlanWatchService {
      */
     public PlanWatch watch(final String project, final String id, final Caller caller) {
         final PlanCallers.Read read = callers.read(project, caller);
+        read.judge(projects.work(project).snapshot(), id, null);
+        return now(project, id);
+    }
+
+    /**
+     * What the watch of a plan sees now, for a caller judged already.
+     *
+     * @param project the project's checked name
+     * @param id the plan's checked id
+     * @return the watch, its lists empty for an ended plan
+     * @throws WorkRefusal as {@link #watch} for the plan
+     */
+    PlanWatch now(final String project, final String id) {
         final WorkRun work = projects.work(project);
         final Snapshot snapshot = work.snapshot();
-        read.judge(snapshot, id, null);
         if (state(work, project, id) == PlanState.ENDED) {
             return new PlanWatch(clock.instant(), List.of(), List.of());
         }

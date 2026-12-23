@@ -171,14 +171,7 @@ class PlanWatchServiceTest {
         // Harm: a deputy reads a finding without its bound, or a task's call is taken for the
         // person's and shows it another plan.
         final PlanDeputyController served =
-                new PlanDeputyController(
-                        new PlanService(
-                                projects,
-                                new ChangesRegistry(
-                                        projects.tracker(),
-                                        Duration.ofHours(1),
-                                        Executors.newSingleThreadScheduledExecutor())),
-                        service);
+                new PlanDeputyController(new PlanService(projects, changes()), service, reports());
         final MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(Caller.ATTRIBUTE, new Caller("task:one:task-AA1"));
         final var answer = served.getPlanWatch("one", "plan-a", request);
@@ -240,6 +233,25 @@ class PlanWatchServiceTest {
         final PlanWatch seen = service.watch("one", "plan-a", Caller.WINDOW);
         assertThat(seen.findings()).isEmpty();
         assertThat(seen.tasks()).singleElement().matches(PlanWatch.Task::noEstimate);
+    }
+
+    private ChangesRegistry changes() {
+        return new ChangesRegistry(
+                projects.tracker(),
+                Duration.ofHours(1),
+                Executors.newSingleThreadScheduledExecutor());
+    }
+
+    private org.fuin.porelo.planner.app.TaskReports reports() {
+        return new org.fuin.porelo.planner.app.TaskReports(
+                projects,
+                changes(),
+                new PlanCallers((project, task) -> null),
+                service,
+                () -> {},
+                org.fuin.porelo.planner.core.RunStops.unavailable(),
+                project -> null,
+                project -> {});
     }
 
     private void hasAnEstimate(final PlanWatch.Task task) {

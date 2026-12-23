@@ -10,14 +10,18 @@ import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import java.util.function.BiPredicate;
+import org.fuin.porelo.contracts.planner.IssueReported;
 import org.fuin.porelo.contracts.planner.IssueWork;
 import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.ReportedTasks;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.BoardIndex;
+import org.jspecify.annotations.Nullable;
 
 /** What the runs of a project know of its issues, one answer per issue. */
 final class IssueWorks {
@@ -46,7 +50,8 @@ final class IssueWorks {
         final BiPredicate<String, Set<String>> held = WorkRun.held(snapshot);
         final SortedMap<String, IssueWork> works = new TreeMap<>();
         for (final String id : ids) {
-            final IssueWork work = of(board, naming.getOrDefault(id, List.of()), held, id);
+            final IssueWork work =
+                    of(board, snapshot, naming.getOrDefault(id, List.of()), held, id);
             if (!none(work)) {
                 works.put(id, work);
             }
@@ -63,7 +68,7 @@ final class IssueWorks {
      * @return its work
      */
     static IssueWork of(final Board board, final Snapshot snapshot, final String issue) {
-        return of(board, snapshot.runs().values(), WorkRun.held(snapshot), issue);
+        return of(board, snapshot, snapshot.runs().values(), WorkRun.held(snapshot), issue);
     }
 
     /** The issues a run can say anything of: those it reads, keeps a place of or has a task at. */
@@ -78,6 +83,7 @@ final class IssueWorks {
 
     private static IssueWork of(
             final Board board,
+            final Snapshot snapshot,
             final Collection<Run> runs,
             final BiPredicate<String, Set<String>> held,
             final String issue) {
@@ -101,7 +107,28 @@ final class IssueWorks {
                 raised && progress != null ? progress.reason() : "NONE",
                 progress == null ? null : WorkAnswers.findings(progress.findings()),
                 null,
-                null);
+                raised ? reported(snapshot, runs, issue) : null);
+    }
+
+    /** What the plan's deputy reported of the issue's task, while the issue asks for that. */
+    private static @Nullable IssueReported reported(
+            final Snapshot snapshot, final Collection<Run> runs, final String issue) {
+        for (final Run run : runs) {
+            final NextStep.@Nullable Progress progress = run.issues().get(issue);
+            final @Nullable ReportedTask report =
+                    progress == null ? null : ReportedTasks.asking(snapshot, run, issue, progress);
+            if (report != null) {
+                return new IssueReported(
+                        report.finding().name(),
+                        report.plan(),
+                        report.measured(),
+                        report.bound(),
+                        report.rule(),
+                        report.reason(),
+                        report.stopped() ? "STOPPED" : "PERSON_ASKED");
+            }
+        }
+        return null;
     }
 
     /**

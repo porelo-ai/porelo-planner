@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanWork, PlanWorkTask;
 
+import 'deputy_report.dart';
 import 'run_models.dart';
 import '../shared/task_role.dart';
 
@@ -19,6 +20,7 @@ String planningReasonWords(String reason) => switch (reason) {
   'NOT_RELEASED' => 'its repository is not released',
   'RESULT_WAITS' => 'its result waits until the planner may reach the forge',
   'ANALYSIS_WAITS' => 'the analysis of its story waits for you to start and accept it',
+  planningReported => 'its task was stopped on a report of the deputy',
   _ => reason,
 };
 
@@ -54,7 +56,13 @@ PlanWorkTask? planningRaisingTask(PlanWork? work, String issue, String reason) {
 @immutable
 class PlanningIssueAttention {
   /// Takes the issue and what was reported for it.
-  const PlanningIssueAttention(this.issue, {this.reason = '', this.readingStopped = false, this.needsYou = false});
+  const PlanningIssueAttention(
+    this.issue, {
+    this.reason = '',
+    this.readingStopped = false,
+    this.needsYou = false,
+    this.report,
+  });
 
   /// The issue's identifier.
   final String issue;
@@ -68,10 +76,13 @@ class PlanningIssueAttention {
   /// Whether it was reported as needing a person.
   final bool needsYou;
 
+  /// The report of its plan's deputy it asks for, or null.
+  final DeputyReport? report;
+
   /// Why it needs attention, in words, never empty.
   List<String> get causes {
     final words = [
-      if (planReasonNeedsAttention(reason)) planningReasonWords(reason),
+      if (planReasonNeedsAttention(reason)) report?.reason ?? planningReasonWords(reason),
       if (readingStopped && !planningStopReasons.contains(reason)) 'its reading stopped',
       if (needsYou) 'it needs you',
     ];
@@ -84,10 +95,11 @@ class PlanningIssueAttention {
       other.issue == issue &&
       other.reason == reason &&
       other.readingStopped == readingStopped &&
-      other.needsYou == needsYou;
+      other.needsYou == needsYou &&
+      other.report == report;
 
   @override
-  int get hashCode => Object.hash(issue, reason, readingStopped, needsYou);
+  int get hashCode => Object.hash(issue, reason, readingStopped, needsYou, report);
 }
 
 /// What in a story's run needs a person before its work can start again.

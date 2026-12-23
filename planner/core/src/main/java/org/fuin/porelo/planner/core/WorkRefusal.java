@@ -499,7 +499,7 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
-     * Refuses an answer in a plan that starts nothing now.
+     * Refuses a call that acts in a plan that starts nothing now.
      *
      * @param plan the plan
      * @param state {@code HELD} or {@code ENDED}
@@ -802,5 +802,47 @@ public final class WorkRefusal extends RuntimeException {
                 story == null
                         ? Map.of("project", project, "detail", detail)
                         : Map.of("project", project, "detail", detail, "story", story));
+    }
+
+    /**
+     * Refuses a report of a task that is none of the plan's at work.
+     *
+     * @param task the task's name
+     * @return the refusal
+     */
+    public static WorkRefusal noSuchTask(final String task) {
+        return new WorkRefusal(
+                "NoSuchTask", "No task of this plan at work has this name.", Map.of("task", task));
+    }
+
+    /**
+     * Refuses a report of a task that no longer stands as the deputy saw it.
+     *
+     * @param task the task's name
+     * @param state where it stands now
+     * @param maker who made the last change of it the plan knows
+     * @param revision the plan's revision
+     * @return the refusal
+     */
+    public static WorkRefusal taskMoved(
+            final String task, final String state, final String maker, final long revision) {
+        return new WorkRefusal(
+                "ItemMoved",
+                "The task no longer stands as it was seen; read the watch again.",
+                Map.of("task", task, "state", state, "maker", maker, "revision", revision));
+    }
+
+    /**
+     * Refuses a report of a finding the plan's own watch does not see.
+     *
+     * @param task the task's name
+     * @param finding what was reported
+     * @return the refusal
+     */
+    public static WorkRefusal reportNotConfirmed(final String task, final String finding) {
+        return new WorkRefusal(
+                "ReportNotConfirmed",
+                "The plan's watch does not see this finding, so the task works on.",
+                Map.of("task", task, "finding", finding));
     }
 }

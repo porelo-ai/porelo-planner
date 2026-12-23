@@ -35,7 +35,7 @@ WorkRead mockWorkOf(Map<String, dynamic> board) {
 /// The work record of [issue], an issue as this stand-in keeps it; null where no run ever worked it.
 Map<String, dynamic>? mockIssueWork(Map<String, dynamic> issue) {
   const flags = ['atWork', 'needsYou', 'readingStopped', 'noRunHere'];
-  const facts = ['rounds', 'roundsMost', 'attention', 'findings'];
+  const facts = ['rounds', 'roundsMost', 'attention', 'findings', 'reported'];
   if (!flags.any((flag) => issue[flag] == true) && !facts.any((fact) => issue[fact] != null)) return null;
   return {
     'issue': issue['id'],

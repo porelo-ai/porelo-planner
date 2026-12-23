@@ -364,7 +364,24 @@ final class SerializationCheck {
                                         "7",
                                         2,
                                         true))),
-                Map.of("plan-1", deputy()));
+                Map.of("plan-1", deputy()),
+                Map.of(
+                        "00000000-0000-0000-0000-000000000004",
+                        new org.fuin.porelo.planner.core.work.ReportedTask(
+                                "plan-1",
+                                "task",
+                                List.of("AA1"),
+                                "deputy",
+                                "00000000-0000-0000-0000-000000000005",
+                                "00000000-0000-0000-0000-000000000004.0.0",
+                                org.fuin.porelo.planner.core.work.ReportedTask.Finding.STALLED,
+                                64L,
+                                60L,
+                                null,
+                                "No sign of work.",
+                                java.time.Instant.parse("2026-07-25T10:00:00Z"),
+                                org.fuin.porelo.planner.core.work.ReportedTask.Stage.STOPPED,
+                                2)));
     }
 
     /** A plan's deputy that ran before and runs again, with an answer and a report. */

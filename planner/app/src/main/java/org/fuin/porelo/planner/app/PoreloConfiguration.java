@@ -299,6 +299,40 @@ public class PoreloConfiguration {
     }
 
     /**
+     * The reports of the plans' deputies on tasks of their plans.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param changes told of a project whose work changed
+     * @param watch sees how a plan's tasks stand
+     * @param signs takes Porelo's list as it stands at a report
+     * @param stops stops a task
+     * @param starter says whether a project's plans are held
+     * @param follower follows a stop Porelo has not answered
+     * @return the use case
+     */
+    @Bean
+    TaskReports deputyTaskReports(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ChangesRegistry changes,
+            final PlanWatchService watch,
+            final TaskSigns signs,
+            final RunStops stops,
+            final OfferStarter starter,
+            final TaskFollower follower) {
+        return new TaskReports(
+                projects,
+                changes,
+                new PlanCallers(new ListedKeys(calls)),
+                watch,
+                () -> signs.listed(ListedSigns.now(calls)),
+                stops,
+                starter::placed,
+                follower::changed);
+    }
+
+    /**
      * The follow of the planner's own tasks.
      *
      * @param calls the calls to porelod

@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.NextStep;
+import org.fuin.porelo.planner.core.ReportedTasks;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -347,14 +349,21 @@ public final class PlanWrites {
                                     landed(change));
                         }
                     }
-                    case STOPPED ->
-                            naming(
-                                    out,
-                                    EventKind.TASK_STOPPED,
-                                    maker,
-                                    PlanReasons.TASK_STOPPED,
-                                    offer,
-                                    change);
+                    case STOPPED -> {
+                        final @Nullable ReportedTask report = written.reported().get(offer.id());
+                        if (report != null && report.stopped()) {
+                            PlanFold.report(report, change);
+                        }
+                        naming(
+                                out,
+                                EventKind.TASK_STOPPED,
+                                maker,
+                                report != null && report.stopped()
+                                        ? new Reason(report.finding().name(), report.reason())
+                                        : PlanReasons.TASK_STOPPED,
+                                offer,
+                                change);
+                    }
                     default -> {
                         // An offer made or voided is the plan's placement, not a task's event.
                     }
@@ -384,7 +393,9 @@ public final class PlanWrites {
             final NextStep.Progress now = issue.getValue();
             final NextStep.@Nullable Progress then =
                     was == null ? null : was.issues().get(issue.getKey());
-            final Map<String, String> change = Map.of("run", run.id(), "story", run.story());
+            final Map<String, String> change = new LinkedHashMap<>();
+            change.put("run", run.id());
+            change.put("story", run.story());
             final DeputyItem.@Nullable Last answer =
                     DeputyItem.given(DeputyItem.key(out.id(), issue.getKey()), earlier, written);
             if (answer != null) {
@@ -401,12 +412,27 @@ public final class PlanWrites {
                         given);
                 continue;
             }
+            final @Nullable ReportedTask report =
+                    ReportedTasks.asking(written, run, issue.getKey(), now);
+            if (report != null) {
+                PlanFold.report(report, change);
+            }
+            // A second report of a task past the bound asks anew, though the issue asks already.
+            final boolean anew =
+                    report != null
+                            && !report.stopped()
+                            && !report.equals(ReportedTasks.of(earlier, report));
             if (now.needsYou()
-                    && (then == null || !then.needsYou() || !then.reason().equals(now.reason()))) {
+                    && (then == null
+                            || !then.needsYou()
+                            || !then.reason().equals(now.reason())
+                            || anew)) {
                 out.add(
                         EventKind.ATTENTION_RAISED,
                         maker,
-                        PlanReasons.attention(now.reason()),
+                        report == null
+                                ? PlanReasons.attention(now.reason())
+                                : new Reason(now.reason(), report.reason()),
                         null,
                         issue.getKey(),
                         change);

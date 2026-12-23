@@ -196,6 +196,9 @@ public final class PlanReasons {
                     Map.entry("PLACE_UNREADABLE", "What is open at the place cannot be read."),
                     Map.entry("START_REFUSED", "Porelo refused the start of the offer's task."),
                     Map.entry("STOP_HELD", "Porelo would not stop the task, as it holds work."),
+                    Map.entry(
+                            "STOPPED_ON_REPORT",
+                            "The plan's deputy reported the task of the issue."),
                     Map.entry("NO_CERTIFIED_KEY", "The offer found no certified key."),
                     Map.entry(
                             "NOT_RELEASED",

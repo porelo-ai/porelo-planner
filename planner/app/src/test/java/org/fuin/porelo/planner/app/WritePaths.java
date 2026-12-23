@@ -752,6 +752,24 @@ final class WritePaths {
                                 }
                             };
                         }));
+        // A report of a plan's deputy that stops a task: the work record alone is written, and
+        // Porelo
+        // is asked for the stop between two holds of it.
+        all.add(
+                path(
+                        "reportTask",
+                        "reportTask",
+                        "DeputyReports.noted DeputyReports.changed DeputyReports.given",
+                        (rig, n) -> {
+                            final String plan = watchedPlan(rig, n);
+                            final var reports = rig.reports();
+                            return () -> {
+                                final String given = rig.brokenRule(reports, plan);
+                                if (!given.contains("\"STOPPED\"")) {
+                                    throw new AssertionError("The task was not stopped: " + given);
+                                }
+                            };
+                        }));
         // As above, each issue of the story blocked by an issue of another story in the draft, as
         // its analysis's agents set it: the blockers are written as one group after the marks.
         all.add(
@@ -1963,5 +1981,31 @@ final class WritePaths {
                 throw new AssertionError("The place's read was not kept: " + outcome);
             }
         }
+    }
+
+    /** Releases a plan of a story with its task at work beside the plan's deputy; its id. */
+    private static String watchedPlan(final WritePathRig rig, final int n) throws Exception {
+        final String story = WritePathRig.story(storyOf(n));
+        rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
+        rig.givePlannable();
+        final Plan draft =
+                rig.work()
+                        .releases()
+                        .create(
+                                new Scope(
+                                        rig.issuesOf(storyOf(n)).stream()
+                                                .map(id -> new Scope.Entry(id, story))
+                                                .toList()),
+                                WritePathRig.PROJECT)
+                        .plan();
+        rig.call(
+                "POST",
+                "/plans/{plan}/release",
+                List.of(draft.id()),
+                "{\"seen\":{\"revision\":"
+                        + draft.revision()
+                        + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
+        rig.atWorkBesideItsDeputy(draft.id());
+        return draft.id();
     }
 }

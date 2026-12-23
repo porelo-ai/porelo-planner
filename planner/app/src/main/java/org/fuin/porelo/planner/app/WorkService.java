@@ -956,7 +956,8 @@ public class WorkService {
                 again |= stopTasks(project, work, run, false).again();
             }
         }
-        return again;
+        // A stop a deputy's report asked for is owed as well.
+        return again | work.deputyReports().resume(project, stops);
     }
 
     private record Stopping(Run run, boolean again) {}
@@ -1057,7 +1058,7 @@ public class WorkService {
                                         "The key names a task other than this offer's own, so nothing was stopped.",
                                         current);
                 case NO_TASK -> current = gone(project, work, run, offer, current);
-                case STOPPED -> {
+                case STOPPED, HAD_ENDED -> {
                     // The follow of its record reports the end.
                 }
             }

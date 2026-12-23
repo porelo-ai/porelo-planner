@@ -52,6 +52,7 @@ public final class WorkRun implements RefusedEventResave {
     private final DeputyAnswers deputy;
     private final GiveBacks giveBacks;
     private final @Nullable PlanRecording recording;
+    private final DeputyReports deputyReports;
     private final @Nullable PlanMarks marks;
     private final StartTakes takes;
     private final BuildStarts buildStarts;
@@ -237,6 +238,8 @@ public final class WorkRun implements RefusedEventResave {
                                         id -> endedPlans(Set.of(id)).contains(id)),
                         p -> new ReadingPlaces(p, store, rules, record, told, this::endedPlans),
                         p -> new RunSaves(p, store, rules, record, told, queue));
+        this.deputyReports =
+                new DeputyReports(rules, record, parts.saves, clock, recording, this::report);
         this.results = new StageResults(store, record, told, parts.saves, metrics);
         this.choices = new ReadingChoices(store, rules, parts.saves);
         this.deputy = new DeputyAnswers(store, rules, parts.saves, clock, recording);
@@ -701,7 +704,12 @@ public final class WorkRun implements RefusedEventResave {
      * unless something changes, so BLOCKED is none of them.
      */
     public static final Set<String> PASSABLE =
-            Set.of("NEXT_STEP_UNAVAILABLE", "SAVE_REFUSED", "STOPPED", "FAILED");
+            Set.of(
+                    "NEXT_STEP_UNAVAILABLE",
+                    "SAVE_REFUSED",
+                    "STOPPED",
+                    "FAILED",
+                    ReportedTasks.STOPPED_ON_REPORT);
 
     /**
      * The reason an issue asks the person when what was read at its kept place, or a later author's
@@ -797,6 +805,15 @@ public final class WorkRun implements RefusedEventResave {
      */
     public Answer report(final String task, final Report report) {
         return parts.intake.report(task, report);
+    }
+
+    /**
+     * The reports of the plans' deputies on tasks of their plans.
+     *
+     * @return them
+     */
+    public DeputyReports deputyReports() {
+        return deputyReports;
     }
 
     /**

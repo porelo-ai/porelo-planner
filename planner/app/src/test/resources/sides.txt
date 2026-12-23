@@ -193,6 +193,7 @@ app.TaskHelds planner
 app.TaskPrincipal neutral
 app.TaskSignature neutral
 app.TaskVerifier neutral
+app.TaskReports planner
 app.TaskWatch planner
 app.ToldPlaces planner
 app.ToolAnswers neutral
@@ -234,6 +235,7 @@ core.BuildStarts planner
 core.Changes tracker
 core.Choice planner
 core.Corrections tracker
+core.DeputyReports planner
 core.DeputyRules planner
 core.DeputyAnswer planner
 core.DeputyAnswers planner
@@ -285,6 +287,7 @@ core.RefusalCounts planner
 core.RefusedEventResave planner
 core.ReportIntake planner
 core.ReportTaking planner
+core.ReportedTasks planner
 core.RestartWatch neutral
 core.ResultTaking planner
 core.ReviewOpen planner

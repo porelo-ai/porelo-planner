@@ -7,10 +7,13 @@ import org.fuin.porelo.planner.app.RuleNodes.Fault;
 import org.fuin.porelo.planner.core.WatchRules;
 import org.jspecify.annotations.Nullable;
 
-/** Reads what the work rules say of the watch of a plan's tasks: {@code watch: {factor}}. */
+/**
+ * Reads what the work rules say of the watch of a plan's tasks: {@code watch: {factor,
+ * stopsPerHour}}.
+ */
 final class WatchReader {
 
-    private static final Set<String> KEYS = Set.of("factor");
+    private static final Set<String> KEYS = Set.of("factor", "stopsPerHour");
 
     private WatchReader() {}
 
@@ -22,34 +25,46 @@ final class WatchReader {
      * @return the rules
      */
     static WatchRules read(final @Nullable JsonNode node, final List<String> faults) {
+        final WatchRules builtIn = WatchRules.BUILT_IN;
         if (node == null || node.isNull()) {
-            return WatchRules.BUILT_IN;
+            return builtIn;
         }
         try {
             if (!node.isObject()) {
-                throw new Fault("is no mapping of factor");
+                throw new Fault("is no mapping of factor and stopsPerHour");
             }
             RuleNodes.known(node, KEYS);
-            final JsonNode factor = node.get("factor");
-            if (factor == null || factor.isNull()) {
-                return WatchRules.BUILT_IN;
-            }
-            if (!factor.isIntegralNumber()
-                    || !factor.canConvertToInt()
-                    || factor.asInt() < 1
-                    || factor.asInt() > WatchRules.MOST_FACTOR) {
-                throw new Fault("factor is a whole number from 1 to " + WatchRules.MOST_FACTOR);
-            }
-            return new WatchRules(factor.asInt());
+            return new WatchRules(
+                    number(node, "factor", WatchRules.MOST_FACTOR, builtIn.factor()),
+                    number(node, "stopsPerHour", WatchRules.MOST_STOPS, builtIn.stopsPerHour()));
         } catch (final Fault e) {
             faults.add(
                     WorkReader.FILE
                             + ": watch: "
                             + e.getMessage()
                             + ", so the built-in factor "
-                            + WatchRules.BUILT_IN.factor()
-                            + " holds");
-            return WatchRules.BUILT_IN;
+                            + builtIn.factor()
+                            + " and stopsPerHour "
+                            + builtIn.stopsPerHour()
+                            + " hold");
+            return builtIn;
         }
+    }
+
+    /** One number of the section, or the built-in one where it is not given. */
+    private static int number(
+            final JsonNode node, final String name, final int most, final int builtIn)
+            throws Fault {
+        final JsonNode given = node.get(name);
+        if (given == null || given.isNull()) {
+            return builtIn;
+        }
+        if (!given.isIntegralNumber()
+                || !given.canConvertToInt()
+                || given.asInt() < 1
+                || given.asInt() > most) {
+            throw new Fault(name + " is a whole number from 1 to " + most);
+        }
+        return given.asInt();
     }
 }

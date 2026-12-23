@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 
@@ -823,5 +824,28 @@ public final class PlanFold {
             throw new IllegalArgumentException("The event's change names no " + member);
         }
         return value;
+    }
+
+    /** The member of an event a deputy's report made that names what was found. */
+    public static final String FINDING = "finding";
+
+    /**
+     * Writes what a deputy reported of a task into the event it made.
+     *
+     * @param report the report
+     * @param change the event's members
+     */
+    static void report(final ReportedTask report, final Map<String, String> change) {
+        change.put(FINDING, report.finding().name());
+        final @Nullable Long measured = report.measured();
+        final @Nullable Long bound = report.bound();
+        if (measured != null && bound != null) {
+            change.put("measured", Long.toString(measured));
+            change.put("bound", Long.toString(bound));
+        }
+        final @Nullable String rule = report.rule();
+        if (rule != null) {
+            change.put("rule", rule);
+        }
     }
 }

@@ -257,6 +257,7 @@ const passOverReasons = {
   PassOverReason.saveRefused,
   PassOverReason.stopped,
   PassOverReason.failed,
+  PassOverReason.stoppedOnReport,
 };
 
 /// What the screen asks of one finding.

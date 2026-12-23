@@ -10,6 +10,7 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -46,6 +47,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PendingSave;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.RefusedStarts;
+import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -1432,6 +1434,70 @@ class WorkRecordTest {
             assertThat(read.ran().size() + read.acts().size()).isEqualTo(4000);
             assertThat(read.acts().getLast().issue()).as("the newest is kept").isEqualTo("AA2");
         }
+    }
+
+    @Test
+    void aDeputysReportIsReadBackAndARecordWithoutOneOpensWithNone() throws Exception {
+        // Harm: after a restart a stop asked for is forgotten, or a record written before a task
+        // could be reported is unreadable.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final String offer = "00000000-0000-0000-0000-000000000004";
+        final ReportedTask report =
+                new ReportedTask(
+                        "plan-a",
+                        "task",
+                        List.of("AA1"),
+                        "deputy",
+                        "00000000-0000-0000-0000-000000000005",
+                        offer + ".0.0",
+                        ReportedTask.Finding.RULE_BROKEN,
+                        null,
+                        null,
+                        "Building",
+                        "echo marker",
+                        Instant.parse("2026-01-01T00:00:00Z"),
+                        ReportedTask.Stage.STOPPING,
+                        0);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                final Snapshot now = session.read();
+                                session.write(
+                                        now.withReported(Map.of(offer, report))
+                                                .withGeneration(now.generation() + 1));
+                                return null;
+                            });
+            records.forget("project");
+            assertThat(reported(records)).as("read back").isEqualTo(Map.of(offer, report));
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            final var kept = (ObjectNode) document.path("reported").path(offer);
+            for (final Map.Entry<String, Object> wrong :
+                    List.<Map.Entry<String, Object>>of(
+                            Map.entry("finding", "STALLED"),
+                            Map.entry("plan", "../plan"),
+                            Map.entry("task", "../task"))) {
+                final var sound = kept.deepCopy();
+                kept.putPOJO(wrong.getKey(), wrong.getValue());
+                Files.writeString(file, json.writeValueAsString(document));
+                records.forget("project");
+                assertThatThrownBy(() -> reported(records))
+                        .as("a wrong %s is refused", wrong.getKey())
+                        .isInstanceOf(WorkRefusal.class);
+                kept.setAll(sound);
+            }
+            document.remove("reported");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThat(reported(records)).as("an older record holds none").isEmpty();
+        }
+    }
+
+    private static Map<String, ReportedTask> reported(final WorkRecord records) {
+        return records.open("project", "https://example.org/store.git", null).latest().reported();
     }
 
     private static Map<String, RefusedStarts> refusedStarts(final WorkRecord records) {

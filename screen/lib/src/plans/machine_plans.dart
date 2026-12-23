@@ -6,6 +6,7 @@ import '../board/planning_board.dart';
 import '../shared/hooks.dart';
 import 'board_runs.dart';
 import 'plan_keys.dart';
+import 'plan_read.dart';
 import 'planner_source.dart';
 import 'planning_client.dart';
 import 'plans_read.dart';
@@ -122,12 +123,17 @@ class MachinePlans extends ChangeNotifier {
       ..startHooks = startHooks
       ..taskChanges = taskChanges
       ..keys = keys
+      ..planNamed = ((plan) => _planNamed(board, plan))
       ..rowSeen = (row) => _seenRow(board, row);
     if (before != null && identical(before.source, planner) && before.project == board.project) return;
     before?.dispose();
     _works[board] = ProjectWork(planner, board.project)..addListener(_changed);
     if (identical(board, _following)) _works[board]!.followBoard(board);
   }
+
+  /// The name of the plan [id] of [board]'s project, or null where the plans read hold none.
+  String? _planNamed(ProjectBoard board, String id) =>
+      plans.list?.plans.where((plan) => plan.project == board.project && plan.id == id).firstOrNull?.title;
 
   /// The running work of [board]'s project: read on each new board while it is shown, else once its listed count
   /// changed.

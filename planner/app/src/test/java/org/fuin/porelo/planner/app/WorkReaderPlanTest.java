@@ -225,15 +225,28 @@ class WorkReaderPlanTest {
         // Harm: a project whose tasks work long in silence has them stopped all the same.
         assertThat(WorkReader.read(RULES).watch())
                 .as("without the key")
-                .isEqualTo(new WatchRules(3));
+                .isEqualTo(new WatchRules(3, 3));
         assertThat(WorkReader.read(RULES + "watch: {}\n").watch())
                 .as("without a factor")
-                .isEqualTo(new WatchRules(3));
+                .isEqualTo(new WatchRules(3, 3));
         for (final int factor : new int[] {1, 10}) {
             final Work work = WorkReader.read(RULES + "watch: {factor: " + factor + "}\n");
-            assertThat(work.watch()).isEqualTo(new WatchRules(factor));
+            assertThat(work.watch()).isEqualTo(new WatchRules(factor, 3));
             assertThat(work.faults()).as("the faults").isEmpty();
         }
+    }
+
+    @Test
+    void theStopsOfAnHourAreReadAndThreeHoldWithoutThem() {
+        // Harm: the bound the person set on the deputy's stops is dropped, and it stops more.
+        for (final int stops : new int[] {1, 20}) {
+            final Work work = WorkReader.read(RULES + "watch: {stopsPerHour: " + stops + "}\n");
+            assertThat(work.watch()).isEqualTo(new WatchRules(3, stops));
+            assertThat(work.faults()).as("the faults").isEmpty();
+        }
+        assertThat(WorkReader.read(RULES + "watch: {factor: 2, stopsPerHour: 5}\n").watch())
+                .as("both")
+                .isEqualTo(new WatchRules(2, 5));
     }
 
     @Test
@@ -245,10 +258,13 @@ class WorkReaderPlanTest {
                         "watch: {factor: 11}",
                         "watch: {factor: 2.5}",
                         "watch: {factor: many}",
+                        "watch: {stopsPerHour: 0}",
+                        "watch: {stopsPerHour: 21}",
+                        "watch: {factor: 2, stopsPerHour: many}",
                         "watch: {times: 3}",
                         "watch: often")) {
             final Work work = WorkReader.read(RULES + wrong + "\n");
-            assertThat(work.watch()).as(wrong).isEqualTo(new WatchRules(3));
+            assertThat(work.watch()).as(wrong).isEqualTo(new WatchRules(3, 3));
             assertThat(work.faults())
                     .as(wrong)
                     .singleElement()

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show Finding, IssueWorkReply, PassOver, PlanWork, PlanWorkTask, TaskEnded, WorkRule;
 
+import '../deputy_report.dart';
 import '../run_models.dart';
 import '../../shared/reading.dart';
 import '../../board/planning_board.dart';
@@ -25,7 +26,8 @@ import 'run_widgets.dart';
 ///
 /// A row of a task's end opens that task's result in the window; a row of a stopped reading opens the Reworking
 /// dialog. Where the task cannot be told or opened, the row says why in words. A row whose next step was not
-/// available or whose save was refused starts again or stops; one stopped or failed starts again or moves on; one
+/// available or whose save was refused starts again or stops; one stopped or failed starts again or moves on, and one
+/// stopped on the report of its plan's deputy too, which the row tells; one reported while its task works on stops; one
 /// blocked moves on; one whose findings could not be read goes on to the reading's done state. A reader that failed or
 /// was blocked stops its reading, which reads again or goes to Review. Where one of these cannot be offered, the row
 /// says why.
@@ -185,6 +187,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
               Text(_reasonLine, key: Key('story-work-attention-reason ${row.story.id}')),
             if (_taskEndIssue case final issue?) ...[
               _taskEnd(issue),
+              if (row.report case final report?) Text(report.finding, key: Key('story-work-reported ${issue.id}')),
               // A reader that failed or was blocked stopped its reading; the row still says why and opens the task.
               if (issue.readingStopped != true) _answers(context, issue),
             ],
@@ -317,7 +320,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
         story: row.story,
         repository: row.issue?.repository,
       ),
-      _ => _reasonWords(row.reason),
+      _ => row.report?.reason ?? _reasonWords(row.reason),
     };
   }
 
@@ -348,11 +351,13 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
   Widget _answers(BuildContext context, AttentionIssue issue) {
     final row = widget.row;
     final reason = row.reason;
+    // A task reported past the plan's stops of the hour works on, so it is stopped and never started again beside it.
+    final atWork = row.report?.leftAtWork ?? false;
     final actions = <(String, BoardAction)>[
-      if (passOverReasons.contains(reason)) ('story-work-start ${issue.id}', _start(context, issue)),
-      if (_movesOn.contains(reason)) ('story-work-move-on ${issue.id}', _onward(issue, 'Move on')),
+      if (passOverReasons.contains(reason) && !atWork) ('story-work-start ${issue.id}', _start(context, issue)),
+      if (_movesOn.contains(reason) && !atWork) ('story-work-move-on ${issue.id}', _onward(issue, 'Move on')),
       if (reason == 'INVALID_FINDINGS') ('story-work-review ${issue.id}', _onward(issue, 'Go to')),
-      if (reason != 'STOPPED' && planReasonNeedsAttention(reason))
+      if (atWork || !_stopped.contains(reason) && planReasonNeedsAttention(reason))
         ('story-work-stop ${issue.id}', _stop(context, issue)),
     ];
     if (actions.isEmpty) return const SizedBox.shrink();
@@ -376,7 +381,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
         ),
         for (final (key, action) in actions)
           if (action.unavailable case final why?) Text('${action.label}: $why', key: Key('$key why')),
-        if (_movesOn.contains(reason))
+        if (_movesOn.contains(reason) && !atWork)
           if (_issueUnpushed(issue) case final left? when left > 0)
             Text('Moving on leaves the task\'s $left commit${left == 1 ? '' : 's'} unpushed.'),
       ],
@@ -595,7 +600,10 @@ String _severityWords(String severity) => switch (severity) {
 };
 
 /// The reasons whose row moves its issue on by the person's own move.
-const _movesOn = {'STOPPED', 'FAILED', 'BLOCKED'};
+const _movesOn = {'STOPPED', 'FAILED', 'BLOCKED', planningReported};
+
+/// The reasons of a task that was stopped, so nothing is left to stop.
+const _stopped = {'STOPPED', planningReported};
 
 /// The ends of a reader that stop its reading as one whose findings could not be read.
 const _readerEnds = {'FAILED', 'BLOCKED'};

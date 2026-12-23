@@ -71,6 +71,7 @@ class NeedsYouWork extends NeedsYouPanel {
     !row.board.isDisposed && row.board.live,
     row.revision,
     row.reason,
+    row.report,
     row.ended?.at,
     row.ended?.outcome,
     row.ended?.reason,
@@ -267,6 +268,10 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   Iterable<NeedsYouPanel> said() sync* {
     for (final entry in plans.needsYou) {
       final board = entry.attention.board;
+      // The plan's name comes from the plans read, asked for once where they do not name it yet.
+      if (entry.attention.report case final report? when report.plan == null) {
+        if (!plans.plans.reading && _plansAsked.add(entry.id)) scheduleMicrotask(plans.plans.read);
+      }
       yield NeedsYouWork(
         id: entry.id,
         machine: machineOf(entry.id, board),

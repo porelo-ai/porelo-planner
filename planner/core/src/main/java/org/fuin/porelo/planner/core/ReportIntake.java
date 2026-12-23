@@ -796,7 +796,9 @@ final class ReportIntake {
                                                         value.attention(
                                                                 run.halted()
                                                                         ? "SAVE_REFUSED"
-                                                                        : "STOPPED")));
+                                                                        : ReportedTasks.stopReason(
+                                                                                snapshot, run,
+                                                                                known))));
             } else {
                 final Ended ended = report.ended();
                 if (ended == null) {

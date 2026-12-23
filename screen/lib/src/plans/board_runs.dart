@@ -21,6 +21,7 @@ import '../board/board_work.dart';
 import '../board/planning_board.dart';
 import '../shared/client.dart';
 import '../shared/reading.dart';
+import 'deputy_report.dart';
 import 'plan_keys.dart';
 import 'planner_source.dart';
 import 'run_attention.dart';
@@ -79,6 +80,10 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
 
   /// What a start from a Needs you row of this board asks of the window; null until the window handed it.
   PlanningStartHooks? startHooks;
+
+  /// The name of one of the project's plans by its id, or null where the plans read hold none; handed in by the plans
+  /// that made this board.
+  String? Function(String plan)? planNamed;
 
   /// Whether the window marked a row of Needs you seen, handed in by the boards that made this board.
   bool Function(PlanningAttention row)? rowSeen;
@@ -328,17 +333,31 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
   PlanningRunAttention? runAttention(Story story) {
     final work = workOf(story);
     final reported = <String, PlanWorkIssue>{for (final issue in work?.issues ?? <PlanWorkIssue>[]) issue.issue: issue};
-    final issues = [for (final id in _raised(story, work)) _issueAttention(id, reported[id], issueWork(id))];
+    final issues = [for (final id in _raised(story, work)) _issueAttention(story, id, reported[id], issueWork(id))];
     if (work?.ended == null && issues.isEmpty) return null;
     return PlanningRunAttention(ended: work?.ended != null, issues: issues);
   }
 
-  static PlanningIssueAttention _issueAttention(String id, PlanWorkIssue? work, IssueWork issue) =>
+  /// The deputy's report [issue] of [story] asks the person for, or null where it asks for none.
+  DeputyReport? deputyReport(Story story, String issue) {
+    final work = workOf(story);
+    final reason = work?.issues.where((each) => each.issue == issue).firstOrNull?.reason;
+    final told = issueWork(issue).reported;
+    if (told == null || reason != planningReported) return null;
+    return DeputyReport(
+      told,
+      plan: planNamed?.call(told.plan),
+      atWork: work!.tasks.any((task) => task.atWork && task.issues.contains(issue)),
+    );
+  }
+
+  PlanningIssueAttention _issueAttention(Story story, String id, PlanWorkIssue? work, IssueWork issue) =>
       PlanningIssueAttention(
         id,
         reason: work?.reason ?? '',
         readingStopped: work?.readingStopped == true || issue.readingStopped,
         needsYou: work?.needsYou == true || issue.needsYou,
+        report: deputyReport(story, id),
       );
 
   /// Whether [passOver] names the run shown and exactly the reason that holds the start: its issue's, with no other
@@ -602,6 +621,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         issue: issue,
         ended: issueEnd(story, issue.id),
         reason: workOf(story)?.issues.where((item) => item.issue == issue.id).firstOrNull?.reason ?? '',
+        report: deputyReport(story, issue.id),
       ),
   ];
 

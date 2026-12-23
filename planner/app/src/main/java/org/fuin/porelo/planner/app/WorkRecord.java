@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.RefusedStarts;
+import org.fuin.porelo.planner.core.work.ReportedTask;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
@@ -270,7 +271,8 @@ public final class WorkRecord implements AutoCloseable {
             Map<String, IssueBuild> builds,
             Map<String, RefusedStarts> refusedStarts,
             Map<String, DeputyItem> deputy,
-            Map<String, PlanDeputy> deputies) {}
+            Map<String, PlanDeputy> deputies,
+            Map<String, ReportedTask> reported) {}
 
     /** The folder of the plans, one folder each, beside the work record. */
     private static final String PLANS = "plans";
@@ -1342,7 +1344,8 @@ public final class WorkRecord implements AutoCloseable {
                     laid(seen.builds(), now.builds(), written.builds(), false),
                     laid(seen.refusedStarts(), now.refusedStarts(), written.refusedStarts(), false),
                     laid(seen.deputy(), now.deputy(), written.deputy(), false),
-                    laidDeputies(seen.deputies(), now.deputies(), written.deputies()));
+                    laidDeputies(seen.deputies(), now.deputies(), written.deputies()),
+                    laid(seen.reported(), now.reported(), written.reported(), false));
         }
 
         /** The deputies with the caller's changes laid on, none of whose acts is lost by it. */

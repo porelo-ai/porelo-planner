@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.store.PlanStore;
  *     succeeded, by issue
  * @param deputy what is kept of each plan's issues for its deputy, by {@link DeputyItem#key}
  * @param deputies the deputy of each plan that started one, by plan id
+ * @param reported what the plans' deputies reported of a task, by the offer of that task
  */
 public record Snapshot(
         long generation,
@@ -42,7 +43,8 @@ public record Snapshot(
         Map<String, IssueBuild> builds,
         Map<String, RefusedStarts> refusedStarts,
         Map<String, DeputyItem> deputy,
-        Map<String, PlanDeputy> deputies) {
+        Map<String, PlanDeputy> deputies,
+        Map<String, ReportedTask> reported) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -61,6 +63,7 @@ public record Snapshot(
         refusedStarts = Map.copyOf(refusedStarts);
         deputy = Map.copyOf(deputy);
         deputies = Map.copyOf(deputies);
+        reported = Map.copyOf(reported);
         java.util.Objects.requireNonNull(moves);
     }
 
@@ -82,6 +85,7 @@ public record Snapshot(
                 Map.of(),
                 Map.of(),
                 MovesRead.NONE,
+                Map.of(),
                 Map.of(),
                 Map.of(),
                 Map.of(),
@@ -109,7 +113,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /** A snapshot that follows no offer's reports and has taken none. */
@@ -142,7 +147,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -166,7 +172,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -191,7 +198,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -219,7 +227,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -242,7 +251,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -266,7 +276,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /** A snapshot of runs and handed-in ideas without a handed-in result. */
@@ -303,7 +314,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -327,7 +339,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -351,7 +364,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -375,7 +389,8 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
     }
 
     /**
@@ -399,6 +414,32 @@ public record Snapshot(
                 builds,
                 refusedStarts,
                 deputy,
-                deputies);
+                deputies,
+                reported);
+    }
+
+    /**
+     * This record with other reports of the plans' deputies, all else kept; the generation is the
+     * caller's to raise as for every write.
+     *
+     * @param reported the reports, by the offer of the task reported
+     * @return the record
+     */
+    public Snapshot withReported(final Map<String, ReportedTask> reported) {
+        return new Snapshot(
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds,
+                refusedStarts,
+                deputy,
+                deputies,
+                reported);
     }
 }

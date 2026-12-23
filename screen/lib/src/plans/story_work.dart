@@ -1,3 +1,4 @@
+import 'deputy_report.dart';
 import 'work_models.dart';
 import 'board_runs.dart';
 
@@ -977,7 +978,7 @@ class StoryWork extends ChangeNotifier {
 /// The last source facts for a story outcome or a stopped reading.
 class PlanningAttention {
   /// Keeps the source facts and choices for this view or decision.
-  PlanningAttention(this.board, this.story, {this.issue, this.ended, this.reason = ''})
+  PlanningAttention(this.board, this.story, {this.issue, this.ended, this.reason = '', this.report})
     : project = board.project,
       source = board.runs.planner,
       revision = board.snapshot?.revision ?? '';
@@ -1005,6 +1006,9 @@ class PlanningAttention {
 
   /// The durable issue reason, independent of the agent’s finished flag.
   final String reason;
+
+  /// The report of the plan's deputy the issue asks for, or null.
+  final DeputyReport? report;
 
   /// What the window keeps when a person puts this issue's row away on [machine], or null for a row with an end, which
   /// only [endOn] marks, so a later end is never hidden by an older put-away.
