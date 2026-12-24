@@ -1793,6 +1793,7 @@ final class WritePaths {
 
     /** Releases a plan of a story and has Porelo refuse each start; answers the plan's id. */
     static String refusedPlan(final WritePathRig rig, final int n) throws Exception {
+        rig.rules = StandInBoard.unattended(rig.rules);
         final String story = WritePathRig.story(storyOf(n));
         rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
         rig.givePlannable();

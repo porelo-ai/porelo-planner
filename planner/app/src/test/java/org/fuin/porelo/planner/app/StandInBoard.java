@@ -100,6 +100,29 @@ final class StandInBoard {
         return new Work(rules, List.of(), roles);
     }
 
+    /** The rules given, each letting its tasks run with nobody first, as a plan starts them. */
+    static Work unattended(final Work given) {
+        final Map<String, WorkRule> rules = new LinkedHashMap<>();
+        given.rules()
+                .forEach(
+                        (state, rule) ->
+                                rules.put(
+                                        state,
+                                        new WorkRule(
+                                                rule.from(),
+                                                rule.done(),
+                                                rule.then(),
+                                                rule.blocked(),
+                                                rule.per(),
+                                                List.of("UNATTENDED", "AGENT"),
+                                                rule.order(),
+                                                rule.models(),
+                                                rule.risks(),
+                                                rule.result(),
+                                                rule.role())));
+        return new Work(rules, given.faults(), given.roles());
+    }
+
     /** The same rules, the analysis state's rule asking for the story's analysis. */
     static Work analyzing() {
         final Work plain = rules();
