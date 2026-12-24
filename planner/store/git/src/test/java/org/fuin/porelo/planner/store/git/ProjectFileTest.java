@@ -523,6 +523,40 @@ class ProjectFileTest {
     }
 
     @Test
+    void aLookThatWaitsForTheProjectsFilesCountsAWaitForALockAndAFreeOneNone() throws Exception {
+        // Harm: a call that stands behind another one's Git read looks like slow code, or a wait
+        // nobody had makes the average wait look shorter than it is.
+        final Files remote = tracked(TRACKED);
+        final org.fuin.porelo.planner.store.TrackedProject first =
+                java.util.Objects.requireNonNull(
+                        ProjectFile.read(remote, HTTPS_OWN, null, 10).tracked());
+        final ProjectLock busy =
+                new ProjectLock() {
+                    @Override
+                    public Held acquire() {
+                        return () -> {};
+                    }
+
+                    @Override
+                    public java.util.Optional<Held> acquire(final java.time.Duration most) {
+                        return java.util.Optional.empty();
+                    }
+                };
+
+        assertThat(lookLine(remote, first, busy)).as("held by another").contains(", lock 1 in ");
+        assertThat(lookLine(remote, first, () -> () -> {})).as("free").contains(", lock 0 in 0 us");
+    }
+
+    private static String lookLine(
+            final Files remote,
+            final org.fuin.porelo.planner.store.TrackedProject first,
+            final ProjectLock lock) {
+        final var phases = org.fuin.porelo.planner.store.CallPhases.open(System::nanoTime);
+        new ProjectFile.Again(remote, lock, HTTPS_OWN, null, 10, null, first, null).current();
+        return phases.end();
+    }
+
+    @Test
     void aTrackedProjectsFilesAreReadAgainOnlyWhenTheOwnHeadMoved() throws Exception {
         // Harm: a workflow changed in the own repository never seen until the project is opened
         // anew, or the files fetched on every look at the board.

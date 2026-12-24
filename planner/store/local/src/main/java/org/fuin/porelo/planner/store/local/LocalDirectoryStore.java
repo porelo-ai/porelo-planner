@@ -993,7 +993,7 @@ public final class LocalDirectoryStore implements PlanningStore {
         ItemsDirectories.check(files, directory);
         final Optional<ProjectLock.Held> taken;
         try {
-            taken = lock.acquire(lockWait);
+            taken = lock.acquireTimed(lockWait);
         } catch (final UncheckedIOException e) {
             throw new StoreException.Unreadable(own, "the items directory's lock cannot be taken");
         }

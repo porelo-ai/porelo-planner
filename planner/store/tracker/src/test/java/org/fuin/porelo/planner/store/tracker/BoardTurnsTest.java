@@ -226,7 +226,7 @@ class BoardTurnsTest {
         other.release.countDown();
         ended();
 
-        assertThat(line.get()).contains("board turn 1 in 3000000 us").endsWith("own work 0 us");
+        assertThat(line.get()).contains("board turn 1 in 3000000 us").endsWith("not named 0 us");
     }
 
     @Test

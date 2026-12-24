@@ -467,7 +467,7 @@ public final class ProjectFile {
         @Override
         public synchronized TrackedProject current() {
             final String name = checkedName(own);
-            try (ProjectLock.Held held = lock.acquire()) {
+            try (ProjectLock.Held held = lock.acquireTimed()) {
                 final String head;
                 final @Nullable String defaults;
                 try {

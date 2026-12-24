@@ -48,7 +48,7 @@ class MeasurementsTest {
             Set.of(System.getProperty("measure.parts", "calls,reads,waiting,profile").split(","));
     private static final Pattern PHASE = Pattern.compile(", ([a-z ]+?) (\\d+) in (\\d+) us");
     private static final Pattern TOOK = Pattern.compile("took (\\d+) us");
-    private static final Pattern OWN = Pattern.compile("own work (\\d+) us");
+    private static final Pattern OWN = Pattern.compile("not named (\\d+) us");
 
     /** Makes each call write something new, so none of them is a call that changes nothing. */
     private static final java.util.concurrent.atomic.AtomicInteger SEQUENCE =
@@ -369,7 +369,7 @@ class MeasurementsTest {
             }
             final Matcher own = OWN.matcher(line.text());
             if (own.find()) {
-                phases.put("own work", new long[] {1, Long.parseLong(own.group(1))});
+                phases.put("not named", new long[] {1, Long.parseLong(own.group(1))});
             }
         }
         return new Sample(took / 1e6, phases, rig.spent());

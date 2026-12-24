@@ -34,7 +34,7 @@ class CallLogTest {
                     + ", reads after \\d+ in \\d+ us, tracker \\d+ calls \\d+ us"
                     + "(?: \\[[A-Za-z][A-Za-z0-9_]{0,63} \\d+ calls \\d+ us"
                     + "(?:, [A-Za-z][A-Za-z0-9_]{0,63} \\d+ calls \\d+ us){0,16}\\])?"
-                    + ", own work \\d+ us";
+                    + ", not named \\d+ us";
 
     private static final String SECRET = "Zebra";
 
@@ -90,7 +90,7 @@ class CallLogTest {
                         "reads before 1 in 7 us",
                         "writes 1 in 13 us",
                         "tracker 2 calls 20 us [Issues 1 calls 7 us, execute 1 calls 13 us]")
-                .endsWith("own work 2 us");
+                .endsWith("not named 2 us");
     }
 
     @Test

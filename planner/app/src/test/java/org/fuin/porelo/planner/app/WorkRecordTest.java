@@ -4153,6 +4153,40 @@ class WorkRecordTest {
     }
 
     @Test
+    void aFreeRecordIsNotCountedAsAWait() {
+        // Harm: a sample of nothing in the measure of locks for each call makes the average wait
+        // look shorter than it is, and the line names a wait nobody had.
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10))) {
+            final WorkRecord.Entry record = entry(records);
+            final var phases = org.fuin.porelo.planner.store.CallPhases.open(System::nanoTime);
+
+            record.locked(session -> null);
+            record.awaitEnded("save-1");
+
+            assertThat(phases.end()).as("the line").contains(", lock 0 in 0 us");
+            assertThat(phases.times())
+                    .as("the parts measured")
+                    .doesNotContainKey(org.fuin.porelo.planner.store.CallPhases.Part.LOCK);
+        }
+    }
+
+    @Test
+    void aCallRefusedAtOnceIsNotCountedAsAWait() {
+        // Harm: each call at a closed record adds a wait of nothing to the measure of locks.
+        try (WorkRecord records = new WorkRecord(Map.of(), true, Duration.ofSeconds(10))) {
+            final WorkRecord.Entry record = entry(records);
+            records.forget("project");
+            final var phases = org.fuin.porelo.planner.store.CallPhases.open(System::nanoTime);
+
+            assertThatThrownBy(() -> record.locked(session -> null))
+                    .as("a call at a closed record")
+                    .isInstanceOf(WorkRefusal.class);
+
+            assertThat(phases.end()).as("the line").contains(", lock 0 in 0 us");
+        }
+    }
+
+    @Test
     void aWaitForASaveInFlightIsCountedAsALockNotAsOwnWork() throws Exception {
         // Harm: a call that waits for a run's save at GitHub has the whole wait logged as the
         // planner's own work, so a slow call looks like slow code.

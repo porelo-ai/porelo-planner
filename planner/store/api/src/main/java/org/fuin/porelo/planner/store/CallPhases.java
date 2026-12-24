@@ -14,8 +14,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Where the whole time of one HTTP call went: each moment counts for exactly one {@link Part}, the
- * innermost under way, and whatever none covers is the planner's own work, so the parts add up to
- * the call's time.
+ * innermost under way, and whatever none covers is told as not named, so the parts add up to the
+ * call's time.
  *
  * <p>The call's own thread opens it; what runs on another thread for the call, through {@link
  * #carrying(Runnable)}, counts its requests and its waits of the write pace. The requests of any
@@ -284,7 +284,7 @@ public final class CallPhases {
 
     /**
      * Ends the call's phases and answers their line, every time in microseconds, so the parts and
-     * the planner's own work add up to the whole exactly.
+     * the time no part names add up to the whole exactly.
      *
      * @return the line's numbers
      */
@@ -339,7 +339,7 @@ public final class CallPhases {
             line.append(']');
         }
         // Each part is cut to whole microseconds, so what they leave is never negative.
-        return line.append(", own work ").append(whole - named).append(" us").toString();
+        return line.append(", not named ").append(whole - named).append(" us").toString();
     }
 
     /**

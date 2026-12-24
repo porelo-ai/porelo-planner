@@ -257,6 +257,35 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void aWaitForTheDirectorysLockIsCountedAsALocksAlsoWhenItEndsRefused() throws Exception {
+        // Harm: a call refused after a long wait, the one a person asks about, looks like slow
+        // code.
+        final LocalDirectoryStore store =
+                new LocalDirectoryStore(
+                        items,
+                        files,
+                        PROJECT,
+                        () -> PROJECT,
+                        CLOCK,
+                        java.time.Duration.ofMillis(50));
+        final CompletableFuture<String> line;
+        try (var held = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire()) {
+            line =
+                    CompletableFuture.supplyAsync(
+                            () -> {
+                                final CallPhases phases = CallPhases.open(System::nanoTime);
+                                assertThatThrownBy(store::refresh)
+                                        .as("refused after the lock wait")
+                                        .isInstanceOf(StoreException.Busy.class);
+                                return phases.end();
+                            });
+            assertThat(line.get(5, TimeUnit.SECONDS))
+                    .as("the wait stands as a lock's")
+                    .contains(", lock 1 in ");
+        }
+    }
+
+    @Test
     void retireReturnsOnlyOnceTheCallHoldingTheLockHasEnded() throws Exception {
         // Harm: a store opened over the directory while the retired store's save still writes
         // interleaves their files.
@@ -430,7 +459,7 @@ class LocalDirectoryStoreTest {
         assertThat(line)
                 .as("the project-file reads before and after the write are helper time")
                 .contains("took 22 us", "files helper 2 in 22 us", "tracker 0 calls 0 us")
-                .endsWith("own work 0 us");
+                .endsWith("not named 0 us");
     }
 
     @Test

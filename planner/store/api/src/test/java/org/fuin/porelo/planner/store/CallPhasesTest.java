@@ -33,7 +33,7 @@ class CallPhasesTest {
 
     private static void addsUp(final String line) {
         final Matcher whole = Pattern.compile("took (\\d+) us").matcher(line);
-        final Matcher part = Pattern.compile("(?: in|own work) (\\d+) us").matcher(line);
+        final Matcher part = Pattern.compile("(?: in|not named) (\\d+) us").matcher(line);
         assertThat(whole.find()).as(line).isTrue();
         long sum = 0;
         while (part.find()) {
@@ -67,7 +67,7 @@ class CallPhasesTest {
         assertThat(line)
                 .startsWith("took 1131 us")
                 .contains("board wait 1 in 30 us", "token helper 1 in 100 us")
-                .endsWith("own work 1001 us");
+                .endsWith("not named 1001 us");
         addsUp(line);
     }
 
@@ -83,7 +83,7 @@ class CallPhasesTest {
 
         assertThat(phases.end())
                 .contains("reads before 1 in 5 us", "writes 1 in 7 us", "reads after 1 in 3 us")
-                .endsWith("own work 0 us");
+                .endsWith("not named 0 us");
     }
 
     @Test
@@ -96,7 +96,7 @@ class CallPhasesTest {
 
         assertThat(phases.end())
                 .contains(", lock 1 in 0 us, board turn 1 in 40 us, board wait 0 in 0 us")
-                .endsWith("own work 2 us");
+                .endsWith("not named 2 us");
     }
 
     @Test
@@ -106,7 +106,7 @@ class CallPhasesTest {
         micros(40);
         CallTimes.waited("the work record", 40_000);
 
-        assertThat(phases.end()).contains("lock 1 in 40 us").endsWith("own work 2 us");
+        assertThat(phases.end()).contains("lock 1 in 40 us").endsWith("not named 2 us");
     }
 
     @Test
@@ -117,7 +117,7 @@ class CallPhasesTest {
 
         final String line = phases.end();
 
-        assertThat(line).contains("writes 1 in 3 us").endsWith("own work 0 us");
+        assertThat(line).contains("writes 1 in 3 us").endsWith("not named 0 us");
         addsUp(line);
     }
 
@@ -143,7 +143,7 @@ class CallPhasesTest {
 
         final String line = phases.end();
 
-        assertThat(line).contains("pace 1 in 50 us", "writes 1 in 8 us").endsWith("own work 1 us");
+        assertThat(line).contains("pace 1 in 50 us", "writes 1 in 8 us").endsWith("not named 1 us");
         addsUp(line);
     }
 
@@ -213,7 +213,7 @@ class CallPhasesTest {
         assertThat(line)
                 .contains("pace 1 in 50 us", "writes 0 in 40 us")
                 .as("only the time one lane waited alone is pace")
-                .endsWith("own work 0 us");
+                .endsWith("not named 0 us");
         addsUp(line);
     }
 

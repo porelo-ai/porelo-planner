@@ -46,7 +46,7 @@ class WritePathCountsTest {
 
     private static final Pattern PART = Pattern.compile("([a-z ]+) (\\d+) in (\\d+) us");
     private static final Pattern WHOLE = Pattern.compile("took (\\d+) us");
-    private static final Pattern OWN = Pattern.compile("own work (-?\\d+) us");
+    private static final Pattern OWN = Pattern.compile("not named (-?\\d+) us");
 
     @TempDir Path state;
 

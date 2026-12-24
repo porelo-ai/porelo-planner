@@ -316,6 +316,46 @@ class GitProjectsTest {
     }
 
     @Test
+    void openingAProjectWhoseFilesAnotherCallHoldsCountsAWaitForALock() throws Exception {
+        // Harm: a call that stands behind another one's Git read looks like slow code.
+        final ServedRepositories repositories = new ServedRepositories(dir);
+        repositories.repository(
+                "porelo-project",
+                Map.of("project.yml", PROJECT, "planner.yml", "tracker: {kind: local}\n"));
+        final java.util.concurrent.atomic.AtomicReference<String> line =
+                new java.util.concurrent.atomic.AtomicReference<>("");
+        try (GitHttpsServer server = GitHttpsServer.start(repositories.served(), dir, null)) {
+            final GitProjects projects = projects(server, new java.util.ArrayList<>());
+            final CloneUrl own = new CloneUrl(server.url("porelo-project.git"));
+            final Path cache =
+                    CacheDirectory.of(
+                            Map.of("XDG_CACHE_HOME", dir.resolve("cache").toString()), "alpha");
+            final Thread opening =
+                    new Thread(
+                            () -> {
+                                final CallPhases phases = CallPhases.open(System::nanoTime);
+                                try {
+                                    projects.open("alpha", own, null);
+                                } finally {
+                                    line.set(phases.end());
+                                }
+                            });
+            try (var held =
+                    new org.fuin.porelo.planner.store.files.FileProjectLock(cache).acquire()) {
+                opening.start();
+                final long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+                while (opening.getState() != Thread.State.WAITING) {
+                    assertThat(System.nanoTime()).as("the call waits").isLessThan(deadline);
+                    Thread.onSpinWait();
+                }
+            }
+            opening.join(20_000);
+        }
+
+        assertThat(line.get()).as("the wait stands as a lock's").contains(", lock 1 in ");
+    }
+
+    @Test
     void aProjectOpenedBeforeOpensFromItsCloneWithoutTheRemote() throws Exception {
         // Harm: every start waits for the git remote, minutes on a slow or unreachable network,
         // before the adapter's cached board is read, though the clone holds the files last opened.

@@ -416,7 +416,7 @@ class IssuesStoreOpenerTest {
                         "reads before 1 in 7 us",
                         "writes 1 in 13 us",
                         "tracker 2 calls 20 us [Issues 1 calls 7 us, execute 1 calls 13 us]")
-                .endsWith("own work 0 us");
+                .endsWith("not named 0 us");
 
         tracker.failNextRead(new org.fuin.porelo.issues.api.Failure.Unreachable("No answer"));
         final CallPhases failed = CallPhases.open(nanos::get);

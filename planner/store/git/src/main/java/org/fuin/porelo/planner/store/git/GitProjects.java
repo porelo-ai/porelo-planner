@@ -158,7 +158,7 @@ public final class GitProjects {
                         settings.fileBytes(),
                         login);
         final ProjectFile.Opened opened;
-        try (ProjectLock.Held held = lock.acquire()) {
+        try (ProjectLock.Held held = lock.acquireTimed()) {
             keepOnlyFor(directory, source(own, branch));
             opened =
                     CallPhases.during(

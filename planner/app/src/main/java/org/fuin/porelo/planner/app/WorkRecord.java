@@ -655,12 +655,23 @@ public final class WorkRecord implements AutoCloseable {
             // The call's writes ask Porelo's helper once for what is not held across calls.
             final CallHold hold = CallHold.open(nanos);
             boolean counted = false;
+            boolean stood = false;
             try {
                 // A call within a save takes the lock it holds; any other is refused once closing
                 // begins, and the close ends every wait, so none waits for a save that closing gave
                 // up on.
                 final boolean within = writers.heldByMe();
-                if (!enter(within, declined == null)) {
+                // An interrupted call is refused by the wait, also where the lock is free.
+                final boolean free =
+                        (within || declined != null || !Thread.currentThread().isInterrupted())
+                                && writers.takeNow();
+                stood =
+                        !free
+                                && declined == null
+                                && !closing
+                                && !closed
+                                && !Thread.currentThread().isInterrupted();
+                if (!free && (declined != null || !enter())) {
                     if (declined != null && !closing && !closed) {
                         declined[0] = true;
                         counted = true;
@@ -677,7 +688,9 @@ public final class WorkRecord implements AutoCloseable {
                     taken = true;
                     toldWait(caller, started, true);
                     final long waited = nanos.getAsLong() - started;
-                    CallTimes.waited("the work record", waited);
+                    if (stood) {
+                        CallTimes.waited("the work record", waited);
+                    }
                     counted = true;
                     // After a long wait the call takes its own copies anew from what is held across
                     // calls, which may be no fresher than its bound.
@@ -700,7 +713,7 @@ public final class WorkRecord implements AutoCloseable {
                     }
                 }
             } finally {
-                if (!counted) {
+                if (stood && !counted) {
                     // A wait that ended refused, closed or interrupted was a wait all the same.
                     CallTimes.waited("the work record", nanos.getAsLong() - started);
                 }
@@ -711,11 +724,8 @@ public final class WorkRecord implements AutoCloseable {
             }
         }
 
-        /** Takes the writer lock, or answers false once the record is closing. */
-        private boolean enter(final boolean within, final boolean wait) {
-            if (within || !wait) {
-                return writers.takeNow();
-            }
+        /** Waits for the writer lock, or answers false once the record is closing. */
+        private boolean enter() {
             try {
                 return writers.take();
             } catch (final InterruptedException interrupted) {
@@ -873,9 +883,11 @@ public final class WorkRecord implements AutoCloseable {
         public boolean awaitEnded(final String id) {
             final long deadline = System.nanoTime() + drain.toNanos();
             final long started = nanos.getAsLong();
+            boolean stood = false;
             mutex.lock();
             try {
                 while (marks.containsKey(id)) {
+                    stood = true;
                     final long left = deadline - System.nanoTime();
                     if (left <= 0) {
                         return false;
@@ -888,8 +900,10 @@ public final class WorkRecord implements AutoCloseable {
                 throw unavailable(project, "The wait for a save of " + project + " was stopped.");
             } finally {
                 mutex.unlock();
-                // Where a call waits for a save in flight, the wait is a lock's, ended or not.
-                CallTimes.waited("a save in flight", nanos.getAsLong() - started);
+                if (stood) {
+                    // The wait for a save in flight is a lock's, ended or not.
+                    CallTimes.waited("a save in flight", nanos.getAsLong() - started);
+                }
             }
         }
 
