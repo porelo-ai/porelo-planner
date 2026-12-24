@@ -1,6 +1,9 @@
 package org.fuin.porelo.planner.app;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,6 +12,9 @@ import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Workflow;
+import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
+import org.fuin.porelo.planner.store.local.LocalItemFiles;
 import org.jspecify.annotations.Nullable;
 
 /** The project the planner's write-path tests and measurements run on, and the board it holds. */
@@ -83,6 +89,55 @@ final class StandInBoard {
                 },
                 "github",
                 StandInTracker.BOARD);
+    }
+
+    /** The same project, its items kept in a local directory. */
+    static TrackedProject local() {
+        final TrackedProject tracked = project();
+        return new TrackedProject(
+                null,
+                "",
+                LocalDirectoryStores.KIND,
+                tracked.repositories(),
+                WORKFLOW,
+                "c0ffee0",
+                tracked.storyStates());
+    }
+
+    /**
+     * Lays the board the stand-in holds down as a local directory's files, the issues it does not
+     * list left out.
+     */
+    static void lay(final StandInTracker tracker, final Path items) throws IOException {
+        final Map<String, String> parents = new HashMap<>();
+        for (int at = 1; at <= STORIES; at++) {
+            final String story = story(at);
+            tracker.childrenOf(story).forEach(id -> parents.put(id, story));
+        }
+        for (final String id : tracker.listed()) {
+            final StandInTracker.Held held = tracker.held(id);
+            final boolean story = id.startsWith(OWN + "#") && held.number() <= STORIES;
+            final Map<String, String> choices = new LinkedHashMap<>();
+            if (!story) {
+                choices.put(FieldNames.STATUS, "Backlog");
+            }
+            for (final String field :
+                    List.of(FieldNames.PRIORITY, FieldNames.SIZE, FieldNames.WORKER)) {
+                final String value = held.field(field);
+                if (value != null) {
+                    choices.put(field, value);
+                }
+            }
+            LocalItemFiles.write(
+                    items,
+                    id,
+                    story,
+                    held.title(),
+                    held.body(),
+                    parents.get(id),
+                    story ? tracker.childrenOf(id) : List.of(),
+                    choices);
+        }
     }
 
     static Work rules() {

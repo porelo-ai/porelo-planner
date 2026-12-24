@@ -228,6 +228,11 @@ final class StandInTracker implements IssueTracker {
             this.number = number;
         }
 
+        /** Its number in its repository. */
+        int number() {
+            return number;
+        }
+
         /** The planner's id of the issue. */
         String id() {
             return repository + "#" + number;
@@ -602,6 +607,14 @@ final class StandInTracker implements IssueTracker {
     synchronized List<String> childrenOf(final String id) {
         return entry(new IssueRef(held(id).reference())).children.stream()
                 .map(ref -> idOf(ref.value()))
+                .toList();
+    }
+
+    /** The ids of the issues on the board. */
+    synchronized List<String> listed() {
+        return entries.values().stream()
+                .filter(entry -> entry.onBoard)
+                .map(entry -> idOf(entry.ref.value()))
                 .toList();
     }
 

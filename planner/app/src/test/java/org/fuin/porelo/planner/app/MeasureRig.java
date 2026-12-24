@@ -9,9 +9,11 @@ import java.util.Objects;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.planner.store.Basis;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -56,6 +58,15 @@ final class MeasureRig implements AutoCloseable {
         /** The tracker the store asks, over the stand-in. */
         default IssueTracker tracker(final StandInTracker held, final RealClock clock) {
             return held;
+        }
+
+        /**
+         * The store opened in place of the one over a tracker, or null for that one.
+         *
+         * @param held the stand-in, which holds the board
+         */
+        default @Nullable PlanningStore store(final StandInTracker held) {
+            return null;
         }
 
         /** The time the token helper takes. */
@@ -147,7 +158,11 @@ final class MeasureRig implements AutoCloseable {
         forget();
     }
 
-    private org.fuin.porelo.planner.store.PlanningStore open() {
+    private PlanningStore open() {
+        final PlanningStore given = tracking.store(tracker);
+        if (given != null) {
+            return given;
+        }
         final TrackedProject project = StandInBoard.project();
         final TokenSource tokens =
                 origin -> {

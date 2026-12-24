@@ -1,11 +1,26 @@
 package org.fuin.porelo.planner.app;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
+import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
+import org.fuin.porelo.planner.store.local.LocalDirectoryStore;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -24,16 +39,82 @@ final class ManySavesRig implements AutoCloseable {
     private final ChangesRegistry changes;
     private final MockMvc mvc;
 
+    /** The folder a local store's items lie in, or null over the stand-in tracker. */
+    private final @Nullable Path items;
+
+    /** What stands at the tracker; over a local store, the board its files began with. */
     final StandInTracker tracker;
+
     final Projects projects;
 
     /**
-     * Opens the project and reads its board.
+     * Opens the project over the stand-in tracker and reads its board.
      *
      * @param state the folder the work record and the outbox lie in
      */
     ManySavesRig(final Path state) {
-        rig = new MeasureRig(state, 0);
+        this(new MeasureRig(state, 0), null);
+    }
+
+    /**
+     * Opens the same project over a local store, the same board laid down as its files.
+     *
+     * @param state the folder the work record and the items lie in
+     */
+    static ManySavesRig local(final Path state) {
+        final Path items = state.resolve("items");
+        return over(
+                state,
+                items,
+                held -> {
+                    try {
+                        Files.createDirectories(
+                                items,
+                                PosixFilePermissions.asFileAttribute(
+                                        PosixFilePermissions.fromString("rwx------")));
+                        StandInBoard.lay(held, items);
+                    } catch (final IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
+    }
+
+    /**
+     * Opens a second planner over the same local directory, with a state of its own, so the two
+     * share nothing but the files and their lock.
+     *
+     * @param state the folder its work record lies in
+     */
+    ManySavesRig beside(final Path state) {
+        return over(state, Objects.requireNonNull(items), held -> {});
+    }
+
+    private static ManySavesRig over(
+            final Path state, final Path items, final Consumer<StandInTracker> laid) {
+        return new ManySavesRig(
+                new MeasureRig(
+                        state,
+                        0,
+                        0,
+                        new MeasureRig.Tracking() {
+                            @Override
+                            public PlanningStore store(final StandInTracker held) {
+                                laid.accept(held);
+                                return localStore(items);
+                            }
+                        }),
+                items);
+    }
+
+    private static LocalDirectoryStore localStore(final Path items) {
+        final TrackedProject project = StandInBoard.local();
+        return new LocalDirectoryStore(
+                items, PrivateFiles.ofSystem(), project, () -> project, Clock.systemUTC());
+    }
+
+    private ManySavesRig(final MeasureRig rig, final @Nullable Path items) {
+        this.rig = rig;
+        this.items = items;
         tracker = rig.tracker;
         projects = rig.projects;
         changes =
@@ -71,6 +152,23 @@ final class ManySavesRig implements AutoCloseable {
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(holds, keys)
                         .build();
+    }
+
+    /** Whether the project is kept in a local directory. */
+    boolean isLocal() {
+        return items != null;
+    }
+
+    /** The board of the local directory's files, read by a store of its own. */
+    Board readAnew() {
+        return localStore(Objects.requireNonNull(items)).board();
+    }
+
+    /** The names of the files in the local directory. */
+    List<String> fileNames() throws IOException {
+        try (Stream<Path> files = Files.list(Objects.requireNonNull(items))) {
+            return files.map(file -> file.getFileName().toString()).toList();
+        }
     }
 
     /** Sends a call of the window and answers whatever it is answered, a refusal too. */
@@ -114,9 +212,13 @@ final class ManySavesRig implements AutoCloseable {
         return rig.seen(ids);
     }
 
-    /** Takes the result a task handed back, as the planner does at the task's end. */
-    void takeResult(final String task, final String offer, final byte[] bytes) {
-        new WorkService(
+    /**
+     * Takes the result a task handed back, as the planner does at the task's end.
+     *
+     * @return whether it is taken, or asked again
+     */
+    ResultTaking.Taken takeResult(final String task, final String offer, final byte[] bytes) {
+        return new WorkService(
                         projects,
                         changes,
                         ReportReading.idle(),

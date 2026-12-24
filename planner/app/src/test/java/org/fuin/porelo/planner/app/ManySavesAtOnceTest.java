@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,6 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
@@ -27,9 +29,13 @@ import org.fuin.porelo.issues.api.command.Members;
 import org.fuin.porelo.issues.api.model.FieldValue;
 import org.fuin.porelo.issues.api.model.IssueId;
 import org.fuin.porelo.issues.api.model.IssueRef;
+import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.issues.FieldNames;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -40,7 +46,7 @@ import tools.jackson.databind.node.ObjectNode;
 /**
  * Many saves of every kind sent at once over HTTP, through the planner as production wires it: what
  * the table of saves, the worker, the keys and the board's turns promise together. The tracker's
- * stand-in tells what stands, in the order written.
+ * stand-in tells what stands, in the order written; over a local directory its files tell it.
  *
  * <p>What is sent is drawn from a seed, which every failure names; {@code -Dsaves.seeds=1,2,3} runs
  * others than the build's one. Nothing is judged by a clock: turns are counted by the stand-in, and
@@ -175,8 +181,15 @@ class ManySavesAtOnceTest {
     }
 
     /** Runs a test's steps over a planner of their own; a failure names the seed and what ran. */
-    private void run(final long seed, final java.util.function.Function<ManySavesRig, Step> steps) {
-        try (ManySavesRig rig = new ManySavesRig(state.resolve("seed" + seed))) {
+    private void run(final long seed, final Function<ManySavesRig, Step> steps) {
+        run(seed, ManySavesRig::new, steps);
+    }
+
+    private void run(
+            final long seed,
+            final Function<Path, ManySavesRig> opened,
+            final Function<ManySavesRig, Step> steps) {
+        try (ManySavesRig rig = opened.apply(state.resolve("seed" + seed))) {
             try {
                 steps.apply(rig).run();
             } catch (final Throwable failed) {
@@ -209,7 +222,7 @@ class ManySavesAtOnceTest {
     }
 
     private void manyAtOnce(final ManySavesRig rig, final Random random) throws Exception {
-        final List<Save> saves = drawn(rig, random);
+        final List<Save> saves = drawn(rig, random, false);
         final String result = resultOffered(rig);
         final Map<Save, End> ends = new ConcurrentHashMap<>();
         final CountDownLatch sending = new CountDownLatch(CALLERS);
@@ -233,26 +246,7 @@ class ManySavesAtOnceTest {
                         }
                     });
         }
-        callers.add(
-                () ->
-                        rig.takeResult(
-                                "build",
-                                result,
-                                WritePaths.resultOf(issuesOf(rig, RESULT_STORY))
-                                        .getBytes(StandardCharsets.UTF_8)));
-        callers.add(
-                () -> {
-                    for (int at = 0; at < SAVES_EACH; at++) {
-                        rig.projects.store(StandInBoard.PROJECT).poll();
-                    }
-                });
-        callers.add(
-                () -> {
-                    for (int at = 0; at < SAVES_EACH; at++) {
-                        rig.send("POST", "/refresh", List.of(), "");
-                        rig.send("GET", "/stories", List.of(), "");
-                    }
-                });
+        callers.addAll(besideTheSaves(rig, result));
         try {
             together(callers);
         } catch (final Throwable failed) {
@@ -304,6 +298,203 @@ class ManySavesAtOnceTest {
         theBoardIsTheTrackers(rig, written);
     }
 
+    /** What runs beside the callers' saves: a task's result, polls and reads. */
+    private static List<Step> besideTheSaves(final ManySavesRig rig, final String result) {
+        return List.of(
+                () -> {
+                    final byte[] handed =
+                            WritePaths.resultOf(issuesOf(rig, RESULT_STORY))
+                                    .getBytes(StandardCharsets.UTF_8);
+                    if (!rig.isLocal()) {
+                        rig.takeResult("build", result, handed);
+                        return;
+                    }
+                    // Refused as busy while the other planner writes, and asked for again.
+                    awaited(
+                            "the task's result taken",
+                            () -> {
+                                final ResultTaking.Taken taken =
+                                        rig.takeResult("build", result, handed);
+                                if (taken == ResultTaking.Taken.TAKEN) {
+                                    return true;
+                                }
+                                assertThat(taken)
+                                        .as("why the task's result is not taken")
+                                        .isEqualTo(ResultTaking.Taken.UNAVAILABLE);
+                                // What stands in part is completed by asking again.
+                                return false;
+                            });
+                },
+                () -> {
+                    for (int at = 0; at < SAVES_EACH; at++) {
+                        rig.projects.store(StandInBoard.PROJECT).poll();
+                    }
+                },
+                () -> {
+                    for (int at = 0; at < SAVES_EACH; at++) {
+                        rig.send("POST", "/refresh", List.of(), "");
+                        rig.send("GET", "/stories", List.of(), "");
+                    }
+                });
+    }
+
+    /** The kinds a local directory does not offer: its files hold no comments. */
+    private static final Set<Kind> NOT_LOCAL = EnumSet.of(Kind.COMMENT);
+
+    /**
+     * Offered over a local directory but not drawn there: each step of a move through stages is a
+     * save of its own, so another save between two steps leaves the issue in the stage passed, and
+     * the same move sent again is refused before it writes, while the lookup by its key tells it as
+     * saved.
+     */
+    private static final Set<Kind> TOLD_WRONGLY = EnumSet.of(Kind.STAGES);
+
+    @ParameterizedTest(name = "seed {0}")
+    @MethodSource("seeds")
+    void everySaveOfManyAtOnceStandsOnceInALocalDirectoryOrIsRefused(final long seed) {
+        // Harm: a person's save to a local project is told as saved and lost, is made twice, or
+        // stands though it was refused, while others save beside it.
+        run(
+                seed,
+                ManySavesRig::local,
+                rig ->
+                        () -> {
+                            // One planner's own queue keeps its saves apart, so only a second one
+                            // shows that the directory's lock does.
+                            try (ManySavesRig other = rig.beside(state.resolve("beside" + seed))) {
+                                manyAtOnceLocally(rig, other, new Random(seed));
+                            }
+                        });
+    }
+
+    private void manyAtOnceLocally(
+            final ManySavesRig rig, final ManySavesRig other, final Random random)
+            throws Exception {
+        final List<Save> saves = drawn(rig, random, true);
+        final String result = resultOffered(rig);
+        final int before = rig.readAnew().issues().size();
+        final Map<Save, End> ends = new ConcurrentHashMap<>();
+        final CountDownLatch sending = new CountDownLatch(CALLERS);
+        final List<Step> callers = new ArrayList<>();
+        for (int caller = 0; caller < CALLERS; caller++) {
+            final List<Save> own =
+                    saves.subList(caller * SAVES_EACH, caller * SAVES_EACH + SAVES_EACH);
+            final ManySavesRig planner = caller % 2 == 0 ? rig : other;
+            callers.add(
+                    () -> {
+                        sending.countDown();
+                        reached(sending, "every caller sends");
+                        for (final Save save : own) {
+                            ends.put(save, made(planner, save));
+                        }
+                    });
+        }
+        callers.addAll(besideTheSaves(rig, result));
+        together(callers);
+
+        assertThat(saves.stream().filter(save -> ends.get(save) != End.STANDS))
+                .as("the saves not told as saved, though the directory failed none")
+                .isEmpty();
+        final Board files = rig.readAnew();
+        assertThat(files.faults()).as("the faults of the files").isEmpty();
+        for (final Save save : saves) {
+            assertThat(timesIn(files, save))
+                    .as("times %s stands in the files, told as saved", save)
+                    .isEqualTo(1);
+        }
+        assertThat(files.issues())
+                .as("the issues in the files, one more for each asked for")
+                .hasSize(
+                        before
+                                + (int)
+                                        saves.stream()
+                                                .filter(save -> save.kind() == Kind.NEW_ISSUE)
+                                                .count());
+        assertThat(issuesOf(rig, RESULT_STORY))
+                .as("the issues the task's result is on")
+                .allSatisfy(
+                        id ->
+                                assertThat(files.issue(id).orElseThrow().state())
+                                        .as("state of %s", id)
+                                        .isEqualTo("Analyzed"));
+        assertThat(rig.fileNames())
+                .as("the files a save left half done")
+                .noneMatch(name -> name.endsWith(".tmp"));
+    }
+
+    /**
+     * How often a save's value stands in the files; no other save of its kind is on its item, so
+     * nothing but a lost write takes it away.
+     */
+    private static long timesIn(final Board files, final Save save) {
+        if (save.kind() == Kind.NEW_ISSUE) {
+            final List<String> made =
+                    files.issues().stream()
+                            .filter(issue -> issue.title().equals(save.value()))
+                            .map(Issue::id)
+                            .toList();
+            assertThat(files.story(save.item()).orElseThrow().issues())
+                    .as("the issues of the story %s went into", save)
+                    .containsAll(made);
+            return made.size();
+        }
+        if (save.kind() == Kind.STORY_LIST) {
+            return files.stories().stream()
+                    .filter(story -> story.issues().contains(save.value()))
+                    .filter(story -> story.id().equals(save.item()))
+                    .count();
+        }
+        if (save.kind() == Kind.PRIORITY) {
+            return files.story(save.item()).orElseThrow().priority().equals(wordOf(save)) ? 1 : 0;
+        }
+        final Issue issue = files.issue(save.item()).orElseThrow();
+        final boolean stands =
+                switch (save.kind()) {
+                    case TEXT -> issue.title().equals(save.value());
+                    case ESTIMATE -> Double.valueOf(save.value()).equals(issue.estimate());
+                    case STATE, STAGES -> issue.state().equals(save.value());
+                    case WORKER -> issue.worker() == Worker.MANUAL;
+                    case BLOCKER -> issue.blockedBy().equals(List.of(save.value()));
+                    default -> throw new AssertionError("Not judged: " + save);
+                };
+        return stands ? 1 : 0;
+    }
+
+    /** The planner's word of a priority the tracker names in its own. */
+    private static String wordOf(final Save save) {
+        return save.value().equals("Urgent") ? "Highest" : save.value();
+    }
+
+    @Test
+    void theKindsLeftOutOverALocalDirectoryAreRefusedAsNotOffered() {
+        // Harm: a kind the local store learns to take is never tried beside others.
+        run(
+                0,
+                ManySavesRig::local,
+                rig ->
+                        () -> {
+                            for (final Kind kind : NOT_LOCAL) {
+                                final Save save =
+                                        new Save(
+                                                0,
+                                                kind,
+                                                issuesOf(rig, FIRST_STORY).getFirst(),
+                                                "Left out.",
+                                                Fate.READ);
+                                final Sent sent = sent(rig, save, "left-out");
+                                assertThat(
+                                                rig.answered(
+                                                                sent.method(),
+                                                                sent.path(),
+                                                                sent.ids(),
+                                                                sent.body())
+                                                        .getContentAsString())
+                                        .as("the answer to a save of kind %s", kind)
+                                        .contains("urn:porelo-planner:NotOffered");
+                            }
+                        });
+    }
+
     /** How many writes of others stand on the items a save is judged on. */
     private static long othersOn(
             final ManySavesRig rig, final Save save, final List<StandInTracker.Written> written) {
@@ -321,8 +512,20 @@ class ManySavesAtOnceTest {
                 .count();
     }
 
-    /** Draws what each caller saves; no two saves of a kind set one value on one item. */
-    private static List<Save> drawn(final ManySavesRig rig, final Random random) {
+    /**
+     * Draws what each caller saves; no two saves of a kind set one value on one item, and over a
+     * local directory, whose files keep the last value alone, no two set any value on one item.
+     */
+    private static List<Save> drawn(
+            final ManySavesRig rig, final Random random, final boolean local) {
+        final List<Kind> kinds =
+                Arrays.stream(Kind.values())
+                        .filter(
+                                kind ->
+                                        !local
+                                                || !NOT_LOCAL.contains(kind)
+                                                        && !TOLD_WRONGLY.contains(kind))
+                        .toList();
         final List<String> stories =
                 IntStream.range(0, STORIES)
                         .mapToObj(at -> StandInBoard.story(FIRST_STORY + at))
@@ -336,9 +539,9 @@ class ManySavesAtOnceTest {
             final int number = saves.size();
             // Each kind once, then as drawn.
             final Kind kind =
-                    number < Kind.values().length
-                            ? Kind.values()[number]
-                            : Kind.values()[random.nextInt(Kind.values().length)];
+                    number < kinds.size()
+                            ? kinds.get(number)
+                            : kinds.get(random.nextInt(kinds.size()));
             final String issue = issues.get(random.nextInt(issues.size()));
             final String story = stories.get(random.nextInt(stories.size()));
             final String item =
@@ -363,7 +566,11 @@ class ManySavesAtOnceTest {
                     };
             final Fate fate = Fate.values()[random.nextInt(Fate.values().length)];
             // Both kinds of moves end in one state, so an issue has one of them.
-            final String once = (kind == Kind.STAGES ? Kind.STATE : kind) + item + value;
+            final boolean adds = kind == Kind.NEW_ISSUE || kind == Kind.STORY_LIST;
+            final String once =
+                    (kind == Kind.STAGES ? Kind.STATE : kind)
+                            + item
+                            + (local && !adds ? "" : value);
             if (taken.add(once)) {
                 saves.add(new Save(number, kind, item, value, fate));
             }
@@ -383,21 +590,52 @@ class ManySavesAtOnceTest {
                         case LOST -> {
                             send(rig, sent);
                             looked(rig, key);
-                            send(rig, sent);
-                            yield looked(rig, key);
+                            yield lookedAfter(rig, key, List.of(send(rig, sent)));
                         }
                         case TWICE -> {
-                            together(List.of(() -> send(rig, sent), () -> send(rig, sent)));
-                            yield looked(rig, key);
+                            final List<MockHttpServletResponse> answers =
+                                    Collections.synchronizedList(new ArrayList<>());
+                            final Step call = () -> answers.add(send(rig, sent));
+                            together(List.of(call, call));
+                            yield lookedAfter(rig, key, answers);
                         }
                     };
             journal.add(key + " " + save + ": " + end);
             if (end != End.REFUSED) {
                 return end;
             }
+            // A move that met another save is tried once more on the same call, and the lookup by
+            // its key tells the first try's refusal although the second stands.
+            final boolean firstTryTold = save.kind() == Kind.STATE && save.fate() != Fate.READ;
+            if (rig.isLocal() && !firstTryTold) {
+                // Sent again, the same value would be told as saved and hide it.
+                assertThat(timesIn(rig.readAnew(), save))
+                        .as("times %s stands in the files, told as refused", save)
+                        .isZero();
+            }
             refusals.merge(save, 1, Integer::sum);
         }
         throw new AssertionError("Refused each time: " + save);
+    }
+
+    /**
+     * Looks a save up by its key after the last answers its caller got. A local project keeps its
+     * keys in memory, so of a refused save, whose key is free again, it cannot tell whether it came
+     * before the planner's start; only a save each answer refused may be untold there.
+     */
+    private End lookedAfter(
+            final ManySavesRig rig, final String key, final List<MockHttpServletResponse> answers)
+            throws Exception {
+        final End end = looked(rig, key);
+        if (!rig.isLocal() || end != End.UNTOLD) {
+            return end;
+        }
+        for (final MockHttpServletResponse answer : answers) {
+            assertThat(told(rig, answer))
+                    .as("the answer to %s, which its lookup tells nothing of", key)
+                    .isEqualTo(End.REFUSED);
+        }
+        return End.REFUSED;
     }
 
     private static Sent sent(final ManySavesRig rig, final Save save, final String key) {
@@ -466,7 +704,7 @@ class ManySavesAtOnceTest {
         final MockHttpServletResponse answer =
                 rig.answered(sent.method(), sent.path(), sent.ids(), sent.body());
         if (answer.getStatus() >= 300) {
-            passing(answer.getStatus(), answer.getContentAsString());
+            passing(rig, answer.getStatus(), answer.getContentAsString());
         }
         return answer;
     }
@@ -484,7 +722,7 @@ class ManySavesAtOnceTest {
         final JsonNode queued = MeasureRig.JSON.readTree(body);
         final String item = queued.at("/items/0/state").asString();
         if (item.equals("REFUSED")) {
-            passing(answer.getStatus(), body);
+            passing(rig, answer.getStatus(), body);
             return End.REFUSED;
         }
         assertThat(item).as("what became of the move in %s", body).isEqualTo("QUEUED");
@@ -492,13 +730,20 @@ class ManySavesAtOnceTest {
     }
 
     /** Fails for a refusal that another save beside it does not explain. */
-    private static void passing(final int status, final String body) {
+    private static void passing(final ManySavesRig rig, final int status, final String body) {
+        final List<String> explained =
+                new ArrayList<>(
+                        List.of(
+                                "urn:porelo-planner:ItemChanged",
+                                // An issue came into the story the save is on.
+                                "urn:porelo-planner:BasisIncomplete"));
+        if (rig.isLocal()) {
+            // The other planner wrote between each read of the files and the write after it.
+            explained.add("urn:porelo-planner:Busy");
+        }
         assertThat(body)
                 .as("why a save is refused beside others, with %s", status)
-                .containsAnyOf(
-                        "urn:porelo-planner:ItemChanged",
-                        // An issue came into the story the save is on.
-                        "urn:porelo-planner:BasisIncomplete");
+                .containsAnyOf(explained.toArray(String[]::new));
     }
 
     /** Looks a save up by its id or its key until it ended. */
@@ -524,6 +769,13 @@ class ManySavesAtOnceTest {
                         case "SAVED" -> end.add(End.STANDS);
                         case "HELD" -> {
                             journal.add(save + " is told as " + body);
+                            if (rig.isLocal()) {
+                                assertThat(state.path("reason").asString(""))
+                                        .as("why %s is refused beside others", save)
+                                        .containsAnyOf(
+                                                "was changed elsewhere since it was read",
+                                                "was busy with another save");
+                            }
                             end.add(
                                     state.path("ending").asString("").equals("REFUSED")
                                             ? End.REFUSED
