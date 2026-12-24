@@ -3,10 +3,21 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.Enumeration;
 import java.util.List;
+import java.util.Map;
+import org.fuin.porelo.wire.CollectorRule;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Guards the executable's check of its own image: it must write and read back every type the
@@ -86,6 +97,56 @@ class SerializationCheckTest {
                                                 "InstalledIssueTrackers",
                                                 "CollectorRule"))
                                 .toList());
+    }
+
+    /** A rule that is listed and cannot be made. */
+    public static final class Unmade implements CollectorRule {
+
+        /** Fails. */
+        public Unmade() {
+            throw new IllegalStateException("not made");
+        }
+
+        @Override
+        public @Nullable URI collector(final Map<String, String> settings) {
+            return null;
+        }
+    }
+
+    @Test
+    void aRuleThatIsListedButCannotBeMadeIsOneLineOfTheCheck(@TempDir final Path directory)
+            throws Exception {
+        // Harm: the check of an image ends in a stack trace that names no failed part of it.
+        final Path listed = directory.resolve("rules");
+        Files.writeString(listed, Unmade.class.getName() + "\n");
+        final String services = "META-INF/services/" + CollectorRule.class.getName();
+        final Thread thread = Thread.currentThread();
+        final ClassLoader own = thread.getContextClassLoader();
+        final ByteArrayOutputStream err = new ByteArrayOutputStream();
+        final int exit;
+        thread.setContextClassLoader(
+                new ClassLoader(own) {
+                    @Override
+                    public Enumeration<URL> getResources(final String name) throws IOException {
+                        return services.equals(name)
+                                ? Collections.enumeration(List.of(listed.toUri().toURL()))
+                                : super.getResources(name);
+                    }
+                });
+        try {
+            exit =
+                    SerializationCheck.run(
+                            new PrintStream(new ByteArrayOutputStream()),
+                            new PrintStream(err, true, StandardCharsets.UTF_8));
+        } finally {
+            thread.setContextClassLoader(own);
+        }
+        assertThat(exit).as("the exit code").isEqualTo(SerializationCheck.FAILED);
+        assertThat(err.toString(StandardCharsets.UTF_8).lines().toList())
+                .as("what it says")
+                .singleElement()
+                .asString()
+                .startsWith("CollectorRule cannot be made: ");
     }
 
     @Test

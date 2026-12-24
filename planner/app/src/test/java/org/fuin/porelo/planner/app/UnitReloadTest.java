@@ -89,4 +89,25 @@ class UnitReloadTest {
             assertThat(code.get()).as("the exit after a failed reload").isEqualTo(3);
         }
     }
+
+    // Harm: a key in the collector's address or headers reaches systemctl; or systemctl loses what
+    // it finds the account's systemd by.
+    @Test
+    void systemctlNeverGetsTheCollectorsAddressNorItsHeaders() throws IOException {
+        final UnitReload.Result result =
+                UnitReload.process(
+                        Map.of(
+                                "XDG_RUNTIME_DIR", "/run/user/marker",
+                                "OTEL_EXPORTER_OTLP_ENDPOINT", "http://user:MARK@127.0.0.1:9",
+                                "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:9/?MARK",
+                                "OTEL_EXPORTER_OTLP_HEADERS", "key=MARK"),
+                        List.of("/usr/bin/env"),
+                        Duration.ofSeconds(10));
+
+        assertThat(result.code()).as("the exit code").isZero();
+        assertThat(result.output().lines())
+                .as("the environment it runs in")
+                .contains("XDG_RUNTIME_DIR=/run/user/marker")
+                .noneMatch(line -> line.contains("MARK") || line.startsWith("OTEL_EXPORTER_OTLP_"));
+    }
 }

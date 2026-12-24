@@ -43,6 +43,7 @@ class ForgeTokensTest {
             printf '%s\\n' "$@" > "$here/arguments"
             cat > "$here/request"
             printf '%s,%s' "$TRACEPARENT" "$TRACESTATE" > "$here/trace"
+            env > "$here/environment"
             case "$STAND_IN_MODE" in
               fail)
                 echo "the vault is shut, token $STAND_IN_TOKEN" >&2
@@ -376,5 +377,16 @@ class ForgeTokensTest {
             Traces.untraced(tracer);
         }
         assertThat(Files.readString(beside("trace"))).as("under a trace").isEqualTo("the-trace,");
+    }
+
+    @Test
+    void theHelperNeverGetsTheCollectorsAddressNorItsHeaders() throws IOException {
+        // Harm: a key in the collector's address or headers reaches Porelo's helper.
+        final Map<String, String> person = person("answer");
+        person.putAll(GitTraceTest.COLLECTOR);
+        ForgeTokens.of(person).token(ORIGIN, "team");
+        assertThat(Files.readAllLines(beside("environment")))
+                .contains("OTEL_SDK_DISABLED=true")
+                .noneMatch(line -> line.contains("MARK") || line.startsWith("OTEL_EXPORTER_OTLP_"));
     }
 }

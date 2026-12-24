@@ -310,8 +310,8 @@ public final class TrackerStore implements PlanningStore {
     /** A read others wait for, with its own place in its trace, so none is linked to another. */
     private static final class Awaited<T> extends CompletableFuture<T> {
 
-        /** Where the read stands, or null while it has not begun or nobody traces it. */
-        private volatile @Nullable Object place;
+        /** Links who waits for the read to it. */
+        private final Traces.Awaited traced = new Traces.Awaited();
     }
 
     /** The whole reads of a board held that failed in a row, which the wait grows with. */
@@ -594,8 +594,6 @@ public final class TrackerStore implements PlanningStore {
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StoreException.Busy(config.own());
-        } finally {
-            Traces.waitedFor(read.place);
         }
     }
 
@@ -609,9 +607,10 @@ public final class TrackerStore implements PlanningStore {
     }
 
     /**
-     * Joins the store's own whole read, or begins it on a thread of the store's own. A board held
-     * meanwhile is answered without a read; a read that ended with a refusal no caller waited for
-     * answers it to the next caller once, and only the caller after that begins a read anew.
+     * Joins the store's own whole read, or begins it on a thread of the store's own; the caller,
+     * who waits for it from here on, is linked to it. A board held meanwhile is answered without a
+     * read; a read that ended with a refusal no caller waited for answers it to the next caller
+     * once, and only the caller after that begins a read anew.
      */
     private Awaited<Board> firstRead() {
         synchronized (loads) {
@@ -623,6 +622,7 @@ public final class TrackerStore implements PlanningStore {
             }
             final Awaited<Board> running = loading;
             if (running != null && !running.isDone()) {
+                running.traced.waits();
                 return running;
             }
             if (running != null && running.isCompletedExceptionally() && !failureTold) {
@@ -634,6 +634,8 @@ public final class TrackerStore implements PlanningStore {
             loading = mine;
             failureTold = false;
             loadingSince = Instant.now();
+            // Before it starts, since a read may end before its first caller comes to wait for it.
+            mine.traced.waits();
             loader =
                     Thread.ofVirtual()
                             .name("planner-board-read")
@@ -644,7 +646,7 @@ public final class TrackerStore implements PlanningStore {
                                                     Traces.pass(
                                                             "planner.first_board",
                                                             () -> {
-                                                                mine.place = Traces.here();
+                                                                mine.traced.begins();
                                                                 return CallHold.outside(
                                                                         this::firstBoard);
                                                             }));
@@ -2812,7 +2814,7 @@ public final class TrackerStore implements PlanningStore {
                 step -> {
                     step.says(Traces.Fact.REASON, why.name().toLowerCase(java.util.Locale.ROOT));
                     step.says(Traces.Fact.REPOSITORY, config.own());
-                    mine.place = Traces.here();
+                    mine.traced.begins();
                     return ledWhole(now, whole, why, mine);
                 });
     }
@@ -2954,6 +2956,7 @@ public final class TrackerStore implements PlanningStore {
      * the read ends, which its own silence limit bounds.
      */
     private Snapshot awaitRead(final Awaited<Snapshot> read, final boolean save) {
+        read.traced.waits();
         try (CallPhases.Span wait = CallPhases.begin(CallPhases.Part.BOARD)) {
             return save ? read.get(lockWait.toMillis(), TimeUnit.MILLISECONDS) : read.get();
         } catch (final TimeoutException e) {
@@ -2966,8 +2969,6 @@ public final class TrackerStore implements PlanningStore {
         } catch (final InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new StoreException.Busy(config.own());
-        } finally {
-            Traces.waitedFor(read.place);
         }
     }
 

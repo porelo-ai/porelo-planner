@@ -8,6 +8,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -91,7 +92,12 @@ class StoreTraceTest {
                 }
 
                 @Override
-                public void waitedFor(final Object place) {
+                public Object waiting() {
+                    return Thread.currentThread();
+                }
+
+                @Override
+                public void waits(final Object waiting, final Object place) {
                     waited.add(place);
                 }
 
@@ -274,6 +280,41 @@ class StoreTraceTest {
         assertThat(place("planner.whole_read")).as("no second whole read").isEqualTo(whole);
         assertThat(waited).as("the second caller").hasSize(1).doesNotContain(first, whole);
         assertThat(waited).as("the read of its own").containsExactly(place("planner.first_board"));
+    }
+
+    @Test
+    void aRefusalNobodyWaitedForLinksNobodyWhoIsToldIt() throws Exception {
+        // Harm: a call answered at once is shown waiting for a read that had ended before it.
+        final CountDownLatch release = new CountDownLatch(1);
+        final CompletableFuture<Thread> reads = new CompletableFuture<>();
+        final TrackerStore store =
+                store(
+                        config -> {
+                            reads.complete(Thread.currentThread());
+                            try {
+                                release.await(30, TimeUnit.SECONDS);
+                            } catch (final InterruptedException stopped) {
+                                Thread.currentThread().interrupt();
+                            }
+                            throw new TrackerException(new Failure.Unreachable("down"));
+                        },
+                        TrackerBoards::config,
+                        new AtomicLong());
+        final Thread gone =
+                Thread.ofPlatform()
+                        .start(
+                                () -> {
+                                    Thread.currentThread().interrupt();
+                                    assertThatThrownBy(store::board).isNotNull();
+                                });
+        gone.join();
+        release.countDown();
+        reads.get(10, TimeUnit.SECONDS).join();
+        waited.clear();
+
+        assertThatThrownBy(store::board).as("the refusal told once").isNotNull();
+
+        assertThat(waited).as("what the one told it waited for").isEmpty();
     }
 
     @Test

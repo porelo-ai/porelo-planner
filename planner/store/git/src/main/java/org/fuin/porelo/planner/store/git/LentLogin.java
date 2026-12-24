@@ -132,7 +132,7 @@ final class LentLogin {
             final String path = check.checked(value);
             quoted(path);
             final Map<String, String> handed = new HashMap<>(environment);
-            handed.keySet().removeAll(GitCall.TRACE);
+            GitCall.withoutTelemetry(handed);
             return new LentLogin(path, null, handed, limits);
         } catch (final IllegalStateException | IllegalArgumentException | UncheckedIOException e) {
             final String why = ScrubbedText.of(e.getMessage());

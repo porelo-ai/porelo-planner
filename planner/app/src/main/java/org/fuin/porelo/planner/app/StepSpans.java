@@ -86,8 +86,16 @@ final class StepSpans implements Traces.Tracer {
     }
 
     @Override
-    public void waitedFor(final Object place) {
-        link(Span.current(), place);
+    public @Nullable Object waiting() {
+        final Span here = Span.current();
+        return here.isRecording() ? here : null;
+    }
+
+    @Override
+    public void waits(final Object waiting, final Object place) {
+        if (waiting instanceof Span from) {
+            link(from, place);
+        }
     }
 
     private static void link(final Span from, final @Nullable Object place) {

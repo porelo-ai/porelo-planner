@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Traces;
@@ -16,6 +17,13 @@ import org.junit.jupiter.api.Test;
 
 /** What a run of git tells whoever traces it, and what it is given to go on with the trace. */
 class GitTraceTest {
+
+    /** A collector's settings that hold a key wherever one may stand. */
+    static final Map<String, String> COLLECTOR =
+            Map.of(
+                    "OTEL_EXPORTER_OTLP_ENDPOINT", "http://user:MARK@127.0.0.1:9",
+                    "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:9/?key=MARK",
+                    "OTEL_EXPORTER_OTLP_HEADERS", "key=MARK");
 
     private static final GitRunner RUNNER = new GitRunner(Duration.ofSeconds(10), 1024);
 
@@ -62,7 +70,12 @@ class GitTraceTest {
                 }
 
                 @Override
-                public void waitedFor(final Object place) {}
+                public @Nullable Object waiting() {
+                    return null;
+                }
+
+                @Override
+                public void waits(final Object waiting, final Object place) {}
 
                 @Override
                 public Runnable carrying(final Runnable task) {
@@ -144,5 +157,29 @@ class GitTraceTest {
         assertThat(new String(RUNNER.run(call, null), StandardCharsets.UTF_8))
                 .as("while it is not")
                 .isEqualTo(",\n");
+    }
+
+    @Test
+    void aRunNeverGetsTheCollectorsAddressNorItsHeaders() {
+        // Harm: a key in the collector's address or headers reaches git and all it starts.
+        assertThat(environmentOfARun(COLLECTOR))
+                .as("with an address and headers")
+                .contains("OTEL_SDK_DISABLED=true")
+                .noneMatch(line -> line.contains("MARK") || line.startsWith("OTEL_EXPORTER_OTLP_"));
+        assertThat(environmentOfARun(Map.of("OTEL_EXPORTER_OTLP_HEADERS", "key=MARK")))
+                .as("with headers alone the telemetry stays as it was")
+                .noneMatch(line -> line.contains("MARK") || line.startsWith("OTEL_"));
+        assertThat(environmentOfARun(Map.of("OTEL_SDK_DISABLED", "true")))
+                .as("switched off")
+                .contains("OTEL_SDK_DISABLED=true");
+    }
+
+    private static List<String> environmentOfARun(final Map<String, String> telemetry) {
+        final Map<String, String> planner = new HashMap<>(telemetry);
+        planner.put("PATH", "/usr/bin:/bin");
+        final GitCall git = GitCall.of(planner, Duration.ofSeconds(1), List.of("version"));
+        final byte[] out =
+                RUNNER.run(new GitCall(List.of("/usr/bin/env"), git.environment()), null);
+        return new String(out, StandardCharsets.UTF_8).lines().toList();
     }
 }

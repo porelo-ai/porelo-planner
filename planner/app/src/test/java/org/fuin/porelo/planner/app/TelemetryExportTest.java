@@ -3,8 +3,6 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.micrometer.observation.Observation;
-import io.micrometer.observation.ObservationHandler;
 import io.opentelemetry.proto.logs.v1.LogRecord;
 import io.opentelemetry.proto.metrics.v1.Metric;
 import io.opentelemetry.proto.trace.v1.Span;
@@ -38,9 +36,9 @@ class TelemetryExportTest {
 
     private static final String PARENT = "b7ad6b7169203331";
 
-    private static final String ROUTE = "/projects/{project}/stories/{id}";
+    static final String ROUTE = "/projects/{project}/stories/{id}";
 
-    private static MockHttpServletRequest call(final PlannerSocket socket) {
+    static MockHttpServletRequest call(final PlannerSocket socket) {
         final MockHttpServletRequest call =
                 new MockHttpServletRequest("GET", "/projects/alpha/stories/MARKPATH");
         call.setQueryString("q=MARKQUERY");
@@ -52,7 +50,7 @@ class TelemetryExportTest {
         return call;
     }
 
-    private static void answered(
+    static void answered(
             final TelemetryRig rig, final MockHttpServletRequest call, final FilterChain chain)
             throws Exception {
         rig.calls()
@@ -66,7 +64,7 @@ class TelemetryExportTest {
                         });
     }
 
-    private static String hex(final com.google.protobuf.ByteString id) {
+    static String hex(final com.google.protobuf.ByteString id) {
         return java.util.HexFormat.of().formatHex(id.toByteArray());
     }
 
@@ -260,21 +258,7 @@ class TelemetryExportTest {
                                 TelemetrySwitch.LOCAL,
                                 Duration.ofSeconds(60),
                                 Duration.ofSeconds(1)))) {
-            final List<String> observed = new ArrayList<>();
-            rig.observations()
-                    .observationConfig()
-                    .observationHandler(
-                            new ObservationHandler<Observation.Context>() {
-                                @Override
-                                public void onStart(final Observation.Context context) {
-                                    observed.add(context.getName());
-                                }
-
-                                @Override
-                                public boolean supportsContext(final Observation.Context context) {
-                                    return true;
-                                }
-                            });
+            final List<String> observed = rig.observed();
             final Map<PlannerSocket, String> traces = new EnumMap<>(PlannerSocket.class);
             final List<String> spans = new ArrayList<>();
             for (final PlannerSocket socket : PlannerSocket.values()) {
@@ -610,18 +594,39 @@ class TelemetryExportTest {
         // Harm: a call that waited half a minute shows nothing of what it waited for.
         try (CollectorStandIn collector = CollectorStandIn.serve();
                 TelemetryRig rig = TelemetryRig.sendingTo(collector.address())) {
-            final Object read = Traces.pass("a read", Traces::here);
+            final Traces.Awaited read = new Traces.Awaited();
+            final Runnable reading =
+                    Traces.passing(
+                            "a read",
+                            () -> {
+                                read.begins();
+                                read.waits();
+                            });
+            // One waits before the read begins and one after, each asking for it twice.
             Traces.pass(
                     "a waiter",
                     () -> {
-                        Traces.waitedFor(read);
+                        read.waits();
+                        read.waits();
+                        reading.run();
                         return true;
                     });
+            Traces.passing(
+                            "a later waiter",
+                            () -> {
+                                read.waits();
+                                read.waits();
+                            })
+                    .run();
             rig.flush();
-            assertThat(collector.spans("a waiter").getFirst().getLinksList())
-                    .extracting(Span.Link::getSpanId)
-                    .as("the read it waited for")
-                    .containsExactly(collector.spans("a read").getFirst().getSpanId());
+            final Span waited = collector.spans("a read").getFirst();
+            for (final String waiter : List.of("a waiter", "a later waiter")) {
+                assertThat(collector.spans(waiter).getFirst().getLinksList())
+                        .extracting(Span.Link::getSpanId)
+                        .as("the read %s waited for, once", waiter)
+                        .containsExactly(waited.getSpanId());
+            }
+            assertThat(waited.getLinksList()).as("the read's links to itself").isEmpty();
         }
     }
 }

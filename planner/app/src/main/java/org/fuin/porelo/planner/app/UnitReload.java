@@ -79,7 +79,19 @@ final class UnitReload {
 
     /** Runs a command as a process of its own, its output read whole. */
     static Result process(final List<String> command, final Duration limit) throws IOException {
-        final Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
+        return process(System.getenv(), command, limit);
+    }
+
+    /** Runs a command with what it may have of the planner's environment. */
+    static Result process(
+            final Map<String, String> environment, final List<String> command, final Duration limit)
+            throws IOException {
+        final ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+        builder.environment().clear();
+        builder.environment().putAll(environment);
+        // The collector's address and headers may hold a key, and systemctl sends no telemetry.
+        builder.environment().keySet().removeIf(name -> name.startsWith("OTEL_EXPORTER_OTLP_"));
+        final Process process = builder.start();
         process.getOutputStream().close();
         try {
             if (!process.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS)) {

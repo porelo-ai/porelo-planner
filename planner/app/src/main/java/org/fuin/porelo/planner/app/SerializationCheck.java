@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.UUID;
@@ -122,10 +123,15 @@ final class SerializationCheck {
             err.println("InstalledIssueTrackers does not load: " + e);
             failed = true;
         }
-        if (ServiceLoader.load(CollectorRule.class).findFirst().isPresent()) {
-            out.println("CollectorRule loads");
-        } else {
-            err.println("CollectorRule is not found");
+        try {
+            if (ServiceLoader.load(CollectorRule.class).findFirst().isPresent()) {
+                out.println("CollectorRule loads");
+            } else {
+                err.println("CollectorRule is not found");
+                failed = true;
+            }
+        } catch (final ServiceConfigurationError e) {
+            err.println("CollectorRule cannot be made: " + e.getMessage());
             failed = true;
         }
         return failed ? FAILED : 0;

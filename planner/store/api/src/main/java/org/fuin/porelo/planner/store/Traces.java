@@ -1,6 +1,9 @@
 package org.fuin.porelo.planner.store;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
@@ -165,11 +168,19 @@ public final class Traces {
         @Nullable Object here();
 
         /**
-         * Links the step under way on this thread to another.
+         * Answers the step under way on this thread as one that waits for another.
          *
+         * @return the step for {@link #waits}, the same each time, or null when none is recorded
+         */
+        @Nullable Object waiting();
+
+        /**
+         * Links a step that waits to the one it waits for, from whichever thread knows both first.
+         *
+         * @param waiting the one that waits, as {@link #waiting()} gave it
          * @param place the other, as {@link #here()} gave it
          */
-        void waitedFor(Object place);
+        void waits(Object waiting, Object place);
 
         /**
          * Has a task run under the step under way on this thread, wherever it runs.
@@ -391,14 +402,48 @@ public final class Traces {
     }
 
     /**
-     * Links the step under way on this thread to the one it waited for.
-     *
-     * @param place the step waited for, as {@link #here()} gave it, or null for none
+     * Work others wait for, on whatever thread it runs. Each that waits is linked to it once, as
+     * soon as it waits and the work's step has begun, whichever comes first: a call may be answered
+     * long before the work ends, and a step that ended takes no link.
      */
-    public static void waitedFor(final @Nullable Object place) {
-        final Tracer tracer = TRACER.get();
-        if (tracer != null && place != null) {
-            tracer.waitedFor(place);
+    public static final class Awaited {
+
+        /** Where the work stands, or null while it has not begun or nobody traces it. */
+        private @Nullable Object place;
+
+        /** Who waits, each once; null while nobody does. */
+        private @Nullable Set<Object> waiters;
+
+        /** Says that the work begins, as the step under way on this thread. */
+        public void begins() {
+            final Tracer tracer = TRACER.get();
+            final @Nullable Object here = tracer == null ? null : tracer.here();
+            if (tracer == null || here == null) {
+                return;
+            }
+            synchronized (this) {
+                place = here;
+                if (waiters != null) {
+                    waiters.forEach(waiting -> tracer.waits(waiting, here));
+                }
+            }
+        }
+
+        /** Says that the step under way on this thread waits for the work from now on. */
+        public void waits() {
+            final Tracer tracer = TRACER.get();
+            final @Nullable Object waiting = tracer == null ? null : tracer.waiting();
+            if (tracer == null || waiting == null) {
+                return;
+            }
+            synchronized (this) {
+                if (waiters == null) {
+                    waiters = Collections.newSetFromMap(new IdentityHashMap<>());
+                }
+                if (waiters.add(waiting) && place != null) {
+                    tracer.waits(waiting, place);
+                }
+            }
         }
     }
 

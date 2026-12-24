@@ -24,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 
@@ -195,6 +196,43 @@ class TelemetrySwitchTest {
             }
         }
         assertThat(aboutTelemetry()).as("what it said").isEmpty();
+    }
+
+    @Test
+    void aCallIsObservedOnceACollectorIsUpAndNotBeforeThroughTheSameFilter() throws Exception {
+        // Harm: a planner started before its collector shows no call until its next start, or
+        // every call pays for a collector that is not there.
+        final int port = free();
+        final TelemetrySwitch sending = rule(TelemetrySwitch.Rule.ANSWERED, port);
+        try (TelemetryRig rig = TelemetryRig.with(sending)) {
+            final List<String> observed = rig.observed();
+            final String before = traceOfACall(rig);
+            assertThat(before).as("its id before").matches("[0-9a-f]{32}");
+            assertThat(observed).as("observed before").isEmpty();
+            try (CollectorStandIn collector = CollectorStandIn.at(port)) {
+                for (int tries = 0; !sending.on() && tries < 500; tries++) {
+                    Thread.sleep(10);
+                }
+                final String after = traceOfACall(rig);
+                rig.flush();
+                assertThat(observed).as("observed after").containsExactly(TelemetryMeasures.CALL);
+                assertThat(collector.spans("GET " + TelemetryExportTest.ROUTE))
+                        .extracting(span -> TelemetryExportTest.hex(span.getTraceId()))
+                        .as("the call after alone is sent, by the id of its lines")
+                        .containsExactly(after)
+                        .doesNotContain(before);
+            }
+        }
+    }
+
+    /** The trace id the lines of a task's call carry. */
+    private static String traceOfACall(final TelemetryRig rig) throws Exception {
+        final List<String> trace = new ArrayList<>();
+        TelemetryExportTest.answered(
+                rig,
+                TelemetryExportTest.call(PlannerSocket.TASKS),
+                (request, response) -> trace.add(String.valueOf(MDC.get(LogFile.TRACE_ID))));
+        return trace.getFirst();
     }
 
     @Test

@@ -1,15 +1,21 @@
 package org.fuin.porelo.planner.app;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.observation.Observation;
+import io.micrometer.observation.ObservationHandler;
 import io.micrometer.observation.ObservationRegistry;
 import io.opentelemetry.sdk.logs.SdkLoggerProvider;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -85,8 +91,31 @@ final class TelemetryRig implements AutoCloseable {
         return context.getBean(ObservationRegistry.class);
     }
 
+    /** The filter the planner puts around its calls. */
     CallSpans calls() {
-        return new CallSpans(observations(), context.getBean(TelemetrySwitch.class)::on);
+        return (CallSpans)
+                Objects.requireNonNull(
+                        context.getBean("callSpans", FilterRegistrationBean.class).getFilter());
+    }
+
+    /** The names of the observations begun from now on. */
+    List<String> observed() {
+        final List<String> observed = new CopyOnWriteArrayList<>();
+        observations()
+                .observationConfig()
+                .observationHandler(
+                        new ObservationHandler<Observation.Context>() {
+                            @Override
+                            public void onStart(final Observation.Context context) {
+                                observed.add(context.getName());
+                            }
+
+                            @Override
+                            public boolean supportsContext(final Observation.Context context) {
+                                return true;
+                            }
+                        });
+        return observed;
     }
 
     MeterRegistry measures() {

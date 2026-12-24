@@ -37,7 +37,10 @@ public record GitCall(List<String> arguments, Map<String, String> environment) {
      * What names the trace a program goes on with: never the one the planner itself was started in,
      * only its own step's, which is set as the program starts.
      */
-    static final Set<String> TRACE = Set.of("TRACEPARENT", "TRACESTATE");
+    private static final Set<String> TRACE = Set.of("TRACEPARENT", "TRACESTATE");
+
+    /** How the variables begin that say where telemetry is sent and with which headers. */
+    private static final String COLLECTOR = "OTEL_EXPORTER_OTLP_";
 
     /** Copies the lists. */
     public GitCall {
@@ -118,10 +121,33 @@ public record GitCall(List<String> arguments, Map<String, String> environment) {
         return new GitCall(call.arguments(), variables);
     }
 
+    /**
+     * Takes out of a program's environment what it must not get from the planner's: the trace the
+     * planner was started in, and the collector's settings, each of which may hold a key. Where
+     * they named an address the program's telemetry is switched off, since it would otherwise send
+     * to the default one.
+     *
+     * @param environment the environment, changed in place
+     */
+    static void withoutTelemetry(final Map<String, String> environment) {
+        environment.keySet().removeAll(TRACE);
+        final boolean addressed =
+                environment.entrySet().stream()
+                        .anyMatch(
+                                each ->
+                                        each.getKey().startsWith(COLLECTOR)
+                                                && each.getKey().endsWith("ENDPOINT")
+                                                && !each.getValue().isBlank());
+        environment.keySet().removeIf(name -> name.startsWith(COLLECTOR));
+        if (addressed) {
+            environment.put("OTEL_SDK_DISABLED", "true");
+        }
+    }
+
     private static Map<String, String> environment(
             final Map<String, String> inherited, final Duration connectTimeout) {
         final Map<String, String> variables = new TreeMap<>(inherited);
-        variables.keySet().removeAll(TRACE);
+        withoutTelemetry(variables);
         // Any other GIT_ variable can point Git at another repository, program or configuration.
         variables
                 .keySet()
