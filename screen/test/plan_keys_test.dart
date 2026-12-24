@@ -825,6 +825,88 @@ void main() {
       expect(certifier.calls.single.purpose, 'planner/r2', reason: 'the stock of the issue\'s own run');
     });
 
+    // Harm: the person releases the issue's repository by the name the board shows, which Porelo knows as another
+    // repository or not at all, so the work never starts.
+    testWidgets('a missing repository is released by the name the planner answers, never by the issue\'s', (
+      tester,
+    ) async {
+      final data = served('NOT_RELEASED');
+      for (final story in (data['stories'] as List).cast<Map<String, dynamic>>()) {
+        for (final issue in (story['issues'] as List).cast<Map<String, dynamic>>()) {
+          issue['repository'] = 'porelo';
+        }
+      }
+      data['repositories'] = ['porelo'];
+      final source = MockPlanningSource()..boards['demo'] = data;
+      final board = ProjectBoard(source, 'demo')..runs.planner = source;
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      final keys = board.runs.keys = _keys(FakeKeyCertifier());
+      final detail = ItemDetail(board, 'ST1', 'AA1');
+      addTearDown(() async {
+        detail.dispose();
+        board.dispose();
+        await tester.runAsync(source.end);
+      });
+      final row = board.runs.storyAttention(board.stories.single).firstWhere((row) => row.issue != null);
+      final views = {
+        'the row': StoryWorkAttentionView(row: row, resolved: false, machine: 'local'),
+        'the issue page': ListenableBuilder(
+          listenable: detail,
+          builder: (_, _) => BoardIssueView(
+            detail: detail,
+            onStory: (_) {},
+            onIssue: (_) {},
+            places: runPlaces(detail.board),
+            openLink: (_) async {},
+          ),
+        ),
+      };
+      for (final MapEntry(key: where, value: view) in views.entries) {
+        keys.keysRead(
+          source,
+          'demo',
+          const PlanRunKeys(
+            run: 'r2',
+            keysWanted: 3,
+            keysLeft: 3,
+            releaseRepositories: [
+              ReleaseRepository(repository: 'core', wanted: 2, left: 0),
+              ReleaseRepository(repository: 'frontend', wanted: 1, left: 1),
+            ],
+            wholeProject: false,
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: SingleChildScrollView(child: view)),
+          ),
+        );
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump();
+        expect(find.textContaining('core is not released for this story'), findsOneWidget, reason: where);
+        expect(find.widgetWithText(TextButton, 'Release core'), findsOneWidget, reason: where);
+        expect(find.text('Release porelo'), findsNothing, reason: where);
+
+        keys.keysRead(
+          source,
+          'demo',
+          const PlanRunKeys(
+            run: 'r2',
+            keysWanted: 3,
+            keysLeft: 3,
+            releaseRepositories: [
+              ReleaseRepository(repository: 'core', wanted: 2, left: 0),
+              ReleaseRepository(repository: 'frontend', wanted: 1, left: 0),
+            ],
+            wholeProject: false,
+          ),
+        );
+        await tester.pump();
+        expect(find.widgetWithText(TextButton, 'Release'), findsOneWidget, reason: '$where: the whole list');
+        expect(find.textContaining('in core and frontend'), findsOneWidget, reason: '$where: the whole list');
+      }
+    });
+
     // Prevents a result that waits for forge access from offering a key nobody needs.
     testWidgets('a result that waits for the forge is said in one sentence with no Certify more', (tester) async {
       final source = MockPlanningSource()..boards['demo'] = served('RESULT_WAITS');

@@ -216,13 +216,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                 Text(planningStartRefusalWords(refusal), key: Key('story-work-start-refused ${issue.id}')),
               if (const {'NO_CERTIFIED_KEY', 'NOT_RELEASED'}.contains(row.reason) && !widget.resolved)
                 if (row.board.runs.workOf(row.story)?.run case final run?)
-                  PlanReleaseMore(
-                    board: row.board,
-                    run: run,
-                    story: row.story,
-                    reason: row.reason,
-                    repository: issue.repository,
-                  ),
+                  PlanReleaseMore(board: row.board, run: run, story: row.story, reason: row.reason),
               if (widget.onPutAway case final putAway? when !widget.resolved)
                 if (row.putAwayOn(widget.machine) case final kept?)
                   Tooltip(
@@ -329,7 +323,6 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
         run,
         row.reason,
         story: row.story,
-        repository: row.issue?.repository,
       ),
       _ => row.report?.reason ?? _reasonWords(row.reason),
     };

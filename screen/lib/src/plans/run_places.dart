@@ -436,16 +436,10 @@ class RunPlaces implements BoardPlaces {
           if (const {'NO_CERTIFIED_KEY', 'NOT_RELEASED'}.contains(step.reason))
             if (board.stories.where((story) => story.id == detail.storyId).firstOrNull case final story?) ...[
               Text(
-                releaseReasonWords(board, work.run, step.reason, story: story, repository: issue.repository),
+                releaseReasonWords(board, work.run, step.reason, story: story),
                 key: Key('planning-attention-reason ${issue.id}'),
               ),
-              PlanReleaseMore(
-                board: board,
-                run: work.run,
-                story: story,
-                reason: step.reason,
-                repository: issue.repository,
-              ),
+              PlanReleaseMore(board: board, run: work.run, story: story, reason: step.reason),
             ],
         ],
       ],

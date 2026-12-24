@@ -48,13 +48,7 @@ class PlanKeysNotice extends StatelessWidget {
             if (plan != null) ReleaseProgress(plan),
             if (waiting) ...[
               Text(
-                releaseReasonWords(
-                  board,
-                  run,
-                  missing == null ? 'NO_CERTIFIED_KEY' : 'NOT_RELEASED',
-                  story: story,
-                  repository: missing?.repository,
-                ),
+                releaseReasonWords(board, run, missing == null ? 'NO_CERTIFIED_KEY' : 'NOT_RELEASED', story: story),
                 key: const Key('plan-keys-waiting'),
               ),
               PlanReleaseMore(
@@ -62,7 +56,6 @@ class PlanKeysNotice extends StatelessWidget {
                 run: run,
                 story: story,
                 reason: missing == null ? 'NO_CERTIFIED_KEY' : 'NOT_RELEASED',
-                repository: missing?.repository,
               ),
             ],
           ],
@@ -340,12 +333,13 @@ String releaseWorkOf(PlanKeys keys, PlannerSource source, String project, String
 
 /// The line under the story of a Needs you row whose work waits for a release, or null where the run draws on a
 /// running plan's stock, which [PlanReleaseMore] names itself.
-String releaseReasonWords(ProjectBoard board, String run, String reason, {required Story story, String? repository}) {
+String releaseReasonWords(ProjectBoard board, String run, String reason, {required Story story}) {
   final keys = board.runs.keys;
   final (source, project) = (board.runs.planner, board.project);
   if (keys == null) return planningReasonWords(reason);
   if (keys.stockOf(source, project, run) != run) return 'the plan has started all the tasks you released';
   final what = keys.keysOf(source, project, run)?.issue == null ? 'this story' : 'this issue';
+  final repository = releaseMissingOf(keys, source, project, run);
   return switch (releaseNeedOf(keys, source, project, run, reason)) {
     ReleaseNeed.missing =>
       '${repository == null ? 'its repository' : releaseUnbroken(repository)} is not released for $what',
@@ -354,20 +348,20 @@ String releaseReasonWords(ProjectBoard board, String run, String reason, {requir
   };
 }
 
+/// The one repository [run] misses a release for, by the name the planner answers and Porelo knows, which
+/// may differ from the board's; null where several or none are missing, so the whole list is released.
+String? releaseMissingOf(PlanKeys keys, PlannerSource source, String project, String run) {
+  final short = keys.keysOf(source, project, run)?.short;
+  return short?.length == 1 ? short!.single.repository : null;
+}
+
 /// The release of an issue's work that waits for one, where a person looks at the issue: the sentence beside its
 /// button, so reading and pressing stay one step. It fills the stock of the running plan the issue's run draws from,
 /// else the run's own, and draws nothing where the window releases nothing.
 class PlanReleaseMore extends StatelessWidget {
-  /// Offers the release for [run] of [story] in [board]'s project, which waits for [reason]; [repository] is the
-  /// issue's, named where that one alone is missing.
-  const PlanReleaseMore({
-    required this.board,
-    required this.run,
-    required this.story,
-    required this.reason,
-    this.repository,
-    super.key,
-  });
+  /// Offers the release for [run] of [story] in [board]'s project, which waits for [reason], for
+  /// the repository [releaseMissingOf] names where that one alone is missing.
+  const PlanReleaseMore({required this.board, required this.run, required this.story, required this.reason, super.key});
 
   /// The board whose project the run belongs to.
   final ProjectBoard board;
@@ -380,9 +374,6 @@ class PlanReleaseMore extends StatelessWidget {
 
   /// `NO_CERTIFIED_KEY` or `NOT_RELEASED`.
   final String reason;
-
-  /// The repository of the issue that waits.
-  final String? repository;
 
   @override
   Widget build(BuildContext context) {
@@ -399,7 +390,7 @@ class PlanReleaseMore extends StatelessWidget {
         if (stock != run) return const SizedBox.shrink();
         final need = releaseNeedOf(keys, source, project, run, reason);
         final kept = keys.endOf(source, project, run);
-        final named = need == ReleaseNeed.missing ? repository : null;
+        final named = need == ReleaseNeed.missing ? releaseMissingOf(keys, source, project, run) : null;
         // The sentence before the end is asked names it as `…`; the dialog asks it with the sentence.
         final release = keys.releaseOf(
           source,
