@@ -326,8 +326,7 @@ class HeldSavesEndpointTest {
                 .isEqualTo(held(window.firstFrame()));
         final var stream = mvc.perform(get("/projects/alpha/events")).andReturn();
         try {
-            awaitEvent(stream.getResponse(), "event:board");
-            assertThat(stream.getResponse().getContentAsString())
+            assertThat(whole(stream.getResponse(), "event:board"))
                     .as("the board no longer duplicates the held list")
                     .doesNotContain("\"heldSaves\"");
         } finally {

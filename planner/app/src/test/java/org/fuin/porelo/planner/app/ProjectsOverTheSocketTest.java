@@ -142,7 +142,12 @@ class ProjectsOverTheSocketTest {
                         Duration.ofMillis(100));
         follow.start();
 
-        until(() -> listed(controller).size() == 3 && opened.size() >= 2);
+        until(() -> listed(controller).size() == 3);
+        // The list names a project before its first opening ended.
+        until(
+                () ->
+                        listed(controller).stream()
+                                .noneMatch(r -> ProjectRow.StateWords.OPENING.equals(r.state())));
 
         final List<String> states = new ArrayList<>();
         list(controller).forEach(r -> states.add(r.name() + " " + r.state()));

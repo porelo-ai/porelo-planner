@@ -135,11 +135,7 @@ class GitHubFirstReadStreamTest {
     }
 
     private static String text(final MockHttpServletResponse events) {
-        try {
-            return events.getContentAsString();
-        } catch (final java.io.UnsupportedEncodingException e) {
-            throw new IllegalStateException(e);
-        }
+        return WholeEvents.of(events);
     }
 
     private static void within(

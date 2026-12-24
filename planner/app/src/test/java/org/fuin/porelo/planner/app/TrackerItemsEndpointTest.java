@@ -563,10 +563,10 @@ class TrackerItemsEndpointTest {
         final MockHttpServletResponse events =
                 mvc.perform(get("/projects/" + project + "/events")).andReturn().getResponse();
         final long end = System.nanoTime() + Duration.ofSeconds(30).toNanos();
-        while (!events.getContentAsString().contains("\"state\":\"failed\"")
+        while (!WholeEvents.of(events).contains("\"state\":\"failed\"")
                 && System.nanoTime() < end) {
             Thread.sleep(50);
         }
-        return events.getContentAsString();
+        return WholeEvents.of(events);
     }
 }

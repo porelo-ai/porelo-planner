@@ -1218,6 +1218,21 @@ class EventsStreamTest {
         return mvc;
     }
 
+    @Test
+    void anEventIsReadOnlyOnceItsBlankLineCame() throws Exception {
+        // Harm: the stream is read while an event is being written, and a test that waits for it
+        // fails now and then on half of it, which stops a Build that has no fault.
+        final MockHttpServletResponse events = new MockHttpServletResponse();
+        events.getWriter().write("event:work\nid:r1\ndata:{\"stories\":[]}\n\n");
+        events.getWriter().write("event:work\nid:r2\ndata:{\"stories\":[");
+        events.getWriter().flush();
+        assertThat(works(events)).as("the work whose blank line came").hasSize(1);
+
+        events.getWriter().write("]}\n\n");
+        events.getWriter().flush();
+        assertThat(works(events)).as("both works, once the second ended").hasSize(2);
+    }
+
     /** The data of each event work, in order. */
     private static List<JsonNode> works(final MockHttpServletResponse events) {
         final List<JsonNode> works = new ArrayList<>();
@@ -1249,11 +1264,7 @@ class EventsStreamTest {
     }
 
     private static String content(final MockHttpServletResponse events) {
-        try {
-            return events.getContentAsString();
-        } catch (final java.io.UnsupportedEncodingException e) {
-            throw new IllegalStateException(e);
-        }
+        return WholeEvents.of(events);
     }
 
     private static void within(
