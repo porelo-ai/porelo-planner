@@ -5,7 +5,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_block/porelo_block.dart' show whyNotFileName;
+import 'package:porelo_block/porelo_block.dart' show BlockConnectFailure, BlockConnectRefused, whyNotFileName;
+import 'package:porelo_contracts_planner/planner.dart' show AttachmentLimits;
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/shared/http/planner_wire.dart';
 
@@ -15,12 +16,13 @@ import 'support/http_sources.dart';
 
 /// Answers the window's save dialog with [path].
 class _Place implements PlanningFiles {
-  _Place(this.path);
+  _Place(this.path, {this.file});
 
   final String path;
+  final String? file;
 
   @override
-  Future<String?> chooseFile() async => null;
+  Future<String?> chooseFile() async => file;
 
   @override
   Future<String?> chooseSaveLocation(String suggestedName) async => path;
@@ -210,14 +212,54 @@ void main() {
     expect(refusal.name, 'AttachmentTooLarge');
   });
 
-  // Harm: a file of another account's or program's that lies beside the target is overwritten or deleted.
-  test('a save that cannot take its place removes only what it wrote', () async {
+  // Harm: a hidden copy of the file stays beside the target of each save that failed.
+  test('a save that cannot take its place leaves nothing of its own behind', () async {
     final folder = _folder();
     final taken = Directory('${folder.path}/taken')..createSync();
     File('${taken.path}/inside').writeAsStringSync('x');
-    File('${folder.path}/beside.part').writeAsStringSync('y');
     await expectLater(writeWhole(taken.path, Uint8List(3)), throwsA(isA<FileSystemException>()));
-    expect(folder.listSync().map((each) => each.path.split('/').last).toSet(), {'taken', 'beside.part'});
+    expect(folder.listSync().map((each) => each.path.split('/').last), ['taken']);
+  });
+
+  // Harm: a person told that a file may be attached or removed, though nothing was sent, looks for it in vain and
+  // cannot try again; and one not told so, though the planner had the call, attaches the file twice.
+  test('only a call that went out may have been carried out', () async {
+    const limits = AttachmentLimits(attach: {'image/png': 1000}, image: 1000, file: 1000, images: []);
+    final chosen = File('${_folder().path}/new.png')..writeAsBytesSync([1, 2, 3]);
+    Future<(String?, String?, bool)> told(HttpSources sources) async {
+      final board = ProjectBoard(sources.tracker, 'demo', watching: false);
+      addTearDown(board.dispose);
+      final adding = board.attachments.of('PL1');
+      await adding.add(_Place('', file: chosen.path), limits, () => read);
+      final removing = board.attachments.of('PL2');
+      await removing.remove(file, read);
+      return (adding.problem?.words, removing.problem?.words, adding.free && removing.free);
+    }
+
+    HttpSources over(PlannerOpen open) {
+      final sources = HttpSources(open, timeout: const Duration(seconds: 20));
+      addTearDown(sources.close);
+      return sources;
+    }
+
+    final nobody = InternetAddress('${_folder().path}/s', type: InternetAddressType.unix);
+    for (final open in <PlannerOpen>[
+      () => Socket.connect(nobody, 0),
+      () async => throw const BlockConnectRefused(BlockConnectFailure.unreachable, 'unreachable', 'No way there.'),
+    ]) {
+      final (added, removed, free) = await told(over(open));
+      expect(added, startsWith('new.png was not attached: '));
+      expect(removed, startsWith('b.zip was not removed: '));
+      expect(free, isTrue, reason: 'nothing was sent, so nothing has to be read first');
+    }
+
+    final broken = await _planner((request) async {
+      await request.drain<void>();
+      (await request.response.detachSocket(writeHeaders: false)).destroy();
+    });
+    final (added, removed, _) = await told(broken);
+    expect(added, startsWith('new.png may already be attached: '));
+    expect(removed, startsWith('b.zip may already be removed: '));
   });
 
   // Harm: the window refuses the name another person gave the file, and the file cannot be saved at all.

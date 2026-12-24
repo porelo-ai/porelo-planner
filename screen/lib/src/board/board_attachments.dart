@@ -9,6 +9,7 @@ import 'package:porelo_contracts_planner/planner.dart' show Attachment, Attachme
 import '../shared/client.dart';
 import '../shared/hooks.dart';
 import '../shared/http/planner_wire.dart';
+import '../shared/http/planning_json.dart';
 import '../shared/reading.dart';
 import 'planning_board.dart';
 import 'save_keys.dart';
@@ -188,9 +189,11 @@ class ItemAttachments {
     writes++;
   }
 
-  /// Whether the write may stand although [error] came for its answer: it is lost, or cannot be read.
+  /// Whether the write may stand although [error] came for its answer: it went out, and the answer is lost or cannot be
+  /// read.
   static bool _mayStand(Object error) =>
-      SaveKeys.lost(error) || planningRefused(error, 'BadAnswer') || planningRefused(error, 'AnswerTooLarge');
+      !(error is PlanningRefusal && error.parameters.containsKey(PlanningJson.unsentKey)) &&
+      (SaveKeys.lost(error) || planningRefused(error, 'BadAnswer') || planningRefused(error, 'AnswerTooLarge'));
 }
 
 /// What [error] says; the reason of this one refusal is a mark, and its sentence stands beside it.

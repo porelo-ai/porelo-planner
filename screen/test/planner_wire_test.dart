@@ -172,7 +172,9 @@ void main() {
     await ended.future.timeout(const Duration(seconds: 5), onTimeout: () => fail('the late socket stayed open'));
 
     // Nothing was sent, so nothing can still be saving.
-    _tells(refusal, 'PlannerUnreachable', 'the planner cannot be reached: no connection within 0.3 s');
+    _tells(refusal, 'PlannerUnreachable', 'the planner cannot be reached: no connection within 0.3 s', const {
+      PlanningJson.unsentKey: true,
+    });
     expect(received, isEmpty, reason: 'the late socket carried no request');
   });
 
@@ -199,7 +201,9 @@ void main() {
 
     final refusal = await refusalOf(_call(source));
 
-    _tells(refusal, 'PlannerUnreachable', 'the planner cannot be reached: Connection refused');
+    _tells(refusal, 'PlannerUnreachable', 'the planner cannot be reached: Connection refused', const {
+      PlanningJson.unsentKey: true,
+    });
   });
 
   // Harm: half an answer is taken as a whole one, or a planner that broke off as one that answered badly.

@@ -223,8 +223,20 @@ class _Exchange implements Transport {
   }
 
   /// The refusal the screen knows for [error]; what is none of the package's or the socket's stays as it is, such as
-  /// the refusal the link names where the window did not connect.
-  Object refusalOf(Object error) => switch (error) {
+  /// the refusal the link names where the window did not connect. Where the planner was not reached
+  /// and so nothing was sent, the refusal is marked.
+  Object refusalOf(Object error) {
+    final refusal = _refusalOf(error);
+    if (_request != null || refusal is! PlanningRefusal || refusal.name != 'PlannerUnreachable') return refusal;
+    return PlanningRefusal(
+      refusal.name,
+      Map.unmodifiable({...refusal.parameters, PlanningJson.unsentKey: true}),
+      refusal.description,
+      refusal.notOffered,
+    );
+  }
+
+  Object _refusalOf(Object error) => switch (error) {
     // Without a connection nothing was sent, so nothing can still be under way at the planner.
     TimeoutException() when _request == null => _unreachable('no connection within ${secondsOf(_waited)} s'),
     TimeoutException() => PlanningRefusal(

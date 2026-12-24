@@ -82,6 +82,9 @@ abstract final class PlanningJson {
   /// The key a refusal's Retry-After is kept under among its parameters, one the planner's parameters never use.
   static const retryAfterKey = '_retryAfter';
 
+  /// The key that marks, among a refusal's parameters, a call that never went out; the planner's never use it.
+  static const unsentKey = '_unsent';
+
   static String checked(String what, String value, RegExp pattern) {
     if (!pattern.hasMatch(value)) {
       throw PlanningRefusal('InvalidName', {what: value}, 'the $what name is not a valid name');
