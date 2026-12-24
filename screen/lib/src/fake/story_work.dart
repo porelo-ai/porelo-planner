@@ -109,6 +109,7 @@ class MockStoryWork {
   ) => {
     'offer': offer,
     'repository': repository,
+    'repositoryKey': repository,
     'issues': issues,
     'kind': 'work',
     'role': role,
@@ -694,6 +695,7 @@ class MockStoryWork {
       'offer': nextOffer(),
       'kind': 'work',
       ...fields,
+      'repositoryKey': fields['repository'],
       'role': mockRole('author'),
       'mode': parameters['mode'],
       'rights': mockRole('author')['rights'],

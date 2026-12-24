@@ -225,6 +225,7 @@ class StoryWorkHttpTest {
                 .containsExactlyInAnyOrder(
                         "offer",
                         "repository",
+                        "repositoryKey",
                         "issues",
                         "kind",
                         "role",

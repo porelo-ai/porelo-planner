@@ -463,6 +463,7 @@ void main() {
       ...servedStart(role),
       'offer': servedOffer(offer),
       'repository': 'repo',
+      'repositoryKey': 'repo',
       'issues': [issue],
       'agent': 'codex',
       'model': 'main-model',

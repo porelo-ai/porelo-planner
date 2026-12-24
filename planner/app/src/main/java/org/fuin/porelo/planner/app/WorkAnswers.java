@@ -170,13 +170,15 @@ public final class WorkAnswers {
      * @param order the order as recorded
      * @param started what became of each offer's start, by its id
      * @param placed what the running plan decided at the pass over the order, or null for none
+     * @param keys what Porelo calls the project's repositories
      * @return the answer
      */
     static StoryWorkOrder order(
             final String story,
             final Order order,
             final Map<String, StartResult> started,
-            final PlacedOffers.@Nullable Decision placed) {
+            final PlacedOffers.@Nullable Decision placed,
+            final RepositoryKeys keys) {
         final Map<String, PlacedOffers.HeldGroup> waiting = new java.util.LinkedHashMap<>();
         if (placed != null) {
             placed.held().stream()
@@ -211,7 +213,7 @@ public final class WorkAnswers {
                         .toList();
         final List<Offered> later =
                 order.tasks().stream().filter(offer -> waiting.containsKey(offer.offer())).toList();
-        final List<PlanningStartTask> laterTasks = starts(later, Map.of(), Map.of());
+        final List<PlanningStartTask> laterTasks = starts(later, Map.of(), Map.of(), keys);
         final List<HeldGroup> held = new java.util.ArrayList<>();
         for (int at = 0; at < later.size(); at++) {
             held.add(
@@ -221,7 +223,7 @@ public final class WorkAnswers {
         }
         return new StoryWorkOrder(
                 order.revision(),
-                starts(now, Map.of(), Map.of()),
+                starts(now, Map.of(), Map.of(), keys),
                 held.isEmpty() ? null : held,
                 now.stream()
                         .map(
@@ -349,6 +351,7 @@ public final class WorkAnswers {
      * @param tasks the offers
      * @param places the run's kept places, by issue, which name the task a rework runs again
      * @param builds the last build of each issue, by issue, which names it where no place is kept
+     * @param keys what Porelo calls the project's repositories
      * @return their start orders
      * @throws IllegalStateException for an offer Start must not be handed: one at another task's
      *     work without a place, a rework whose kept place is not known, or one without a role
@@ -356,7 +359,8 @@ public final class WorkAnswers {
     static List<PlanningStartTask> starts(
             final List<Offered> tasks,
             final Map<String, IssuePlace> places,
-            final Map<String, IssueBuild> builds) {
+            final Map<String, IssueBuild> builds,
+            final RepositoryKeys keys) {
         final @Nullable String terminal =
                 tasks.stream()
                         .filter(offer -> opensTerminal(offer.task()))
@@ -364,7 +368,7 @@ public final class WorkAnswers {
                         .findFirst()
                         .orElse(null);
         return tasks.stream()
-                .map(offer -> start(offer, places, builds, offer.offer().equals(terminal)))
+                .map(offer -> start(offer, places, builds, keys, offer.offer().equals(terminal)))
                 .toList();
     }
 
@@ -381,6 +385,7 @@ public final class WorkAnswers {
             final Offered offer,
             final Map<String, IssuePlace> places,
             final Map<String, IssueBuild> builds,
+            final RepositoryKeys keys,
             final boolean terminal) {
         final WorkOrder.Task task = offer.task();
         final Role role = task.role();
@@ -398,7 +403,9 @@ public final class WorkAnswers {
         return new PlanningStartTask(
                 offer.offer(),
                 task.repository(),
-                null,
+                // None where project.yml names no such repository; the forge's name never stands
+                // in for it.
+                keys.key(task.repository()),
                 task.issues(),
                 PlanningStartTask.KindWords.WORK,
                 role(role),
@@ -637,7 +644,11 @@ public final class WorkAnswers {
                                             person ? null : startRefusal(run, entry.getKey(), p));
                                 })
                         .toList(),
-                starts(starts, run.places(), Map.of()),
+                starts(
+                        starts,
+                        run.places(),
+                        Map.of(),
+                        board == null ? RepositoryKeys.SAME : RepositoryKeys.of(board)),
                 null);
     }
 

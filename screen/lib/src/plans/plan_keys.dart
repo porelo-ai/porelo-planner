@@ -485,8 +485,9 @@ class PlanKeys extends ChangeNotifier {
   }
 
   /// Certifies one key for the start the person pressed for [offer], valid for [runLength] from now, released for
-  /// the offer's [repository], or for the whole project where it names none, as a discussion; a refusal is the
-  /// window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as not certified.
+  /// the offer's [repository] by its key in project.yml, or for the whole project where it names none, as a
+  /// discussion; a refusal is the window's words in a [PlanningRefusal] named `NotCertified`, so the start is shown as
+  /// not certified.
   Future<void> certifyPress({
     required PlannerSource source,
     required String project,
@@ -522,12 +523,16 @@ class PlanKeys extends ChangeNotifier {
       (source, project, story, order) async {
         final offer = order.offer;
         if (story.isEmpty || order.mode == 'AGENT') {
+          // Porelo knows a repository by its key alone, and the forge's name may be the key of another one.
+          if (order.repository case final named? when order.repositoryKey == null) {
+            throw PlanningRefusal('NotCertified', const {}, 'Not certified: project.yml names no repository $named.');
+          }
           await certifyPress(
             source: source,
             project: project,
             offer: offer,
             runLength: runLength(order),
-            repository: order.repository,
+            repository: order.repositoryKey,
           );
         }
       };

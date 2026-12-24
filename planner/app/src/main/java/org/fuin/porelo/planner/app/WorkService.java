@@ -335,7 +335,8 @@ public class WorkService {
                 LogText.of(request.to()));
         final OfferHandover starter = handover;
         final Map<String, StartResult> started = starter.order(project, order.tasks());
-        return WorkAnswers.order(story, order, started, starter.placed(project));
+        return WorkAnswers.order(
+                story, order, started, starter.placed(project), RepositoryKeys.of(board));
     }
 
     /**
@@ -456,7 +457,8 @@ public class WorkService {
                 WorkAnswers.starts(
                         answer.tasks(),
                         answer.work().places(),
-                        projects.work(project).snapshot().builds()));
+                        projects.work(project).snapshot().builds(),
+                        RepositoryKeys.of(answer.board())));
     }
 
     /** As {@link #taskEvent}, answering the run as the write of the event left it. */
@@ -1152,7 +1154,8 @@ public class WorkService {
                     WorkAnswers.starts(
                             answer.tasks(),
                             answer.work().places(),
-                            projects.work(project).snapshot().builds()));
+                            projects.work(project).snapshot().builds(),
+                            RepositoryKeys.of(answer.board())));
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
         } finally {

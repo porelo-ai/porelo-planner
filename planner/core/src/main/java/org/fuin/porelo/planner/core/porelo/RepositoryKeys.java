@@ -27,6 +27,20 @@ public interface RepositoryKeys {
                 }
             };
 
+    /** The keys of a project whose board is not read: none is known, and none is guessed. */
+    RepositoryKeys NONE =
+            new RepositoryKeys() {
+                @Override
+                public @Nullable String key(final String name) {
+                    return null;
+                }
+
+                @Override
+                public @Nullable String name(final String key) {
+                    return null;
+                }
+            };
+
     /**
      * The key of a repository.
      *

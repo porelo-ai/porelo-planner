@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.core.ReportTaking;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.PlanJournal;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.IssueBuild;
 import org.fuin.porelo.planner.core.work.Marking;
@@ -1192,7 +1193,12 @@ public final class WorkRecord implements AutoCloseable {
                             new TaskEventReply(
                                     "",
                                     WorkAnswers.knownWork(run, issue -> false),
-                                    WorkAnswers.starts(offers, run.places(), snapshot.builds()));
+                                    // Measures alone, with no board to read the keys from.
+                                    WorkAnswers.starts(
+                                            offers,
+                                            run.places(),
+                                            snapshot.builds(),
+                                            RepositoryKeys.SAME));
                     // Revision changes and cancellation must fit beside the work answer.
                     if (AnswerJson.write(answer)
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)
@@ -1238,7 +1244,11 @@ public final class WorkRecord implements AutoCloseable {
                                     WorkAnswers.knownWork(
                                             run, each -> WorkAnswers.manual(board, each)),
                                     board.revision().value(),
-                                    WorkAnswers.starts(offers, run.places(), snapshot.builds()));
+                                    WorkAnswers.starts(
+                                            offers,
+                                            run.places(),
+                                            snapshot.builds(),
+                                            RepositoryKeys.of(board)));
                     if (AnswerJson.write(answer)
                                             .getBytes(java.nio.charset.StandardCharsets.UTF_8)
                                             .length

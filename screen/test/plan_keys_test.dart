@@ -4,12 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_block/testing.dart';
-import 'package:porelo_contracts_planner/planner.dart' show ProjectWorkReply, ReleaseRepository;
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, ProjectWorkReply, ReleaseRepository;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block/block_key_certifier.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
+import 'support/served_story_work.dart';
 import 'support/story_work_support.dart';
 import 'support/whole_work.dart';
 
@@ -579,6 +580,33 @@ void main() {
     expect(refused.toString(), contains('Not certified'), reason: 'the press is shown as not certified');
     await tester.runAsync(source.end);
   });
+
+  test(
+    'a pressed start is released for the key project.yml gives its repository, never for the name at the forge',
+    () async {
+      final certifier = FakeKeyCertifier();
+      final press = _keys(certifier).pressing(runLength: (_) => const Duration(hours: 2));
+      PlanningStartTask order(String? key) => PlanningStartTask.fromJson({
+        ...servedStart('author'),
+        'offer': servedOffer(1),
+        'repository': 'cart',
+        'repositoryKey': ?key,
+        'issues': ['PR1'],
+        'agent': 'codex',
+        'model': 'main-model',
+        'mode': 'AGENT',
+        'prompt': 'Build.',
+      });
+      await press(_src, 'demo', 'ST1', order('shop'));
+      expect(certifier.calls.single.release.repositories, ['shop'], reason: 'the name Porelo compares the start by');
+      await expectLater(
+        press(_src, 'demo', 'ST1', order(null)),
+        throwsA(isA<PlanningRefusal>()),
+        reason: 'a repository Porelo does not know is never asked for by its name at the forge',
+      );
+      expect(certifier.calls, hasLength(1), reason: 'and nothing is certified for it');
+    },
+  );
 
   testWidgets('a waiting run says so and offers its release, which asks the end again after a restart', (tester) async {
     final (source, board) = await _open(tester);

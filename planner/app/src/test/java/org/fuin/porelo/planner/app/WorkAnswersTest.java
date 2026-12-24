@@ -65,7 +65,8 @@ class WorkAnswersTest {
                         new org.fuin.porelo.planner.core.work.Order(
                                 "r1", List.of(new Offered("o-1", task))),
                         java.util.Map.of(),
-                        earlier);
+                        earlier,
+                        org.fuin.porelo.planner.core.porelo.RepositoryKeys.SAME);
 
         assertThat(answer.tasks()).as("no task starts now").isEmpty();
         assertThat(answer.starts()).as("so no start is told").isEmpty();
@@ -109,7 +110,8 @@ class WorkAnswersTest {
                                 new Offered("o-1", task),
                                 new Offered("o-2", task.working(java.util.Map.of()))),
                         java.util.Map.of(),
-                        java.util.Map.of());
+                        java.util.Map.of(),
+                        org.fuin.porelo.planner.core.porelo.RepositoryKeys.SAME);
         assertThat(starts)
                 .as("the tracker's parameters, or none")
                 .extracting(org.fuin.porelo.contracts.planner.PlanningStartTask::parameters)
@@ -159,7 +161,8 @@ class WorkAnswersTest {
                 WorkAnswers.starts(
                         List.of(new Offered("o-1", plain), new Offered("o-2", given)),
                         java.util.Map.of(),
-                        java.util.Map.of());
+                        java.util.Map.of(),
+                        org.fuin.porelo.planner.core.porelo.RepositoryKeys.SAME);
         assertThat(starts)
                 .as("an order with no file and one with a file")
                 .extracting(
@@ -203,7 +206,8 @@ class WorkAnswersTest {
                                                         "https://github.com/owner/shop/pull/7",
                                                         null)))),
                         java.util.Map.of(),
-                        java.util.Map.of());
+                        java.util.Map.of(),
+                        org.fuin.porelo.planner.core.porelo.RepositoryKeys.SAME);
         assertThat((AnswerMvc.tree(starts.get(0))).has("place"))
                 .as("no place written where the offer names none")
                 .isFalse();
@@ -1142,6 +1146,66 @@ class WorkAnswersTest {
                                 + starts.getFirst().place())
                 .as("with its role, the task it runs again and its place")
                 .contains("author", "task");
+        final String forge = rework.arguments().repository();
+        final Board renamed =
+                new Board(
+                        board().revision(),
+                        board().workflow(),
+                        board().stories(),
+                        board().issues(),
+                        List.of(
+                                new org.fuin.porelo.planner.store.ProjectRepository(
+                                        "alpha", "alpha"),
+                                new org.fuin.porelo.planner.store.ProjectRepository(
+                                        forge, "core")));
+        assertThat(WorkAnswers.knownWork(renamed, run, BESIDE).starts())
+                .as("named to the window as Porelo names its repository")
+                .extracting(s -> s.repository() + " " + s.repositoryKey())
+                .containsExactly(forge + " core");
+    }
+
+    @Test
+    void aStartNamesItsRepositoryAsPoreloDoesBesideTheForgesName() throws Exception {
+        // Harm: the window releases a key for the forge's name, so Porelo refuses the start, or
+        // for another repository Porelo knows by that name.
+        final List<Offered> offers =
+                java.util.stream.Stream.of("porelo", "porelo-project", "gone")
+                        .map(
+                                name ->
+                                        new Offered(
+                                                "o-" + name,
+                                                new org.fuin.porelo.planner.core.WorkOrder.Task(
+                                                        name,
+                                                        List.of("ISS1"),
+                                                        Roles.AUTHOR,
+                                                        "claude",
+                                                        "a-model",
+                                                        null,
+                                                        "AGENT",
+                                                        "Build.")))
+                        .toList();
+        final var order =
+                WorkAnswers.order(
+                        "ST1",
+                        new org.fuin.porelo.planner.core.work.Order("r1", offers),
+                        java.util.Map.of(),
+                        null,
+                        RenamedRepositories.KEYS);
+
+        final List<String> named = new java.util.ArrayList<>();
+        for (final var start : order.tasks()) {
+            final tools.jackson.databind.JsonNode told = AnswerMvc.tree(start);
+            named.add(
+                    told.path("repository").asString()
+                            + " "
+                            + (told.has("repositoryKey")
+                                    ? told.path("repositoryKey").asString()
+                                    : "none"));
+        }
+        assertThat(named)
+                .as(
+                        "the forge's name and Porelo's, none where project.yml names no such repository")
+                .containsExactly("porelo core", "porelo-project porelo", "gone none");
     }
 
     /** The served start orders of the tasks given, one offer each, in their order. */
@@ -1154,7 +1218,12 @@ class WorkAnswersTest {
             offers.add(new Offered("o-" + offers.size(), task));
         }
         final List<tools.jackson.databind.JsonNode> served = new java.util.ArrayList<>();
-        for (final var start : WorkAnswers.starts(offers, places, java.util.Map.of())) {
+        for (final var start :
+                WorkAnswers.starts(
+                        offers,
+                        places,
+                        java.util.Map.of(),
+                        org.fuin.porelo.planner.core.porelo.RepositoryKeys.SAME)) {
             served.add((AnswerMvc.tree(start)));
         }
         return served;
@@ -1256,6 +1325,7 @@ class WorkAnswersTest {
                 .containsExactlyInAnyOrder(
                         "offer",
                         "repository",
+                        "repositoryKey",
                         "issues",
                         "kind",
                         "role",

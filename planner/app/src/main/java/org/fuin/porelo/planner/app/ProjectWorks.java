@@ -161,7 +161,11 @@ final class ProjectWorks {
                                 released.merge(shared, release, ReleaseRepositories::plus);
                             }
                             final List<HeldGroup> waiting =
-                                    heldGroups(run, placed, snapshot.builds());
+                                    heldGroups(
+                                            run,
+                                            placed,
+                                            snapshot.builds(),
+                                            named == null ? RepositoryKeys.NONE : named);
                             // A run that waits for keys or for its placement is listed though none
                             // of its tasks started.
                             if (!tasks.isEmpty()
@@ -256,7 +260,8 @@ final class ProjectWorks {
     private static List<HeldGroup> heldGroups(
             final Run run,
             final PlacedOffers.@Nullable Decision placed,
-            final Map<String, IssueBuild> builds) {
+            final Map<String, IssueBuild> builds,
+            final RepositoryKeys keys) {
         if (placed == null || run.stopped() || run.halted()) {
             return List.of();
         }
@@ -270,7 +275,8 @@ final class ProjectWorks {
                 }
             }
         }
-        final List<PlanningStartTask> tasks = WorkAnswers.starts(offers, run.places(), builds);
+        final List<PlanningStartTask> tasks =
+                WorkAnswers.starts(offers, run.places(), builds, keys);
         final List<HeldGroup> answer = new ArrayList<>();
         for (int at = 0; at < groups.size(); at++) {
             answer.add(WorkAnswers.heldGroup(groups.get(at), tasks.get(at)));

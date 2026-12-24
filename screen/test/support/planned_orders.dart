@@ -118,6 +118,7 @@ Future<List<PlanningStartTask>> plannedOrders() async {
           workOrder(task.role!.toJson(), {
             'offer': '00000000-0000-4000-8000-${'$index'.padLeft(12, '0')}',
             'repository': task.repository,
+            'repositoryKey': task.repositoryKey,
             'issues': task.issues,
             'agent': task.agent,
             'model': task.model,
