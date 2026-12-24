@@ -35,6 +35,7 @@ import org.fuin.porelo.planner.store.TextFormat;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.Tracker;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Wait;
 import org.fuin.porelo.planner.store.issues.FieldNames;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -115,7 +116,7 @@ public final class TrackerStore implements PlanningStore {
                     RepositoryLabels.NONE,
                     System::nanoTime,
                     new BoardTurns(),
-                    WRITE_WITHIN);
+                    TrackerLimits.WRITE_WITHIN);
         }
 
         /**
@@ -210,12 +211,6 @@ public final class TrackerStore implements PlanningStore {
             return new Holding(bound, nanos, REFRESHES, Thread::sleep);
         }
     }
-
-    /**
-     * How long the tracker may take for one write unless the opener says otherwise, its lookup of a
-     * lost answer included: below the two minutes the adapter's own line gives up after.
-     */
-    public static final Duration WRITE_WITHIN = Duration.ofSeconds(90);
 
     /** How old a value held may be unless the opener says otherwise. */
     public static final Duration HOLD_BOUND = Duration.ofSeconds(30);

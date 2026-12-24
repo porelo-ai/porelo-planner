@@ -16,7 +16,7 @@ import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.watch.PlanWatch;
 import org.fuin.porelo.planner.core.work.ReportedTask;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

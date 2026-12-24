@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 import org.fuin.porelo.planner.core.ProjectRules;
 import org.fuin.porelo.planner.core.Work;
-import org.fuin.porelo.planner.store.git.DefaultFile;
+import org.fuin.porelo.planner.store.DefaultFile;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -15,6 +15,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.ScrubbedText;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.wire.LimitFactors;

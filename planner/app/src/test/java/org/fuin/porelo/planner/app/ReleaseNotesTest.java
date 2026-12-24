@@ -247,7 +247,7 @@ class ReleaseNotesTest {
                             new PrintStream(out, true, StandardCharsets.UTF_8),
                             new PrintStream(err, true, StandardCharsets.UTF_8),
                             environment,
-                            own -> WorkCommands.opener(own, LimitFactors.DEFAULT));
+                            own -> StoreConfiguration.releaseNotes(own, LimitFactors.DEFAULT));
             assertThat(forge.authorizations())
                     .as("no login but Porelo's was sent, and Porelo lent none")
                     .allMatch(String::isEmpty);

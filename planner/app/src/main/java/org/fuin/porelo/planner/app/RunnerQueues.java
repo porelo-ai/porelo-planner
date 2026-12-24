@@ -10,9 +10,10 @@ import java.util.function.Function;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Traces;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -189,11 +190,7 @@ final class RunnerQueues implements ProjectQueues {
                 final Place place) {
             this.outbox = outbox;
             this.place = place;
-            outbox.untoldWaits(
-                    UnknownOutcomes.wait(
-                            limits.services(
-                                    org.fuin.porelo.planner.store.tracker.TrackerStore
-                                            .WRITE_WITHIN)));
+            outbox.untoldWaits(UnknownOutcomes.wait(limits.services(TrackerLimits.WRITE_WITHIN)));
             this.runner =
                     new CommandRunner(
                             outbox,

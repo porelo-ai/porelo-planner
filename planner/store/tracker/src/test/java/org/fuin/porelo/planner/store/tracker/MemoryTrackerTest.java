@@ -27,6 +27,7 @@ import org.fuin.porelo.issues.api.model.Part;
 import org.fuin.porelo.issues.api.model.Version;
 import org.fuin.porelo.issues.api.view.Related;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.junit.jupiter.api.Test;
 
 /** The in-memory tracker answers what a real tracker's interface promises, and nothing more. */
@@ -65,7 +66,7 @@ class MemoryTrackerTest {
                                 Expectation.unchanged(ref, seen),
                                 new Command.SetBody(new CommandId("c1"), ref, "new body"),
                                 move("c2", ref, "Doing")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result).as("the expectation failed").isInstanceOf(BatchResult.Conflict.class);
         final Issue now = read(ref);
@@ -90,7 +91,7 @@ class MemoryTrackerTest {
                                 "b1",
                                 Expectation.unchanged(ref, seen, Part.Own.TITLE, Part.Own.COLUMN),
                                 move("c1", ref, "Doing")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result)
                 .as("the named title changed, so the batch conflicts naming it alone")
@@ -125,7 +126,7 @@ class MemoryTrackerTest {
                                 "b1",
                                 Expectation.unchanged(ref, seen, Part.Own.COLUMN),
                                 move("c1", ref, "Doing")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result)
                 .as("the column stood as read")
@@ -150,7 +151,7 @@ class MemoryTrackerTest {
                                 Expectation.unchanged(ref, seen),
                                 new Command.SetTitle(new CommandId("c1"), ref, "Plan 2"),
                                 move("c2", ref, "Doing")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result)
                 .as("both commands are written")
@@ -176,7 +177,7 @@ class MemoryTrackerTest {
                                         Expectation.unchanged(first, seen),
                                         move("c1", first, "Doing")),
                                 batch("b2", move("c2", second, "Doing"))),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(results)
                 .as("one result per batch, in order")
@@ -202,7 +203,7 @@ class MemoryTrackerTest {
                         batch(
                                 "b1",
                                 new Command.Rank(new CommandId("c1"), ref, new Position.First())),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result)
                 .as("the rank is no command of the memory tracker")
@@ -220,7 +221,7 @@ class MemoryTrackerTest {
         final BatchResult result =
                 tracker.execute(
                         batch("b1", move("c1", new IssueRef("nowhere#1"), "Doing")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result)
                 .as("a missing issue is found while writing, so the batch answers Written")
@@ -254,7 +255,7 @@ class MemoryTrackerTest {
                                 move("c1", ref, "Doing"),
                                 move("c2", new IssueRef("nowhere#1"), "Doing"),
                                 move("c3", other, "Doing")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(read(ref).column())
                 .as("the command before the failure stands, never rolled back")
@@ -305,7 +306,7 @@ class MemoryTrackerTest {
         final IssueRef ref = tracker.seed("Plan", "Todo");
         final ChangeToken token = tracker.read(new View.WholeBoard()).token();
 
-        tracker.execute(batch("b1", move("c1", ref, "Doing")), TrackerStore.WRITE_WITHIN);
+        tracker.execute(batch("b1", move("c1", ref, "Doing")), TrackerLimits.WRITE_WITHIN);
 
         assertThat(tracker.read(new View.ChangedSince(token)).changed())
                 .as("the written issue is reported")
@@ -358,7 +359,7 @@ class MemoryTrackerTest {
                         new Command.SetParent(new CommandId("c2"), two, parent),
                         new Command.SetParent(new CommandId("c3"), sub, one),
                         new Command.SetBlockers(new CommandId("c4"), one, Members.add(blocker))),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
 
         assertThat(tracker.read(new View.Issues(List.of(one), Set.of())).issues().keySet())
                 .as("without Related only the named issue")
@@ -415,7 +416,7 @@ class MemoryTrackerTest {
                                         "text",
                                         null),
                                 new Command.AddComment(new CommandId("c2"), local, "first")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         final var written = (BatchResult.Written) result;
         final IssueRef made = written.created().get(local);
@@ -434,7 +435,7 @@ class MemoryTrackerTest {
 
         tracker.execute(
                 batch("b2", new Command.PutOnBoard(new CommandId("c3"), made)),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
 
         assertThat(tracker.read(new View.WholeBoard()).issues())
                 .as("put on the board")
@@ -457,11 +458,11 @@ class MemoryTrackerTest {
                                 new CommandId("c1"),
                                 ref,
                                 org.fuin.porelo.issues.api.model.CloseReason.COMPLETED)),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
         final Issue closed = read(ref);
         tracker.execute(
                 batch("b2", new Command.Reopen(new CommandId("c2"), ref)),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
 
         assertThat(closed.open()).as("closed").isFalse();
         assertThat(closed.closeReason()).as("with its reason").isNotNull();
@@ -488,14 +489,14 @@ class MemoryTrackerTest {
 
         tracker.failNextExecute(unreachable);
         final BatchResult failed =
-                tracker.execute(batch("b1", move("c1", ref, "Doing")), TrackerStore.WRITE_WITHIN);
+                tracker.execute(batch("b1", move("c1", ref, "Doing")), TrackerLimits.WRITE_WITHIN);
         assertThat(failed)
                 .as("the next execute answers not written, and throws nothing")
                 .isEqualTo(new BatchResult.NotWritten(new BatchId("b1"), null, unreachable));
         assertThat(read(ref).column()).as("nothing was written").isEqualTo("Todo");
         assertThat(
                         tracker.execute(
-                                batch("b2", move("c2", ref, "Doing")), TrackerStore.WRITE_WITHIN))
+                                batch("b2", move("c2", ref, "Doing")), TrackerLimits.WRITE_WITHIN))
                 .as("the execute after it is carried out")
                 .isInstanceOf(BatchResult.Written.class);
     }
@@ -523,7 +524,7 @@ class MemoryTrackerTest {
         final BatchResult result =
                 tracker.execute(
                         batch("b1", move("c1", ref, "Doing"), move("c2", ref, "Nowhere")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(read(ref).column()).as("the column after the batch").isEqualTo("Todo");
         assertThat(result)
@@ -550,7 +551,7 @@ class MemoryTrackerTest {
                                 new CommandId("c0"),
                                 story,
                                 new Members.Exactly<>(List.of(kept, removed)))),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
         tracker.asPersonRemoves(removed);
 
         final Throwable thrown =
@@ -563,7 +564,7 @@ class MemoryTrackerTest {
                                                         new CommandId("c1"),
                                                         story,
                                                         new Members.Exactly<>(List.of(kept)))),
-                                        TrackerStore.WRITE_WITHIN));
+                                        TrackerLimits.WRITE_WITHIN));
 
         assertThat(thrown).as("what setting the children threw").isNull();
         assertThat(read(story).children()).as("the story's issues").containsExactly(kept);

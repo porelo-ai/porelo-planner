@@ -25,6 +25,7 @@ import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.planner.store.git.ForgeTokens;
@@ -249,6 +250,20 @@ public class StoreConfiguration {
         return gitProjects(environment, limits, commandTokens(environment, limits), "");
     }
 
+    /**
+     * Opens the stores the release notes are read from as the planner's own Git opening does, with
+     * the login Porelo lends.
+     *
+     * @param environment the environment, which holds the person's Git login
+     * @param limits the factors
+     * @return the opener
+     */
+    static ReleaseNotes.StoreOpener releaseNotes(
+            final Map<String, String> environment, final LimitFactors limits) {
+        return (project, repository, branch) ->
+                gitProjects(environment, limits).open(project, new CloneUrl(repository), branch);
+    }
+
     /** The tokens of a planner without the bean's hold, under the interval's default. */
     private static TokenHold commandTokens(
             final Map<String, String> environment, final LimitFactors limits) {
@@ -368,7 +383,7 @@ public class StoreConfiguration {
                 trackers,
                 // A save waits for a whole read under way rather than being refused as busy.
                 limits.services(Duration.ofMinutes(2)),
-                opener -> opener.writing(limits.services(TrackerStore.WRITE_WITHIN)));
+                opener -> opener.writing(limits.services(TrackerLimits.WRITE_WITHIN)));
     }
 
     /**

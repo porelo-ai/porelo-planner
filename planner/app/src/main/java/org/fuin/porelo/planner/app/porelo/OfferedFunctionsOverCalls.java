@@ -7,7 +7,7 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.Operation;
 import org.fuin.porelo.contracts.daemon.taskcontrol.TaskControlClient;
 import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.porelo.OfferedFunctions;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

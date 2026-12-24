@@ -32,6 +32,7 @@ import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Workflow;
 import org.junit.jupiter.api.Test;
 
@@ -316,7 +317,7 @@ class TrackerStoreLabelsTest {
                 new RepositoryLabels(
                         tracker,
                         TrackerStoreLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS));
     }
 
@@ -477,7 +478,7 @@ class TrackerStoreLabelsTest {
                                         new org.fuin.porelo.issues.api.model.CommandId("d"),
                                         scope(OWN),
                                         "wontfix"))),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
         tracker.reset();
 
         final Board board = store.rereadLabels(OWN);
@@ -607,7 +608,7 @@ class TrackerStoreLabelsTest {
                 new RepositoryLabels(
                         tracker,
                         TrackerStoreLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS),
                 origin -> TOKEN);
     }
@@ -718,7 +719,7 @@ class TrackerStoreLabelsTest {
                         new RepositoryLabels(
                                 held,
                                 TrackerStoreLabelsTest::scope,
-                                TrackerStore.WRITE_WITHIN,
+                                TrackerLimits.WRITE_WITHIN,
                                 () -> MemoryTracker.GITHUB_DEFAULTS));
         final AtomicInteger toldTimes = new AtomicInteger();
         final CountDownLatch told = new CountDownLatch(1);
@@ -782,7 +783,7 @@ class TrackerStoreLabelsTest {
                         new RepositoryLabels(
                                 gate,
                                 TrackerStoreLabelsTest::scope,
-                                TrackerStore.WRITE_WITHIN,
+                                TrackerLimits.WRITE_WITHIN,
                                 () -> MemoryTracker.GITHUB_DEFAULTS));
         final CompletableFuture<Void> ended = readEnds(store);
         final AtomicInteger toldTimes = new AtomicInteger();
@@ -815,7 +816,7 @@ class TrackerStoreLabelsTest {
                         new RepositoryLabels(
                                 gate,
                                 TrackerStoreLabelsTest::scope,
-                                TrackerStore.WRITE_WITHIN,
+                                TrackerLimits.WRITE_WITHIN,
                                 () -> MemoryTracker.GITHUB_DEFAULTS));
         final RepositoryWarning before = warningOf(labelled(store), OWN);
         memory.label(scope(LIB), new Label("bug", "d73a4a", "Something isn't working"));
@@ -867,7 +868,7 @@ class TrackerStoreLabelsTest {
                                 new RepositoryLabels(
                                         gate,
                                         TrackerStoreLabelsTest::scope,
-                                        TrackerStore.WRITE_WITHIN,
+                                        TrackerLimits.WRITE_WITHIN,
                                         () -> MemoryTracker.GITHUB_DEFAULTS))
                         .labelReads(
                                 task -> {
@@ -906,7 +907,7 @@ class TrackerStoreLabelsTest {
                         new RepositoryLabels(
                                 gate,
                                 TrackerStoreLabelsTest::scope,
-                                TrackerStore.WRITE_WITHIN,
+                                TrackerLimits.WRITE_WITHIN,
                                 () -> MemoryTracker.GITHUB_DEFAULTS));
         labelled(store);
         final AtomicInteger begun = new AtomicInteger();
@@ -983,7 +984,7 @@ class TrackerStoreLabelsTest {
                         new RepositoryLabels(
                                 gate,
                                 TrackerStoreLabelsTest::scope,
-                                TrackerStore.WRITE_WITHIN,
+                                TrackerLimits.WRITE_WITHIN,
                                 () -> MemoryTracker.GITHUB_DEFAULTS),
                         origin -> {
                             if (!lent.get()) {
@@ -1027,7 +1028,7 @@ class TrackerStoreLabelsTest {
                         new RepositoryLabels(
                                 tracker,
                                 TrackerStoreLabelsTest::scope,
-                                TrackerStore.WRITE_WITHIN,
+                                TrackerLimits.WRITE_WITHIN,
                                 () -> MemoryTracker.GITHUB_DEFAULTS),
                         origin -> {
                             if (!lent.get()) {

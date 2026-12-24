@@ -5,8 +5,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.WeakHashMap;
-import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.git.ScrubbedText;
+import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.ScrubbedText;
 import org.slf4j.Logger;
 
 /**

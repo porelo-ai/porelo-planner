@@ -3,7 +3,7 @@ package org.fuin.porelo.planner.app;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

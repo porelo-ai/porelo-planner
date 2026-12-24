@@ -28,6 +28,7 @@ import org.fuin.porelo.planner.store.TokenSource;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.Tracker;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.jspecify.annotations.Nullable;
 
@@ -81,7 +82,7 @@ public final class IssuesStoreOpener implements TrackedStores {
         this(
                 tokens,
                 lockWait,
-                TrackerStore.WRITE_WITHIN,
+                TrackerLimits.WRITE_WITHIN,
                 System::nanoTime,
                 TrackerStore.Holding.REFRESHES,
                 TrackerStore.LABEL_READS,

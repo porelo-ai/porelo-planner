@@ -7,8 +7,8 @@ import java.util.Map;
 import org.fuin.porelo.contracts.planner.ItemsDirectoryRequest;
 import org.fuin.porelo.contracts.planner.Tracker;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.store.ItemsChoices;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
@@ -40,7 +40,7 @@ public class TrackerController {
      * @param projects the projects the planner plans
      * @param directories the directories the person chose, by project
      */
-    public TrackerController(final BoardProjects projects, final ItemsDirectories directories) {
+    public TrackerController(final BoardProjects projects, final ItemsChoices directories) {
         this(new TrackerService(projects, directories));
     }
 

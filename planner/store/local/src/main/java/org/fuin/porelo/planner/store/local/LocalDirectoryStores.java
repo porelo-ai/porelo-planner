@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.ItemsDirectoryShape;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
@@ -103,7 +104,7 @@ public final class LocalDirectoryStores implements TrackedStores {
         Ids.name(name);
         final String own = own(project);
         final Path standard = defaultPath(name);
-        final String unshaped = ItemsDirectories.shapeFault(standard.toString());
+        final String unshaped = ItemsDirectoryShape.shapeFault(standard.toString());
         if (unshaped != null) {
             // The window is never told a directory outside the rule, the default neither.
             return refused(project, unshaped);

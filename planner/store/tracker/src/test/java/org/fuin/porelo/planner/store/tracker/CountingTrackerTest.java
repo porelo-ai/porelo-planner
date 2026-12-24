@@ -14,6 +14,7 @@ import org.fuin.porelo.issues.api.model.ChangeToken;
 import org.fuin.porelo.issues.api.model.CommandId;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.junit.jupiter.api.Test;
 
 /** The counting tracker reports what was asked of the tracker it wraps, exactly and in order. */
@@ -43,8 +44,8 @@ class CountingTrackerTest {
         tracker.read(issues);
         tracker.read(issues);
         final List<BatchResult> results =
-                tracker.execute(List.of(first, second), TrackerStore.WRITE_WITHIN);
-        tracker.execute(third, TrackerStore.WRITE_WITHIN);
+                tracker.execute(List.of(first, second), TrackerLimits.WRITE_WITHIN);
+        tracker.execute(third, TrackerLimits.WRITE_WITHIN);
         final View.ChangedSince since = new View.ChangedSince(token);
         tracker.read(since);
 
@@ -72,7 +73,7 @@ class CountingTrackerTest {
         final IssueRef ref = memory.seed("Plan", "Todo");
 
         tracker.read(new View.BoardSchema());
-        tracker.execute(moveBatch("b1", ref, "Doing"), TrackerStore.WRITE_WITHIN);
+        tracker.execute(moveBatch("b1", ref, "Doing"), TrackerLimits.WRITE_WITHIN);
 
         assertThat(tracker.reads()).as("one read").hasSize(1);
         assertThat(tracker.executes()).as("one call").hasSize(1);
@@ -84,7 +85,7 @@ class CountingTrackerTest {
     void resetForgetsEveryReadAndCall() {
         final IssueRef ref = memory.seed("Plan", "Todo");
         tracker.read(new View.WholeBoard());
-        tracker.execute(moveBatch("b1", ref, "Doing"), TrackerStore.WRITE_WITHIN);
+        tracker.execute(moveBatch("b1", ref, "Doing"), TrackerLimits.WRITE_WITHIN);
 
         tracker.reset();
 

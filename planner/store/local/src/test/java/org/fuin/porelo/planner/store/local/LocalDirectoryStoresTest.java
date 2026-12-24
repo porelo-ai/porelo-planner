@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.fuin.porelo.planner.store.ItemsDirectoryShape;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
@@ -233,7 +234,7 @@ class LocalDirectoryStoresTest {
         assertThat(store.tracker()).isEqualTo(Tracker.LOCAL_REFUSED);
         assertThatThrownBy(store::board)
                 .isInstanceOf(StoreException.ItemsDirectoryRefused.class)
-                .hasMessage(ItemsDirectories.NOT_NORMAL)
+                .hasMessage(ItemsDirectoryShape.NOT_NORMAL)
                 .satisfies(
                         e ->
                                 assertThat(((StoreException.ItemsDirectoryRefused) e).directory())

@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Rebasing;
 import org.fuin.porelo.planner.store.Sought;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.UnlistedIssue;
 import org.fuin.porelo.planner.store.Version;
 import org.jspecify.annotations.Nullable;
@@ -44,8 +45,7 @@ final class UnknownOutcomes {
      * trusted to show that try's write, with the limits as they are by default: a call may go on at
      * the adapter until its own limit though its answer was lost, and the tracker lags after it.
      */
-    static final Duration WAIT =
-            wait(org.fuin.porelo.planner.store.tracker.TrackerStore.WRITE_WITHIN);
+    static final Duration WAIT = wait(TrackerLimits.WRITE_WITHIN);
 
     /**
      * How long after an untold try a board read is trusted to show its write.

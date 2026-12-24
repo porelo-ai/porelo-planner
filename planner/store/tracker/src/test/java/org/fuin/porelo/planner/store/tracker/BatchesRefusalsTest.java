@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
@@ -224,8 +225,8 @@ class BatchesRefusalsTest {
         final Batch batch = BatchesRig.only(plans(x).plan(reasoned(x, "Rejected")));
 
         assertThat(whole(batch, x)).as("the whole issue is expected as seen").isTrue();
-        rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
-        final BatchResult again = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
+        final BatchResult again = rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
 
         assertThat(again).as("the resend conflicts").isInstanceOf(BatchResult.Conflict.class);
         assertThat(rig.tracker.read(new View.Comments(x))).as("the reason stands once").hasSize(1);
@@ -242,7 +243,7 @@ class BatchesRefusalsTest {
                         List.of(new StageResult.Verdict(x.value(), "Doing", "Doing", "No plan")));
         final Batch batch = BatchesRig.only(plans(x).planResult(result, null));
 
-        rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
         // A comment changes no version, so the comments read for the new plan tell it stands.
         final Batches.Plan again = plans(x).planResult(result, null);
 

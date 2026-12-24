@@ -27,6 +27,7 @@ import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -97,7 +98,7 @@ public final class RepositoryLabels {
     }
 
     private RepositoryLabels() {
-        this.within = TrackerStore.WRITE_WITHIN;
+        this.within = TrackerLimits.WRITE_WITHIN;
         this.defaults = List::of;
         this.tracker = null;
         this.scopes =

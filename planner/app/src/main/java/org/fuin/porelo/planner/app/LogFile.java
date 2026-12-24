@@ -25,7 +25,7 @@ import org.slf4j.LoggerFactory;
 /**
  * The planner's log file, {@code planner.log} in the directory the window keeps its own log in,
  * readable by the account alone, its newest lines kept within a bound. Only the planner's own
- * loggers write to it: their values pass {@link org.fuin.porelo.planner.store.git.LogText}, which a
+ * loggers write to it: their values pass {@link org.fuin.porelo.planner.store.LogText}, which a
  * library's lines do not.
  */
 public final class LogFile implements AutoCloseable {

@@ -15,8 +15,8 @@ import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 

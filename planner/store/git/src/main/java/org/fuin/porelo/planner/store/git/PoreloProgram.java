@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.store.git;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.Map;
+import org.fuin.porelo.planner.store.ScrubbedText;
 import org.jspecify.annotations.Nullable;
 
 /**

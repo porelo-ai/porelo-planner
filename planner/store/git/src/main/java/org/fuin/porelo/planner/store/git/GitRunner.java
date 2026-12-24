@@ -15,6 +15,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
+import org.fuin.porelo.planner.store.LogText;
+import org.fuin.porelo.planner.store.ScrubbedText;
 import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.files.Seconds;
 import org.jspecify.annotations.Nullable;

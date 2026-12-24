@@ -1,8 +1,7 @@
-package org.fuin.porelo.planner.store.git;
+package org.fuin.porelo.planner.store;
 
 import java.util.ArrayList;
 import java.util.List;
-import org.fuin.porelo.planner.store.StageResult;
 
 /**
  * Writes a stage's result into an issue's body: the size line, an estimate, the plan, what is still

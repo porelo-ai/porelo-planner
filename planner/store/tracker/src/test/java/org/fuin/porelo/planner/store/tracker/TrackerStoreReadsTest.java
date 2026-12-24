@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.LookFailure;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -373,6 +374,6 @@ class TrackerStoreReadsTest {
                 new Batch(
                         new BatchId("b1"),
                         List.of(new Command.MoveTo(new CommandId("c1"), boards.issue, "Backlog"))),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
     }
 }

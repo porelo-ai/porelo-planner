@@ -6,7 +6,7 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.TaskRole;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.work.Snapshot;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

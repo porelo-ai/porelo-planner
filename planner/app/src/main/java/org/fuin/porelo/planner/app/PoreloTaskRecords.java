@@ -34,8 +34,8 @@ import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkEnds;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.store.Ids;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.files.Seconds;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 

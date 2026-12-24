@@ -18,6 +18,7 @@ import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.model.Label;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.junit.jupiter.api.Test;
 
 /** The labels kept of a project's repositories. */
@@ -71,7 +72,7 @@ class RepositoryLabelsTest {
                                     throw new IllegalStateException("slow tracker");
                                 }),
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS);
         final CompletableFuture<?> read =
                 CompletableFuture.runAsync(() -> labels.read(List.of("alpha"), () -> false));
@@ -116,7 +117,7 @@ class RepositoryLabelsTest {
                                     return List.of();
                                 }),
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS);
         final List<CompletableFuture<?>> answers = new ArrayList<>();
         for (int answer = 0; answer < 4; answer++) {
@@ -153,7 +154,7 @@ class RepositoryLabelsTest {
                                                     java.time.Duration.ofSeconds(90), "limit"));
                                 }),
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS);
 
         labels.read(List.of("alpha", "beta"), () -> false);
@@ -189,7 +190,7 @@ class RepositoryLabelsTest {
                 new RepositoryLabels(
                         tracker,
                         RepositoryLabelsTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS);
         labels.read(List.of("alpha"), () -> false);
 

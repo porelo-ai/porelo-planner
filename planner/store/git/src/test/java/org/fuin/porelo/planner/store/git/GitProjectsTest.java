@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicLong;
 import org.fuin.porelo.planner.store.CallPhases;
+import org.fuin.porelo.planner.store.DefaultFile;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.jspecify.annotations.Nullable;

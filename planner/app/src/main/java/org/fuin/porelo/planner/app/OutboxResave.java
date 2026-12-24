@@ -2,7 +2,7 @@ package org.fuin.porelo.planner.app;
 
 import org.fuin.porelo.planner.core.RefusedEventResave;
 import org.fuin.porelo.planner.store.Board;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

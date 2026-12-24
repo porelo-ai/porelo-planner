@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.TextEdit;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
@@ -166,7 +167,7 @@ class BatchesJoinTest {
         final List<BatchResult> results =
                 rig.tracker.execute(
                         plan.batches().stream().map(Batches.Planned::batch).toList(),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(results.get(0)).as("a written").isInstanceOf(BatchResult.Written.class);
         assertThat(results.get(2)).as("c written").isInstanceOf(BatchResult.Written.class);
@@ -190,7 +191,7 @@ class BatchesJoinTest {
         final Batch batch = BatchesRig.only(plans.plan(move(a.value(), "Doing")));
         rig.tracker.asPerson(a, entry -> entry.title = "Renamed at the tracker");
 
-        final BatchResult result = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        final BatchResult result = rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
 
         assertThat(result).as("written").isInstanceOf(BatchResult.Written.class);
         assertThat(BatchesRig.issue(rig.tracker, a).title())
@@ -210,7 +211,7 @@ class BatchesJoinTest {
         final Batch batch = BatchesRig.only(plans.plan(moveReading(a.value(), "Done", a.value())));
         rig.tracker.asPerson(b, entry -> entry.column = "Backlog");
 
-        final BatchResult result = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        final BatchResult result = rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
 
         assertThat(result).as("written").isInstanceOf(BatchResult.Written.class);
         assertThat(BatchesRig.issue(rig.tracker, a).column()).as("a moved").isEqualTo("Done");
@@ -239,7 +240,7 @@ class BatchesJoinTest {
                                         Recheck.none())));
         rig.tracker.asPerson(a, entry -> entry.body = "Edited by a person.");
 
-        final BatchResult result = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        final BatchResult result = rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
 
         assertThat(result)
                 .as("a conflict on the body")
@@ -334,7 +335,7 @@ class BatchesJoinTest {
 
         rig.tracker.execute(
                 plan.batches().stream().map(Batches.Planned::batch).toList(),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
 
         assertThat(BatchesRig.issue(rig.tracker, story).fields().get(new FieldName("Priority")))
                 .as("the story is not raised for an issue whose priority was refused")
@@ -373,7 +374,7 @@ class BatchesJoinTest {
                                 .stream()
                                 .map(Batches.Planned::batch)
                                 .toList(),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
         final Map<String, org.fuin.porelo.issues.api.model.Issue> laid =
                 new java.util.LinkedHashMap<>();
         plans.seen.ids().forEach(id -> laid.put(id, plans.seen.issue(id)));
@@ -399,7 +400,7 @@ class BatchesJoinTest {
         final List<BatchResult> results =
                 rig.tracker.execute(
                         second.batches().stream().map(Batches.Planned::batch).toList(),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(results)
                 .as("the later write judged on what the call's own move left, not refused for it")

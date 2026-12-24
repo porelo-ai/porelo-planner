@@ -4,7 +4,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import org.fuin.porelo.planner.store.git.DefaultFile;
+import org.fuin.porelo.planner.store.DefaultFile;
 import org.jspecify.annotations.Nullable;
 
 /**

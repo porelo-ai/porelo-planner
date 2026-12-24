@@ -8,9 +8,9 @@ import org.fuin.porelo.contracts.planner.ChangedItem;
 import org.fuin.porelo.planner.core.Moves;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.store.FaultWords;
+import org.fuin.porelo.planner.store.ItemsDirectoryShape;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -532,7 +532,7 @@ public class Problems extends RefusalAnswers {
      */
     static Map<String, Object> itemsDirectory(final StoreException.ItemsDirectoryRefused refused) {
         final String directory = refused.directory();
-        return directory == null || ItemsDirectories.shapeFault(directory) != null
+        return directory == null || ItemsDirectoryShape.shapeFault(directory) != null
                 ? Map.of()
                 : Map.of("directory", directory);
     }

@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.fuin.porelo.planner.core.Work;
+import org.fuin.porelo.planner.store.DefaultFile;
 import org.fuin.porelo.planner.store.Workflow;
-import org.fuin.porelo.planner.store.git.DefaultFile;
 import org.junit.jupiter.api.Test;
 
 /** A project's work rules as its default branch's file gives them. */

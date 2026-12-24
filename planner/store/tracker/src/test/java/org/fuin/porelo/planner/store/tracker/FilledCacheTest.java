@@ -26,6 +26,7 @@ import org.fuin.porelo.issues.api.model.BatchId;
 import org.fuin.porelo.issues.api.model.CommandId;
 import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -223,7 +224,7 @@ class FilledCacheTest {
                 new FilledCache(adapter)
                         .execute(
                                 List.of(batch("a"), batch("b"), batch("c")),
-                                TrackerStore.WRITE_WITHIN);
+                                TrackerLimits.WRITE_WITHIN);
 
         assertThat(adapter.calls).containsExactly("Execute", "WholeBoard", "Execute");
         assertThat(adapter.sent)
@@ -246,7 +247,7 @@ class FilledCacheTest {
         assertThatThrownBy(
                         () ->
                                 new FilledCache(adapter)
-                                        .execute(List.of(batch("a")), TrackerStore.WRITE_WITHIN))
+                                        .execute(List.of(batch("a")), TrackerLimits.WRITE_WITHIN))
                 .isInstanceOf(TrackerException.class)
                 .satisfies(e -> assertThat(failure(e)).isInstanceOf(Failure.Internal.class));
         assertThat(adapter.calls).containsExactly("Execute", "WholeBoard", "Execute");
@@ -262,7 +263,7 @@ class FilledCacheTest {
 
         final List<BatchResult> answer =
                 new FilledCache(adapter)
-                        .execute(List.of(batch("a"), batch("b")), TrackerStore.WRITE_WITHIN);
+                        .execute(List.of(batch("a"), batch("b")), TrackerLimits.WRITE_WITHIN);
 
         assertThat(answer.get(0)).as("the batch written").isInstanceOf(BatchResult.Written.class);
         assertThat(answer.get(1))
@@ -284,7 +285,7 @@ class FilledCacheTest {
 
         final List<BatchResult> answer =
                 new FilledCache(adapter)
-                        .execute(List.of(batch("a"), batch("b")), TrackerStore.WRITE_WITHIN);
+                        .execute(List.of(batch("a"), batch("b")), TrackerLimits.WRITE_WITHIN);
 
         assertThat(answer.get(0)).as("the batch written").isInstanceOf(BatchResult.Written.class);
         assertThat(answer.get(1))
@@ -304,7 +305,7 @@ class FilledCacheTest {
 
         final List<BatchResult> answer =
                 new FilledCache(adapter)
-                        .execute(List.of(batch("a"), batch("b")), TrackerStore.WRITE_WITHIN);
+                        .execute(List.of(batch("a"), batch("b")), TrackerLimits.WRITE_WITHIN);
 
         assertThat(answer.get(0)).as("the batch written").isInstanceOf(BatchResult.Written.class);
         assertThat(answer.get(1))
@@ -332,7 +333,7 @@ class FilledCacheTest {
         awaitCalls(adapter.calls, "WholeBoard", 1);
         final CompletableFuture<List<BatchResult>> save =
                 CompletableFuture.supplyAsync(
-                        () -> cache.execute(List.of(batch("a")), TrackerStore.WRITE_WITHIN),
+                        () -> cache.execute(List.of(batch("a")), TrackerLimits.WRITE_WITHIN),
                         threads);
         final CompletableFuture<?> other =
                 CompletableFuture.supplyAsync(() -> cache.read(new View.Unlisted()), threads);

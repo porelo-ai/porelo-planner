@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Set;
-import org.fuin.porelo.planner.store.git.DefaultFile;
+import org.fuin.porelo.planner.store.DefaultFile;
 import org.junit.jupiter.api.Test;
 
 /** The reading states the planner side tells, as the board's side judges a task's move by them. */

@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandWritten;
 import org.fuin.porelo.planner.store.NewIssue;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Worker;
 import org.junit.jupiter.api.Test;
 
@@ -36,7 +37,7 @@ class PlanRunTest {
 
     private final CountingTracker counting = new CountingTracker(rig.tracker);
 
-    private final PlanRun run = new PlanRun(counting, TrackerStore.WRITE_WITHIN);
+    private final PlanRun run = new PlanRun(counting, TrackerLimits.WRITE_WITHIN);
 
     // Harm: a move that reads before it writes, or answers no issue to lay on the board, costs a
     // request the target of a move forbids and leaves the board showing the move unsaved.
@@ -245,7 +246,7 @@ class PlanRunTest {
                                 new TrackerException(
                                         new Failure.RateLimited(
                                                 Duration.ofSeconds(7), "Rate limit reached."))),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -278,7 +279,7 @@ class PlanRunTest {
         final PlanRun throwing =
                 new PlanRun(
                         throwing(new IllegalStateException("The connection broke.")),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -366,7 +367,7 @@ class PlanRunTest {
                                                 java.util.Map.of(),
                                                 java.util.Map.of(),
                                                 List.of())),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         final PlanRun.Ran ran = cut.run(plan);
 
@@ -400,7 +401,8 @@ class PlanRunTest {
                                         Recheck.none()));
         final Failure unreachable = new Failure.Unreachable("The answer timed out.");
         final PlanRun throwing =
-                new PlanRun(throwing(new TrackerException(unreachable)), TrackerStore.WRITE_WITHIN);
+                new PlanRun(
+                        throwing(new TrackerException(unreachable)), TrackerLimits.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -424,7 +426,7 @@ class PlanRunTest {
         final PlanRun throwing =
                 new PlanRun(
                         throwing(new TrackerException(new Failure.Internal("The adapter failed."))),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         final PlanRun.Ran ran = throwing.run(plan);
 
@@ -456,7 +458,7 @@ class PlanRunTest {
                                                 java.util.Map.of(),
                                                 java.util.Map.of(),
                                                 List.of())),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         final PlanRun.Ran ran = silent.run(plan);
 

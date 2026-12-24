@@ -417,6 +417,7 @@ store.CommandQueue tracker
 store.CommandShown tracker
 store.CommandWritten tracker
 store.Correction tracker
+store.DefaultFile tracker
 store.Dependencies tracker
 store.DirectQueue tracker
 store.EndedSave tracker
@@ -431,7 +432,10 @@ store.Ids neutral
 store.Issue tracker
 store.ItemIndex neutral
 store.ItemList neutral
+store.ItemsChoices tracker
+store.ItemsDirectoryShape tracker
 store.Judgment tracker
+store.LogText neutral
 store.LookFailure neutral
 store.NewIdea tracker
 store.NewIssue tracker
@@ -443,10 +447,12 @@ store.ReadProgress neutral
 store.Rebasing tracker
 store.Recheck tracker
 store.RepositoryWarning tracker
+store.ResultText tracker
 store.Revision tracker
 store.Risk tracker
 store.SaveOrder tracker
 store.SaveTurns tracker
+store.ScrubbedText neutral
 store.Sought tracker
 store.StageEntry tracker
 store.StageResult tracker
@@ -466,6 +472,7 @@ store.Traces neutral
 store.TrackedProject tracker
 store.TrackedStores tracker
 store.Tracker tracker
+store.TrackerLimits tracker
 store.UnlistedIssue tracker
 store.Version tracker
 store.Wait tracker
@@ -493,7 +500,6 @@ store.git.CacheDirectory tracker
 store.git.Central tracker
 store.git.CloneHost neutral
 store.git.CloneUrl tracker
-store.git.DefaultFile tracker
 store.git.ForgeTokens tracker
 store.git.GitCall tracker
 store.git.GitFailure tracker
@@ -501,7 +507,6 @@ store.git.GitProjects tracker
 store.git.GitRemote tracker
 store.git.GitRunner tracker
 store.git.LentLogin tracker
-store.git.LogText neutral
 store.git.PlannerFile tracker
 store.git.PoreloExecutable tracker
 store.git.PoreloProgram tracker
@@ -510,8 +515,6 @@ store.git.ProjectFile tracker
 store.git.Remote tracker
 store.git.RepoPath tracker
 store.git.Repository tracker
-store.git.ResultText tracker
-store.git.ScrubbedText neutral
 store.git.Who tracker
 store.git.Workflow tracker
 store.issues.* tracker

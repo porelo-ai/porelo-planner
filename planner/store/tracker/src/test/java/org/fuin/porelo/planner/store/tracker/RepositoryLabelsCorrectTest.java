@@ -16,6 +16,7 @@ import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.RepositoryWarning;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -36,7 +37,7 @@ class RepositoryLabelsCorrectTest {
             new RepositoryLabels(
                     counting,
                     RepositoryLabelsCorrectTest::scope,
-                    TrackerStore.WRITE_WITHIN,
+                    TrackerLimits.WRITE_WITHIN,
                     () -> MemoryTracker.GITHUB_DEFAULTS);
 
     private static ScopeRef scope(final String repository) {
@@ -89,7 +90,7 @@ class RepositoryLabelsCorrectTest {
                 new RepositoryLabels(
                         memory,
                         RepositoryLabelsCorrectTest::scope,
-                        TrackerStore.WRITE_WITHIN,
+                        TrackerLimits.WRITE_WITHIN,
                         () -> MemoryTracker.GITHUB_DEFAULTS);
         fresh.read(List.of(repository), () -> false);
         return fresh.warnings(List.of(repository));

@@ -17,8 +17,8 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.fuin.porelo.planner.analysis.Event;
 import org.fuin.porelo.planner.analysis.Journal;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
-import org.fuin.porelo.planner.store.git.LogText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

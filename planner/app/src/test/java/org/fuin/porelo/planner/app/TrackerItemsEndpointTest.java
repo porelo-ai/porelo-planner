@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executors;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.ItemsDirectoryShape;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.TextFormat;
@@ -324,21 +325,21 @@ class TrackerItemsEndpointTest {
     private static final Map<String, String> REFUSED_TEXTS =
             Map.of(
                     "relative",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     "/a/../b",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     "/a//b",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     "/a/",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     " /a",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     "/a\\u202eb",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     "",
-                    ItemsDirectories.NOT_NORMAL,
+                    ItemsDirectoryShape.NOT_NORMAL,
                     "/" + "a".repeat(5000),
-                    ItemsDirectories.TOO_LONG);
+                    ItemsDirectoryShape.TOO_LONG);
 
     @Test
     void aMalformedBodyOrATextOutsideTheRuleIsRefusedNamingNoDirectory() throws Exception {

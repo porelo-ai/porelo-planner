@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.fuin.porelo.planner.store.ItemsDirectoryShape;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
@@ -254,13 +255,15 @@ class ItemsDirectoriesTest {
     void textOutsideTheRuleIsRefusedNamingNone() {
         // Harm: a malformed path is echoed back to the window, taken in another form, or shown
         // with characters that hide what it names.
-        final String longest = "/" + "a".repeat(ItemsDirectories.MOST_PATH_BYTES - 1);
-        assertThat(ItemsDirectories.shapeFault(longest)).as("4095 bytes").isNull();
-        assertThat(ItemsDirectories.shapeFault("/")).as("the root").isNull();
-        assertThat(ItemsDirectories.shapeFault("/a b/\u00e4")).as("inner space, umlaut").isNull();
+        final String longest = "/" + "a".repeat(ItemsDirectoryShape.MOST_PATH_BYTES - 1);
+        assertThat(ItemsDirectoryShape.shapeFault(longest)).as("4095 bytes").isNull();
+        assertThat(ItemsDirectoryShape.shapeFault("/")).as("the root").isNull();
+        assertThat(ItemsDirectoryShape.shapeFault("/a b/\u00e4"))
+                .as("inner space, umlaut")
+                .isNull();
         final Map<String, String> refusals = new java.util.LinkedHashMap<>();
-        refusals.put(longest + "a", ItemsDirectories.TOO_LONG);
-        refusals.put("/" + "\u00e4".repeat(2048), ItemsDirectories.TOO_LONG);
+        refusals.put(longest + "a", ItemsDirectoryShape.TOO_LONG);
+        refusals.put("/" + "\u00e4".repeat(2048), ItemsDirectoryShape.TOO_LONG);
         for (final String text :
                 List.of(
                         "",
@@ -286,7 +289,7 @@ class ItemsDirectoriesTest {
                         "/a\u2066b",
                         "/a\ud800b",
                         "/a\udc00")) {
-            refusals.put(text, ItemsDirectories.NOT_NORMAL);
+            refusals.put(text, ItemsDirectoryShape.NOT_NORMAL);
         }
         refusals.forEach(
                 (text, phrase) ->

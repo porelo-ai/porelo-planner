@@ -9,7 +9,6 @@ import java.util.function.Function;
 import org.fuin.porelo.planner.store.FinishedStory;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
-import org.fuin.porelo.planner.store.git.GitFailure;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -190,7 +189,7 @@ final class ReleaseNotes {
                     "this project's store cannot list every completed story with its close time: "
                             + ToolAnswers.shown(String.valueOf(unsupported.getMessage())));
             return ToolAnswers.UNANSWERED;
-        } catch (final StoreException | GitFailure refused) {
+        } catch (final StoreException refused) {
             // The store's own words, which never hold a token.
             err.println(
                     "the release notes could not be read: "

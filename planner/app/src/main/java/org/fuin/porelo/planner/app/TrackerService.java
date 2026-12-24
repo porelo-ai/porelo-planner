@@ -4,11 +4,11 @@ import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.store.ItemsChoices;
+import org.fuin.porelo.planner.store.LogText;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Tracker;
-import org.fuin.porelo.planner.store.git.LogText;
-import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -26,7 +26,7 @@ public class TrackerService {
 
     private final BoardProjects projects;
 
-    private final ItemsDirectories directories;
+    private final ItemsChoices directories;
 
     /**
      * Makes the service.
@@ -34,7 +34,7 @@ public class TrackerService {
      * @param projects the projects the planner plans
      * @param directories the directories the person chose, by project
      */
-    public TrackerService(final BoardProjects projects, final ItemsDirectories directories) {
+    public TrackerService(final BoardProjects projects, final ItemsChoices directories) {
         this.projects = projects;
         this.directories = directories;
     }
@@ -75,11 +75,11 @@ public class TrackerService {
      *     survive a power cut; the same choice again then tries to make it last
      */
     public Tracker setItemsDirectory(final String name, final @Nullable Path chosen) {
-        final ItemsDirectories.Kept now = directories.kept(name);
+        final ItemsChoices.Kept now = directories.kept(name);
         final boolean same =
                 chosen == null
-                        ? now instanceof ItemsDirectories.Default
-                        : now.equals(new ItemsDirectories.Chosen(chosen));
+                        ? now instanceof ItemsChoices.Default
+                        : now.equals(new ItemsChoices.Chosen(chosen));
         final AtomicBoolean lasts = new AtomicBoolean(true);
         if (same) {
             lasts.set(forced(name));
@@ -126,7 +126,7 @@ public class TrackerService {
         try {
             directories.keep(name, chosen);
             return true;
-        } catch (final ItemsDirectories.NotForced e) {
+        } catch (final ItemsChoices.NotForced e) {
             return false;
         } catch (final UncheckedIOException | IllegalStateException e) {
             // The words name paths, which may name the person's account.

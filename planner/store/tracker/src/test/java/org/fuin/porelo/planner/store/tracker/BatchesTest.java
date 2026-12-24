@@ -48,6 +48,7 @@ import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TopicLabels;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.BodySections;
@@ -253,7 +254,7 @@ class BatchesTest {
                                 batch.commands().getFirst().id(),
                                 ref,
                                 ClosingComment.write(reason)));
-        rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
         assertThat(plans(ref).plan(write).unchanged())
                 .as("sent again, it writes nothing")
                 .containsExactly("reason");
@@ -1117,7 +1118,7 @@ class BatchesTest {
         final BatchResult result =
                 rig.tracker.execute(
                         only(plans(ref).plan(BatchesRig.move(ref.value(), "Done"))),
-                        TrackerStore.WRITE_WITHIN);
+                        TrackerLimits.WRITE_WITHIN);
 
         assertThat(result).as("written").isInstanceOf(BatchResult.Written.class);
         final Issue now = BatchesRig.issue(rig.tracker, ref);
@@ -1137,7 +1138,7 @@ class BatchesTest {
                                         new Command.CreateIdea(
                                                 "idea", idea, Basis.none(), Recheck.none())));
 
-        final BatchResult result = rig.tracker.execute(batch, TrackerStore.WRITE_WITHIN);
+        final BatchResult result = rig.tracker.execute(batch, TrackerLimits.WRITE_WITHIN);
 
         assertThat(result).as("written").isInstanceOf(BatchResult.Written.class);
         final BatchResult.Written written = (BatchResult.Written) result;
@@ -1162,7 +1163,7 @@ class BatchesTest {
                                 .plan(
                                         new Command.AddUnlisted(
                                                 "add", ref.value(), Basis.none(), Recheck.none()))),
-                TrackerStore.WRITE_WITHIN);
+                TrackerLimits.WRITE_WITHIN);
 
         final Issue now = BatchesRig.issue(rig.tracker, ref);
         assertThat(now.onBoard()).as("on the board").isTrue();

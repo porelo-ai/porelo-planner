@@ -13,6 +13,7 @@ import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.Recheck;
+import org.fuin.porelo.planner.store.TrackerLimits;
 import org.fuin.porelo.planner.store.Writes;
 import org.junit.jupiter.api.Test;
 
@@ -40,7 +41,7 @@ class BatchesCallsTest {
         RuleReads.view(rechecks, plans.seen, planned, plans.board()).ifPresent(counting::read);
         final List<Batch> batches = new ArrayList<>();
         plans.plan(commands).batches().forEach(each -> batches.add(each.batch()));
-        counting.execute(batches, TrackerStore.WRITE_WITHIN);
+        counting.execute(batches, TrackerLimits.WRITE_WITHIN);
     }
 
     // Harm: a plain move that reads before it writes costs a request the person waits for.

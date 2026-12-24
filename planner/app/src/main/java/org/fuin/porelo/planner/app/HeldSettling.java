@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.CommandOutcome;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

@@ -14,7 +14,7 @@ import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureAnswer;
 import org.fuin.porelo.contracts.daemon.taskcertificates.VerifySignatureRequest;
 import org.fuin.porelo.planner.app.porelo.ServedContracts;
 import org.fuin.porelo.planner.core.TaskRecords;
-import org.fuin.porelo.planner.store.git.ScrubbedText;
+import org.fuin.porelo.planner.store.ScrubbedText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

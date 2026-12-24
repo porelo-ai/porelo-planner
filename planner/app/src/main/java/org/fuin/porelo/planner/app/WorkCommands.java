@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToIntFunction;
-import org.fuin.porelo.planner.store.git.CloneUrl;
 import org.fuin.porelo.wire.LimitFactors;
 
 /**
@@ -57,7 +56,11 @@ final class WorkCommands {
                 err,
                 rest ->
                         ReleaseNotes.runReal(
-                                rest, out, err, environment, own -> opener(own, limits)));
+                                rest,
+                                out,
+                                err,
+                                environment,
+                                own -> StoreConfiguration.releaseNotes(own, limits)));
     }
 
     /**
@@ -97,13 +100,5 @@ final class WorkCommands {
     private static String said(final Throwable failure) {
         final String message = failure.getMessage();
         return ToolAnswers.shown(message == null ? failure.getClass().getSimpleName() : message);
-    }
-
-    /** The real opener: the planner's own Git opening, with the login Porelo lends. */
-    static ReleaseNotes.StoreOpener opener(
-            final Map<String, String> environment, final LimitFactors limits) {
-        return (project, repository, branch) ->
-                StoreConfiguration.gitProjects(environment, limits)
-                        .open(project, new CloneUrl(repository), branch);
     }
 }

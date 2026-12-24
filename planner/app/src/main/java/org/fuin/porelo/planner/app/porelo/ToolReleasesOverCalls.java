@@ -11,7 +11,7 @@ import org.fuin.porelo.planner.app.PoreloCalls;
 import org.fuin.porelo.planner.core.ServerTools;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.porelo.ToolReleases;
-import org.fuin.porelo.planner.store.git.LogText;
+import org.fuin.porelo.planner.store.LogText;
 import org.jspecify.annotations.Nullable;
 
 /** Whether a project releases a role's tools, as this machine's Porelo judges it by CanStart. */

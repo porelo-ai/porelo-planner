@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.store.local;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import org.fuin.porelo.planner.store.ItemsDirectoryShape;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -17,8 +18,8 @@ class ItemsDirectoryShapeTest {
         // so the person's directory is refused or a path no file call can reach is kept.
         assertThat(
                         Arrays.asList(
-                                ItemsDirectories.shapeFault("/home/person/items"),
-                                ItemsDirectories.shapeFault("C:\\items")))
-                .containsExactly(null, ItemsDirectories.NOT_NORMAL);
+                                ItemsDirectoryShape.shapeFault("/home/person/items"),
+                                ItemsDirectoryShape.shapeFault("C:\\items")))
+                .containsExactly(null, ItemsDirectoryShape.NOT_NORMAL);
     }
 }
