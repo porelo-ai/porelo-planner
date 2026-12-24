@@ -10,9 +10,10 @@ import 'board_marks.dart';
 import 'board_view_model.dart';
 import '../../shared/ui/style.dart';
 
-/// What stands pinned at the top of a phase's column while it scrolls: the box of each of the phase's states that names
-/// one, and in the phase of the workflow's first state the Start discussion button above them and Reopen below, since a
-/// reopened story lands there. The boxes are the only places a story is dropped on to enter a waiting or closed state.
+/// What stands pinned under the head of a phase's column while it scrolls: the box of each of the phase's working
+/// states and of each other state that names one, and in the phase of the workflow's first state the Start discussion
+/// button above them and Reopen below, since a reopened story lands there. The boxes are the only places a story is
+/// dropped on.
 class PhaseBoxes extends StatelessWidget {
   /// Takes the page's shared model, the phase and whether its column is folded.
   const PhaseBoxes({required this.model, required this.phase, required this.folded, super.key});
@@ -36,19 +37,17 @@ class PhaseBoxes extends StatelessWidget {
       if (first != null && phase.states.contains(first.name))
         if (model.places.discussion(context) case final discussion?) _discussion(context, discussion),
       for (final state in board.states)
-        if (phase.states.contains(state.name) && state.boxLabel != null && state.kind != 'WORKING')
-          _box(context, target: state, label: state.boxLabel!, id: state.name),
+        if (phase.states.contains(state.name))
+          if (state.kind == 'WORKING' ? state.name : state.boxLabel case final label?)
+            _box(context, target: state, label: label, id: state.name),
       if (first != null && phase.states.contains(first.name))
         _box(context, target: first, label: 'Reopen', id: 'reopen'),
     ];
     if (children.isEmpty) return const SizedBox.shrink();
-    return ColoredBox(
+    return Padding(
       key: Key('planning-boxes ${phase.name}'),
-      color: PlanningStyle.phase(Theme.of(context).colorScheme),
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: Space.small),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-      ),
+      padding: const EdgeInsets.only(bottom: Space.small),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
 
@@ -80,6 +79,7 @@ class PhaseBoxes extends StatelessWidget {
 
   Widget _box(BuildContext context, {required planner.State target, required String label, required String id}) {
     final hover = 'box $id';
+    final working = id != 'reopen' && target.kind == 'WORKING';
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.tight),
@@ -95,8 +95,8 @@ class PhaseBoxes extends StatelessWidget {
               : 'Drop a story here for ${planningLine(target.name)}',
           child: ValueListenableBuilder<String?>(
             valueListenable: model.hovered,
-            builder: (context, hovered, _) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: Space.small, vertical: Space.small),
+            // The border is painted within the padding, so its thicker form moves nothing under the pointer.
+            builder: (context, hovered, _) => DecoratedBox(
               decoration: BoxDecoration(
                 color: PlanningStyle.working(scheme),
                 borderRadius: BorderRadius.circular(PlanningStyle.radiusSmall),
@@ -105,12 +105,17 @@ class PhaseBoxes extends StatelessWidget {
                   width: hovered == hover ? 2 : 1,
                 ),
               ),
-              child: Text(
-                planningLine(label),
-                style: Theme.of(context).textTheme.labelMedium,
-                // A label of up to 40 characters wraps to a second line in a folded column's width.
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              child: Padding(
+                padding: const EdgeInsets.all(Space.small),
+                child: Text(
+                  working && hovered == hover ? 'Drop here for ${planningLine(label)}' : planningLine(label),
+                  style: Theme.of(context).textTheme.labelMedium,
+                  // A label of up to 40 characters wraps to a second line in a folded column's width; a working state's
+                  // keeps to one, since its longer drop words would wrap where the name does not.
+                  maxLines: working ? 1 : 2,
+                  softWrap: !working,
+                  overflow: working ? TextOverflow.fade : TextOverflow.ellipsis,
+                ),
               ),
             ),
           ),

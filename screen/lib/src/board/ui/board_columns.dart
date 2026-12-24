@@ -50,34 +50,41 @@ class PhaseColumn extends StatelessWidget {
           key: Key('planning-phase-scroll $id'),
           controller: controller,
           slivers: [
-            SliverToBoxAdapter(
-              child: Row(
-                children: [
-                  // A folded column's narrow width shrinks a long name to fit rather than cutting it.
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        planningLine(phase.name).toUpperCase(),
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                    ),
-                  ),
-                  // A gap of its own, so a name that fills a folded column never runs into its count.
-                  const SizedBox(width: Space.tight),
-                  Text('$count'),
-                  IconButton(
-                    key: Key('planning-fold-phase $id'),
-                    tooltip: '${folded ? 'Unfold' : 'Fold'} ${planningLine(phase.name)}',
-                    onPressed: () => board.foldPhase(phase.name),
-                    icon: Icon(folded ? Icons.chevron_right : Icons.chevron_left),
-                  ),
-                ],
-              ),
-            ),
+            // Opaque, so no card shows through the head while the column scrolls under it.
             PinnedHeaderSliver(
-              child: PhaseBoxes(model: model, phase: phase, folded: folded),
+              child: ColoredBox(
+                color: PlanningStyle.phase(Theme.of(context).colorScheme),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        // A folded column's narrow width shrinks a long name to fit rather than cutting it.
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              planningLine(phase.name).toUpperCase(),
+                              style: Theme.of(context).textTheme.labelLarge,
+                            ),
+                          ),
+                        ),
+                        // A gap of its own, so a name that fills a folded column never runs into its count.
+                        const SizedBox(width: Space.tight),
+                        Text('$count'),
+                        IconButton(
+                          key: Key('planning-fold-phase $id'),
+                          tooltip: '${folded ? 'Unfold' : 'Fold'} ${planningLine(phase.name)}',
+                          onPressed: () => board.foldPhase(phase.name),
+                          icon: Icon(folded ? Icons.chevron_right : Icons.chevron_left),
+                        ),
+                      ],
+                    ),
+                    PhaseBoxes(model: model, phase: phase, folded: folded),
+                  ],
+                ),
+              ),
             ),
             if (model.filter.applied != null && count == 0)
               const SliverToBoxAdapter(child: Text('No story matches the filter.')),
@@ -123,16 +130,19 @@ class UnplacedColumn extends StatelessWidget {
         child: CustomScrollView(
           controller: controller,
           slivers: [
-            SliverToBoxAdapter(
-              child: Tooltip(
-                message: state.isEmpty
-                    ? 'Stories whose state cannot be told'
-                    : board.state(state) != null
-                    ? 'Stories and issues in a state of the workflow that no phase shows'
-                    : 'Stories and issues in a state the workflow does not have',
-                child: Text(
-                  state.isEmpty ? 'No state' : planningLine(state),
-                  style: Theme.of(context).textTheme.labelLarge,
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: PlanningStyle.phase(Theme.of(context).colorScheme),
+                child: Tooltip(
+                  message: state.isEmpty
+                      ? 'Stories whose state cannot be told'
+                      : board.state(state) != null
+                      ? 'Stories and issues in a state of the workflow that no phase shows'
+                      : 'Stories and issues in a state the workflow does not have',
+                  child: Text(
+                    state.isEmpty ? 'No state' : planningLine(state),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
                 ),
               ),
             ),
@@ -180,77 +190,87 @@ class UnlistedColumn extends StatelessWidget {
     return SizedBox(
       key: const Key('planning-unlisted'),
       width: PlanningStyle.column,
-      child: CustomScrollView(
-        slivers: [
-          const SliverToBoxAdapter(child: Text('Issues not on the project')),
-          SliverList.builder(
-            itemCount: issues.length,
-            itemBuilder: (context, index) {
-              final issue = issues[index];
-              final open = planningWebAction(
-                'Open ${issue.story ? 'story' : 'issue'} ${issue.id} in browser',
-                issue.link,
-                model.settings.host.openLink,
-                onError: board.reportActionProblem,
-              );
-              return Card(
-                key: Key('planning-unlisted ${issue.id}'),
-                child: Padding(
-                  padding: const EdgeInsets.all(Space.small),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${planningLine(issue.id)}  ${planningLine(issue.title)}',
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
+      // The column has no color of its own to pin its name on, so its name stands above what scrolls.
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('Issues not on the project'),
+          Expanded(
+            child: CustomScrollView(
+              slivers: [
+                SliverList.builder(
+                  itemCount: issues.length,
+                  itemBuilder: (context, index) {
+                    final issue = issues[index];
+                    final open = planningWebAction(
+                      'Open ${issue.story ? 'story' : 'issue'} ${issue.id} in browser',
+                      issue.link,
+                      model.settings.host.openLink,
+                      onError: board.reportActionProblem,
+                    );
+                    return Card(
+                      key: Key('planning-unlisted ${issue.id}'),
+                      child: Padding(
+                        padding: const EdgeInsets.all(Space.small),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    '${planningLine(issue.id)}  ${planningLine(issue.title)}',
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                IconButton(
+                                  key: Key('planning-unlisted-open ${issue.id}'),
+                                  tooltip: open.available ? open.label : open.unavailable,
+                                  onPressed: open.available ? open.run : null,
+                                  icon: const Icon(Icons.open_in_new, size: PlanningStyle.rowIcon),
+                                ),
+                              ],
                             ),
-                          ),
-                          IconButton(
-                            key: Key('planning-unlisted-open ${issue.id}'),
-                            tooltip: open.available ? open.label : open.unavailable,
-                            onPressed: open.available ? open.run : null,
-                            icon: const Icon(Icons.open_in_new, size: PlanningStyle.rowIcon),
-                          ),
-                        ],
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      issue.story ? 'Story' : 'Issue',
+                                      if (issue.authorName.isNotEmpty) 'by ${planningLine(issue.authorName)}',
+                                      if (issue.authorStanding.isNotEmpty) planningLine(issue.authorStanding),
+                                    ].join('  '),
+                                    key: Key('planning-unlisted-author ${issue.id}'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                TextButton(
+                                  key: Key('planning-unlisted-add ${issue.id}'),
+                                  onPressed: board.takesMoves && !board.holdsMoves && !board.actionBusy
+                                      ? () => unawaited(
+                                          board.addUnlistedIssue(issue.id, revision: board.snapshot?.revision),
+                                        )
+                                      : null,
+                                  child: Text(
+                                    board.listing != issue.id
+                                        ? 'Add'
+                                        : board.looksUpSave('addUnlistedIssue')
+                                        ? 'Looking up the save…'
+                                        : 'Adding…',
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              [
-                                issue.story ? 'Story' : 'Issue',
-                                if (issue.authorName.isNotEmpty) 'by ${planningLine(issue.authorName)}',
-                                if (issue.authorStanding.isNotEmpty) planningLine(issue.authorStanding),
-                              ].join('  '),
-                              key: Key('planning-unlisted-author ${issue.id}'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          TextButton(
-                            key: Key('planning-unlisted-add ${issue.id}'),
-                            onPressed: board.takesMoves && !board.holdsMoves && !board.actionBusy
-                                ? () => unawaited(board.addUnlistedIssue(issue.id, revision: board.snapshot?.revision))
-                                : null,
-                            child: Text(
-                              board.listing != issue.id
-                                  ? 'Add'
-                                  : board.looksUpSave('addUnlistedIssue')
-                                  ? 'Looking up the save…'
-                                  : 'Adding…',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
+              ],
+            ),
           ),
         ],
       ),

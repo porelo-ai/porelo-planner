@@ -7,25 +7,24 @@ import 'board_marks.dart';
 import 'board_view_model.dart';
 import '../../shared/ui/style.dart';
 
-/// [child] as a place a card may be dropped on to enter [state]: a working state's heading or a box; [hover] names the
-/// place while a card it takes is held over it. The Reopen box ([reopen]) takes only a closed story, into the first
-/// state whatever its kind.
+/// [child] as a box a card may be dropped on to enter [state]; [hover] names the box while a card it takes is held over
+/// it. The Reopen box ([reopen]) takes only a closed story, into the first state whatever its kind.
 Widget dropOn(
   BoardViewModel model,
   planner.State state,
   Widget child, {
-  Key? key,
-  String? hover,
+  required Key key,
+  required String hover,
   bool reopen = false,
 }) => DragTarget<CardDrag>(
   key: key,
   onWillAcceptWithDetails: (details) {
     final accepted = reopen ? model.acceptsReopen(details.data) : model.accepts(state, details.data);
-    if (accepted) model.hovered.value = hover ?? state.name;
+    if (accepted) model.hovered.value = hover;
     return accepted;
   },
   onLeave: (_) {
-    if (model.hovered.value == (hover ?? state.name)) model.hovered.value = null;
+    if (model.hovered.value == hover) model.hovered.value = null;
   },
   onAcceptWithDetails: (details) => reopen ? model.droppedReopen(details.data) : model.dropped(state, details.data),
   builder: (context, candidates, rejected) => child,

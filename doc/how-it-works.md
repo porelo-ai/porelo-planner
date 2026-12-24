@@ -185,12 +185,12 @@ Prepare rejection, and whose Backlog carries Straight to Backlog:
 - **The moves, the corrections and a story's state rest on the workflow alone**, so a fault in the work rules refuses
   none of them. A work rule whose state is not marked `working` is left out with a warning and starts nothing.
 - **`box: <label>`**, at most 40 characters, puts a box at the top of the state's phase on the board, the one place a
-  story is dropped to enter a waiting or closed state. A waiting state's box takes an open story from a state before
+  story is dropped to enter that waiting or closed state. A waiting state's box takes an open story from a state before
   it in the workflow, in any phase, and carries the story's issues standing there along, past any working state
   between them; a closed state's box takes any open story,
   a held one's correction too.
-- **A box on a working state refuses the project**, naming the state: a working state is entered by starting its
-  work, on its heading.
+- **`box` on a working state refuses the project**, naming the state: a working state always has a box of its own, named
+  after it, and a drop there starts its work.
 - **Reopen** stands at the top of the phase of the workflow's first state without a key of its own, and takes a closed
   story back to that state; the planner reopens a closed story into no other.
 

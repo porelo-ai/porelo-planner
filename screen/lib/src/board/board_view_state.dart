@@ -127,11 +127,10 @@ extension BoardViewing on ProjectBoard {
 
   /// Whether a person may move [story] into [target]. An open story follows its issues: a working state starts its
   /// work, and a waiting state's box takes it from a state before it in the workflow. A closed state closes it: the
-  /// board offers that only on the state's box, since only a working state's heading and the boxes take a drop, and
-  /// the planner closes a story without one. A closed story is only reopened, into the first state when that state is
-  /// a waiting one; the Reopen box goes through [reopen], whatever the first state's kind. A story a warning holds may
-  /// only leave a state the workflow does not have, into a closed state, which sets it right; the planner refuses it
-  /// every other move.
+  /// board offers that only on the state's box, since only the boxes take a drop, and the planner closes a story
+  /// without one. A closed story is only reopened, into the first state when that state is a waiting one; the Reopen
+  /// box goes through [reopen], whatever the first state's kind. A story a warning holds may only leave a state the
+  /// workflow does not have, into a closed state, which sets it right; the planner refuses it every other move.
   bool storyMayEnter(Story story, State? target) {
     if (target == null) return false;
     if (story.warnings.holdingChange) {

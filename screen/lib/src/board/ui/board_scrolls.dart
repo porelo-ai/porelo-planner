@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderSliver, RenderViewport;
 import 'package:porelo_contracts_planner/planner.dart' show Story;
 
 import '../planning_board.dart';
@@ -137,7 +138,10 @@ class BoardScrolls {
     final position = controller.position;
     final viewport = position.context.notificationContext?.findRenderObject();
     if (viewport is! RenderBox || !viewport.hasSize) return;
-    final viewTop = viewport.localToGlobal(Offset.zero).dy;
+    // The head and boxes pinned at the column's top cover what scrolls under them, so the view starts below them.
+    final pinned = _pinnedIn(viewport);
+    final viewTop = viewport.localToGlobal(Offset.zero).dy + pinned;
+    final viewHeight = position.viewportDimension - pinned;
     final built = _elementsKeyed(context(), cards.toSet());
     // Each built card with where its top stands in the column's view.
     final shown = [
@@ -146,24 +150,27 @@ class BoardScrolls {
           (at, box.localToGlobal(Offset.zero).dy - viewTop, box.size.height),
     ];
     final double target;
+    var above = Space.normal;
     final hit = shown.where((card) => card.$1 == index).firstOrNull;
     if (hit != null) {
       // A card taller than the view stands in it once its top does.
-      final fits = hit.$2 + hit.$3 <= position.viewportDimension || hit.$2 <= Space.normal;
-      if (hit.$2 >= 0 && fits) {
+      final fits = hit.$2 + hit.$3 <= viewHeight || hit.$3 > viewHeight && hit.$2 <= Space.normal;
+      if (hit.$2 > -0.5 && fits) {
         shownFound = cards[index];
         return;
       }
       target = hit.$2;
+      // The gap above gives way to a card that fills the view.
+      above = (viewHeight - hit.$3).clamp(0, Space.normal).toDouble();
     } else if (shown.isEmpty) {
-      target = position.viewportDimension;
+      target = viewHeight;
     } else {
       final mean = shown.fold<double>(0, (sum, card) => sum + card.$3) / shown.length;
       // From the nearest built card on the card's side, so the step always goes toward it.
       final (at, top, height) = index > shown.last.$1 ? shown.last : shown.first;
       target = index > at ? top + height + (index - at - 1) * mean : top - (at - index) * mean;
     }
-    final next = (position.pixels + target - Space.normal).clamp(position.minScrollExtent, position.maxScrollExtent);
+    final next = (position.pixels + target - above).clamp(position.minScrollExtent, position.maxScrollExtent);
     if (next == position.pixels) return;
     controller.jumpTo(next);
     WidgetsBinding.instance.addPostFrameCallback((_) => step(scroll, cards, index, generation, tries + 1));
@@ -173,6 +180,19 @@ class BoardScrolls {
   /// The card the search last brought into view, so a further key finding it again does not scroll; set only once it
   /// stands in view, so a search that a newer one cut short is taken up again.
   Key? shownFound;
+
+  /// The height that stays pinned at the top of the column drawn under [root].
+  static double _pinnedIn(RenderObject root) {
+    var height = 0.0;
+    void visit(RenderObject child) => switch (child) {
+      RenderSliver(:final geometry) => height += geometry?.maxScrollObstructionExtent ?? 0,
+      RenderViewport() => child.visitChildren(visit),
+      _ when height == 0 => child.visitChildren(visit),
+      _ => null,
+    };
+    visit(root);
+    return height;
+  }
 
   /// The elements under [root] whose widgets carry one of [keys].
   static Map<Key, BuildContext> _elementsKeyed(BuildContext root, Set<Key> keys) {

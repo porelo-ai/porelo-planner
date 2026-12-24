@@ -34,16 +34,16 @@ Open a story. The line under its title says:
 
 ## You want to move a story or an issue
 
-Drag its card onto a yellow box at the top of a column, or onto a working state's heading. The planner writes the
-move straight back to the project's tracker, such as its GitHub project, so the tracker always shows the same.
+Drag its card onto a yellow box at the top of a column. The planner writes the move straight back to the project's
+tracker, such as its GitHub project, so the tracker always shows the same.
 
 - **Accept** takes a new story to Accepted.
 - **Straight to Backlog** takes a story from any earlier state to Backlog, without the readiness check.
 - **Prepare finished** and **Prepare rejection** close a story as Finished or Rejected.
 - **Reopen** takes a closed story back to New.
-- **A working state's heading**, such as In analysis, starts the story's work there.
+- **A working state's box**, such as In analysis, starts the story's work there.
 
-The boxes stay at the top while the column scrolls. A card let go anywhere else stays where it was.
+The column's name and its boxes stay at the top while its cards scroll. A card let go anywhere else stays where it was.
 
 ## You want to discuss an idea
 

@@ -127,7 +127,7 @@ class BoardViewModel {
   /// The move or correction asked last, so its panel is brought into view once.
   Object? asked;
 
-  /// The state a dragged card is held over, so its heading says where it would land.
+  /// The state a dragged card is held over, so its box says where it would land.
   final hovered = ValueNotifier<String?>(null);
 
   /// Each card as last built, with what it was built from; a board of hundreds of cards is not built anew on
@@ -225,8 +225,8 @@ class BoardViewModel {
           ];
   }
 
-  /// Whether [state] takes [drag]'s story, through its working heading or its box; the Reopen box passes the state a
-  /// closed story is reopened into.
+  /// Whether [state] takes [drag]'s story, through its box; the Reopen box passes the state a closed story is
+  /// reopened into.
   bool accepts(planner.State state, CardDrag drag) =>
       (state.kind != 'WORKING' || places.starts) &&
       // A move made while another card's save is out is queued behind it.

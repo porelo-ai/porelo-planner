@@ -3,7 +3,6 @@ import 'package:porelo_contracts_planner/planner.dart' as planner show State;
 
 import '../board_models.dart';
 import '../planning_board.dart';
-import 'board_drag.dart';
 import 'board_marks.dart';
 import 'board_story_card.dart';
 import 'board_story_tile.dart';
@@ -32,8 +31,8 @@ class StateSection extends StatelessWidget {
     final folded = !phaseFolded && board.preferences.foldedStates.contains(state.name);
     final raised = folded ? cards.where(model.places.needsYou).length : 0;
     final theme = Theme.of(context);
-    // Only a working state's heading takes a drop, which starts its work; the others are entered through a box.
-    final content = Container(
+    // The heading takes no drop: a state is entered through its box, which stays in view while the cards scroll.
+    final heading = Container(
       padding: const EdgeInsets.all(Space.tight),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -45,18 +44,12 @@ class StateSection extends StatelessWidget {
                   padding: EdgeInsets.only(right: Space.tight),
                   child: Icon(Icons.schedule, size: PlanningStyle.mark),
                 ),
-              // The hint takes the name's place, so nothing under the pointer moves while a card is dragged.
               Expanded(
-                child: ValueListenableBuilder<String?>(
-                  valueListenable: model.hovered,
-                  builder: (context, hovered, _) => Text(
-                    hovered == state.name && state.kind == 'WORKING'
-                        ? 'Drop here for ${planningLine(state.name)}'
-                        : planningLine(state.name),
-                    style: theme.textTheme.labelMedium,
-                    softWrap: false,
-                    overflow: TextOverflow.fade,
-                  ),
+                child: Text(
+                  planningLine(state.name),
+                  style: theme.textTheme.labelMedium,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
                 ),
               ),
               if (raised > 0)
@@ -91,9 +84,6 @@ class StateSection extends StatelessWidget {
         ],
       ),
     );
-    final heading = state.kind == 'WORKING'
-        ? dropOn(model, state, key: Key('planning-drop ${state.name}'), content)
-        : KeyedSubtree(key: Key('planning-drop ${state.name}'), child: content);
     // The state's key stands over its heading and its cards alike, so a card is found within its state.
     return KeyedSubtree(
       key: Key('planning-state ${state.name}'),

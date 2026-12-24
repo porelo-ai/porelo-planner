@@ -107,8 +107,8 @@ public final class Workflow {
                             node,
                             "state "
                                     + name
-                                    + " is a working state and takes no box; a box stands only on a"
-                                    + " waiting or a closed state");
+                                    + " is a working state and takes no box; its own box on the board"
+                                    + " always bears its name");
                 final State read = new State(closed, measured, working, review, box);
                 if (definitions.putIfAbsent(name, read) != null)
                     throw fault(file, node, "duplicate state " + name);
