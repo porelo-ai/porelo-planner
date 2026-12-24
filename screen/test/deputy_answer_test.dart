@@ -110,6 +110,18 @@ Map<String, dynamic> _board(
   ],
 };
 
+/// [board] with its issue AA1 in no story, whose run stands under the issue's own id.
+Map<String, dynamic> _alone(Map<String, dynamic> board) {
+  final story = (board['stories'] as List).cast<Map<String, dynamic>>().single;
+  return {
+    ...board,
+    'stories': <Object>[],
+    'issues': [
+      {...(story['issues'] as List).cast<Map<String, dynamic>>().single, 'work': story['work']},
+    ],
+  };
+}
+
 Map<String, dynamic> _plan(String project) => {
   'id': 'P1',
   'name': 'The mock round',
@@ -293,6 +305,88 @@ void main() {
       expect(find.byKey(const Key('story-work-stop AA1')), findsOneWidget, reason: 'the person can still act');
     });
   }
+
+  group('an issue of no story', () {
+    int waiting() => cards().where((card) => card.$2 == BlockUrgency.waiting).length;
+
+    // Harm: the menu counts an issue that needs the person, and the page that should show it is empty; or the person
+    // cannot stop its work there, or it comes back after they marked it seen.
+    testWidgets('that waits has its card, as an issue of a story has, and is counted once', (tester) async {
+      await open(tester, _alone(_board('r1', asks: 'START_REFUSED')));
+      final board = block.boards.following!;
+      expect(cards(), [(id, BlockUrgency.waiting)]);
+      expect(block.plans.needsCount(board), waiting());
+      await draw(tester);
+
+      expect(find.text('Needs you · checkout · mock'), findsOneWidget);
+      expect(find.text('AA1 — An issue'), findsOneWidget);
+      expect(find.textContaining('story'), findsNothing);
+      await tester.tap(find.byKey(const Key('story-work-stop AA1')));
+      await tester.pumpAndSettle();
+      expect(find.text('Stop work on AA1?'), findsOneWidget);
+      expect(find.textContaining('The issue stays in its working state'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('story-work-stop-confirm')));
+      await tester.pumpAndSettle();
+      await tester.runAsync(pumpEventQueue);
+      expect(board.actionProblem, isNull);
+      expect(board.runs.read?.stories['AA1']?.issues.single.reason, 'STOPPED', reason: 'its own run was stopped');
+    });
+
+    testWidgets('that was marked seen stays away while it asks the same', (tester) async {
+      await open(tester, _alone(_board('r1', asks: 'START_REFUSED')));
+      await seen(tester);
+      expect(cards(), isEmpty);
+      await tell(tester, _alone(_board('r2', asks: 'START_REFUSED')));
+      expect(cards(), isEmpty, reason: 'the mark stands');
+      await tell(tester, _alone(_board('r3', asks: 'SAVE_REFUSED')));
+      expect(cards(), [(id, BlockUrgency.waiting)], reason: 'it asks for another reason');
+    });
+
+    // Harm: the person never learns that a deputy acted for them on it.
+    testWidgets('that the deputy answered tells of the answer and waits for nobody', (tester) async {
+      await open(tester, _alone(_board('r1', answered: _answered('RETRY_START', 'START_REFUSED'))));
+      expect(cards(), [(id, BlockUrgency.answered)]);
+      expect(block.plans.needsCount(block.boards.following!), 0);
+      await draw(tester);
+      expect(find.text('Answered · checkout · mock'), findsOneWidget);
+      expect(find.text('AA1 — An issue'), findsOneWidget);
+      expect(find.text('It needed you: Porelo refused the start'), findsOneWidget);
+      expect(find.text('The deputy of plan “The mock round” had it started again at 14:05.'), findsOneWidget);
+      expect(find.bySubtype<ButtonStyleButton>(), findsOneWidget, reason: 'Seen is its one button');
+      await seen(tester);
+      expect(cards(), isEmpty);
+    });
+
+    // Harm: the card opens a story there is none of, or offers a start only a story has.
+    testWidgets('whose task failed opens the issue and is listed once', (tester) async {
+      await open(tester, _alone(_board('r1', asks: 'FAILED', tasks: [_failed])));
+      expect(cards(), [(id, BlockUrgency.waiting)], reason: 'one card, which tells of the end too');
+      expect(block.plans.needsCount(block.boards.following!), waiting());
+      await draw(tester);
+      expect(find.text('Open story'), findsNothing);
+      expect(find.byKey(const Key('story-work-start AA1')), findsNothing);
+      await tester.tap(find.text('Open issue'));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: find.byType(AlertDialog), matching: find.text('AA1 — An issue')),
+        findsOneWidget,
+        reason: 'the issue itself',
+      );
+    });
+
+    // Harm: the menu counts an issue twice whose running plan asks for it already, in a row of its own.
+    testWidgets('that waits for its plan\'s key is asked for by its plan alone', (tester) async {
+      await open(tester, _alone(_board('r1', asks: 'NO_CERTIFIED_KEY')));
+      final board = block.boards.following!;
+      board.runs.keys = PlanKeys(FakeKeyCertifier(), machineOf: (_, _) => 'laptop')
+        ..keysRead(
+          board.runs.planner,
+          'checkout',
+          const PlanRunKeys(run: '00000000-0000-4000-9000-0000000000aa', plan: 'P1', keysWanted: null, keysLeft: null),
+        );
+      expect(board.runs.needing, 0);
+    });
+  });
 
   const ended = 'story ended mock/checkout/ST1';
 

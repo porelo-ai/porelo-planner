@@ -550,7 +550,7 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         !identical(planner, source) ||
         project != sourceProject ||
         board.snapshot?.complete != true ||
-        !board.stories.any((each) => each.id == story && stopUnavailable(each) == null)) {
+        ![...board.stories, ...alone].any((each) => each.id == story && stopUnavailable(each) == null)) {
       board.sayActionProblem('The board changed while Stop work was open. Open it again for the current run.');
       return;
     }
@@ -702,10 +702,48 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
           .firstOrNull
           ?.ended;
 
+  /// Each issue in no story, standing where its rows ask for a story: its run stands under the issue's own id. One a
+  /// story's run still asks for has its row there.
+  List<Story> get alone {
+    final asked = {
+      for (final story in board.stories)
+        for (final issue in attentionIssues(story)) issue.id,
+    };
+    return [
+      for (final issue in board.noStory)
+        if (!asked.contains(issue.id))
+          Story(
+            version: issue.version,
+            id: issue.id,
+            title: issue.title,
+            state: issue.state,
+            closedAt: null,
+            priority: issue.priority ?? '',
+            leastPriority: null,
+            size: issue.size,
+            labels: issue.labels,
+            link: issue.link,
+            issues: [issue],
+            warnings: const [],
+          ),
+    ];
+  }
+
+  /// The rows of the board that need a person: those of its stories, then each issue in no story, whose row tells of its
+  /// run's end too.
+  List<PlanningAttention> get attention => [
+    for (final story in board.stories) ...storyAttention(story),
+    for (final issue in alone) ...storyAttention(issue).where((row) => row.issue != null),
+  ];
+
+  /// The rows of the board that tell of a deputy's answer, in stories and in none.
+  List<PlanningAttention> get answered => [
+    for (final story in board.stories) ...storyAnswered(story),
+    for (final issue in alone) ...storyAnswered(issue),
+  ];
+
   /// How many items of the board its Needs-you rows show: its stories' issues and those in no story.
-  int get needing =>
-      board.stories.fold<int>(0, (sum, story) => sum + attentionIssues(story).length) +
-      board.noStory.map((issue) => issueWork(issue.id)).where((issue) => issue.needsYou || issue.readingStopped).length;
+  int get needing => [...board.stories, ...alone].fold<int>(0, (sum, story) => sum + attentionIssues(story).length);
 }
 
 class _StoryStart {

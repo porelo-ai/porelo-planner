@@ -197,9 +197,8 @@ class MachinePlans extends ChangeNotifier {
   /// seen in [seen]; the projects not shown give theirs through their [workOf].
   List<PlanningNeedsYou> get needsYou => [
     if (boards.following case final board?)
-      for (final story in board.stories)
-        for (final row in board.runs.storyAttention(story))
-          if (!_seenRow(board, row)) _needsYou(board, row),
+      for (final row in board.runs.attention)
+        if (!_seenRow(board, row)) _needsYou(board, row),
   ];
 
   /// The issues of the shown board a plan's deputy answered, without the rows the window marks seen in [seen] and
@@ -207,14 +206,10 @@ class MachinePlans extends ChangeNotifier {
   List<PlanningNeedsYou> get answered {
     final board = boards.following;
     if (board == null) return const [];
-    final waiting = {
-      for (final story in board.stories)
-        for (final row in board.runs.storyAttention(story)) ?row.issue?.id,
-    };
+    final waiting = {for (final row in board.runs.attention) ?row.issue?.id};
     return [
-      for (final story in board.stories)
-        for (final row in board.runs.storyAnswered(story))
-          if (!waiting.contains(row.issue!.id) && !_seenRow(board, row)) _needsYou(board, row),
+      for (final row in board.runs.answered)
+        if (!waiting.contains(row.issue!.id) && !_seenRow(board, row)) _needsYou(board, row),
     ];
   }
 

@@ -13,8 +13,9 @@ WorkRead mockWorkOf(Map<String, dynamic> board) {
     revision: board['revision'] as String? ?? '',
     unavailable: board['workUnavailable'] as String?,
     stories: {
-      for (final story in stories)
-        if (story['work'] case final Map<String, dynamic> work) '${story['id']}': PlanWork.fromJson(wholeRun(work)),
+      // An issue of no story has its run under its own id.
+      for (final record in [...stories, ..._records(board['issues'])])
+        if (record['work'] case final Map<String, dynamic> work) '${record['id']}': PlanWork.fromJson(wholeRun(work)),
     },
     issues: {
       for (final issue in issues)

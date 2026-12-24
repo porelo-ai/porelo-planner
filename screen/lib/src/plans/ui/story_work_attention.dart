@@ -164,7 +164,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
                   context,
                   BoardAction(
                     id: 'planning.open-story',
-                    label: 'Open story',
+                    label: row.alone ? 'Open issue' : 'Open story',
                     unavailable: widget.resolved
                         ? 'this row is resolved'
                         : row.board.isDisposed
@@ -358,7 +358,9 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
     // A task reported past the plan's stops of the hour works on, so it is stopped and never started again beside it.
     final atWork = row.report?.runsOn ?? false;
     final actions = <(String, BoardAction)>[
-      if (passOverReasons.contains(reason) && !atWork) ('story-work-start ${issue.id}', _start(context, issue)),
+      // Only a story's work is started by hand; an issue of no story starts within its plan.
+      if (passOverReasons.contains(reason) && !atWork && !row.alone)
+        ('story-work-start ${issue.id}', _start(context, issue)),
       if (_movesOn.contains(reason) && !atWork) ('story-work-move-on ${issue.id}', _onward(issue, 'Move on')),
       if (reason == 'INVALID_FINDINGS') ('story-work-review ${issue.id}', _onward(issue, 'Go to')),
       if (atWork || !_stopped.contains(reason) && planReasonNeedsAttention(reason))
@@ -482,7 +484,9 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
           context: context,
           builder: (context) => AlertDialog(
             title: Text(planningShown('Stop work on ${row.story.id}?', multiline: false)),
-            content: const Text('The story stays in its working state with nobody at work until it is moved.'),
+            content: Text(
+              'The ${row.alone ? 'issue' : 'story'} stays in its working state with nobody at work until it is moved.',
+            ),
             actions: [
               TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
               FilledButton(
@@ -527,7 +531,7 @@ class _StoryWorkAttentionViewState extends State<StoryWorkAttentionView> {
 
   Widget _openStoryButton(BuildContext context, BoardAction command) => Tooltip(
     message: command.unavailable ?? command.label,
-    child: TextButton(onPressed: command.available ? command.run : null, child: const Text('Open story')),
+    child: TextButton(onPressed: command.available ? command.run : null, child: Text(command.label)),
   );
 
   Widget _decision(BuildContext context, ReadingDecision reading, String choice) {

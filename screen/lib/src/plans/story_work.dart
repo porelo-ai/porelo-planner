@@ -1014,6 +1014,9 @@ class PlanningAttention {
   /// The last answer of the plan's deputy, or null.
   final DeputyAnswer? answer;
 
+  /// Whether the issue is in no story, so [story] stands for the issue itself.
+  bool get alone => issue?.id == story.id;
+
   /// Whether the plan's deputy answered the issue, so the row only tells of it and nothing waits for the person.
   bool get answered => answer?.left == false;
 
@@ -1217,7 +1220,7 @@ class ReadingDecision extends ChangeNotifier {
       row.board.snapshot?.complete == true &&
       row.board.snapshot?.revision == revision &&
       row.issue?.readingStopped == true &&
-      row.board.stories.any(
+      [...row.board.stories, if (row.alone) ...row.board.runs.alone].any(
         (story) =>
             story.id == row.story.id &&
             row.board.runs
@@ -1319,7 +1322,7 @@ class ReadingDecision extends ChangeNotifier {
   /// The Reworking rule this reading's rework would run under, or null when the board reports none.
   WorkRule? get reworking {
     final work = row.board.runs.rules?.rules ?? const <WorkRule>[];
-    final state = row.board.stories
+    final state = [...row.board.stories, if (row.alone) ...row.board.runs.alone]
         .where((story) => story.id == row.story.id)
         .expand((story) => story.issues)
         .where((issue) => issue.id == row.issue?.id)

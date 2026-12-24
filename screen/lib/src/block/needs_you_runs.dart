@@ -438,7 +438,8 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   @override
   bool unread(NeedsYouPanel old, ProjectBoard board) {
     if (old is! NeedsYouWork) return false;
-    final story = board.stories.where((each) => each.id == old.row.story.id).firstOrNull;
+    final stories = old.row.alone ? board.runs.alone : board.stories;
+    final story = stories.where((each) => each.id == old.row.story.id).firstOrNull;
     return story != null && !board.runs.endedCurrent(story);
   }
 
@@ -472,10 +473,10 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   /// Every row the boards say, those marked seen too: what a mark is judged gone against.
   Iterable<(String, PlanningAttention)> get _said sync* {
     for (final board in boards.sources) {
-      for (final story in board.stories) {
-        for (final row in [...board.runs.storyAttention(story), ...board.runs.storyAnswered(story)]) {
-          yield (boards.machineOf(board), row);
-        }
+      for (final row in [...board.runs.attention, ...board.runs.answered]) {
+        yield (boards.machineOf(board), row);
+      }
+      for (final story in [...board.stories, ...board.runs.alone]) {
         // An end is told by the work as long as its task is listed, also while a deputy's answer keeps its row away.
         for (final task in board.runs.workOf(story)?.tasks ?? const <PlanWorkTask>[]) {
           if (task.ended case final ended?) {
@@ -489,7 +490,9 @@ class NeedsYouRuns extends NeedsYou<NeedsYouPanel> {
   /// The provider and project of each board read whole: live, complete, and every story's work read.
   Set<(String, String)> get _readWhole => {
     for (final board in boards.sources)
-      if (board.live && board.snapshot?.complete == true && board.stories.every(board.runs.endedCurrent))
+      if (board.live &&
+          board.snapshot?.complete == true &&
+          [...board.stories, ...board.runs.alone].every(board.runs.endedCurrent))
         (boards.machineOf(board), board.project),
   };
 

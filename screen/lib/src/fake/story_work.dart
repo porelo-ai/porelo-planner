@@ -207,7 +207,12 @@ class MockStoryWork {
     }
     final board = jsonDecode(jsonEncode(boardFor(project))) as Map<String, dynamic>;
     final stories = (board['stories'] as List).cast<Map<String, dynamic>>();
-    final story = stories.where((story) => story['id'] == parameters['story']).firstOrNull;
+    // A run is stopped by its story, or by the issue of no story it works.
+    final loose = method == 'StopStoryWork' ? board['issues'] as List? : null;
+    final story = [
+      ...stories,
+      ...?loose?.cast<Map<String, dynamic>>(),
+    ].where((story) => story['id'] == parameters['story']).firstOrNull;
     final issue = stories
         .expand((story) => (story['issues'] as List? ?? <dynamic>[]).cast<Map<String, dynamic>>())
         .where((issue) => issue['id'] == parameters['issue'])
