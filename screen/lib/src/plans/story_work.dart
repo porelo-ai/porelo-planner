@@ -15,6 +15,7 @@ import 'package:porelo_contracts_planner/planner.dart'
         PlanAssignment,
         PlanOffer,
         PlanRepositoryWork,
+        PlanWorkTask,
         PlanningStartTask,
         StartedTask,
         StartedTaskState,
@@ -890,7 +891,40 @@ class StoryWork extends ChangeNotifier {
         identical(board, origin) &&
         story.id == id;
     try {
+      // The runs known before the order, so a standing task's earlier run is not taken for this start.
+      final subject = story;
+      final before = {
+        for (final task in origin.runs.workOf(subject)?.tasks ?? const <PlanWorkTask>[]) (task.containerId, task.since),
+      };
+      String? recorded(PlanningStartTask order) => !identical(origin.runs.planner, source) || origin.project != name
+          ? null
+          : origin.runs
+                .workOf(subject)
+                ?.tasks
+                .where(
+                  (task) =>
+                      task.atWork == true &&
+                      !before.contains((task.containerId, task.since)) &&
+                      task.mode == order.mode &&
+                      task.repository == order.repository &&
+                      task.role.name == order.role?.name &&
+                      setEquals({...task.issues}, {...order.issues}),
+                )
+                .firstOrNull
+                ?.containerId;
       final order = await source.startStoryWork(request);
+      // Before a key is asked for, which may take the person long, and though the board moved on: the tasks start.
+      for (final (index, task) in order.tasks.indexed) {
+        origin.runs.taskChanges?.follow(
+          origin,
+          source,
+          name,
+          task,
+          order.starts[index],
+          recorded: () => recorded(task),
+          stopped: () => run.epoch != epoch,
+        );
+      }
       // An order for a board that moved on is not shown, so the form stays open to choose again.
       if (!taken()) return false;
       handed = true;

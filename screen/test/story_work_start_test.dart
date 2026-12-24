@@ -1,9 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:porelo_block/porelo_block.dart';
+import 'package:porelo_block/testing.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show PlanningStartTask, Story, StoryWorkOrder, StoryWorkProposal, StoryWorkRequest;
 import 'package:porelo_planning/planning_fake.dart';
+import 'package:porelo_planning/src/block/block_work.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
 
@@ -37,6 +41,9 @@ class _Source extends MockPlanningSource {
   /// The members of each task's start besides its offer and key, in order, where a test names them whole.
   List<Map<String, dynamic>> answers = const [];
 
+  /// The members the first task has besides, where a test names them.
+  Map<String, dynamic> first = const {};
+
   /// The mode its tasks are ordered in.
   String orderMode = 'AGENT';
 
@@ -57,6 +64,7 @@ class _Source extends MockPlanningSource {
     for (final task in tasks) {
       task['mode'] = orderMode;
     }
+    tasks.first.addAll(first);
     if (allWait) {
       final held = {
         'revision': order['revision'],
@@ -87,6 +95,42 @@ class _Source extends MockPlanningSource {
     return readOrder(served, request: request, proposal: readProposal(servedProposal()));
   }
 }
+
+class _Window extends FakeBlockHost {
+  BlockRefusal? refusing;
+
+  @override
+  void openTerminal(BlockTask task, {bool startedNow = false}) {
+    if (refusing case final refusal?) throw refusal;
+    super.openTerminal(task, startedNow: startedNow);
+  }
+}
+
+const _laptop = BlockMachine(
+  id: 'laptop',
+  name: 'laptop',
+  kind: 'local',
+  isThisComputer: true,
+  current: true,
+  watched: true,
+  reached: true,
+  reach: '',
+  projects: [BlockProject('demo')],
+);
+
+/// The task in the container [container] as the window lists it, started by the key [key].
+BlockTaskRow _row(
+  String container, {
+  required String key,
+  String name = 'main',
+  String project = 'demo',
+  bool running = true,
+}) => BlockTaskRow(
+  task: BlockTask(machine: 'laptop', project: project, name: container),
+  name: name,
+  running: running,
+  callerKey: key,
+);
 
 final _now = DateTime(2030, 1, 15, 9, 7);
 const _waitsForKey = {'state': 'waiting', 'waitsOn': 'noCertifiedKey'};
@@ -536,5 +580,200 @@ void main() {
     expect(await second.start(), isTrue, reason: 'the hold on the story ended with the board read');
 
     expect(board.runs.startWaits, isEmpty, reason: 'the new order started everything');
+  });
+
+  group('the terminal of a start With you', () {
+    late _Window window;
+    late BlockWork tasks;
+    late ValueNotifier<List<BlockTaskRow>?> listed;
+
+    setUp(() {
+      window = _Window();
+      tasks = BlockWork(window, (_, _) => _laptop);
+      listed = window.tasks('laptop');
+      board.runs.taskChanges = tasks;
+    });
+    tearDown(() {
+      tasks.dispose();
+      window.dispose();
+    });
+
+    List<String> opened() => [for (final (task, _) in window.openedTerminals) task.name];
+
+    // Harm: the agent of a task that already runs waits for the person, and nothing shows it.
+    test('opens at once for a start answered as started, and only once', () async {
+      final row = _row('container-${servedOffer(1)}', key: servedOffer(1));
+      listed.value = [row];
+      final work = await form();
+
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+      expect(opened(), [row.task.name], reason: 'its container stands already');
+      listed.value = [row];
+      expect(opened(), hasLength(1), reason: 'a later change of the list opens nothing more');
+    });
+
+    // Harm: the wrong task's terminal opens and takes what the person types.
+    test('opens for the marked task alone, once it runs', () async {
+      source.states = ['waiting', 'waiting'];
+      final work = await form(press: (source, project, story, task) async {});
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+      listed.value = [
+        _row('unmarked', key: servedOffer(2), name: 'second'),
+        _row('foreign', key: servedOffer(3), name: 'third'),
+        _row('elsewhere', key: servedOffer(1), project: 'other'),
+        _row('marked', key: servedOffer(1), running: false),
+      ];
+      expect(opened(), isEmpty, reason: 'none of them is the marked task with its container up');
+      listed.value = [...listed.value!, _row('marked', key: servedOffer(1))];
+      expect(opened(), ['marked']);
+    });
+
+    // The run as the planner records it: [first]'s task in the container [container] since [since], at work.
+    void recorded(
+      String container, {
+      String since = '2030-01-15T09:08:00Z',
+      String mode = 'AGENT',
+      bool atWork = true,
+    }) {
+      final task = (servedOrder()['tasks'] as List).first as Map<String, dynamic>;
+      source.push('demo', {
+        ...source.boards['demo']!,
+        'stories': [
+          {
+            'id': 'ST1',
+            'state': 'Backlog',
+            'issues': <Map<String, dynamic>>[],
+            'work': {
+              'atWork': atWork,
+              'tasks': [
+                {
+                  'task': 'author-task',
+                  'containerId': container,
+                  'repository': task['repository'],
+                  'issues': task['issues'],
+                  'mode': mode,
+                  'since': since,
+                  'atWork': atWork,
+                  'role': mockRole('author'),
+                  'readLanded': <String>[],
+                },
+              ],
+            },
+          },
+        ],
+      });
+    }
+
+    // Harm: an author that goes on in its own standing task keeps the key of its first start in the list, so it waits
+    // for the person unseen; or the terminal opens on its old run, before this start happened, and never again.
+    for (final named in [true, false]) {
+      test('opens once for a standing task that goes on, the order ${named ? '' : 'not '}naming it', () async {
+        source.states = ['waiting', 'waiting'];
+        if (named) {
+          source.first = {
+            'task': 'author-task',
+            'place': {'ownPullRequest': true},
+          };
+        }
+        listed.value = [_row('standing', key: servedOffer(9), name: 'author-task')];
+        final work = await form(press: (source, project, story, task) async {});
+        expect(await work.start(), isTrue, reason: 'the planner took the order');
+        expect(opened(), isEmpty, reason: 'the start still waits, so what runs there is the earlier run');
+
+        recorded('standing', mode: 'UNATTENDED');
+        await pumpEventQueue();
+        expect(opened(), isEmpty, reason: 'a task that runs without the person opens none');
+        recorded('standing');
+        await pumpEventQueue();
+        expect(opened(), ['standing'], reason: 'the planner recorded the start');
+        recorded('standing', since: '2030-01-15T10:00:00Z');
+        await pumpEventQueue();
+        expect(opened(), hasLength(1), reason: 'opened once');
+      });
+    }
+
+    // Harm: a start that never came is still followed, so the next one opens its terminal twice over the person's work.
+    test('opens once though an earlier order of the same issues never started', () async {
+      source.states = ['waiting', 'waiting'];
+      for (var order = 0; order < 2; order++) {
+        final work = await form(press: (source, project, story, task) async {});
+        expect(await work.start(), isTrue, reason: 'the planner took the order');
+        if (order > 0) break;
+        for (final atWork in [true, false]) {
+          recorded('another', mode: 'UNATTENDED', atWork: atWork);
+          await pumpEventQueue();
+        }
+      }
+      listed.value = [_row('standing', key: servedOffer(9))];
+      recorded('standing');
+      await pumpEventQueue();
+
+      expect(opened(), ['standing']);
+    });
+
+    // Harm: the agent waits for the person all the time their key is asked for elsewhere.
+    test('opens while a key is still asked for', () async {
+      source.states = ['waiting', 'waiting'];
+      final asking = Completer<void>();
+      final work = await form(press: (source, project, story, task) => asking.future);
+      final pending = work.start();
+      await pumpEventQueue();
+      listed.value = [_row('marked', key: servedOffer(1))];
+
+      expect(opened(), ['marked']);
+      asking.complete();
+      await pending;
+    });
+
+    // Harm: the planner starts the task, but the person moved to another project before it answered and is never shown it.
+    test('opens though the board shows another project when the planner answers', () async {
+      source
+        ..states = ['waiting', 'waiting']
+        ..orderGate = Completer<void>();
+      final work = await form(press: (source, project, story, task) async {});
+      final pending = work.start();
+      await board.changeProject(source, 'other', bound: () => board.runs.planner = source);
+      source.orderGate!.complete();
+      expect(await pending, isFalse, reason: 'the order is not shown on the other project');
+      listed.value = [_row('marked', key: servedOffer(1))];
+
+      expect(opened(), ['marked']);
+    });
+
+    // Harm: a terminal opens over what the person does now, for work they stopped.
+    test('opens for no task that comes after its run was stopped', () async {
+      source.states = ['waiting', 'waiting'];
+      final work = await form(press: (source, project, story, task) async {});
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+      board.runs.runOf('ST1').cancel();
+      listed.value = [_row('late', key: servedOffer(1))];
+
+      expect(opened(), isEmpty);
+    });
+
+    // Harm: a block that is gone still moves the window.
+    test('opens for no task that comes after the block went', () async {
+      source.states = ['waiting', 'waiting'];
+      final work = await form(press: (source, project, story, task) async {});
+      expect(await work.start(), isTrue, reason: 'the planner took the order');
+
+      tasks.dispose();
+      listed.value = [_row('late', key: servedOffer(1))];
+
+      expect(opened(), isEmpty);
+    });
+
+    // Harm: the window could not open the terminal and the person is never told that an agent waits for them.
+    test('that the window refuses is said on the board', () async {
+      window.refusing = const BlockRefusal('NoFrame', 'The window is not on screen.');
+      listed.value = [_row('marked', key: servedOffer(1))];
+      final work = await form();
+
+      expect(await work.start(), isTrue, reason: 'the task runs on');
+
+      expect(board.actionProblem, contains('The window is not on screen.'));
+    });
   });
 }

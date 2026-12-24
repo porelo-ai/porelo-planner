@@ -173,6 +173,26 @@ void main() {
     await closed(tester, block);
   });
 
+  // Harm: the agent of a discussion waits for the person's words in a terminal nothing shows.
+  testWidgets('a discussion opens its terminal once its container stands, on the machine of its board', (tester) async {
+    final (block, board) = await opened(tester);
+    final started = await tester.runAsync(
+      () => board.runs.discussIdea('An idea', press: board.runs.startHooks!.press).timeout(const Duration(seconds: 10)),
+    );
+    expect(started?.waitsForKey, isTrue, reason: 'the start waited for the key the window certified');
+    expect(host.openedTerminals, isEmpty, reason: 'no container stands yet');
+
+    const task = BlockTask(machine: 'Build box', project: 'demo', name: 'porelo-demo-idea');
+    const row = BlockTaskRow(task: task, name: 'idea', running: true, callerKey: _offer);
+    host.tasks('a-id').value = [row];
+    expect(host.openedTerminals, isEmpty, reason: 'this computer\'s tasks are not those of the board\'s machine');
+    host.tasks('b-id').value = [row];
+    host.tasks('b-id').value = [row];
+
+    expect(host.openedTerminals, [(task, true)], reason: 'opened once, however often the list changes');
+    await closed(tester, block);
+  });
+
   // Harm: the agents offered for another machine's board are those of a machine that carries the same project, which
   // this computer's client picks.
   testWidgets('the agents offered for another machine\'s board are that machine\'s', (tester) async {

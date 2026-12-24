@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show Key, Text, Widget;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:porelo_contracts_planner/planner.dart' show Story;
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, StartedTask, Story;
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
 import 'package:porelo_planning/src/plans.dart';
@@ -108,6 +108,17 @@ class NoTasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) {}
+
+  @override
+  void follow(
+    ProjectBoard board,
+    PlannerSource source,
+    String project,
+    PlanningStartTask order,
+    StartedTask start, {
+    String? Function()? recorded,
+    bool Function()? stopped,
+  }) {}
 }
 
 /// The planning screen over [boards], starting on the stand-in and choosing from [agents].
@@ -149,4 +160,15 @@ class _Tasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) => _open(task);
+
+  @override
+  void follow(
+    ProjectBoard board,
+    PlannerSource source,
+    String project,
+    PlanningStartTask order,
+    StartedTask start, {
+    String? Function()? recorded,
+    bool Function()? stopped,
+  }) {}
 }

@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:porelo_block/porelo_block.dart';
-import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask;
+import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, StartedTask;
 
 import '../board/planning_board.dart';
 import 'planner_source.dart';
@@ -35,6 +35,21 @@ abstract interface class PlanningTaskChanges {
 
   /// Opens the task in [container] of [board]'s project in the window.
   void open(ProjectBoard board, String container);
+
+  /// Opens the terminal of [order]'s task in [project] of [source], where [board] ordered it, once, as soon as its
+  /// container runs, where the planner marked it to open one; [start] is what the planner answered of its start.
+  ///
+  /// [recorded] answers the container the planner recorded the start in, or null while it recorded none; a task that
+  /// goes on in its standing container is known by that alone. Nothing opens once [stopped] answers true.
+  void follow(
+    ProjectBoard board,
+    PlannerSource source,
+    String project,
+    PlanningStartTask order,
+    StartedTask start, {
+    String? Function()? recorded,
+    bool Function()? stopped,
+  });
 }
 
 /// How the window shows a wizard of the screen's steps with its own wizard frame.

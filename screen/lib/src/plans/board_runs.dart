@@ -503,6 +503,8 @@ class BoardRuns extends ChangeNotifier implements BoardWork {
         stands: () => _sameRuns(source, name) && identical(board.tracker, tracker),
         call: (key) => source.discussIdea(name, idea, agent: chosen?.agent, model: chosen?.model, requestKey: key),
       );
+      // Before a key is asked for, which may take the person long, and though the board moved on: the task starts.
+      taskChanges?.follow(board, source, name, discussion.task, discussion.start);
       // A board that moved to another project meanwhile asks nothing more of the person for this discussion.
       if (!_sameRuns(source, name)) return discussion.start;
       if (discussion.start.refusal case final refusal?) {

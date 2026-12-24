@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:porelo_contracts_planner/planner.dart' show PlanningStartTask, TaskEnded;
+import 'package:porelo_contracts_planner/planner.dart' as planner show StartedTask;
 import 'package:porelo_planning/planning_fake.dart';
 import 'package:porelo_planning/src/block.dart';
 import 'package:porelo_planning/src/board.dart';
@@ -280,6 +281,17 @@ class RecordingTasks implements PlanningTaskChanges {
 
   @override
   void open(ProjectBoard board, String task) => window.log.add('taskChanges.open', {'task': task});
+
+  @override
+  void follow(
+    ProjectBoard board,
+    PlannerSource source,
+    String project,
+    PlanningStartTask order,
+    planner.StartedTask start, {
+    String? Function()? recorded,
+    bool Function()? stopped,
+  }) => window.log.add('taskChanges.follow', {'project': project, 'offer': order.offer});
 }
 
 /// The agents a start may choose, as the form lists them; each ask is logged.
