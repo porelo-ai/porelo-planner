@@ -107,7 +107,8 @@ final class BoardViews {
                                 story.warnings(),
                                 StoryRules.leastPriorities(board).get(story.id())),
                         story.description(),
-                        format));
+                        format,
+                        AttachmentViews.of(board, story.description())));
     }
 
     static List<org.fuin.porelo.contracts.planner.Issue> noStory(
@@ -167,7 +168,8 @@ final class BoardViews {
                                 .filter(other -> issue.id().equals(other.parent()))
                                 .map(Issue::id)
                                 .toList(),
-                        whatMustBeTrue(issue.text())));
+                        whatMustBeTrue(issue.text()),
+                        AttachmentViews.of(board, issue.text())));
     }
 
     static Story found(final Board board, final String id) {

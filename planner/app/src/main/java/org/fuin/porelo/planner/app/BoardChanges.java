@@ -63,7 +63,7 @@ final class BoardChanges {
         final boolean whole;
         final Object data;
         final String event;
-        if (before == null || freshnessLost(before, board)) {
+        if (before == null || wholeAlone(before, board)) {
             whole = true;
             data = board;
             event = "board";
@@ -103,6 +103,7 @@ final class BoardChanges {
                 && Objects.equals(before.lookFailure(), board.lookFailure())
                 && Objects.equals(before.tracker(), board.tracker())
                 && Objects.equals(before.priorities(), board.priorities())
+                && Objects.equals(before.attachments(), board.attachments())
                 && Objects.equals(before.vaultLocked(), board.vaultLocked())
                 && Objects.equals(before.repositories(), board.repositories())
                 && Objects.equals(before.repositoryWarnings(), board.repositoryWarnings())
@@ -127,11 +128,13 @@ final class BoardChanges {
     }
 
     /**
-     * Whether a freshness member the window holds went away: a change leaves an absent member as it
-     * was, so only a whole board clears a failed look once a look answered.
+     * Whether only a whole board tells what changed: a freshness member the window holds went away,
+     * which a change leaves as it was, or the tracker takes other files, which a change has no
+     * member for.
      */
-    private static boolean freshnessLost(final Board before, final Board board) {
-        return (before.lookFailure() != null && board.lookFailure() == null)
+    private static boolean wholeAlone(final Board before, final Board board) {
+        return !Objects.equals(before.attachments(), board.attachments())
+                || (before.lookFailure() != null && board.lookFailure() == null)
                 || (before.confirmedAt() != null && board.confirmedAt() == null);
     }
 

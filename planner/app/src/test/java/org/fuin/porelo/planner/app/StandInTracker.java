@@ -98,6 +98,23 @@ final class StandInTracker implements IssueTracker {
     /** The kind a call of execute is noted by. */
     static final String EXECUTE = "execute";
 
+    /** Where the files attached lie. */
+    static final String ATTACHED = "https://files.example.org/a/";
+
+    /** What it takes as attachments. */
+    private static final Schema.Attachment FILES =
+            new Schema.Attachment(
+                    Map.of("image/png", 1000L),
+                    1000,
+                    1000,
+                    List.of("image/png"),
+                    List.of(ATTACHED),
+                    null);
+
+    /** The files attached so far. */
+    private final java.util.concurrent.atomic.AtomicInteger files =
+            new java.util.concurrent.atomic.AtomicInteger();
+
     private static final List<String> PRIORITIES = List.of("Urgent", "High", "Medium", "Low");
 
     /**
@@ -787,6 +804,21 @@ final class StandInTracker implements IssueTracker {
                 });
     }
 
+    @Override
+    public java.net.URI attach(
+            final IssueRef issue,
+            final java.nio.file.Path file,
+            final String name,
+            final String contentType) {
+        return asked(
+                "Attach",
+                issue.value() + " " + name,
+                List.of(),
+                false,
+                300,
+                () -> java.net.URI.create(ATTACHED + files.incrementAndGet()));
+    }
+
     private Object answer(final View<?> view) {
         return switch (view) {
             case View.BoardSchema ignored -> schema();
@@ -821,7 +853,7 @@ final class StandInTracker implements IssueTracker {
                         Capability.UNLISTED,
                         Capability.LABEL_LIST,
                         Capability.LABEL_EDIT),
-                new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50),
+                new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50, FILES),
                 GITHUB_DEFAULTS,
                 GITHUB_PRIORITY);
     }

@@ -447,6 +447,18 @@ final class CommandOutbox implements AutoCloseable, EndedSaves {
      */
     static final String PARAGRAPH = "paragraph:";
 
+    /** Whether a text command's named values add an attachment's entry or take one out. */
+    static final String ATTACHMENT = "attachment";
+
+    /** The address the attachment's entry links, in the text command's named values. */
+    static final String ATTACHMENT_ADDRESS = "attachment:address";
+
+    /** The attachment's whole entry, in the text command's named values. */
+    static final String ATTACHMENT_ENTRY = "attachment:entry";
+
+    /** How many equal entries a removal leaves, in the text command's named values. */
+    static final String ATTACHMENT_LEFT = "attachment:left";
+
     /**
      * A command's changes as data; the command's kind says which members it fills, the others stay
      * empty.

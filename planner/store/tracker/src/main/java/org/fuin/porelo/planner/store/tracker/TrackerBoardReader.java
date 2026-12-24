@@ -35,6 +35,7 @@ import org.fuin.porelo.issues.api.view.Changes;
 import org.fuin.porelo.issues.api.view.IssueSet;
 import org.fuin.porelo.issues.api.view.Related;
 import org.fuin.porelo.issues.api.view.View;
+import org.fuin.porelo.planner.store.AttachmentLimits;
 import org.fuin.porelo.planner.store.CallHold;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.LookFailure;
@@ -1362,7 +1363,22 @@ public final class TrackerBoardReader implements BoardReader {
                 limits.blockers(),
                 limits.labels(),
                 limits.labelName(),
-                options.words());
+                options.words(),
+                attachments(limits.attachment()));
+    }
+
+    /** What the tracker takes as attachments, or null where the board takes none. */
+    private static @Nullable AttachmentLimits attachments(
+            final Schema.@Nullable Attachment declared) {
+        return declared == null
+                ? null
+                : new AttachmentLimits(
+                        declared.attach(),
+                        declared.image(),
+                        declared.file(),
+                        declared.images(),
+                        declared.addresses(),
+                        declared.removalNote());
     }
 
     private static void checkFields(

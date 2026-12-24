@@ -46,7 +46,10 @@ final class RequestMembers {
         final Set<String> operations = new TreeSet<>();
         for (final Map.Entry<String, JsonNode> path : DESCRIPTION.path("paths").properties()) {
             for (final Map.Entry<String, JsonNode> method : path.getValue().properties()) {
-                if (method.getValue().has("requestBody")) {
+                final JsonNode body = method.getValue().path("requestBody");
+                // A file sent as the body has no members.
+                if (!body.isMissingNode()
+                        && !body.path("content").has("application/octet-stream")) {
                     operations.add(method.getKey().toUpperCase(Locale.ROOT) + " " + path.getKey());
                 }
             }

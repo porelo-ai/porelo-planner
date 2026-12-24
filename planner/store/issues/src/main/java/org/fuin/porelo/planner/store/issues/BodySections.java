@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.store.issues;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.Takes;
 import org.fuin.porelo.planner.store.TextEdit;
@@ -26,6 +27,9 @@ public final class BodySections {
      * that the lead cannot hold.
      */
     public static final String WHAT_MUST_BE_TRUE_SECTION = "What must be true";
+
+    /** The heading of the section whose entries link the item's attachments. */
+    private static final String ATTACHMENTS = "Attachments";
 
     /**
      * The parts a stage result or the mapping writes, in the order the issue skeleton puts them.
@@ -220,8 +224,8 @@ public final class BodySections {
     }
 
     /**
-     * Applies a person's edit to a body: original loose paragraphs, named parts and own sections;
-     * every byte outside them stays.
+     * Applies a person's edit to a body: original loose paragraphs, named parts, own sections and
+     * the entry of one attachment; every byte outside them stays.
      *
      * @param id the item's id, named in a refusal
      * @param held the body as the store holds it
@@ -255,7 +259,8 @@ public final class BodySections {
             if (!edit.written().isEmpty()
                     || !edit.removed().isEmpty()
                     || !edit.sections().isEmpty()
-                    || !edit.paragraphs().isEmpty()) {
+                    || !edit.paragraphs().isEmpty()
+                    || edit.attachment() != null) {
                 body.unambiguous();
             }
             for (final TextEdit.Section section : edit.sections()) {
@@ -284,6 +289,12 @@ public final class BodySections {
             for (final TextEdit.Section section : edit.sections()) {
                 named = section.heading();
                 body = body.withOwnSection(section.heading(), section.text(), section.as());
+                over = over(over, named, body, most);
+            }
+            final AttachmentEdit attachment = edit.attachment();
+            if (attachment != null) {
+                named = ATTACHMENTS;
+                body = body.withAttachment(attachment);
                 over = over(over, named, body, most);
             }
             if (over != null) {
@@ -528,6 +539,7 @@ public final class BodySections {
                     "Open questions",
                     "To be checked",
                     "Findings",
+                    ATTACHMENTS,
                     IssueMapping.ALSO_NEEDS);
 
     /**
@@ -574,20 +586,9 @@ public final class BodySections {
                     "",
                     "The heading is one of a part's; write the part under its own name");
         }
-        final List<Integer> stands = new ArrayList<>();
-        for (int at = 0; at < lines.size(); at++) {
-            if (!code[at] && heading.equals(headingName(lines.get(at).text()))) {
-                stands.add(at + 1);
-            }
-        }
+        final List<Integer> stands = stands(heading);
         if (stands.size() > 1) {
-            throw new IllegalArgumentException(
-                    "The heading stands more than once, in lines "
-                            + stands.subList(0, stands.size() - 1).stream()
-                                    .map(String::valueOf)
-                                    .collect(java.util.stream.Collectors.joining(", "))
-                            + " and "
-                            + stands.getLast());
+            throw new IllegalArgumentException(repeated(stands));
         }
         if (as != null) {
             if (stands.isEmpty()) {
@@ -601,6 +602,133 @@ public final class BodySections {
                 }
             }
         }
+    }
+
+    /** The numbers of the lines a second-level heading stands in, outside code blocks. */
+    private List<Integer> stands(final String heading) {
+        final List<Integer> stands = new ArrayList<>();
+        for (int at = 0; at < lines.size(); at++) {
+            if (!code[at] && heading.equals(headingName(lines.get(at).text()))) {
+                stands.add(at + 1);
+            }
+        }
+        return stands;
+    }
+
+    private static String repeated(final List<Integer> stands) {
+        return "The heading stands more than once, in lines "
+                + stands.subList(0, stands.size() - 1).stream()
+                        .map(String::valueOf)
+                        .collect(java.util.stream.Collectors.joining(", "))
+                + " and "
+                + stands.getLast();
+    }
+
+    /** The links of the body outside code and comments, in its order. */
+    List<AttachmentLinks.Link> links() {
+        return AttachmentLinks.links(lines.stream().map(Line::text).toList(), code);
+    }
+
+    /**
+     * The lines under the heading Attachments, {@code [start, end)}: under the first one where it
+     * is repeated, and none without it.
+     */
+    int[] attachmentLines() {
+        final int heading = heading(ATTACHMENTS);
+        return heading < 0 ? new int[2] : new int[] {heading + 1, sectionEnd(heading)};
+    }
+
+    /**
+     * Adds or takes out one entry of the section Attachments. It is told by what the section holds
+     * whether the change stands already, so one sent again changes nothing.
+     *
+     * @param edit the change
+     * @return the body with it, or as it was when the change stands already
+     * @throws ContentFault when the heading stands twice, or what is to be added is not one entry
+     */
+    private BodySections withAttachment(final AttachmentEdit edit) {
+        final List<Integer> stands = stands(ATTACHMENTS);
+        if (stands.size() > 1) {
+            throw new ContentFault(TextEdit.Fault.SECTIONS, "", repeated(stands));
+        }
+        final int[] section = attachmentLines();
+        final List<AttachmentLinks.Link> held =
+                links().stream()
+                        .filter(link -> link.at() >= section[0] && link.at() < section[1])
+                        .toList();
+        return switch (edit) {
+            case AttachmentEdit.Add add ->
+                    held.stream().anyMatch(link -> link.address().equals(add.address()))
+                            ? this
+                            : withEntry(add);
+            case AttachmentEdit.Remove remove -> {
+                final List<AttachmentLinks.Link> equal =
+                        held.stream()
+                                .filter(link -> link.whole() && link.entry().equals(remove.entry()))
+                                .toList();
+                yield equal.size() <= remove.left()
+                        ? this
+                        : withoutEntries(equal.subList(remove.left(), equal.size()));
+            }
+        };
+    }
+
+    private BodySections withEntry(final AttachmentEdit.Add add) {
+        final List<String> content = content(Part.PLAN, add.entry());
+        final List<AttachmentLinks.Link> links =
+                AttachmentLinks.links(content, new boolean[content.size()]);
+        if (links.size() != 1
+                || !links.getFirst().whole()
+                || links.getFirst().first() != 0
+                || links.getFirst().at() != content.size() - 1
+                || !links.getFirst().address().equals(add.address())) {
+            throw new ContentFault(
+                    TextEdit.Fault.SECTIONS, "", "The attachment's entry is not one link of it");
+        }
+        final int heading = heading(ATTACHMENTS);
+        if (heading < 0) {
+            return withSection(ATTACHMENTS, content, lines.size());
+        }
+        int last = sectionEnd(heading) - 1;
+        while (last > heading && lines.get(last).blank()) {
+            last--;
+        }
+        final int above = last;
+        final List<Line> out = new ArrayList<>(lines);
+        final boolean unended = out.get(last).end().isEmpty();
+        if (unended) {
+            out.set(last, new Line(out.get(last).text(), eol));
+        }
+        final List<Line> added = new ArrayList<>();
+        // Right below other text the tracker could read the entry as part of it, such as of HTML.
+        if (links().stream().noneMatch(link -> link.whole() && link.at() == above)) {
+            added.add(new Line("", eol));
+        }
+        added.addAll(numbered(content, eol));
+        if (unended) {
+            added.set(added.size() - 1, new Line(content.getLast(), ""));
+        }
+        if (last + 1 < out.size() && !out.get(last + 1).blank()) {
+            added.add(new Line("", eol));
+        }
+        out.addAll(last + 1, added);
+        return checked(out);
+    }
+
+    /** Takes whole entries out, and the section with them once nothing stands in it. */
+    private BodySections withoutEntries(final List<AttachmentLinks.Link> entries) {
+        final List<Line> out = new ArrayList<>(lines);
+        for (final AttachmentLinks.Link entry : entries.reversed()) {
+            final boolean unended = out.get(entry.at()).end().isEmpty();
+            out.subList(entry.first(), entry.at() + 1).clear();
+            if (unended && !out.isEmpty()) {
+                out.set(out.size() - 1, new Line(out.getLast().text(), ""));
+            }
+        }
+        final BodySections body = checked(out);
+        return body.section(ATTACHMENTS).orElse("").isEmpty()
+                ? body.withoutSection(ATTACHMENTS)
+                : body;
     }
 
     /** The whole name of an underlined heading, whose source paragraph may span several lines. */
@@ -1729,7 +1857,7 @@ public final class BodySections {
             return false;
         }
 
-        private boolean open() {
+        boolean open() {
             return length > 0;
         }
 

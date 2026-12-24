@@ -16,6 +16,7 @@ class AgentOperationsTest {
     /** Every operation a task may call. */
     private static final List<String> OPEN =
             List.of(
+                    "DELETE /projects/{project}/items/{item}/attachments/{attachment}",
                     "GET /openapi",
                     "GET /projects/{project}/analyses/{analysis}",
                     "GET /projects/{project}/breaches",
@@ -23,6 +24,7 @@ class AgentOperationsTest {
                     "GET /projects/{project}/issues/{issue}",
                     "GET /projects/{project}/issues/{issue}/parts",
                     "GET /projects/{project}/issues/{issue}/work",
+                    "GET /projects/{project}/items/{item}/attachments/{attachment}",
                     "GET /projects/{project}/outline",
                     "GET /projects/{project}/plans",
                     "GET /projects/{project}/plans/{plan}",
@@ -196,6 +198,44 @@ class AgentOperationsTest {
         }
         assertThat(marked.named("GET", "/projects/p/d"))
                 .isEqualTo(new AgentOperation("d", ToolAccess.READ));
+    }
+
+    @Test
+    void anOperationMarkedForNoTaskIsClosedWhateverTheMarkSaysAndABinaryOneWithoutItStaysOpen()
+            throws Exception {
+        // Harm: a task sends files out of its workspace without a permission for it, or an
+        // operation is closed to it for the form of its body alone.
+        final AgentOperations marked =
+                AgentOperations.of(
+                        new ObjectMapper()
+                                .readTree(
+                                        """
+                                        {"paths": {
+                                          "/projects/{project}/{any}": {"post":
+                                            {"operationId": "a", "x-mcp": true, "x-mcp-access": "write",
+                                             "x-porelo-task": "false it sends a file out"}},
+                                          "/projects/{project}/b": {"post":
+                                            {"operationId": "b", "x-mcp": true, "x-mcp-access": "write",
+                                             "x-porelo-task": true}},
+                                          "/projects/{project}/c": {"post":
+                                            {"operationId": "c", "x-mcp": true, "x-mcp-access": "write",
+                                             "x-porelo-task": null}},
+                                          "/projects/{project}/d": {"post":
+                                            {"operationId": "d", "x-mcp": true, "x-mcp-access": "write",
+                                             "requestBody": {"content":
+                                               {"application/octet-stream": {}}}}}}}
+                                        """));
+        for (final String closed : List.of("x", "b", "c")) {
+            assertThat(marked.named("POST", "/projects/p/" + closed))
+                    .as("the marked operation %s", closed)
+                    .isNull();
+        }
+        assertThat(marked.named("POST", "/projects/p/d"))
+                .as("a binary operation without the mark")
+                .isEqualTo(new AgentOperation("d", ToolAccess.WRITE));
+        assertThat(marked.attaches("POST", "/projects/p/d")).as("the binary one").isTrue();
+        assertThat(marked.attaches("POST", "/projects/p/x")).as("one of another body").isFalse();
+        assertThat(marked.attaches("GET", "/projects/p/d")).as("another method").isFalse();
     }
 
     @Test

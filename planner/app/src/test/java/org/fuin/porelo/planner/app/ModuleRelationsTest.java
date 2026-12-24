@@ -179,7 +179,8 @@ class ModuleRelationsTest {
                                     "porelo-planner-store-api",
                                     "porelo-planner-store-issues",
                                     "porelo-build-api",
-                                    "porelo-issues-api")));
+                                    "porelo-issues-api",
+                                    "porelo-wire-adapter")));
 
     // A test jar on the class path is test code too, though it lies outside a test-classes folder.
     private static final ImportOption NO_TEST_JARS = location -> !location.contains("-tests.jar");

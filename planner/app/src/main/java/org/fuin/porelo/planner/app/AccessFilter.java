@@ -37,6 +37,9 @@ import tools.jackson.databind.json.JsonMapper;
  * signed by a Porelo task whose signature Porelo certifies, for an operation open to tasks, over
  * this run's bytes. A request no socket marks is refused.
  *
+ * <p>The body of the operation that takes a file goes into a file of its own, by {@link
+ * AttachmentUploads}; every other body is read here.
+ *
  * <p>Only the request dispatch is checked: it marks the request with an attribute no caller can
  * set, and an async or error dispatch passes only with that mark.
  */
@@ -89,6 +92,8 @@ public final class AccessFilter implements Filter {
 
     private final AgentOperations operations;
 
+    private final AttachmentUploads uploads;
+
     /** The verifications that may run at once; the person's calls never take one. */
     private final Semaphore verifications = new Semaphore(MOST_VERIFICATIONS);
 
@@ -102,16 +107,6 @@ public final class AccessFilter implements Filter {
      */
     public AccessFilter(final PlannerRun run) {
         this(run, Clock.systemUTC());
-    }
-
-    /**
-     * Makes the filter on the system's clock.
-     *
-     * @param run The planner's run, whose bytes a task's signature names.
-     * @param verifier The judge of a task's signature.
-     */
-    AccessFilter(final PlannerRun run, final TaskVerifier verifier) {
-        this(run, Clock.systemUTC(), verifier, AgentOperations.described());
     }
 
     /**
@@ -129,7 +124,7 @@ public final class AccessFilter implements Filter {
     }
 
     /**
-     * Makes the filter.
+     * Makes the filter of a planner whose projects take no file.
      *
      * @param run The planner's run, whose bytes a task's signature names.
      * @param clock The clock a signature's time is held to.
@@ -141,6 +136,25 @@ public final class AccessFilter implements Filter {
             final Clock clock,
             final TaskVerifier verifier,
             final AgentOperations operations) {
+        this(run, clock, verifier, operations, AttachmentUploads.none());
+    }
+
+    /**
+     * Makes the filter.
+     *
+     * @param run The planner's run, whose bytes a task's signature names.
+     * @param clock The clock a signature's time is held to.
+     * @param verifier The judge of a task's signature.
+     * @param operations The operations a task may call, and which takes a file.
+     * @param uploads Takes the body of the operation that takes a file.
+     */
+    AccessFilter(
+            final PlannerRun run,
+            final Clock clock,
+            final TaskVerifier verifier,
+            final AgentOperations operations,
+            final AttachmentUploads uploads) {
+        this.uploads = uploads;
         this.run = run;
         this.clock = clock;
         this.verifier = verifier;
@@ -172,6 +186,11 @@ public final class AccessFilter implements Filter {
             return;
         }
         final PlannerSocket socket = PlannerSocket.of(request);
+        final boolean attaches = operations.attaches(request.getMethod(), request.getRequestURI());
+        if (attaches && (socket != PlannerSocket.PLANNER || !oneHost(request))) {
+            // Refused with its body unread, which a kept connection would have to take in first.
+            AttachmentUploads.closes(response);
+        }
         if (socket == null) {
             LOG.warn("A call that came through no socket of the planner's was refused");
             refuse(response);
@@ -179,9 +198,7 @@ public final class AccessFilter implements Filter {
         }
         // The description's one Host for every call, and no bearer over the tasks' socket, before
         // the run's path is let through unsigned.
-        final List<String> hosts = all(request, "Host");
-        if (hosts.size() != 1
-                || !PlannerSignature.HOST.equals(hosts.getFirst())
+        if (!oneHost(request)
                 || socket == PlannerSocket.TASKS && request.getHeader("Authorization") != null) {
             refuse(response);
             return;
@@ -199,6 +216,15 @@ public final class AccessFilter implements Filter {
             task(request, response, chain, tasks);
             return;
         }
+        if (attaches) {
+            request.setAttribute(Caller.ATTRIBUTE, Caller.WINDOW);
+            uploads.take(
+                    request,
+                    response,
+                    String.valueOf(project(request.getRequestURI())),
+                    () -> pass(request, response, chain, new byte[0]));
+            return;
+        }
         // The person's: read no more than its operation takes.
         final int most = MOST_BODY;
         if (request.getContentLengthLong() > most) {
@@ -212,6 +238,12 @@ public final class AccessFilter implements Filter {
         }
         request.setAttribute(Caller.ATTRIBUTE, Caller.WINDOW);
         pass(request, response, chain, body);
+    }
+
+    /** Whether a request names the one Host the description takes, once. */
+    private static boolean oneHost(final HttpServletRequest request) {
+        final List<String> hosts = all(request, "Host");
+        return hosts.size() == 1 && PlannerSignature.HOST.equals(hosts.getFirst());
     }
 
     /** Hands a verified request on with the body the filter read. */

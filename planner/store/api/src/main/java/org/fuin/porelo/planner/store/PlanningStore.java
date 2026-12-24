@@ -1092,4 +1092,49 @@ public interface PlanningStore {
 
     /** Ends a Reload {@link #reloadAsked()} noted, whether its read ended or failed. */
     default void reloadEnded() {}
+
+    /**
+     * What the project's tracker takes and serves as attachments.
+     *
+     * @return its limits, or empty for a store or a tracker that takes none
+     */
+    default java.util.Optional<AttachmentLimits> attachmentLimits() {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * Uploads a file to the tracker for an item; the item's text is not written.
+     *
+     * @param item the story's or the issue's id
+     * @param file the file, read until its end
+     * @param name the file's name, checked by the caller
+     * @param contentType one of the types the limits name
+     * @return the https address the tracker serves it under
+     * @throws UnsupportedOperationException if the store or its tracker takes no attachments
+     * @throws StoreException if the tracker refused it or could not be reached
+     */
+    default String upload(
+            final String item,
+            final java.nio.file.Path file,
+            final String name,
+            final String contentType) {
+        throw new UnsupportedOperationException(NOT_OFFERED);
+    }
+
+    /**
+     * Writes an attachment the item's text links into a new file.
+     *
+     * @param item the story's or the issue's id
+     * @param address the address as the item's text links it
+     * @param into the file to make, which must not exist
+     * @return what the tracker said of it, or null when the tracker holds none there; no file is
+     *     left then
+     * @throws UnsupportedOperationException if the store or its tracker serves no attachments
+     * @throws StoreException if the tracker refused it or could not be reached; no file is left
+     *     then
+     */
+    default @Nullable FetchedAttachment fetch(
+            final String item, final String address, final java.nio.file.Path into) {
+        throw new UnsupportedOperationException(NOT_OFFERED);
+    }
 }

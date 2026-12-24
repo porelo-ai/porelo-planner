@@ -2,13 +2,17 @@ package org.fuin.porelo.planner.app;
 
 import jakarta.servlet.DispatcherType;
 import java.nio.file.Path;
+import java.time.Clock;
 import org.fuin.porelo.planner.app.mock.MockMode;
+import org.fuin.porelo.planner.store.AttachmentLimits;
+import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.fuin.porelo.wire.LimitFactors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.web.server.context.WebServerInitializedEvent;
@@ -18,6 +22,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.servlet.HandlerExceptionResolver;
 
 /** Who may reach the planner: its account, on its two sockets; a task only with its signature. */
 @Configuration(proxyBeanMethods = false)
@@ -169,23 +174,84 @@ public class AccessConfiguration {
     }
 
     /**
+     * The files in transfer between a caller and a tracker.
+     *
+     * @param folder the sockets' folder, which holds theirs
+     * @return their folder
+     */
+    @Bean
+    static TransferFolder transferFolder(final SocketFolder folder) {
+        return folder.transfers();
+    }
+
+    /**
+     * The description's operations, as the access check tells them apart.
+     *
+     * @return the operations
+     */
+    @Bean
+    static AgentOperations agentOperations() {
+        return AgentOperations.described();
+    }
+
+    /**
+     * What a project's opened store takes as attachments; a project that is unknown or cannot be
+     * read fails as a read of its board does.
+     *
+     * @param projects the projects the tracker has open
+     * @return the limits by a project's name
+     */
+    static AttachmentUploads.Limits limits(final BoardProjects projects) {
+        return project -> {
+            final PlanningStore store = projects.store(ProjectName.checked(project));
+            store.board();
+            return store.attachmentLimits().map(AttachmentLimits::attach);
+        };
+    }
+
+    /**
      * The access check, ahead of everything but the call's span, on every dispatch: the socket a
      * call came through, its one Host, and a task's signature, which Porelo judges.
      *
      * @param run The planner's run, which a task's signature names.
      * @param mode present only in the mock mode, which reaches no Porelo and lets no task in
      * @param calls the calls to porelod
+     * @param operations the description's operations
+     * @param projects the projects, whose stores say what files they take
+     * @param transfers the files in transfer
+     * @param refusals answers a refusal as the controllers' are answered; asked for only once one
+     *     is, since the server's filters are made before it
      * @return Its registration.
      */
     @Bean
     public FilterRegistrationBean<AccessFilter> accessFilter(
-            final PlannerRun run, final ObjectProvider<MockMode> mode, final PoreloCalls calls) {
+            final PlannerRun run,
+            final ObjectProvider<MockMode> mode,
+            final PoreloCalls calls,
+            final AgentOperations operations,
+            final TrackerProjects projects,
+            final TransferFolder transfers,
+            @Qualifier("handlerExceptionResolver")
+                    final ObjectProvider<HandlerExceptionResolver> refusals) {
         final TaskVerifier verifier =
                 mode.getIfAvailable() != null
                         ? TaskVerifier.none("the mock mode reaches no Porelo")
                         : new PoreloTaskVerifier(calls);
         final FilterRegistrationBean<AccessFilter> registration =
-                new FilterRegistrationBean<>(new AccessFilter(run, verifier));
+                new FilterRegistrationBean<>(
+                        new AccessFilter(
+                                run,
+                                Clock.systemUTC(),
+                                verifier,
+                                operations,
+                                new AttachmentUploads(
+                                        limits(projects),
+                                        transfers::lend,
+                                        (request, response, handler, refusal) ->
+                                                refusals.getObject()
+                                                        .resolveException(
+                                                                request, response, handler,
+                                                                refusal))));
         registration.addUrlPatterns("/*");
         registration.setDispatcherTypes(
                 DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);

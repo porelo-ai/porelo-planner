@@ -42,6 +42,7 @@ import org.fuin.porelo.planner.store.issues.ItemView;
 import org.fuin.porelo.planner.store.issues.NewItemTexts;
 import org.fuin.porelo.planner.store.issues.StoryStates;
 import org.fuin.porelo.planner.store.issues.Waited;
+import org.fuin.porelo.wire.adapter.FunctionNotSupported;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -2065,6 +2066,67 @@ public final class TrackerStore implements PlanningStore {
                                 now.own(), "the comment on " + issue + " met a conflict");
             }
         }
+    }
+
+    @Override
+    public java.util.Optional<org.fuin.porelo.planner.store.AttachmentLimits> attachmentLimits() {
+        return guarded(
+                () -> java.util.Optional.ofNullable(current().config().takes().attachments()));
+    }
+
+    @Override
+    public String upload(
+            final String item,
+            final java.nio.file.Path file,
+            final String name,
+            final String contentType) {
+        return transferred(
+                item, (tracker, ref) -> tracker.attach(ref, file, name, contentType).toString());
+    }
+
+    @Override
+    public org.fuin.porelo.planner.store.@Nullable FetchedAttachment fetch(
+            final String item, final String address, final java.nio.file.Path into) {
+        return transferred(
+                item,
+                (tracker, ref) -> {
+                    try {
+                        final org.fuin.porelo.issues.api.model.FetchedAttachment fetched =
+                                tracker.fetch(ref, URI.create(address), into);
+                        return new org.fuin.porelo.planner.store.FetchedAttachment(
+                                fetched.name(), fetched.contentType());
+                    } catch (final org.fuin.porelo.issues.api.TrackerException e) {
+                        if (e.failure() instanceof org.fuin.porelo.issues.api.Failure.NotFound) {
+                            return null;
+                        }
+                        throw e;
+                    }
+                });
+    }
+
+    /**
+     * Runs a transfer of an item's file beside every save: it changes nothing on the board, so
+     * neither the queue nor the board's turn waits for it.
+     */
+    private <T extends @Nullable Object> T transferred(
+            final String item,
+            final java.util.function.BiFunction<
+                            org.fuin.porelo.issues.api.IssueTracker,
+                            org.fuin.porelo.issues.api.model.IssueRef,
+                            T>
+                    call) {
+        final TrackerBoardReader reader = through();
+        return guarded(
+                () -> {
+                    final Snapshot held = current();
+                    try {
+                        return call.apply(reader.tracker(), reader.seenRead(held).ref(item));
+                    } catch (final FunctionNotSupported none) {
+                        throw new UnsupportedOperationException(PlanningStore.NOT_OFFERED, none);
+                    } catch (final org.fuin.porelo.issues.api.TrackerException e) {
+                        throw writeRefused(held.config(), e.failure());
+                    }
+                });
     }
 
     /** A tracker's words free of the tokens the call carried. */

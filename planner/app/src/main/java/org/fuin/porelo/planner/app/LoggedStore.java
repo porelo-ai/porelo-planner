@@ -279,6 +279,26 @@ final class LoggedStore implements PlanningStore {
         store.comment(issue, text);
     }
 
+    @Override
+    public java.util.Optional<org.fuin.porelo.planner.store.AttachmentLimits> attachmentLimits() {
+        return store.attachmentLimits();
+    }
+
+    @Override
+    public String upload(
+            final String item,
+            final java.nio.file.Path file,
+            final String name,
+            final String contentType) {
+        return store.upload(item, file, name, contentType);
+    }
+
+    @Override
+    public org.fuin.porelo.planner.store.@Nullable FetchedAttachment fetch(
+            final String item, final String address, final java.nio.file.Path into) {
+        return store.fetch(item, address, into);
+    }
+
     /** The store's own note of a Reload, so its whole read is told from that moment. */
     @Override
     public void reloadAsked() {

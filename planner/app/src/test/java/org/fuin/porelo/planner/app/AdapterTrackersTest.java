@@ -73,6 +73,29 @@ class AdapterTrackersTest {
     }
 
     @Test
+    void attachmentsReachTheAdapterToo() {
+        // Harm: the board's tracker falls to the interface's default, so every file is refused as
+        // not offered.
+        final IssueTracker tracker = opened();
+        final org.fuin.porelo.issues.api.model.IssueRef issue =
+                new org.fuin.porelo.issues.api.model.IssueRef("https://github.com/o/r/issues/1");
+        final java.nio.file.Path file = java.nio.file.Path.of("/none/such");
+
+        assertThatThrownBy(() -> tracker.attach(issue, file, "a.png", "image/png"))
+                .as("an upload")
+                .isInstanceOf(TrackerException.class);
+        assertThatThrownBy(
+                        () ->
+                                tracker.fetch(
+                                        issue,
+                                        java.net.URI.create("https://files.example.org/a/1"),
+                                        file))
+                .as("a download")
+                .isInstanceOf(TrackerException.class);
+        assertThat(starts).as("a start at each question").hasValue(2);
+    }
+
+    @Test
     void closedTrackersStartNoAdapter() {
         // Harm: a question during the planner's stop starts an adapter nothing ends.
         final IssueTracker tracker = opened();

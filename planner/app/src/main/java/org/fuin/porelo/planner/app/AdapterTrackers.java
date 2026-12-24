@@ -1,5 +1,6 @@
 package org.fuin.porelo.planner.app;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.function.Supplier;
@@ -13,6 +14,8 @@ import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.model.BoardRef;
+import org.fuin.porelo.issues.api.model.FetchedAttachment;
+import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.tracker.NamedTrackers;
 import org.jspecify.annotations.Nullable;
@@ -65,6 +68,21 @@ final class AdapterTrackers implements NamedTrackers, AutoCloseable {
             @Override
             public List<BatchResult> execute(final List<Batch> batches, final Duration within) {
                 return started().open(access, board).execute(batches, within);
+            }
+
+            @Override
+            public java.net.URI attach(
+                    final IssueRef issue,
+                    final Path file,
+                    final String name,
+                    final String contentType) {
+                return started().open(access, board).attach(issue, file, name, contentType);
+            }
+
+            @Override
+            public FetchedAttachment fetch(
+                    final IssueRef issue, final java.net.URI address, final Path into) {
+                return started().open(access, board).fetch(issue, address, into);
             }
         };
     }

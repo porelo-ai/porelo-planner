@@ -44,7 +44,38 @@ class SocketFolderTest {
                     .isEqualTo(folder.path().resolve("tasks.sock"));
             assertThat(names(folder.path()))
                     .as("the files of the folder before the server binds")
-                    .containsExactly("planner.lock");
+                    .containsExactlyInAnyOrder("planner.lock", "transfers");
+        }
+    }
+
+    @Test
+    void theFolderOfTheFilesInTransferIsTheAccountsAloneAndEmptiedAtTheStart() throws Exception {
+        // Harm: a file of a dead planner's call stays in the runtime directory, which lies in
+        // memory, or another account reads one under way.
+        final Path transfers;
+        try (SocketFolder folder = SocketFolder.open(runtime.toString())) {
+            transfers = folder.path().resolve("transfers");
+            assertThat(mode(transfers)).as("the folder's mode").isEqualTo("rwx------");
+        }
+        Files.writeString(transfers.resolve("left"), "a dead planner's");
+        Files.createDirectory(transfers.resolve("folder"));
+        Files.writeString(transfers.resolve("folder").resolve("inner"), "");
+        final Path outside = Files.writeString(runtime.resolve("outside"), "kept");
+        Files.createSymbolicLink(transfers.resolve("link"), outside);
+
+        try (SocketFolder next = SocketFolder.open(runtime.toString())) {
+            assertThat(names(transfers)).as("what the next start left there").isEmpty();
+            assertThat(outside).as("the target of a link found there").hasContent("kept");
+            assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
+                    .as("a second start")
+                    .isInstanceOf(IllegalStateException.class);
+            final TransferFolder.Transfer lent = next.transfers().lend();
+            lent.create().close();
+            assertThatThrownBy(() -> SocketFolder.open(runtime.toString()))
+                    .as("a second start while a file is under way")
+                    .isInstanceOf(IllegalStateException.class);
+            assertThat(lent.path()).as("the running planner's file").exists();
+            lent.close();
         }
     }
 

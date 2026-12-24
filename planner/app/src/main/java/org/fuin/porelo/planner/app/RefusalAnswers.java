@@ -33,6 +33,9 @@ public abstract class RefusalAnswers {
     /** Marks a request of which a group is written, or may be. */
     private static final String WROTE = RefusalAnswers.class.getName() + ".wrote";
 
+    /** Holds the address of a file the request uploaded, which no text links yet. */
+    private static final String UPLOADED = RefusalAnswers.class.getName() + ".uploaded";
+
     /** The prefix of every problem type; the window reads the name after it. */
     static final String TYPE = "urn:porelo-planner:";
 
@@ -67,6 +70,32 @@ public abstract class RefusalAnswers {
         if (attributes != null) {
             attributes.setAttribute(WROTE, true, RequestAttributes.SCOPE_REQUEST);
         }
+    }
+
+    /**
+     * Notes on the request this thread serves that it uploaded a file, so whatever refuses the rest
+     * of the call names where the file lies.
+     */
+    static void uploaded(final String address) {
+        final @Nullable RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        if (attributes != null) {
+            attributes.setAttribute(UPLOADED, address, RequestAttributes.SCOPE_REQUEST);
+        }
+    }
+
+    /** A refusal's parameters, with the file the call uploaded before it was refused. */
+    private static Map<String, ?> withUploaded(final Map<String, ?> parameters) {
+        final @Nullable RequestAttributes attributes = RequestContextHolder.getRequestAttributes();
+        final Object address =
+                attributes == null
+                        ? null
+                        : attributes.getAttribute(UPLOADED, RequestAttributes.SCOPE_REQUEST);
+        if (address == null) {
+            return parameters;
+        }
+        final Map<String, Object> all = new java.util.LinkedHashMap<>(parameters);
+        all.put("uploaded", address);
+        return all;
     }
 
     /**
@@ -168,7 +197,7 @@ public abstract class RefusalAnswers {
         // Refused path text must not enter Spring's default instance URI.
         problem.setInstance(URI.create("/"));
         if (!WITHOUT_PARAMETERS.contains(name)) {
-            problem.setProperty("parameters", AnswerJson.document(parameters));
+            problem.setProperty("parameters", AnswerJson.document(withUploaded(parameters)));
         }
         return ResponseEntity.status(status).body(problem);
     }

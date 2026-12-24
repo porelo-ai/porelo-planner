@@ -127,7 +127,7 @@ final class ScaleRig implements AutoCloseable {
                         List.of(scope()),
                         // As a GitHub board: stories are their issues' parents.
                         Set.of(Capability.PARENTS, Capability.BLOCKERS),
-                        new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50),
+                        new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50, null),
                         List.of("bug", "documentation"),
                         new org.fuin.porelo.issues.api.model.Priority(
                                 new org.fuin.porelo.issues.api.model.FieldName(FieldNames.PRIORITY),

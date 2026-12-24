@@ -160,6 +160,7 @@ final class BoardAnswers {
                                         org.fuin.porelo.contracts.planner.Priority.valueOf(
                                                 word.toUpperCase(java.util.Locale.ROOT)))
                         .toList(),
+                AttachmentViews.limits(board),
                 board.faults().contains(StoreException.VaultLocked.FAULT) ? Boolean.TRUE : null,
                 board.names(),
                 board.repositoryWarnings().stream().map(BoardAnswers::repositoryWarning).toList(),

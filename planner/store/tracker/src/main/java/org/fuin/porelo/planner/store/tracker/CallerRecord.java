@@ -5,10 +5,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.AttachmentLinks;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -61,7 +63,7 @@ final class CallerRecord {
             case Command.Write write -> written(write.writes(), from, changes);
             case Command.SetFields set ->
                     add(changes, set.issue(), "set its " + fields(set.fields()));
-            case Command.SetText set -> add(changes, set.item(), "edited its text");
+            case Command.SetText set -> add(changes, set.item(), text(set.edit().attachment()));
             case Command.SetBlockers set -> add(changes, set.issue(), "set what blocks it");
             case Command.SetStoryIssues set -> add(changes, set.story(), "set its issues");
             case Command.AddUnlisted add -> add(changes, add.issue(), "added this to the project");
@@ -80,6 +82,18 @@ final class CallerRecord {
                 // A repository's labels belong to no item.
             }
         }
+    }
+
+    private static String text(final @Nullable AttachmentEdit attachment) {
+        return switch (attachment) {
+            case null -> "edited its text";
+            // The comment is Markdown too, so a file's name opens nothing in it either.
+            case AttachmentEdit.Add add ->
+                    "attached " + AttachmentLinks.escaped(AttachmentLinks.name(add));
+            case AttachmentEdit.Remove remove ->
+                    "removed the attachment "
+                            + AttachmentLinks.escaped(AttachmentLinks.name(remove));
+        };
     }
 
     /** Names the items a create made, the item and the issues made with it. */

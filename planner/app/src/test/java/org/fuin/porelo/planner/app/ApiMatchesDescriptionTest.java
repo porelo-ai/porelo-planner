@@ -187,6 +187,16 @@ class ApiMatchesDescriptionTest {
                             "CorrectionSaved",
                             org.fuin.porelo.contracts.planner.CorrectionSaved.class),
                     Map.entry("HeldIssue", org.fuin.porelo.contracts.planner.HeldIssue.class),
+                    Map.entry("Attachment", org.fuin.porelo.contracts.planner.Attachment.class),
+                    Map.entry(
+                            "AttachmentLimits",
+                            org.fuin.porelo.contracts.planner.AttachmentLimits.class),
+                    Map.entry(
+                            "AttachmentRemoved",
+                            org.fuin.porelo.contracts.planner.AttachmentRemoved.class),
+                    Map.entry(
+                            "AttachmentSaved",
+                            org.fuin.porelo.contracts.planner.AttachmentSaved.class),
                     Map.entry("Board", org.fuin.porelo.contracts.planner.Board.class),
                     Map.entry("BoardDelta", org.fuin.porelo.contracts.planner.BoardDelta.class),
                     Map.entry("HeldSave", org.fuin.porelo.contracts.planner.HeldSave.class),
@@ -865,6 +875,8 @@ class ApiMatchesDescriptionTest {
         final JsonNode delta = description.at("/components/schemas/BoardDelta");
         final Set<String> boardMembers = new TreeSet<>();
         board.path("properties").fieldNames().forEachRemaining(boardMembers::add);
+        // A change of what the tracker takes as files sends the board whole.
+        boardMembers.remove("attachments");
         final Set<String> deltaMembers = new TreeSet<>();
         delta.path("properties").fieldNames().forEachRemaining(deltaMembers::add);
         assertThat(deltaMembers).as("every board member can change").containsAll(boardMembers);
@@ -1520,7 +1532,7 @@ class ApiMatchesDescriptionTest {
     }
 
     private static String schemaOf(final Class<?> type) {
-        if (type == ResponseEntity.class || type == SseEmitter.class) {
+        if (type == ResponseEntity.class || type == SseEmitter.class || type == void.class) {
             return "";
         }
         return SCHEMAS.entrySet().stream()

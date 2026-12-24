@@ -35,6 +35,7 @@ import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -1000,6 +1001,41 @@ class SaveEndingsTest {
         assertThat(state(save).items()).containsExactly(made, id(0));
     }
 
+    @Test
+    void twoFilesAttachedInARowBothStandAlsoAfterARestart() throws Exception {
+        // Harm: the second of two files attached at once writes over the first one's entry, or is
+        // refused as changed by it after its upload.
+        final Board seen = store.board();
+        final String second = "- ![b.png](https://files.example.org/a/2)";
+        runner.queue(
+                new CommandGroup(
+                                "5c2c4a8e-0000-4000-8000-00000000000b",
+                                List.of(
+                                        attachment(
+                                                "5c2c4a8e-0000-4000-8000-00000000000b/0",
+                                                seen,
+                                                new AttachmentEdit.Add(
+                                                        "https://files.example.org/a/1",
+                                                        ATTACHED))))
+                        .from("window-1"));
+        runner.queue(
+                new CommandGroup(
+                                "5c2c4a8e-0000-4000-8000-00000000000c",
+                                List.of(
+                                        attachment(
+                                                "5c2c4a8e-0000-4000-8000-00000000000c/0",
+                                                seen,
+                                                new AttachmentEdit.Add(
+                                                        "https://files.example.org/a/2", second))))
+                        .from("window-1"));
+        worked();
+
+        assertThat(attached(ATTACHED)).as("the first").isEqualTo(1);
+        assertThat(attached(second)).as("the second").isEqualTo(1);
+        restart();
+        assertThat(outbox.pending()).as("nobody is asked").isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void aSecondMoveStandsOnTheFirstSaveOfItsWindowRefusedInPart(final boolean answered)
@@ -1305,13 +1341,48 @@ class SaveEndingsTest {
         MOVE,
         CLOSE_WITH_REASON,
         TITLE,
+        ATTACH,
+        REMOVE_ATTACHMENT,
         BLOCKERS,
         COMMENT,
         CREATE_ISSUE,
         CREATE_IDEA
     }
 
+    private static final String ATTACHED =
+            "- a.mp4 (1.2 MB)\n\n  [a.mp4](https://files.example.org/a/1)";
+
+    /** A change of the first issue's attachments, judged on the board given. */
+    private Command.SetText attachment(
+            final String id, final Board seen, final AttachmentEdit edit) {
+        return new Command.SetText(
+                id,
+                id(0),
+                org.fuin.porelo.planner.store.TextEdit.of(
+                        org.fuin.porelo.planner.store.TextEdit.Kind.ISSUE, edit),
+                Basis.of(seen),
+                Recheck.none());
+    }
+
+    private long attached(final String entry) {
+        final String body = memory.copyOf(refs.get(0)).body;
+        return (body.length() - body.replace(entry, "").length()) / entry.length();
+    }
+
     private CommandGroup one(final Kind kind) {
+        if (kind == Kind.REMOVE_ATTACHMENT) {
+            // Two equal entries: a removal written twice would take both.
+            memory.asPerson(
+                    refs.get(0),
+                    entry ->
+                            entry.body =
+                                    "Covers it.\n\n## Attachments\n\n"
+                                            + ATTACHED
+                                            + "\n"
+                                            + ATTACHED
+                                            + "\n");
+            store.refresh();
+        }
         final Basis seen = Basis.of(store.board());
         final String first = SAVE + "/0";
         final Command command =
@@ -1347,6 +1418,18 @@ class SaveEndingsTest {
                                             java.util.Set.of()),
                                     seen,
                                     Recheck.none());
+                    case ATTACH ->
+                            attachment(
+                                    first,
+                                    store.board(),
+                                    new AttachmentEdit.Add(
+                                            "https://files.example.org/a/1", ATTACHED));
+                    case REMOVE_ATTACHMENT ->
+                            attachment(
+                                    first,
+                                    store.board(),
+                                    new AttachmentEdit.Remove(
+                                            "https://files.example.org/a/1", ATTACHED, 1));
                     case BLOCKERS ->
                             new Command.SetBlockers(
                                     first, id(0), List.of(id(1)), seen, Recheck.none());
@@ -1385,6 +1468,8 @@ class SaveEndingsTest {
                             ? comments().stream().filter(text -> text.contains("A twin")).count()
                             : 0;
             case TITLE -> first.title.equals("A new title") ? 1 : 0;
+            case ATTACH -> attached(ATTACHED);
+            case REMOVE_ATTACHMENT -> 2 - attached(ATTACHED);
             case BLOCKERS ->
                     store.refresh().issue(id(0)).orElseThrow().blockedBy().equals(List.of(id(1)))
                             ? 1
@@ -1421,13 +1506,23 @@ class SaveEndingsTest {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-        "MOVE,true", "MOVE,false",
-        "CLOSE_WITH_REASON,true", "CLOSE_WITH_REASON,false",
-        "TITLE,true", "TITLE,false",
-        "BLOCKERS,true", "BLOCKERS,false",
-        "COMMENT,true", "COMMENT,false",
-        "CREATE_ISSUE,true", "CREATE_ISSUE,false",
-        "CREATE_IDEA,true", "CREATE_IDEA,false"
+        "MOVE,true",
+        "MOVE,false",
+        "CLOSE_WITH_REASON,true",
+        "CLOSE_WITH_REASON,false",
+        "TITLE,true",
+        "TITLE,false",
+        "ATTACH,true",
+        "REMOVE_ATTACHMENT,true",
+        "REMOVE_ATTACHMENT,false",
+        "BLOCKERS,true",
+        "BLOCKERS,false",
+        "COMMENT,true",
+        "COMMENT,false",
+        "CREATE_ISSUE,true",
+        "CREATE_ISSUE,false",
+        "CREATE_IDEA,true",
+        "CREATE_IDEA,false"
     })
     void aSaveWhoseAnswerWasLostStandsOnceAndIsToldSaved(final Kind kind, final boolean written) {
         // Harm: a save whose answer was lost waits for a person for good, is lost, or is written a

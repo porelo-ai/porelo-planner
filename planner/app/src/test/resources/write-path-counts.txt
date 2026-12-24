@@ -1,7 +1,8 @@
 # What each write path costs on a board of 2230 items in 360 stories, for one item and for four side by side.
 # saves: writes handed to the store. before, writes, after: calls to the adapter's issue tracker before, as and after
 # each save's writes: a read by its view (BoardSchema, WholeBoard, Reload, Unlisted, Issues, ChangedSince, Comments,
-# Labels), a write as execute with the batches it carried. helpers: the token and the project's files asked for.
+# Labels), an upload as Attach, a write as execute with the batches it carried. helpers: the token and the project's
+# files asked for.
 # in lock: calls made while the work record was locked. ms: the call's time on the test's clock. looks: what the
 # calls left running asked after they answered.
 
@@ -104,6 +105,14 @@ setWorker (four: 4 calls)
 setBlockedBy
   one:  saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
   four: saves 1 | before Issues 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+
+attachFile (four: 4 calls)
+  one:  saves 1 | before Attach 1 | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1550 ms | looks -
+  four: saves 4 | before Attach 4 | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 3950 ms | looks -
+
+removeAttachment (four: 4 calls)
+  one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -
+  four: saves 4 | before - | writes batches 4, execute 4 | after - | helpers files 1, token 1 | in lock 0 | 2750 ms | looks -
 
 comment (four: 4 calls)
   one:  saves 1 | before - | writes batches 1, execute 1 | after - | helpers files 1, token 1 | in lock 0 | 1250 ms | looks -

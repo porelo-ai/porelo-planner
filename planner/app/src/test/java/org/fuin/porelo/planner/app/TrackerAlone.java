@@ -137,6 +137,18 @@ final class TrackerAlone {
             alone.serve(projects, () -> new TrackerController(projects, directories));
             alone.serve(projects, () -> new TrackerQueryController(new BoardReads(projects)));
             alone.serve(projects, () -> new AgentReadsController(projects));
+            alone.serve(
+                    projects,
+                    () ->
+                            new AttachmentsController(
+                                    new AttachmentsService(projects, edits.call()),
+                                    TransferFolder.open(
+                                            Files.createDirectory(
+                                                    temp.resolve("sockets"),
+                                                    PosixFilePermissions.asFileAttribute(
+                                                            PosixFilePermissions.fromString(
+                                                                    "rwx------"))),
+                                            PrivateFiles.ofSystem())));
             alone.calls();
         } finally {
             changes.close();
@@ -253,6 +265,8 @@ final class TrackerAlone {
                         request(
                                 HttpMethod.valueOf(method),
                                 URI.create(ALPHA + path.replace("#", "%23")));
+                sent.requestAttr(
+                        AttachedFile.ATTRIBUTE, new AttachedFile(Path.of("a.png"), "image/png"));
                 if (!body.isEmpty()) {
                     sent.contentType(MediaType.APPLICATION_JSON).content(body);
                 }
@@ -382,6 +396,13 @@ final class TrackerAlone {
                 "POST",
                 "/items",
                 "{\"issue\": \"" + first + "\", " + seen(first) + "}");
+
+        // A local directory takes no files, so each is answered as not offered.
+        final String files = "/items/" + first + "/attachments";
+        final String version = "version=" + "0".repeat(64);
+        call("attachFile", 501, "POST", files + "?name=a.png&" + version, "");
+        call("fetchAttachment", 501, "GET", files + "/a", "");
+        call("removeAttachment", 501, "DELETE", files + "/a?" + version, "");
 
         moves(first);
         corrections(first);

@@ -65,6 +65,26 @@ final class AdapterCalls {
                 });
     }
 
+    /**
+     * Tells an upload or a download, never the file's name or address.
+     *
+     * @param method the contract's name of the call
+     * @param host the tracker's host, or null for an address without one
+     * @param call the transfer
+     * @param <T> what it answers
+     * @return what it answered
+     */
+    static <T extends @Nullable Object> T transfer(
+            final String method, final @Nullable String host, final Supplier<T> call) {
+        return Traces.during(
+                Traces.Kind.ADAPTER,
+                SERVICE + "/" + method,
+                step -> {
+                    begun(step, method, method, host);
+                    return answered(step, call);
+                });
+    }
+
     private static void begun(
             final Traces.Step step,
             final String method,

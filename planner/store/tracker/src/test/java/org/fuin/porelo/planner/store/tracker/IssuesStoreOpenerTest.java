@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +18,7 @@ import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
+import org.fuin.porelo.issues.api.model.Schema;
 import org.fuin.porelo.issues.api.model.ScopeRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.Basis;
@@ -33,7 +37,9 @@ import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class IssuesStoreOpenerTest {
 
@@ -196,6 +202,141 @@ class IssuesStoreOpenerTest {
         assertThat(store.board().issue("example-project#3"))
                 .as("the issue made, on the board")
                 .isPresent();
+    }
+
+    /** The tracker whose issues lie in the project's own repository. */
+    private final MemoryTracker ours =
+            new MemoryTracker(
+                    List.of("Idea", "Finished"),
+                    new ScopeRef("https://github.com/example-org/example-project"));
+
+    private final CountingTracker boarded = new CountingTracker(ours);
+
+    /** The store over the memory tracker, whose limits name attachments or none. */
+    private PlanningStore attaching(
+            final IssueTracker tracker, final Schema.@Nullable Attachment attachment) {
+        ours.declares(
+                new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50, attachment), null, null);
+        final TrackedProject project = project("https://github.com/orgs/example-org/projects/7");
+        return new IssuesStoreOpener(tokens, (access, board) -> tracker, Duration.ofSeconds(1))
+                .labelling(task -> {})
+                .refreshing(task -> {})
+                .open(project, () -> project);
+    }
+
+    private static final Schema.Attachment PICTURES =
+            new Schema.Attachment(
+                    Map.of("image/png", 10L),
+                    10,
+                    10,
+                    List.of("image/png"),
+                    List.of("https://files.example.org/a/"),
+                    null);
+
+    // Harm: a wrapper between the store and the adapter falls to the interface's default, so every
+    // file is refused as not offered.
+    @Test
+    void anAttachmentGoesUpAndComesBackThroughEveryWrapper(@TempDir final Path folder)
+            throws IOException {
+        ours.seed("The issue", "Idea");
+        final PlanningStore store = attaching(boarded, PICTURES);
+        final Path file = Files.write(folder.resolve("up"), new byte[] {1, 0, -1});
+
+        final String address = store.upload("example-project#1", file, "a.png", "image/png");
+        final Path back = folder.resolve("back");
+        final org.fuin.porelo.planner.store.FetchedAttachment fetched =
+                store.fetch("example-project#1", address, back);
+
+        assertThat(address).as("the tracker's address").startsWith("https://files.example.org/a/");
+        assertThat(ours.attached)
+                .as("the issue, name and type the tracker was given")
+                .singleElement()
+                .asString()
+                .isEqualTo("example-org/example-project#1 a.png image/png");
+        assertThat(back).as("the bytes").hasBinaryContent(new byte[] {1, 0, -1});
+        assertThat(fetched)
+                .isEqualTo(
+                        new org.fuin.porelo.planner.store.FetchedAttachment("a.png", "image/png"));
+        assertThat(store.attachmentLimits()).as("what it takes").isPresent();
+        assertThat(store.fetch("example-project#1", address + "9", folder.resolve("none")))
+                .as("one the tracker does not hold")
+                .isNull();
+    }
+
+    // Harm: a tracker without attachments answers an internal error instead of not offered.
+    @Test
+    void aTrackerWithoutAttachmentsOffersNone(@TempDir final Path folder) throws IOException {
+        ours.seed("The issue", "Idea");
+        final PlanningStore store = attaching(boarded, null);
+        final Path file = Files.write(folder.resolve("up"), new byte[] {1});
+
+        assertThat(store.attachmentLimits()).isEmpty();
+        assertThatThrownBy(() -> store.upload("example-project#1", file, "a.png", "image/png"))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(
+                        () ->
+                                store.fetch(
+                                        "example-project#1",
+                                        "https://files.example.org/a/1",
+                                        folder.resolve("back")))
+                .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    // Harm: while 25 MB go up, no save is written and no change is seen on the board.
+    @Test
+    void aTransferHoldsUpNoOtherCallOfTheBoard(@TempDir final Path folder) throws Exception {
+        ours.seed("The issue", "Idea");
+        final java.util.concurrent.CountDownLatch began =
+                new java.util.concurrent.CountDownLatch(1);
+        final java.util.concurrent.CountDownLatch goesOn =
+                new java.util.concurrent.CountDownLatch(1);
+        final IssueTracker slow =
+                new IssueTracker() {
+                    @Override
+                    public <R> R read(final View<R> view, final Progress progress) {
+                        return boarded.read(view, progress);
+                    }
+
+                    @Override
+                    public List<BatchResult> execute(
+                            final List<Batch> batches, final Duration within) {
+                        return boarded.execute(batches, within);
+                    }
+
+                    @Override
+                    public URI attach(
+                            final org.fuin.porelo.issues.api.model.IssueRef issue,
+                            final Path file,
+                            final String name,
+                            final String contentType) {
+                        began.countDown();
+                        try {
+                            goesOn.await();
+                        } catch (final InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return URI.create("https://files.example.org/a/1");
+                    }
+                };
+        final PlanningStore store = attaching(slow, PICTURES);
+        store.board();
+        final Path file = Files.write(folder.resolve("up"), new byte[] {1});
+        final java.util.concurrent.CompletableFuture<String> upload =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> store.upload("example-project#1", file, "a.png", "image/png"));
+        try {
+            assertThat(began.await(20, java.util.concurrent.TimeUnit.SECONDS))
+                    .as("the upload is under way")
+                    .isTrue();
+            assertThat(java.util.concurrent.CompletableFuture.supplyAsync(store::refresh))
+                    .as("a read of the board meanwhile")
+                    .succeedsWithin(Duration.ofSeconds(20));
+        } finally {
+            goesOn.countDown();
+        }
+        assertThat(upload)
+                .succeedsWithin(Duration.ofSeconds(20))
+                .isEqualTo("https://files.example.org/a/1");
     }
 
     /** A write's real tracker boundary supplies timing without help from the tracker. */

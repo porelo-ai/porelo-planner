@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TokenHold;
 import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
@@ -240,6 +241,7 @@ final class WritePathRig implements AutoCloseable {
     }
 
     private WritePathRig(final Map<String, String> environment, final boolean sideBySide) {
+        filed = folder();
         this.sideBySide = sideBySide;
         records = new WorkRecord(environment, clock::nanos);
         tracker =
@@ -277,6 +279,9 @@ final class WritePathRig implements AutoCloseable {
                                 new BoardController(projects.tracker(), changes, queues),
                                 RunOperations.over(projects, changes, queues, HOLDING),
                                 new EditsController(service),
+                                new AttachmentsController(
+                                        new AttachmentsService(projects.tracker(), service),
+                                        transfers(filed)),
                                 new FieldsOfManyController(projects.tracker(), changes, queues),
                                 new BoardChangeController(
                                         new BoardChangeService(
@@ -664,6 +669,52 @@ final class WritePathRig implements AutoCloseable {
                 answer.getContentAsString().isEmpty() ? "{}" : answer.getContentAsString());
     }
 
+    /**
+     * Attaches a file as the access check hands it on, once it is on disk.
+     *
+     * @param id the item's id
+     * @param name the file's name
+     * @return the call's answer
+     */
+    JsonNode attach(final String id, final String name) throws Exception {
+        tracker.begins();
+        turns.readLock().lock();
+        final Path file = java.nio.file.Files.createTempFile("attached", "");
+        try {
+            java.nio.file.Files.write(file, new byte[] {1});
+            final MockHttpServletResponse answer =
+                    mvc.perform(
+                                    MockMvcRequestBuilders.post(
+                                                    "/projects/{project}/items/{item}/attachments",
+                                                    PROJECT,
+                                                    id)
+                                            .queryParam("name", name)
+                                            .queryParam("version", version(id))
+                                            .requestAttr(Caller.ATTRIBUTE, Caller.WINDOW)
+                                            .requestAttr(
+                                                    AttachedFile.ATTRIBUTE,
+                                                    new AttachedFile(file, "image/png")))
+                            .andReturn()
+                            .getResponse();
+            if (answer.getStatus() >= 300) {
+                throw new AssertionError(
+                        "The file was not attached: " + answer.getContentAsString());
+            }
+            return JSON.readTree(answer.getContentAsString());
+        } finally {
+            java.nio.file.Files.delete(file);
+            turns.readLock().unlock();
+        }
+    }
+
+    /** The version of an item as the board holds it. */
+    String version(final String id) throws Exception {
+        return JSON.readTree(seen(List.of(id))).path(id).asString();
+    }
+
+    /** The folder the files fetched are written into. */
+    private final Path filed;
+
     private volatile String waitedFor = "";
 
     /** The state of a save as a window is told it, refused when the outbox knows none of it. */
@@ -892,8 +943,25 @@ final class WritePathRig implements AutoCloseable {
         }
     }
 
+    private static TransferFolder transfers(final Path folder) {
+        try {
+            return TransferFolder.open(folder, PrivateFiles.ofSystem());
+        } catch (final java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static Path folder() {
+        try {
+            return java.nio.file.Files.createTempDirectory("rig-files");
+        } catch (final java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
     @Override
     public void close() {
+        org.springframework.util.FileSystemUtils.deleteRecursively(filed.toFile());
         tracker.gate(null);
         changes.close();
         // Closes the store, whose hold refresh would keep the board and the stand-in alive.

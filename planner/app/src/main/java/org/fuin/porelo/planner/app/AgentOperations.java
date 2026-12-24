@@ -18,8 +18,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The operations a task may call: those the description the planner was built with marks {@code
- * x-mcp: true} with one access whose path names a project, and reading the description itself,
- * matched by method and raw path before a request's body is read.
+ * x-mcp: true} with one access whose path names a project and does not close to tasks by {@code
+ * x-porelo-task}, and reading the description itself, matched by method and raw path before a
+ * request's body is read. It also tells the operation that takes a file.
  */
 final class AgentOperations {
 
@@ -28,6 +29,12 @@ final class AgentOperations {
 
     /** The member that says whether an agent may call an operation as a tool. */
     private static final String MARKER = "x-mcp";
+
+    /** The member that closes an operation to tasks, whatever it says. */
+    private static final String TASK = "x-porelo-task";
+
+    /** The body of an operation that takes a file. */
+    private static final String FILE = "application/octet-stream";
 
     /** The path parameter that names the project a task's certificate is held to. */
     private static final String PROJECT = "{project}";
@@ -65,8 +72,10 @@ final class AgentOperations {
      * @param path its method, a space and a pattern of its raw path
      * @param parameters how many parameters its path has
      * @param open the operation, or {@code null} for one that is closed to tasks
+     * @param attaches whether its body is a file
      */
-    private record Described(Pattern path, int parameters, @Nullable AgentOperation open) {}
+    private record Described(
+            Pattern path, int parameters, @Nullable AgentOperation open, boolean attaches) {}
 
     /**
      * Every operation, the closed ones too, so none is taken for an open one its path also fits.
@@ -119,7 +128,8 @@ final class AgentOperations {
                                         Pattern.quote(item.getKey().toUpperCase(Locale.ROOT) + " ")
                                                 + template(path.getKey())),
                                 parameters,
-                                opened(path.getKey(), item.getValue())));
+                                opened(path.getKey(), item.getValue()),
+                                item.getValue().path("requestBody").path("content").has(FILE)));
             }
         }
         return new AgentOperations(operations);
@@ -140,7 +150,8 @@ final class AgentOperations {
         // held to its project, which such a path never names, so it would read every project's
         // items. The person's own MCP still offers it. One without a name or an access is closed,
         // since Porelo could not be asked for it.
-        return marker.isBoolean()
+        return !operation.has(TASK)
+                        && marker.isBoolean()
                         && marker.booleanValue()
                         && path.contains(PROJECT)
                         && !name.isEmpty()
@@ -179,6 +190,30 @@ final class AgentOperations {
                 || RELATIVE.matcher(path).find()) {
             return null;
         }
+        final Described served = served(asked);
+        return served == null ? null : served.open();
+    }
+
+    /**
+     * Whether a request is one whose body is a file, which is never read into memory.
+     *
+     * @param method The request's method.
+     * @param path The raw path as sent, without its query.
+     * @return True when the description gives the operation's body as bytes.
+     */
+    boolean attaches(final String method, final String path) {
+        final String asked = method + " " + path;
+        // Asked of every call, so the few such operations are matched before all the others.
+        if (operations.stream()
+                .noneMatch(each -> each.attaches() && each.path().matcher(asked).matches())) {
+            return false;
+        }
+        final Described served = served(asked);
+        return served != null && served.attaches();
+    }
+
+    /** The one operation that serves a method and path, or {@code null} for none or several. */
+    private @Nullable Described served(final String asked) {
         final List<Described> fitting =
                 operations.stream()
                         .filter(operation -> operation.path().matcher(asked).matches())
@@ -189,6 +224,6 @@ final class AgentOperations {
                         && fitting.get(0).parameters() == fitting.get(1).parameters()) {
             return null;
         }
-        return fitting.getFirst().open();
+        return fitting.getFirst();
     }
 }

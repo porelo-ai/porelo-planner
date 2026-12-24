@@ -1,6 +1,10 @@
 package org.fuin.porelo.planner.app;
 
 import static org.fuin.porelo.planner.app.CommandOutbox.AS;
+import static org.fuin.porelo.planner.app.CommandOutbox.ATTACHMENT;
+import static org.fuin.porelo.planner.app.CommandOutbox.ATTACHMENT_ADDRESS;
+import static org.fuin.porelo.planner.app.CommandOutbox.ATTACHMENT_ENTRY;
+import static org.fuin.porelo.planner.app.CommandOutbox.ATTACHMENT_LEFT;
 import static org.fuin.porelo.planner.app.CommandOutbox.PARAGRAPH;
 import static org.fuin.porelo.planner.app.CommandOutbox.SECTION;
 
@@ -23,6 +27,7 @@ import org.fuin.porelo.planner.app.CommandOutbox.State;
 import org.fuin.porelo.planner.app.CommandOutbox.Told;
 import org.fuin.porelo.planner.app.CommandOutbox.Try;
 import org.fuin.porelo.planner.app.CommandOutbox.Why;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
@@ -159,6 +164,7 @@ final class OutboxStates {
                     values.put(key, paragraph.text());
                     parts.put(key, now == null ? "" : now);
                 }
+                attached(edit.attachment(), values);
                 changes =
                         new Changes(
                                 Map.of(),
@@ -452,7 +458,8 @@ final class OutboxStates {
                                 removed,
                                 changes.labelsSet() ? changes.labels() : null,
                                 sections,
-                                paragraphs),
+                                paragraphs,
+                                attachment(changes.values())),
                         basis,
                         recheck);
             }
@@ -517,6 +524,47 @@ final class OutboxStates {
             }
             case "addUnlisted" -> new Command.AddUnlisted(commandId, target, basis, recheck);
             default -> throw new IllegalArgumentException("an unknown kind");
+        };
+    }
+
+    /** What the file calls an entry added and one taken out. */
+    private static final String ADDED = "ADD";
+
+    private static final String REMOVED = "REMOVE";
+
+    private static void attached(
+            final @Nullable AttachmentEdit edit, final Map<String, String> values) {
+        switch (edit) {
+            case null -> {
+                // A text that leaves the attachments keeps no word of them.
+            }
+            case AttachmentEdit.Add add -> {
+                values.put(ATTACHMENT, ADDED);
+                values.put(ATTACHMENT_ADDRESS, add.address());
+                values.put(ATTACHMENT_ENTRY, add.entry());
+            }
+            case AttachmentEdit.Remove remove -> {
+                values.put(ATTACHMENT, REMOVED);
+                values.put(ATTACHMENT_ADDRESS, remove.address());
+                values.put(ATTACHMENT_ENTRY, remove.entry());
+                values.put(ATTACHMENT_LEFT, String.valueOf(remove.left()));
+            }
+        }
+    }
+
+    private static @Nullable AttachmentEdit attachment(final Map<String, String> values) {
+        final String kind = values.get(ATTACHMENT);
+        if (kind == null) {
+            return null;
+        }
+        final String address = need(values, ATTACHMENT_ADDRESS);
+        final String entry = need(values, ATTACHMENT_ENTRY);
+        return switch (kind) {
+            case ADDED -> new AttachmentEdit.Add(address, entry);
+            case REMOVED ->
+                    new AttachmentEdit.Remove(
+                            address, entry, Integer.parseInt(need(values, ATTACHMENT_LEFT)));
+            default -> throw new IllegalArgumentException("an unknown change of an attachment");
         };
     }
 

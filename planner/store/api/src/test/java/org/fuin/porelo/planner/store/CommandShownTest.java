@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class CommandShownTest {
 
     @Test
-    void aParagraphEditOrSectionRenameCannotBeToldWrittenFromItsTitle() {
+    void aParagraphEditASectionRenameOrAnAttachmentCannotBeToldWrittenFromItsTitle() {
         // Harm: a held body edit is told saved merely because its title already stands.
         for (final TextEdit edit :
                 List.of(
@@ -30,7 +30,16 @@ class CommandShownTest {
                                 Map.of(),
                                 Set.of(),
                                 null,
-                                List.of(new TextEdit.Section("Why", "Chosen.", "Decided"))))) {
+                                List.of(new TextEdit.Section("Why", "Chosen.", "Decided"))),
+                        new TextEdit(
+                                TextEdit.Kind.ISSUE,
+                                "Same title",
+                                Map.of(),
+                                Set.of(),
+                                null,
+                                List.of(),
+                                List.of(),
+                                new AttachmentEdit.Remove("https://a", "![a](https://a)", 0)))) {
             final Command.SetText command =
                     new Command.SetText("c1", "AA1", edit, new Basis(Map.of()), Recheck.none());
             assertThat(CommandShown.showable(command))

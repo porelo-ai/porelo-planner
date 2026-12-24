@@ -486,7 +486,8 @@ public final class Edits {
                 edit.removed(),
                 edit.labels(),
                 edit.sections(),
-                edit.paragraphs());
+                edit.paragraphs(),
+                edit.attachment());
     }
 
     /**

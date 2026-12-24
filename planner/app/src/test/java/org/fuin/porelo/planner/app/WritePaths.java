@@ -440,6 +440,43 @@ final class WritePaths {
                         }));
         all.add(
                 each(
+                        "attachFile",
+                        "attachFile",
+                        "",
+                        (rig, n) ->
+                                () -> {
+                                    for (final String id : frees(n)) {
+                                        rig.attach(id, "shot.png");
+                                    }
+                                }));
+        all.add(
+                each(
+                        "removeAttachment",
+                        "removeAttachment",
+                        "",
+                        (rig, n) -> {
+                            final Map<String, String> held = new LinkedHashMap<>();
+                            for (final String id : frees(n)) {
+                                held.put(
+                                        id,
+                                        rig.attach(id, "shot.png")
+                                                .path("attachment")
+                                                .path("id")
+                                                .asString());
+                            }
+                            return () -> {
+                                for (final Map.Entry<String, String> each : held.entrySet()) {
+                                    rig.call(
+                                            "DELETE",
+                                            "/items/{item}/attachments/{attachment}?version="
+                                                    + rig.version(each.getKey()),
+                                            List.of(each.getKey(), each.getValue()),
+                                            "");
+                                }
+                            };
+                        }));
+        all.add(
+                each(
                         "comment",
                         "comment",
                         "",

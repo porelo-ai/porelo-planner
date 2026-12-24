@@ -126,7 +126,8 @@ final class KeyedSaves implements Filter {
         final HttpServletRequest request = (HttpServletRequest) servletRequest;
         final HttpServletResponse response = (HttpServletResponse) servletResponse;
         final @Nullable String project = project(request);
-        if (project == null && !writes(request)) {
+        // An attached file takes no key, and its body lies in a file already.
+        if (project == null && !writes(request) || AttachedFile.of(request) != null) {
             chain.doFilter(request, response);
             return;
         }

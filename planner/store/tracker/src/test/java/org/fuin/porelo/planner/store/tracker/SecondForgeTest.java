@@ -56,7 +56,22 @@ class SecondForgeTest {
     private static final Priority FOUR_WORDS =
             new Priority(URGENCY, "Blocker", "Major", "Normal", "Minor", null);
 
-    private static final Schema.Limits LIMITS = new Schema.Limits(40, 120, 90, 3, 2, null, null);
+    private static final Schema.Limits LIMITS =
+            new Schema.Limits(
+                    40,
+                    120,
+                    90,
+                    3,
+                    2,
+                    null,
+                    null,
+                    new Schema.Attachment(
+                            Map.of("image/png", 10L),
+                            20,
+                            30,
+                            List.of("image/png"),
+                            List.of("https://files.example.org/a/"),
+                            "The file stays."));
 
     private final List<Access> accesses = new ArrayList<>();
 
@@ -154,6 +169,15 @@ class SecondForgeTest {
         assertThat(board.takes().priorities())
                 .as("no Lowest")
                 .containsExactly("Highest", "High", "Medium", "Low");
+        final org.fuin.porelo.planner.store.AttachmentLimits attachments =
+                new org.fuin.porelo.planner.store.AttachmentLimits(
+                        Map.of("image/png", 10L),
+                        20,
+                        30,
+                        List.of("image/png"),
+                        List.of("https://files.example.org/a/"),
+                        "The file stays.");
+        assertThat(board.takes().attachments()).as("the attachments").isEqualTo(attachments);
     }
 
     @Test

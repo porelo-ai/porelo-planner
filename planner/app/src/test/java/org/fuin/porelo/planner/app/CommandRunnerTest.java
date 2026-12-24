@@ -48,6 +48,8 @@ import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Command groups run from the outbox without a project lock: one command per item at a time,
@@ -3841,6 +3843,84 @@ class CommandRunnerTest {
                                 call.startsWith("write ")
                                         && List.of(call.substring(6).split(",")).contains(id))
                 .count();
+    }
+
+    /** The text save of an item's attachments. */
+    private static org.fuin.porelo.planner.store.Command attachment(
+            final String id, final org.fuin.porelo.planner.store.AttachmentEdit edit) {
+        return new org.fuin.porelo.planner.store.Command.SetText(
+                id,
+                "AA1",
+                org.fuin.porelo.planner.store.TextEdit.of(
+                        org.fuin.porelo.planner.store.TextEdit.Kind.ISSUE, edit),
+                Basis.of(BEFORE),
+                Recheck.none());
+    }
+
+    private static final String ADDRESS = "https://files.example.org/a/1";
+
+    static Stream<StoreException> passing() {
+        return Stream.of(
+                limited(Duration.ofMinutes(1)),
+                new StoreException.Busy("porelo-lib"),
+                new StoreException.Unreachable("porelo-lib", "No route."));
+    }
+
+    @ParameterizedTest
+    @MethodSource("passing")
+    void anAttachTurnedAwayIsRefusedAndNeverSentLater(final StoreException why) {
+        // Harm: the person attaches the file again after the refusal, and the planner writes the
+        // first one's line later, so the text holds the file twice.
+        final VirtualClock clock = new VirtualClock();
+        final Fake store = new Fake();
+        store.onGroup = commands -> List.of(new CommandWritten.Failed("c1", why));
+        final CommandOutbox outbox = outbox(clock);
+        final CommandRunner runner =
+                new CommandRunner(outbox, store, CommandRunner.SHORTEST_WAIT, () -> {});
+
+        final CommandOutcome outcome =
+                runner.submit(
+                        new CommandGroup(
+                                "g1",
+                                List.of(
+                                        attachment(
+                                                "c1",
+                                                new org.fuin.porelo.planner.store.AttachmentEdit
+                                                        .Add(
+                                                        ADDRESS, "- ![a.png](" + ADDRESS + ")")))));
+
+        assertThat(outcome).as("refused for good").isInstanceOf(CommandOutcome.Refused.class);
+        final long sent = writes(store, "c1");
+        clock.pass(Duration.ofHours(1));
+        runner.resumeDue();
+        assertThat(writes(store, "c1")).as("nothing is sent later").isEqualTo(sent);
+        assertThat(outbox.nextWait(group -> true)).as("nothing waits").isEmpty();
+    }
+
+    @Test
+    void aRemovalTheTrackerLimitedWaitsAsAnyTextSave() {
+        // Harm: a removal is lost to a limit that passes by itself.
+        final Fake store = new Fake();
+        store.onGroup =
+                commands ->
+                        List.of(new CommandWritten.Failed("c1", limited(Duration.ofMinutes(1))));
+        final CommandRunner runner =
+                new CommandRunner(
+                        outbox(new VirtualClock()), store, CommandRunner.SHORTEST_WAIT, () -> {});
+
+        assertThat(
+                        runner.submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                attachment(
+                                                        "c1",
+                                                        new org.fuin.porelo.planner.store
+                                                                .AttachmentEdit.Remove(
+                                                                ADDRESS,
+                                                                "- ![a.png](" + ADDRESS + ")",
+                                                                0))))))
+                .isInstanceOf(CommandOutcome.Held.class);
     }
 
     @Test

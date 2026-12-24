@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.fuin.porelo.planner.app.CommandOutbox.State;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -1141,6 +1142,40 @@ class CommandOutboxTest {
     }
 
     @Test
+    void anAttachmentAddedOrRemovedSurvivesAnOutboxRestart() {
+        // Harm: a file uploaded is never linked, or a removal takes another line, after a restart.
+        final List<Command> all = new ArrayList<>();
+        for (final AttachmentEdit edit :
+                List.of(
+                        new AttachmentEdit.Add(
+                                "https://files.example.org/a/1",
+                                "![a.png](https://files.example.org/a/1)"),
+                        new AttachmentEdit.Remove(
+                                "https://files.example.org/a/2",
+                                "- b.mp4 (1.2 MB)\n\n  [b.mp4](https://files.example.org/a/2) ",
+                                2))) {
+            all.add(
+                    new Command.SetText(
+                            "c" + all.size(),
+                            "AA1",
+                            TextEdit.of(TextEdit.Kind.ISSUE, edit),
+                            Basis.of(BEFORE),
+                            Recheck.none()));
+        }
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", all));
+        outbox.close();
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+        for (final Command queued : all) {
+            assertThat(withoutRule(again.command(queued.id())))
+                    .as(queued.id())
+                    .isEqualTo(withoutRule(queued));
+        }
+    }
+
+    @Test
     void aKeptOutboxWithoutRenamesOrParagraphsReadsThemAsNone() throws IOException {
         // Harm: a planner update cannot open a queued edit written before these edit kinds.
         final TextEdit edit =
@@ -1160,7 +1195,7 @@ class CommandOutboxTest {
         assertThat(Files.readString(file()))
                 .as("the kept form has only the original section data")
                 .contains("section:Why")
-                .doesNotContain("as:", "paragraph:");
+                .doesNotContain("as:", "paragraph:", "attachment");
         final CommandOutbox again = outbox();
         again.open(ids -> BEFORE);
         assertThat(withoutRule(again.command("c1")))

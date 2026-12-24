@@ -20,6 +20,7 @@
     "text" : "**What must be true.** The work meets the story description.\n",
     "textFormat" : "MARKDOWN",
     "subIssues" : [ ],
-    "whatMustBeTrue" : "The work meets the story description."
+    "whatMustBeTrue" : "The work meets the story description.",
+    "attachments" : [ ]
   }
 }

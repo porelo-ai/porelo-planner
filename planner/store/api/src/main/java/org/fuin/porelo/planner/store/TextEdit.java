@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
  *     TopicLabels#NAMES}, or null to leave its labels
  * @param sections the sections of the person's own headings to write or remove, in the order named
  * @param paragraphs the issue's loose paragraphs to rewrite or remove, named by their whole text
+ * @param attachment the entry of the section Attachments to add or take out, or null for none
  */
 public record TextEdit(
         Kind kind,
@@ -29,7 +30,8 @@ public record TextEdit(
         Set<Part> removed,
         @Nullable List<String> labels,
         List<Section> sections,
-        List<Paragraph> paragraphs) {
+        List<Paragraph> paragraphs,
+        @Nullable AttachmentEdit attachment) {
 
     /** The most characters a section's heading holds. */
     public static final int MOST_HEADING = 120;
@@ -302,6 +304,39 @@ public record TextEdit(
     }
 
     /**
+     * A change that leaves the attachments.
+     *
+     * @param kind whether a story or an issue is changed
+     * @param title the new title, or null to leave it
+     * @param written the parts to write
+     * @param removed the parts to remove
+     * @param labels the topic labels after the change, or null to leave them
+     * @param sections the sections of the person's own headings to write or remove
+     * @param paragraphs the loose paragraphs to rewrite or remove
+     */
+    public TextEdit(
+            final Kind kind,
+            final @Nullable String title,
+            final Map<Part, String> written,
+            final Set<Part> removed,
+            final @Nullable List<String> labels,
+            final List<Section> sections,
+            final List<Paragraph> paragraphs) {
+        this(kind, title, written, removed, labels, sections, paragraphs, null);
+    }
+
+    /**
+     * A change of one attachment's entry alone.
+     *
+     * @param kind whether a story or an issue is changed
+     * @param attachment the entry to add or take out
+     * @return the change
+     */
+    public static TextEdit of(final Kind kind, final AttachmentEdit attachment) {
+        return new TextEdit(kind, null, Map.of(), Set.of(), null, List.of(), List.of(), attachment);
+    }
+
+    /**
      * Answers whether nothing is changed.
      *
      * @return whether no title, part, section, paragraph or labels are named
@@ -312,6 +347,7 @@ public record TextEdit(
                 && removed.isEmpty()
                 && sections.isEmpty()
                 && paragraphs.isEmpty()
+                && attachment == null
                 && labels == null;
     }
 
@@ -325,7 +361,8 @@ public record TextEdit(
                 || !written.isEmpty()
                 || !removed.isEmpty()
                 || !sections.isEmpty()
-                || !paragraphs.isEmpty();
+                || !paragraphs.isEmpty()
+                || attachment != null;
     }
 
     /**

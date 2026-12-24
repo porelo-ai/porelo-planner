@@ -87,7 +87,8 @@ public class BoardReads {
                 held == null ? null : IssueTextSplit.ownSections(issue.text()),
                 held == null ? null : IssueTextSplit.paragraphs(issue.text()),
                 held == null ? issue.text() : null,
-                held == null ? read.split().fault() : null);
+                held == null ? read.split().fault() : null,
+                AttachmentViews.of(board, issue.text()));
     }
 
     /** Reads every breach on the held board. */

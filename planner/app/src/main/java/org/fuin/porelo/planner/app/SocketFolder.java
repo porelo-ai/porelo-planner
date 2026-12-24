@@ -9,6 +9,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.fuin.porelo.planner.client.PlannerSockets;
@@ -21,7 +22,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>One planner per account: it holds a lock on {@code planner.lock} beside the sockets for as
  * long as it runs, which the kernel lets go when it dies, so a socket found while holding the lock
- * is a dead planner's and is removed before the planner binds its own.
+ * is a dead planner's and is removed before the planner binds its own. The folder of the files in
+ * transfer lies beside them and is emptied under the same lock.
  */
 public final class SocketFolder implements AutoCloseable {
 
@@ -46,6 +48,8 @@ public final class SocketFolder implements AutoCloseable {
     private final FileChannel lockChannel;
 
     private final FileLock lock;
+
+    private @Nullable TransferFolder transfers;
 
     /** Deletes the sockets at the process's end, before Spring waits for the calls in flight. */
     private final Thread atEnd;
@@ -197,6 +201,7 @@ public final class SocketFolder implements AutoCloseable {
                 try {
                     // Held, so a socket here is a dead planner's; gone before this one binds.
                     folder.deleteSockets();
+                    folder.transfers = TransferFolder.open(directory, files);
                 } catch (IOException | RuntimeException e) {
                     // A start that never began lets go of its lock and its hook, and deletes no
                     // more.
@@ -235,6 +240,11 @@ public final class SocketFolder implements AutoCloseable {
     /** The folder of the sockets. */
     Path path() {
         return directory;
+    }
+
+    /** The folder of the files in transfer, empty since this start took the lock. */
+    TransferFolder transfers() {
+        return Objects.requireNonNull(transfers, "transfers");
     }
 
     /** Refuses the start when a socket's path cannot be a socket's address, naming it. */

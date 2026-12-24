@@ -139,7 +139,15 @@ class WriteBlockingTest {
                                                                             ? "no-such-analysis"
                                                                             : rig.issuesOf(1)
                                                                                     .getFirst();
-                                    final var answer = rig.send("GET", path, List.of(id), "", null);
+                                    final var answer =
+                                            rig.send(
+                                                    "GET",
+                                                    path,
+                                                    path.contains("{attachment}")
+                                                            ? List.of(id, "none")
+                                                            : List.of(id),
+                                                    "",
+                                                    null);
                                     assertThat(answer.getStatus())
                                             .as(path)
                                             .isEqualTo(Expected.STATUS.getOrDefault(path, 200));
@@ -252,6 +260,7 @@ class WriteBlockingTest {
                         "/saves/{save}",
                         "/outline",
                         "/issues/{issue}/parts",
+                        "/items/{item}/attachments/{attachment}",
                         "/breaches",
                         "/search?words=works",
                         "/plan-candidates",
@@ -288,6 +297,8 @@ class WriteBlockingTest {
                         "/saves/{save}",
                         404,
                         "/analyses/{analysis}",
+                        404,
+                        "/items/{item}/attachments/{attachment}",
                         404);
 
         private static final Map<String, String> SAME_ITEM = new TreeMap<>();
@@ -314,6 +325,7 @@ class WriteBlockingTest {
                     "applyBoardChange, sizes",
                     "applyBoardChange, sizes of issues that join a story",
                     "applyBoardChange, title, worker, blockers, story and state",
+                    "attachFile (four: 4 calls)",
                     "chooseReading (four: 4 calls)",
                     "comment (four: 4 calls)",
                     "createIssue (four: 4 calls)",
@@ -330,6 +342,7 @@ class WriteBlockingTest {
                     "releasePlan, with the blockers its analysis set",
                     "refreshItem (four: 4 calls)",
                     "refreshProject, the read it starts (four: 4 calls)",
+                    "removeAttachment (four: 4 calls)",
                     "resendSave",
                     "resaveWork",
                     "saveCorrection, a priority (four: 4 calls)",

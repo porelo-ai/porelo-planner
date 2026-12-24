@@ -1,12 +1,14 @@
 package org.fuin.porelo.planner.store.tracker;
 
 import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.function.LongSupplier;
 import org.fuin.porelo.issues.api.Access;
 import org.fuin.porelo.issues.api.IssueTracker;
@@ -15,6 +17,8 @@ import org.fuin.porelo.issues.api.Progress;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.model.BoardRef;
+import org.fuin.porelo.issues.api.model.FetchedAttachment;
+import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.fuin.porelo.planner.store.CallPhases;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -304,6 +308,31 @@ public final class IssuesStoreOpener implements TrackedStores {
                                                 batches,
                                                 () -> tracker.execute(batches, within)));
                     });
+        }
+
+        /** Outside the board's turn, so no save and no poll waits while a file goes up. */
+        @Override
+        public URI attach(
+                final IssueRef issue,
+                final Path file,
+                final String name,
+                final String contentType) {
+            return transfer("attach", tracker -> tracker.attach(issue, file, name, contentType));
+        }
+
+        /** Outside the board's turn, as an upload. */
+        @Override
+        public FetchedAttachment fetch(final IssueRef issue, final URI address, final Path into) {
+            return transfer("fetch", tracker -> tracker.fetch(issue, address, into));
+        }
+
+        private <T> T transfer(final String name, final Function<IssueTracker, T> call) {
+            final IssueTracker tracker = opened();
+            return CallPhases.tracker(
+                    name,
+                    () ->
+                            AdapterCalls.transfer(
+                                    name, instance.getHost(), () -> call.apply(tracker)));
         }
     }
 

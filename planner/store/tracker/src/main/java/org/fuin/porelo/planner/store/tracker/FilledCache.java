@@ -1,5 +1,7 @@
 package org.fuin.porelo.planner.store.tracker;
 
+import java.net.URI;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -7,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
 import org.fuin.porelo.issues.api.Failure;
 import org.fuin.porelo.issues.api.IssueTracker;
 import org.fuin.porelo.issues.api.Progress;
@@ -14,6 +17,8 @@ import org.fuin.porelo.issues.api.TrackerException;
 import org.fuin.porelo.issues.api.command.Batch;
 import org.fuin.porelo.issues.api.command.BatchResult;
 import org.fuin.porelo.issues.api.command.CommandResult;
+import org.fuin.porelo.issues.api.model.FetchedAttachment;
+import org.fuin.porelo.issues.api.model.IssueRef;
 import org.fuin.porelo.issues.api.view.View;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -75,17 +80,33 @@ final class FilledCache implements IssueTracker {
             // A whole read is the fill: its notLoaded is its caller's, never followed by another.
             return whole(view, progress);
         }
+        return asked(view.getClass().getSimpleName(), () -> tracker.read(view, progress));
+    }
+
+    /** Nothing was uploaded where the adapter answers notLoaded, so the call is sent again. */
+    @Override
+    public URI attach(
+            final IssueRef issue, final Path file, final String name, final String contentType) {
+        return asked("Attach", () -> tracker.attach(issue, file, name, contentType));
+    }
+
+    @Override
+    public FetchedAttachment fetch(final IssueRef issue, final URI address, final Path into) {
+        return asked("Fetch", () -> tracker.fetch(issue, address, into));
+    }
+
+    /** Asks, and once more after a fill where the adapter answers that it holds no cache. */
+    private <R> R asked(final String call, final Supplier<R> ask) {
         final long sent = filledSoFar();
         try {
-            return tracker.read(view, progress);
+            return ask.get();
         } catch (final TrackerException e) {
             if (!(e.failure() instanceof Failure.NotLoaded)) {
                 throw e;
             }
-            final String call = view.getClass().getSimpleName();
             fill(call, sent);
             try {
-                return tracker.read(view, progress);
+                return ask.get();
             } catch (final TrackerException again) {
                 throw refusedAgain(again, call);
             }

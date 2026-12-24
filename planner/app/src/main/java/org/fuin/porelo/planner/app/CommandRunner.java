@@ -2318,7 +2318,11 @@ final class CommandRunner implements CommandQueue {
         final List<Command> rest = left.subList(1, left.size());
         final boolean ofRun = outbox.settles(group);
         final StoreException.@Nullable RateLimited limited =
-                !ofRun && refused instanceof StoreException.RateLimited limit ? limit : null;
+                !ofRun
+                                && left.stream().noneMatch(CommandRunner::nowOrNever)
+                                && refused instanceof StoreException.RateLimited limit
+                        ? limit
+                        : null;
         unforeseen(group, refused);
         try {
             if (limited != null) {
@@ -2622,7 +2626,10 @@ final class CommandRunner implements CommandQueue {
         for (final Command command : rest) {
             final CommandWritten each = Objects.requireNonNull(by.get(command.id()));
             final boolean limited = !run.ofRun() && limit(command, each) != null;
-            if (limited || busyWhy(each) != null || !run.ofRun() && unreached(each) != null) {
+            if (!nowOrNever(command)
+                    && (limited
+                            || busyWhy(each) != null
+                            || !run.ofRun() && unreached(each) != null)) {
                 waits.add(command);
                 if (each instanceof CommandWritten.Partly) {
                     partly.add(command.id());
@@ -2843,6 +2850,17 @@ final class CommandRunner implements CommandQueue {
                     default -> null;
                 };
         return why instanceof StoreException.RateLimited limited ? limited : null;
+    }
+
+    /**
+     * Whether a command turned away ends refused instead of waiting: a file attached, since its
+     * caller is told where the file lies and attaches it anew, and a later write of the first one
+     * would show it twice.
+     */
+    private static boolean nowOrNever(final Command command) {
+        return command instanceof Command.SetText text
+                && text.edit().attachment()
+                        instanceof org.fuin.porelo.planner.store.AttachmentEdit.Add;
     }
 
     private static boolean makes(final Command command) {

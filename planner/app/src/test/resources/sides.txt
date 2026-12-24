@@ -26,6 +26,11 @@ app.AnswerConfiguration wiring
 app.AnswerConverter neutral
 app.AnswerJson neutral
 app.AnswerValues neutral
+app.AttachedFile neutral
+app.AttachmentUploads neutral
+app.AttachmentViews tracker
+app.AttachmentsController tracker
+app.AttachmentsService tracker
 app.BoardAnswers tracker
 app.BoardChangeController tracker
 app.BoardChangeCreates tracker
@@ -111,6 +116,7 @@ app.LoggedStore tracker
 app.MachineName neutral
 app.ManyFieldsRequests tracker
 app.MeasureExport neutral
+app.MediaTypes neutral
 app.MockHeldSaves wiring
 app.MoveService tracker
 app.NeedsYouAnswers planner
@@ -228,6 +234,7 @@ app.TrackerController tracker
 app.TrackerQueryController tracker
 app.TrackerRequests tracker
 app.TrackerService tracker
+app.TransferFolder neutral
 app.UnforeseenLog neutral
 app.UnitReload neutral
 app.UnknownOutcomes tracker
@@ -395,6 +402,8 @@ core.watch.* planner
 core.work.* planner
 core.work.SaveFailure tracker
 store.AgedHold neutral
+store.AttachmentEdit tracker
+store.AttachmentLimits tracker
 store.Basis tracker
 store.Board tracker
 store.BoardIndex tracker
@@ -413,6 +422,7 @@ store.DirectQueue tracker
 store.EndedSave tracker
 store.EndedSaves tracker
 store.FaultWords neutral
+store.FetchedAttachment tracker
 store.Fields tracker
 store.FinishedStory tracker
 store.ForgeAnswer tracker

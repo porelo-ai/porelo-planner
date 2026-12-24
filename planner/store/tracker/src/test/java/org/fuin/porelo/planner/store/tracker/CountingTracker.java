@@ -43,6 +43,23 @@ public final class CountingTracker implements IssueTracker {
         return inner.execute(batches, within);
     }
 
+    @Override
+    public java.net.URI attach(
+            final org.fuin.porelo.issues.api.model.IssueRef issue,
+            final java.nio.file.Path file,
+            final String name,
+            final String contentType) {
+        return inner.attach(issue, file, name, contentType);
+    }
+
+    @Override
+    public org.fuin.porelo.issues.api.model.FetchedAttachment fetch(
+            final org.fuin.porelo.issues.api.model.IssueRef issue,
+            final java.net.URI address,
+            final java.nio.file.Path into) {
+        return inner.fetch(issue, address, into);
+    }
+
     /**
      * Every read, in the order made.
      *

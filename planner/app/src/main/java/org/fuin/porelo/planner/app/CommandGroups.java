@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.fuin.porelo.planner.core.FreedBlockers;
+import org.fuin.porelo.planner.store.AttachmentEdit;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Command;
@@ -20,6 +21,7 @@ import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Version;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.issues.AttachmentLinks;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -418,7 +420,12 @@ final class CommandGroups {
             case Command.SetBlockers _ -> failed + "'s blocker links";
             case Command.SetFields _ -> failed + "'s fields";
             case Command.SetStoryIssues _ -> failed + "'s issue list";
-            case Command.SetText _ -> failed + "'s text";
+            case Command.SetText set -> {
+                final AttachmentEdit attachment = set.edit().attachment();
+                yield attachment == null
+                        ? failed + "'s text"
+                        : failed + "'s attachment " + AttachmentLinks.name(attachment);
+            }
             default -> "the rest of " + failed;
         };
     }

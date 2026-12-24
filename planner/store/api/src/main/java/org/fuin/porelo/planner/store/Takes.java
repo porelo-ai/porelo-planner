@@ -21,6 +21,7 @@ import org.jspecify.annotations.Nullable;
  * @param labels the most labels of one item, or null when none are named
  * @param labelName the most characters of a label's name, or null when none are named
  * @param priorities the priorities the tracker has, the highest first; empty where it has none
+ * @param attachments what it takes and serves as attachments, or null when the board takes none
  */
 public record Takes(
         @Nullable String tracker,
@@ -31,7 +32,8 @@ public record Takes(
         @Nullable Integer blockers,
         @Nullable Integer labels,
         @Nullable Integer labelName,
-        List<String> priorities) {
+        List<String> priorities,
+        @Nullable AttachmentLimits attachments) {
 
     /** The most characters of a title the planner reads from a request. */
     public static final int TITLE = 1_000;
@@ -73,6 +75,42 @@ public record Takes(
     }
 
     /**
+     * The limits of a tracker that takes no attachments.
+     *
+     * @param tracker the tracker's name, or null
+     * @param title the most characters of a title, or null
+     * @param text the most characters of a text, or null
+     * @param comment the most characters of a comment, or null
+     * @param children the most issues below one parent, or null
+     * @param blockers the most blockers of one issue, or null
+     * @param labels the most labels of one item, or null
+     * @param labelName the most characters of a label's name, or null
+     * @param priorities the priorities the tracker has, the highest first
+     */
+    public Takes(
+            final @Nullable String tracker,
+            final @Nullable Integer title,
+            final @Nullable Integer text,
+            final @Nullable Integer comment,
+            final @Nullable Integer children,
+            final @Nullable Integer blockers,
+            final @Nullable Integer labels,
+            final @Nullable Integer labelName,
+            final List<String> priorities) {
+        this(
+                tracker,
+                title,
+                text,
+                comment,
+                children,
+                blockers,
+                labels,
+                labelName,
+                priorities,
+                null);
+    }
+
+    /**
      * The same limits with the priorities given.
      *
      * @param has the priorities the tracker has, the highest first
@@ -82,7 +120,16 @@ public record Takes(
         return has.equals(priorities)
                 ? this
                 : new Takes(
-                        tracker, title, text, comment, children, blockers, labels, labelName, has);
+                        tracker,
+                        title,
+                        text,
+                        comment,
+                        children,
+                        blockers,
+                        labels,
+                        labelName,
+                        has,
+                        attachments);
     }
 
     /**

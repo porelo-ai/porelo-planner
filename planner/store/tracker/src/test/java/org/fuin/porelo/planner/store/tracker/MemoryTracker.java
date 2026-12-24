@@ -145,7 +145,56 @@ public final class MemoryTracker implements IssueTracker {
         }
     }
 
-    private volatile Schema.Limits limits = new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50);
+    private volatile Schema.Limits limits =
+            new Schema.Limits(256, 65536, 65536, 100, 50, 100, 50, null);
+
+    /** Where the attachments lie, by the address each got. */
+    private final Map<java.net.URI, byte[]> attachments =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The issue, name and type of each file attached, in order. */
+    public final List<String> attached = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @Override
+    public java.net.URI attach(
+            final IssueRef issue,
+            final java.nio.file.Path file,
+            final String name,
+            final String contentType) {
+        if (limits.attachment() == null) {
+            return IssueTracker.super.attach(issue, file, name, contentType);
+        }
+        final java.net.URI address =
+                java.net.URI.create(
+                        limits.attachment().addresses().getFirst() + (attachments.size() + 1));
+        try {
+            attachments.put(address, java.nio.file.Files.readAllBytes(file));
+        } catch (final java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        attached.add(issue.value() + " " + name + " " + contentType);
+        return address;
+    }
+
+    @Override
+    public org.fuin.porelo.issues.api.model.FetchedAttachment fetch(
+            final IssueRef issue, final java.net.URI address, final java.nio.file.Path into) {
+        if (limits.attachment() == null) {
+            return IssueTracker.super.fetch(issue, address, into);
+        }
+        final byte[] bytes = attachments.get(address);
+        if (bytes == null) {
+            throw new TrackerException(new Failure.NotFound("attachment", "no such attachment"));
+        }
+        try {
+            java.nio.file.Files.write(into, bytes, java.nio.file.StandardOpenOption.CREATE_NEW);
+        } catch (final java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return new org.fuin.porelo.issues.api.model.FetchedAttachment(
+                "a.png", "image/png", bytes.length);
+    }
+
     private volatile @Nullable List<String> defaultLabels = GITHUB_DEFAULTS;
     private volatile org.fuin.porelo.issues.api.model.@Nullable Priority priority = GITHUB_PRIORITY;
     private final ReentrantLock lock = new ReentrantLock();

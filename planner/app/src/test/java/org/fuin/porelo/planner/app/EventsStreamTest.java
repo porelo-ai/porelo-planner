@@ -971,6 +971,33 @@ class EventsStreamTest {
                 .isEqualTo(AnswerMvc.tree(after));
     }
 
+    // Harm: the window goes on offering files the tracker no longer takes, or offers none though it
+    // takes them now, since no part of a change can tell either.
+    @Test
+    void aChangeOfWhatTheTrackerTakesAsFilesSendsTheBoardWhole() throws IOException {
+        final Board none = answer(oneIssue("r1", "Ready"));
+        final ObjectNode takes = (ObjectNode) AnswerMvc.tree(none);
+        takes.set(
+                "attachments",
+                AnswerMvc.tree(
+                        SerializationCheck.sample(
+                                org.fuin.porelo.contracts.planner.AttachmentLimits.class)));
+        final Board some = board(takes);
+
+        final CapturingEmitter events = new CapturingEmitter();
+        final BoardChanges stream = new BoardChanges();
+        stream.send(events, none);
+        stream.send(events, some);
+        stream.send(events, none);
+
+        assertThat(events.frames)
+                .as("each a whole board")
+                .hasSize(3)
+                .allMatch(frame -> frame.startsWith("event:board\n"));
+        assertThat(events.data(1)).as("with the files taken").isEqualTo(AnswerMvc.tree(some));
+        assertThat(events.data(2)).as("and without").isEqualTo(AnswerMvc.tree(none));
+    }
+
     @Test
     void theTrackersPrioritiesAreAnsweredAndTheirChangeAloneIsSent() throws IOException {
         // Harm: the window offers a priority the tracker has none for, or keeps offering it after
