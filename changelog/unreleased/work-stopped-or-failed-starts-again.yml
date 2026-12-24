@@ -1,0 +1,2 @@
+title: Starting an issue again whose task failed or was stopped starts a task, instead of taking the planner's own earlier start for another planner's.
+type: fixed

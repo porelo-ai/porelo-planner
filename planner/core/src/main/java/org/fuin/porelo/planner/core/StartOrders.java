@@ -785,7 +785,7 @@ final class StartOrders {
                         // The story's analysis or estimate runs in the analysis module, which
                         // has its own keys; the run makes no offer and waits for its acceptance.
                         final List<String> issues = ordered(order);
-                        final List<Offer> owed = owing(old, List.of());
+                        final List<Offer> owed = owing(old, read, List.of());
                         for (final String id : issues) {
                             progress.put(
                                     id,
@@ -1060,7 +1060,7 @@ final class StartOrders {
                                             ? o
                                             : o.judgedOn(
                                                     versions(read, storyId, o.binding().issues())));
-                    offers.addAll(0, owing(old, offers));
+                    offers.addAll(0, owing(old, read, offers));
                     final Map<String, IssuePlace> places = carriedPlaces(old, offers, fresh);
                     final List<String> heldBack =
                             decision.issues() == null || start.into() != null
@@ -1181,9 +1181,12 @@ final class StartOrders {
     /**
      * The offers of the old run that owe back what they took on the board, carried void into the
      * run that replaces it in their old order, so the give-back still finds them: an offer not
-     * started ends with the old run and owes its take back as any such end does.
+     * started ends with the old run and owes its take back as any such end does. One whose take
+     * still holds an issue the new run works is carried too: that issue stands in its working state
+     * by that take, and without it the new run's start would find it as another planner's.
      */
-    private static List<Offer> owing(final @Nullable Run old, final List<Offer> offers) {
+    private static List<Offer> owing(
+            final @Nullable Run old, final Board board, final List<Offer> offers) {
         final List<Offer> owing = new ArrayList<>();
         if (old == null) {
             return owing;
@@ -1199,9 +1202,23 @@ final class StartOrders {
             final Claim taken = ended.claim();
             if (taken != null && taken.owedBack()) {
                 owing.add(ended);
+            } else if (taken != null
+                    && taken.startSent()
+                    && ended.binding().issues().stream()
+                            .filter(id -> worked(offers, id))
+                            .flatMap(id -> board.issue(id).stream())
+                            .filter(issue -> issue.state().equals(ended.binding().state()))
+                            .anyMatch(issue -> Takes.stands(taken, board, issue.id()))) {
+                owing.add(
+                        ended.status().equals("VOID") ? ended : RunSaves.withStatus(ended, "VOID"));
             }
         }
         return owing;
+    }
+
+    /** Whether one of the offers works the issue. */
+    private static boolean worked(final List<Offer> offers, final String issue) {
+        return offers.stream().anyMatch(o -> o.binding().issues().contains(issue));
     }
 
     /**

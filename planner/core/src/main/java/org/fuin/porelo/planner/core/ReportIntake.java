@@ -764,7 +764,11 @@ final class ReportIntake {
                             .withClaim(
                                     claim == null
                                             ? null
-                                            : new Claim(claim.from(), claim.startSent(), false));
+                                            : new Claim(
+                                                    claim.from(),
+                                                    claim.startSent(),
+                                                    false,
+                                                    claim.marks()));
             // A task at work holds what the offer took, so nothing of it is owed back any more.
 
         } else {
@@ -979,7 +983,10 @@ final class ReportIntake {
         }
         final Map<String, String> merged = new LinkedHashMap<>(claim.from());
         from.forEach(merged::putIfAbsent);
-        return new Claim(merged, claim.startSent(), claim.owedBack());
+        // An issue moved again by this start is told by its state alone.
+        final Map<String, String> marks = new LinkedHashMap<>(claim.marks());
+        marks.keySet().removeAll(from.keySet());
+        return new Claim(merged, claim.startSent(), claim.owedBack(), marks);
     }
 
     /**

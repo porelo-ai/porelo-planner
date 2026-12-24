@@ -556,6 +556,49 @@ class DeputyReportsTest extends WorkRunSupport {
     }
 
     @Test
+    void workStoppedOnAReportIsStartedAgainInItsPlan() {
+        // Harm: the person starts what a report stopped again, and the planner takes its own run
+        // of before for another planner, so no task ever starts and nothing asks.
+        planned(1);
+        final Map<String, Run> runs = new LinkedHashMap<>(f.record.value.runs());
+        final Run here = run();
+        final Offer taken =
+                here.offers()
+                        .getFirst()
+                        .withClaim(
+                                new org.fuin.porelo.planner.core.work.Claim(
+                                        Map.of("AA1", "Backlog"), true, false));
+        runs.put(
+                RunKeys.of(here),
+                with(here, here.id(), "ST1", "plan-1", List.of(taken), here.issues()));
+        f.record.value = f.record.value.withRuns(f.record.value.generation(), runs);
+        f.store.current = changed(f.store.current, "AA1", i -> i.withState("Building"));
+        silent(61);
+        assertThat(report(stalled(1)).stopped()).as("the task was stopped").isTrue();
+        final String stands = run().id();
+
+        work.order(
+                "ST1",
+                "Building",
+                new WorkOrder.Decision(
+                        "AGENT",
+                        Basis.of(f.store.board()),
+                        null,
+                        "",
+                        1,
+                        null,
+                        List.of("AA1"),
+                        null),
+                new Start(null, new PassOver("AA1", "STOPPED_ON_REPORT", stands)));
+
+        final Offer second = run().offers().getLast();
+        assertThat(second.status()).as("the new offer").isEqualTo("OFFERED");
+        assertThat(work.take(second.id()))
+                .as("the issue is still the planner's own")
+                .isInstanceOf(org.fuin.porelo.planner.core.porelo.OfferTakes.Take.Free.class);
+    }
+
+    @Test
     void theDeputyNeverAnswersWhatItReportedAndThePersonGoesOn() {
         // Harm: a deputy judges its own report and starts the stopped work again by itself.
         planned(1);

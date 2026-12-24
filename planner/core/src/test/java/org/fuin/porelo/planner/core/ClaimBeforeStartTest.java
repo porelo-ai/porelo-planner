@@ -1232,6 +1232,87 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         return f;
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"FAILED", "STOPPED"})
+    void anIssueWhoseTaskFailedOrThePersonStoppedIsStartedAgainAndAgain(final String reason) {
+        // Harm: the person starts a failed or stopped issue again, and the planner takes its own
+        // run of before for another planner, so no task ever starts and nothing asks.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        Offered offered = planner.order(f);
+        ended(f, planner, offered, reason, 1);
+
+        for (int start = 2; start <= 3; start++) {
+            final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+            offered = lastOf(again(f, f.passOver(ended, "AA1", reason)));
+            ended(f, planner, offered, reason, start);
+        }
+    }
+
+    @Test
+    void anIssueAnotherPlannerTookSinceItsTaskFailedIsNotStartedAgain() {
+        // Harm: a start again runs a second task beside the one another planner has on the issue.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        ended(f, planner, planner.order(f), "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        personMoves(f, "Building", 1);
+
+        final Offered second = lastOf(again(f, f.passOver(ended, "AA1", "FAILED")));
+        planner.pass(second);
+
+        assertThat(planner.calls).as("no second start").hasSize(1);
+        assertThat(planner.offer(second).status()).as("the new offer").isEqualTo("VOID");
+    }
+
+    /** The task an order offers, the only one. */
+    private static Offered lastOf(final org.fuin.porelo.planner.core.work.Order order) {
+        assertThat(order.tasks()).as("the order's tasks").hasSize(1);
+        return order.tasks().getFirst();
+    }
+
+    /** Starts the offer as the given start of this planner, and ends its task with a reason. */
+    private static void ended(
+            final Fixture f,
+            final Planner planner,
+            final Offered offered,
+            final String reason,
+            final int start) {
+        planner.pass(offered);
+        assertThat(planner.calls).as("start " + start + " is sent").hasSize(start);
+        final String task = "task-" + start;
+        final String box = "box-" + start;
+        final var by = org.fuin.porelo.planner.core.work.Event.STARTED;
+        f.run.report(task, new Report(offered.offer(), by, box, "box", null));
+        if (reason.equals("STOPPED")) {
+            f.run.stop("ST1");
+            f.run.report(
+                    task,
+                    new Report(
+                            offered.offer(),
+                            org.fuin.porelo.planner.core.work.Event.STOPPED,
+                            box,
+                            "box",
+                            null));
+        } else {
+            f.run.report(
+                    task,
+                    new Report(
+                            offered.offer(),
+                            org.fuin.porelo.planner.core.work.Event.ENDED,
+                            box,
+                            "box",
+                            new org.fuin.porelo.planner.core.work.Ended(
+                                    "2026-01-01T00:00:00Z", false, "Out of time", "", 0)));
+        }
+        assertThat(state(f)).as("the issue stands where it worked").isEqualTo("Building");
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").reason())
+                .as("why it asks")
+                .isEqualTo(reason);
+    }
+
     @Test
     void aStartThatNoLongerFitsAsksThePersonWithItsReasonAcrossARestartAndCanBeMadeAgain() {
         // Harm: the person's start vanishes: no task runs, nothing says why, and after a restart

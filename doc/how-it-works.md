@@ -772,13 +772,14 @@ baselines and forecasts are kept per story, and per issue of no story.
   as the issue did not move again since: the take keeps when the issue entered its working state, where the store tells
   it, so after a person's move back and a later take by another planner, the first take neither starts, nor counts the
   issue as its own, nor gives it back; the person is asked instead. A store that tells no such time leaves the take
-  unmarked, and the take holds the issue by its state alone. A board read with faults that lacks an issue of a take
-  keeps the take waiting, or owed. A Start Porelo answers with a wait made no task, so the record keeps it as not sent.
-  After a restart, a take whose Start was not sent is started; one whose Start was sent goes on where Porelo finds the
-  task by the offer's key, asks the person where Porelo knows none (`StartUnknown`), and waits while Porelo's answer
-  cannot be read. On a Git store the push makes a take atomic, so two planners never both start one issue; GitHub checks
-  a write against the version read just before it, so two planners whose takes fall within about a second of each other
-  can both take one.
+  unmarked, and the take holds the issue by its state alone. Where the person starts an issue again whose task failed or
+  was stopped, the new run keeps the earlier take while it still holds the issue, so the new task starts on it. A board
+  read with faults that lacks an issue of a take keeps the take waiting, or owed. A Start Porelo answers with a wait
+  made no task, so the record keeps it as not sent. After a restart, a take whose Start was not sent is started; one
+  whose Start was sent goes on where Porelo finds the task by the offer's key, asks the person where Porelo knows none
+  (`StartUnknown`), and waits while Porelo's answer cannot be read. On a Git store the push makes a take atomic, so two
+  planners never both start one issue; GitHub checks a write against the version read just before it, so two planners
+  whose takes fall within about a second of each other can both take one.
 - **A start never waits for another task's run to end.** The planner reads the replies to a new task's Start until
   Porelo says that its agent started, and the run goes on without it. Porelo may still refuse a run after that, so of
   a task that runs again the start is answered once Porelo's records say that it runs, asked once a second times
