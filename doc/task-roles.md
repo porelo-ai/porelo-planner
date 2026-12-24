@@ -179,7 +179,7 @@ is refused with `PersonOnly`:
 - **`RETRY_START`** takes the refusal off the offer, so the plan starts it again. It answers for every issue of the
   offer, counts for each, and is refused where one of them is used up or the person's. A start of which nobody knows
   whether it happened, and one the planner itself did not make, is the person's: no answer to it is taken, `LEAVE`
-  included.
+  included. The start of a task that runs with the person is theirs to press again, so it can only be left.
 - **`OFFER_REWORK`** sends a stopped reading to its rework with its findings, as the person's choice does. Where the
   rounds are used up it grants exactly one reading more, so `retries` bounds those too.
 - **`RETURN_TO_WORKING`** offers the issue's work again in the state its failed task worked it in, with that task's

@@ -449,6 +449,18 @@ public class WorkService {
 
     /** Records a task event and announces its board and report. */
     public TaskEventReply taskEvent(final String project, final String task, final Report report) {
+        final Answer answer = reported(project, task, report);
+        return new TaskEventReply(
+                answer.revision(),
+                WorkAnswers.knownWork(answer.board(), answer.work(), beside(project)),
+                WorkAnswers.starts(
+                        answer.tasks(),
+                        answer.work().places(),
+                        projects.work(project).snapshot().builds()));
+    }
+
+    /** As {@link #taskEvent}, answering the run as the write of the event left it. */
+    Answer reported(final String project, final String task, final Report report) {
         try {
             final Answer answer = projects.work(project).report(task, report);
             LOG.info(
@@ -461,13 +473,7 @@ public class WorkService {
                             : report.ended().finished() ? ", finished" : ", not finished");
             // A task's event may follow a report of its own, so its reports are read soon.
             reading.soon(project);
-            return new TaskEventReply(
-                    answer.revision(),
-                    WorkAnswers.knownWork(answer.board(), answer.work(), beside(project)),
-                    WorkAnswers.starts(
-                            answer.tasks(),
-                            answer.work().places(),
-                            projects.work(project).snapshot().builds()));
+            return answer;
         } catch (final UnsupportedOperationException unavailable) {
             throw WorkRefusal.notOffered(project, "This store does not save work.");
         } finally {

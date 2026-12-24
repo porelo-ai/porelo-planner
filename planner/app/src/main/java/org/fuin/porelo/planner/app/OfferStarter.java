@@ -841,30 +841,27 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 return;
             }
         }
-        if (kept(project, report.offer()) == null) {
+        if (!inARun(project, report.offer())) {
             LOG.info(
                     "The refusal of an offer of project {} is not reported: no run holds it.",
                     LogText.of(project));
             return;
         }
-        service.taskEvent(project, report.offer(), report);
+        final Run run = service.reported(project, report.offer(), report).work();
         // Not each refusal is kept, and one that is not must never have its offer sent again.
-        final @Nullable Offer kept = kept(project, report.offer());
-        if (kept != null && kept.startRefusal() != null) {
+        if (run.offers().stream()
+                .anyMatch(
+                        offer ->
+                                offer.id().equals(report.offer())
+                                        && offer.startRefusal() != null)) {
             refusalKept.add(List.of(project, report.offer()));
         }
     }
 
-    /** The offer as a run of the project holds it, or null where none does. */
-    private @Nullable Offer kept(final String project, final String offer) {
-        for (final Run run : projects.work(project).snapshot().runs().values()) {
-            for (final Offer each : run.offers()) {
-                if (each.id().equals(offer)) {
-                    return each;
-                }
-            }
-        }
-        return null;
+    private boolean inARun(final String project, final String offer) {
+        return projects.work(project).snapshot().runs().values().stream()
+                .flatMap(run -> run.offers().stream())
+                .anyMatch(each -> each.id().equals(offer));
     }
 
     /**

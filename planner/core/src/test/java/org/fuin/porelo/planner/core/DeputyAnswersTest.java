@@ -324,6 +324,20 @@ class DeputyAnswersTest {
     }
 
     @Test
+    void aRefusedStartThePersonPressesIsThePersonsToTryAgain() {
+        // Harm: the answer is taken, but only the person's press starts such a task, so its refusal
+        // is gone, nobody is asked and no task starts.
+        refusedStart("ProviderUnreachable", "AGENT");
+
+        refused("PersonOnly", DeputyAnswer.RETRY_START);
+        assertThat(Objects.requireNonNull(open().needs().get("AA1")).answers())
+                .as("the deputy may only leave it to the person")
+                .containsExactly(DeputyAnswer.LEAVE);
+        answers(DeputyAnswer.LEAVE);
+        assertThat(reason()).as("it asks the person still").isEqualTo(WorkRun.START_REFUSED);
+    }
+
+    @Test
     void aStartNobodyKnowsTheFateOfIsThePersons() {
         // Harm: a second task works beside one that did start, or the deputy puts aside what
         // only the person can look after.
@@ -413,6 +427,7 @@ class DeputyAnswersTest {
         // Harm: two tasks build one issue, in the run of the story it left and in that of the one
         // it joined.
         released("AA2");
+        waitingUnattended();
         run.report(
                 "build", WorkRunSupport.refused(offer().id(), "ProviderUnreachable", "No answer"));
         assertThat(reason()).isEqualTo(WorkRun.START_REFUSED);
@@ -1226,6 +1241,13 @@ class DeputyAnswersTest {
     }
 
     private void refusedStart(final String name) {
+        refusedStart(name, "UNATTENDED");
+    }
+
+    private void refusedStart(final String name, final String mode) {
+        if (mode.equals("UNATTENDED")) {
+            waitingUnattended();
+        }
         run.report(
                 "build", WorkRunSupport.refused(offer().id(), name, "The provider did not answer"));
         assertThat(reason()).as("the refused start asks").isEqualTo(WorkRun.START_REFUSED);
@@ -1663,12 +1685,16 @@ class DeputyAnswersTest {
 
     private void unattendedPlan() {
         startOver(64);
-        final Run stood = work();
-        final Draft draft = new Draft(stood);
+        waitingUnattended();
+        unattended();
+    }
+
+    /** Has each offer that waits for its start run with nobody. */
+    private void waitingUnattended() {
+        final Draft draft = new Draft(work());
         draft.offers.replaceAll(
                 offer -> !offer.status().equals("OFFERED") ? offer : unattendedOffer(offer));
         put(draft.freeze());
-        unattended();
     }
 
     private static Offer unattendedOffer(final Offer offer) {

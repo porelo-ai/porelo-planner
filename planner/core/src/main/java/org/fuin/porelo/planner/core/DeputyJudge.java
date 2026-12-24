@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
+import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.work.DeputyItem;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
@@ -149,6 +150,10 @@ final class DeputyJudge {
                     || !offer.status().equals("OFFERED")
                     || !offer.binding().issues().contains(issue)) {
                 continue;
+            }
+            if (!StartRule.drawn(offer.arguments().role(), offer.arguments().mode())) {
+                // Only the person's press starts it, so nobody would send it again.
+                throw persons(issue, DeputyAnswer.RETRY_START);
             }
             draft.set(MoveReactions.withoutStartRefusal(offer));
             answered.addAll(offer.binding().issues());
