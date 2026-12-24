@@ -1307,6 +1307,38 @@ class ClaimBeforeStartTest extends WorkRunSupport {
     }
 
     @Test
+    void anIssueAnotherPlannerTakesWhileTheStartWaitsWithAnotherIssueTakenIsNotStarted() {
+        // Harm: the start waits with one issue taken anew, and the other one, which another planner
+        // takes meanwhile, is worked by two tasks.
+        final Fixture f = twoFree();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        ended(f, planner, planner.order(f), "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        f.store.current =
+                changed(
+                        f.store.current,
+                        "AA2",
+                        i -> i.withState("Backlog").withStateSince(STAMPS.plusSeconds(1800)));
+        final Offered second =
+                lastOf(naming(f, f.passOver(ended, "AA1", "FAILED"), List.of("AA1", "AA2")));
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.StartsHeld(List.of()));
+        planner.pass(second);
+        assertThat(planner.calls).as("the start Porelo keeps waiting").hasSize(2);
+        assertThat(planner.offer(second).claim())
+                .as("the issue it took anew")
+                .satisfies(claim -> assertThat(claim.from()).containsOnlyKeys("AA2"));
+        personMoves(f, "Building", 1);
+        planner.answer = new PoreloStarts.Outcome.Started("box-2");
+
+        planner.pass(second);
+
+        assertThat(planner.calls).as("no start beside the other planner's").hasSize(2);
+        assertThat(planner.offer(second).status()).as("the new offer").isEqualTo("VOID");
+    }
+
+    @Test
     void aStartAgainThatEndsUnstartedLeavesTheIssueAndCanBeMadeOnceMore() {
         // Harm: stopping a start that still waits moves failed work back to the backlog, or takes
         // the run's hold of it, so it never starts again.

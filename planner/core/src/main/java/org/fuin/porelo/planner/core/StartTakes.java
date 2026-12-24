@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.WorkRun.Mark;
 import org.fuin.porelo.planner.core.WorkRun.Record;
 import org.fuin.porelo.planner.core.plan.PlanMark;
@@ -150,9 +151,15 @@ final class StartTakes {
                 }
                 if (!claim.startSent()) {
                     final Board now = store.board();
+                    // An issue held by a take carried from an earlier run is not in this claim.
                     final List<String> moved =
-                            claim.from().keySet().stream()
-                                    .filter(id -> !Takes.stands(claim, now, id))
+                            Stream.concat(
+                                            claim.from().keySet().stream()
+                                                    .filter(id -> !Takes.stands(claim, now, id)),
+                                            Takes.anothers(now, run.offers(), found.offer())
+                                                    .keySet()
+                                                    .stream())
+                                    .distinct()
                                     .toList();
                     if (!moved.isEmpty()) {
                         // Moved again since the take, by a person or another planner: what is
