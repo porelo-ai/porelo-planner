@@ -1,9 +1,11 @@
 package org.fuin.porelo.planner.app;
 
+import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.PlanMakers;
 import org.fuin.porelo.planner.core.work.Offer;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -19,7 +21,8 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * for when the project's worker reads its moves. A task is found among the offers of the written
  * story's run where the write names one, its offer not ended first, else its latest; without a
  * story among every run's, where a task that offers of two runs name is given to no maker, as is a
- * task no offer names. No person's or account's name is ever kept.
+ * task no offer names. A plan's deputy, which stands in no run, is found by the key of its Start.
+ * No person's or account's name is ever kept.
  */
 final class CallerMakers implements PlanMakers {
 
@@ -42,6 +45,10 @@ final class CallerMakers implements PlanMakers {
         if (principal == null) {
             throw new Unattributed("The call names no task Porelo certifies.");
         }
+        final @Nullable Maker deputy = deputy(work, served.getRequest());
+        if (deputy != null) {
+            return deputy;
+        }
         final List<Run> written = story == null ? List.of() : RunKeys.ofStory(work, story);
         @Nullable Maker found = null;
         if (!written.isEmpty()) {
@@ -62,6 +69,23 @@ final class CallerMakers implements PlanMakers {
                             : "No offer of the written story's run names the call's task.");
         }
         return found;
+    }
+
+    /**
+     * The plan's deputy where it makes the call, also while it is being stopped: by its role and
+     * the key of its Start, as its answers and reports name it. It is known by that key alone,
+     * which Porelo lists the calling task under, since the record keeps its container and not the
+     * name it calls by.
+     */
+    private static @Nullable Maker deputy(final Snapshot work, final HttpServletRequest request) {
+        final @Nullable Object key = request.getAttribute(PlanCallers.KEY);
+        for (final PlanDeputy each : work.deputies().values()) {
+            final PlanDeputy.@Nullable Current current = each.current();
+            if (current != null && current.key().equals(key)) {
+                return Maker.task(current.role().name(), current.key());
+            }
+        }
+        return null;
     }
 
     @Override

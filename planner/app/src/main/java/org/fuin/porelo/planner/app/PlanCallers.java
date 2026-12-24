@@ -10,6 +10,8 @@ import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 
 /**
  * The one place that judges a call of an operation below a plan that tasks may call: a task's by
@@ -18,6 +20,9 @@ import org.slf4j.LoggerFactory;
 final class PlanCallers {
 
     private static final Logger LOG = LoggerFactory.getLogger(PlanCallers.class);
+
+    /** The request attribute that holds the key of the calling task once Porelo named it. */
+    static final String KEY = PlanCallers.class.getName() + ".key";
 
     private final TaskRole.Keys keys;
 
@@ -82,6 +87,12 @@ final class PlanCallers {
         try {
             final @Nullable String key = keys.of(project, principal.task());
             if (key != null) {
+                // Before anything is written in the call, whose maker a deputy is by this key.
+                final @Nullable RequestAttributes request =
+                        RequestContextHolder.getRequestAttributes();
+                if (request != null) {
+                    request.setAttribute(KEY, key, RequestAttributes.SCOPE_REQUEST);
+                }
                 called.accept(project, key);
             }
             return new Read(principal.task(), key);
