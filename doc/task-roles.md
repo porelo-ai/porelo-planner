@@ -143,10 +143,11 @@ asks again; what is missing then stands in the plan's reason, and no deputy star
 Without such a role in the work rules no deputy starts. Each running plan has its own, as
 [how it works](how-it-works.md#a-plans-deputy) says. Of several roles with `decide` the first by name is the deputy's.
 
-The optional key `deputy` of `stories/work.yml` bounds what it may repeat and how long it may be silent:
+The optional key `deputy` of `stories/work.yml` bounds what it may repeat and how long it may be silent,
+and names the agent it runs with:
 
 ```yaml
-deputy: {retries: 1, interval: 10}
+deputy: {retries: 1, interval: 10, agent: claude, model: claude-opus-5-5}
 ```
 
 - **`retries`** is how often the deputy may give each answer that has work done again (`RETRY_START`, `OFFER_REWORK`
@@ -154,8 +155,14 @@ deputy: {retries: 1, interval: 10}
   and 1 when absent.
 - **`interval`** is how often the deputy reads the plan's watch, in whole minutes: 1 to 60, and 10 when absent. One
   silent for more than two intervals is stopped and replaced, and a deputy starts at most once an interval.
+- **`agent`** and **`model`** are the agent program and the model its start names, both or neither, as for a lane of an
+  analysis. Absent, the start names neither: Porelo then picks the agent where one alone is signed in and refuses the
+  start where several are, since a deputy works in no repository whose settings could name one. The planner does not
+  judge the two: what Porelo refuses holds the plan. Changed, they hold from the deputy's next start, and one that
+  runs goes on as it is.
 
-A wrong value or an unknown key is a fault of the load, and the built-in values of both hold.
+A wrong value or an unknown key is a fault of the load: the built-in retries and interval hold, and the start names no
+agent.
 
 **What the deputy may answer** goes by the reason the issue asks for; every reason not named here is the person's and
 is refused with `PersonOnly`:

@@ -18,6 +18,7 @@ import java.util.concurrent.locks.LockSupport;
 import java.util.function.BiConsumer;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.ListedDeputies;
@@ -124,6 +125,12 @@ class PlanDeputyServiceTest {
                     List.of(issue("AA1", 20.0), issue("AA2", 20.0)),
                     ProjectRepository.named(List.of("project", "alpha")));
 
+    /** The board the store holds. */
+    private volatile Board board = BOARD;
+
+    /** The stocks the wired deputy reads, over the porelod it starts at. */
+    private Function<PoreloCalls, KeyStocks> stocks = calls -> STOCKS;
+
     @TempDir private Path state;
 
     private final WorkRecord records = new WorkRecord(Map.of(), true);
@@ -132,7 +139,7 @@ class PlanDeputyServiceTest {
             new PlanningStore() {
                 @Override
                 public Board board() {
-                    return BOARD;
+                    return board;
                 }
 
                 @Override
@@ -142,7 +149,7 @@ class PlanDeputyServiceTest {
 
                 @Override
                 public Board refresh() {
-                    return BOARD;
+                    return board;
                 }
             };
 
@@ -166,6 +173,9 @@ class PlanDeputyServiceTest {
 
     private final List<String> changed = new CopyOnWriteArrayList<>();
 
+    /** What Porelo answers a Start with. */
+    private PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box");
+
     private PlanDeputyService planner() {
         final Clock clock = Clock.systemUTC();
         return new PlanDeputyService(
@@ -174,7 +184,7 @@ class PlanDeputyServiceTest {
                         new PlanDeputies.Porelo(
                                 offer -> {
                                     sent.add(offer.callerKey());
-                                    return new PoreloStarts.Outcome.Started("box");
+                                    return answer;
                                 },
                                 this::find,
                                 new RunStops(
@@ -229,6 +239,40 @@ class PlanDeputyServiceTest {
     }
 
     @Test
+    void theLogHoldsWhyPoreloRefusedADeputyWhole() {
+        // Harm: the log's line ends before the reason, which stands at the end of Porelo's words.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        answer =
+                new PoreloStarts.Outcome.Refused(
+                        new PoreloStarts.Refusal.Other(
+                                "StartFailed",
+                                List.of(),
+                                "Several agents are installed: "
+                                        + "stub, ".repeat(100)
+                                        + "\u202e\nso --agent is required"));
+        final ch.qos.logback.classic.Logger log =
+                (ch.qos.logback.classic.Logger)
+                        org.slf4j.LoggerFactory.getLogger(PlanDeputyService.class);
+        final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent>
+                lines = new ch.qos.logback.core.read.ListAppender<>();
+        lines.start();
+        log.addAppender(lines);
+        try (PlanDeputyService service = planner()) {
+            ((PlanDeputies) service.of("one")).look();
+        } finally {
+            log.detachAppender(lines);
+        }
+        assertThat(lines.list)
+                .extracting(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                .singleElement()
+                .asString()
+                .contains("In project one", "plan-a", "StartFailed", "stub, ".repeat(100))
+                .doesNotContain("\n", "\u202e")
+                .endsWith("so --agent is required");
+    }
+
+    @Test
     void aPlannerStartedAnewKeepsTheDeputyThatRuns() {
         // Harm: each restart of the planner starts one more deputy, which decides beside the first.
         projects.put("one", REPOSITORY, null);
@@ -275,6 +319,39 @@ class PlanDeputyServiceTest {
                                                                     Map.of(
                                                                             "service", "planner",
                                                                             "access", "read"))));
+                });
+    }
+
+    @Test
+    void theWiredDeputyStartsWithAKeyReleasedForTheProjectWhoseOwnRepositoryTheForgeCallsOtherwise()
+            throws Exception {
+        // Harm: Porelo releases a key for the project's own repository by the project's name alone,
+        // so a deputy that looks for the forge's name never starts and the whole plan waits.
+        projects.tools(new ToolCheck((project, tools) -> new ToolReleases.Answer.Released()));
+        board =
+                new Board(
+                        BOARD.revision(),
+                        BOARD.workflow(),
+                        BOARD.stories(),
+                        BOARD.issues(),
+                        List.of(
+                                new ProjectRepository("one-project", "one"),
+                                new ProjectRepository("alpha", "core")));
+        stocks = calls -> new PoreloConfiguration().keyStocks(calls, projects);
+        final Wired porelo = new Wired("1.3");
+
+        porelo.released = "core";
+        wired(
+                porelo,
+                deputies -> {
+                    deputies.look();
+                    assertThat(porelo.starts).as("released for another repository").isEmpty();
+
+                    porelo.released = "one";
+                    deputies.look();
+                    assertThat(porelo.starts)
+                            .singleElement()
+                            .satisfies(start -> assertThat(start).doesNotContainKey("repository"));
                 });
     }
 
@@ -418,6 +495,9 @@ class PlanDeputyServiceTest {
 
         private final List<Map<String, Object>> starts = new CopyOnWriteArrayList<>();
 
+        /** The repository the one key of its stocks is released for. */
+        private volatile String released = "one";
+
         /** The tasks its list and its watch name. */
         private volatile List<Map<String, Object>> tasks = List.of();
 
@@ -436,6 +516,23 @@ class PlanDeputyServiceTest {
                                 List.of(Map.of("contract", "TaskControl", "version", version)));
                 case "List" -> listed();
                 case "Limits" -> Map.of();
+                case "StockLeft" ->
+                        Map.of(
+                                "left",
+                                List.of(
+                                        Map.of(
+                                                "name",
+                                                "a",
+                                                "until",
+                                                "2030-01-01T00:00:00Z",
+                                                "release",
+                                                Map.of(
+                                                        "work",
+                                                        "plan",
+                                                        "repositories",
+                                                        List.of(released),
+                                                        "wholeProject",
+                                                        false))));
                 default -> throw new TaskRecords.Unanswered("echo marker");
             };
         }
@@ -509,7 +606,7 @@ class PlanDeputyServiceTest {
                                 changes,
                                 starter,
                                 stops,
-                                STOCKS,
+                                stocks.apply(porelo),
                                 listed,
                                 new ObservedTime(Clock.systemUTC()),
                                 beans.getBeanProvider(LimitFactors.class),

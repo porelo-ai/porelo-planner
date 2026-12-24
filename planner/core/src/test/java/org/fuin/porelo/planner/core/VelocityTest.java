@@ -41,6 +41,26 @@ class VelocityTest {
                 .hasValueSatisfying(minutes -> assertThat(minutes).isCloseTo(120.0, within(1e-9)));
     }
 
+    // Harm: the work in a repository Porelo calls otherwise than the board gives no estimate there.
+    @Test
+    void aTaskCountsForItsIssuesRepositoryWhateverPorelosRecordCallsIt() {
+        issue("EX1", "porelo", "M", "Finished");
+        final TaskRecord recorded =
+                new TaskRecord(
+                        "t1",
+                        "t1",
+                        "porelo",
+                        "core",
+                        List.of("EX1"),
+                        T0,
+                        T0.plusSeconds(3600),
+                        End.DONE,
+                        List.of());
+
+        assertThat(velocity(List.of(recorded), "porelo", "M"))
+                .hasValueSatisfying(minutes -> assertThat(minutes).isCloseTo(60.0, within(1e-9)));
+    }
+
     // Two issues worked by one task must each be given their own sub-agent's time, not half each.
     @Test
     void theCallsOfTwoIssuesGiveEachItsSpanAndAnEvenShareOfTheRest() {
@@ -285,7 +305,7 @@ class VelocityTest {
                         List.of(),
                         issues,
                         org.fuin.porelo.planner.store.ProjectRepository.named(
-                                List.of("own", "other")));
+                                List.of("own", "other", "porelo")));
         return java.util.Optional.ofNullable(
                         Velocity.samples(records, board)
                                 .getOrDefault(repository, Map.of())

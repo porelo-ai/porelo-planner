@@ -12,7 +12,8 @@ import org.fuin.porelo.planner.core.work.Offered;
 
 /**
  * What a deputy's Start is called with: a task of its plan, in no repository and for no issue, that
- * draws from the plan's own stock. It names no agent and no model, so Porelo takes the project's.
+ * draws from the plan's own stock. It names the agent and the model of the work rules; without them
+ * it names neither, so Porelo takes the one signed in and refuses where several are.
  */
 public final class DeputyOrder {
 
@@ -32,8 +33,8 @@ public final class DeputyOrder {
                                 "",
                                 List.of(),
                                 role,
-                                "",
-                                "",
+                                rules.agent(),
+                                rules.model(),
                                 null,
                                 "UNATTENDED",
                                 prompt(project, plan, rules),

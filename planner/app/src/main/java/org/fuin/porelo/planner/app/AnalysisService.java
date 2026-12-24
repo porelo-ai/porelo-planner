@@ -9,10 +9,13 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.fuin.porelo.contracts.planner.Analysis;
 import org.fuin.porelo.contracts.planner.AnalysisMade;
 import org.fuin.porelo.contracts.planner.AnalysisRelease;
@@ -37,6 +40,7 @@ import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -147,7 +151,8 @@ public class AnalysisService {
                         null,
                         () -> analyses(project).make(new Scope(stories), new Seen(seen)));
         return AnalysisAnswers.made(
-                made, release(made.id(), made.agents(), 0, fromNow(project, null)));
+                made,
+                release(made.id(), made.agents(), 0, fromNow(project, null), () -> keys(project)));
     }
 
     /**
@@ -428,7 +433,14 @@ public class AnalysisService {
             final Map<String, Object> parameters = new LinkedHashMap<>();
             parameters.put("project", project);
             parameters.put("analysis", view.id());
-            parameters.put("release", release(view.id(), agents(view), view.tasksStarted(), until));
+            parameters.put(
+                    "release",
+                    release(
+                            view.id(),
+                            agents(view),
+                            view.tasksStarted(),
+                            until,
+                            () -> keys(project)));
             throw new Refusal(
                     "AnalysisKeysNotReleased",
                     HttpStatus.CONFLICT,
@@ -490,13 +502,15 @@ public class AnalysisService {
 
     /**
      * The values the stock is released with: its total, the tasks started so far and one for each
-     * agent a start now starts.
+     * agent a start now starts. Each repository is named as Porelo calls it, since the window hands
+     * the names on; one the project names no more is left out, so no key is released for it.
      */
     static AnalysisRelease release(
             final String id,
             final List<Agent> agents,
             final int tasksStarted,
-            final Instant until) {
+            final Instant until,
+            final Supplier<RepositoryKeys> keys) {
         final int rounds = agents.isEmpty() ? 0 : tasksStarted / agents.size();
         final List<ReleaseRepository> repositories = new ArrayList<>();
         boolean whole = false;
@@ -504,8 +518,10 @@ public class AnalysisService {
             if (agent.wholeProject() || agent.repositories().size() != 1) {
                 whole = true;
             } else {
-                repositories.add(
-                        new ReleaseRepository(agent.repositories().getFirst(), rounds + 1, null));
+                final @Nullable String key = keys.get().key(agent.repositories().getFirst());
+                if (key != null) {
+                    repositories.add(new ReleaseRepository(key, rounds + 1, null));
+                }
             }
         }
         return new AnalysisRelease(
@@ -533,7 +549,18 @@ public class AnalysisService {
         // The release a start now asks for: Start and Analyze again both end at now and the
         // rules' hours; the analysis's own end stays its own.
         return AnalysisAnswers.analysis(
-                view, release(id, agents(view), view.tasksStarted(), fromNow(project, null)));
+                view,
+                release(
+                        id,
+                        agents(view),
+                        view.tasksStarted(),
+                        fromNow(project, null),
+                        () -> keys(project)));
+    }
+
+    /** What Porelo calls the project's repositories. */
+    private RepositoryKeys keys(final String project) {
+        return RepositoryKeys.of(projects.given(project).store().board());
     }
 
     private AnalysisView view(final String project, final String id) {
@@ -706,8 +733,14 @@ public class AnalysisService {
     }
 
     private Analyses open(final String project) {
+        // A start reads its stories first, and names each lane's repository from that same read.
+        final AtomicReference<@Nullable RepositoryKeys> read = new AtomicReference<>();
         return new Analyses(
-                stories -> stories(project, stories),
+                stories -> {
+                    final Board now = projects.given(project).store().board();
+                    read.set(RepositoryKeys.of(now));
+                    return stories(now, stories);
+                },
                 new WorkRules() {
                     @Override
                     public Rules analysis() {
@@ -720,7 +753,10 @@ public class AnalysisService {
                                 projects.given(project).store().board());
                     }
                 },
-                ports.tasks(project, name -> role(work(project), name)),
+                ports.tasks(
+                        project,
+                        name -> role(work(project), name),
+                        () -> Objects.requireNonNullElseGet(read.get(), () -> keys(project))),
                 new Writes(project),
                 ports.journal(project),
                 clock,
@@ -783,8 +819,7 @@ public class AnalysisService {
     }
 
     /** The stories as the board holds them now, each with its issues. */
-    private List<Story> stories(final String project, final List<String> ids) {
-        final Board now = projects.given(project).store().board();
+    private static List<Story> stories(final Board now, final List<String> ids) {
         final List<Story> stories = new ArrayList<>();
         for (final String id : ids) {
             final org.fuin.porelo.planner.store.Story story =

@@ -34,6 +34,7 @@ import org.fuin.porelo.contracts.planner.PlanStory;
 import org.fuin.porelo.contracts.planner.PlanStoryBound;
 import org.fuin.porelo.contracts.planner.PlanVariant;
 import org.fuin.porelo.contracts.planner.PlanVariants;
+import org.fuin.porelo.contracts.planner.ReleaseRepository;
 import org.fuin.porelo.planner.core.PlanReleases;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRefusal;
@@ -44,6 +45,7 @@ import org.fuin.porelo.planner.core.plan.Forecast;
 import org.fuin.porelo.planner.core.plan.Maker;
 import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -1106,19 +1108,20 @@ public class PlanService {
                                                 modes.picked()))
                         .toList(),
                 answer(plan, placements, facts(draft.board()), null, deputy),
-                release(draft.release()));
+                release(draft.release(), RepositoryKeys.of(draft.board())));
     }
 
     /** What a draft's release has to name, as the description answers it. */
     private static org.fuin.porelo.contracts.planner.PlanDraftRelease release(
-            final PlanReleases.DraftRelease release) {
-        final boolean known = release.repositories().known();
+            final PlanReleases.DraftRelease release, final RepositoryKeys keys) {
+        final @Nullable List<ReleaseRepository> names =
+                ProjectWorks.repositories(release.repositories(), null, keys);
         return new org.fuin.porelo.contracts.planner.PlanDraftRelease(
                 release.firstTasks(),
                 release.heldBack(),
                 release.laterTasks(),
-                ProjectWorks.repositories(release.repositories(), null),
-                known ? release.repositories().wholeProject() : null,
+                names,
+                names == null ? null : release.repositories().wholeProject(),
                 release.byPerson());
     }
 

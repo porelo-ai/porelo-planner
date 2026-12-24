@@ -196,6 +196,47 @@ class WorkReaderPlanTest {
     }
 
     @Test
+    void theDeputysAgentAndModelAreReadAndNeitherIsNamedWithoutThem() {
+        // Harm: where several agents are signed in no deputy starts, though the person named one.
+        for (final String none : java.util.List.of("", "deputy: {}\n", "deputy: {agent: null}\n")) {
+            final DeputyRules rules = WorkReader.read(RULES + none).deputy();
+            assertThat(rules.agent()).as("the agent of '%s'", none).isEmpty();
+            assertThat(rules.model()).as("the model of '%s'", none).isEmpty();
+        }
+        final Work work =
+                WorkReader.read(
+                        RULES
+                                + "deputy: {retries: 2, interval: 5, agent: claude, model:"
+                                + " claude-opus-5-5}\n");
+        assertThat(work.faults()).as("the faults").isEmpty();
+        assertThat(work.deputy())
+                .isEqualTo(new DeputyRules(2, Duration.ofMinutes(5), "claude", "claude-opus-5-5"));
+    }
+
+    @Test
+    void aWrongAgentOrModelOfTheDeputyIsToldAsAnAnalysissLaneIs() {
+        // Harm: the person reads that something is wrong and not which word is missing.
+        final java.util.Map<String, String> wrong = new java.util.LinkedHashMap<>();
+        wrong.put("agent: claude", "model is missing");
+        wrong.put("agent: claude, model: null", "model is missing");
+        wrong.put("model: claude-opus-5-5", "agent is missing");
+        wrong.put("agent: \"\", model: claude-opus-5-5", "agent and model are each a name");
+        wrong.put("agent: claude, model: \" \"", "agent and model are each a name");
+        wrong.put("agent: 3, model: claude-opus-5-5", "agent is no text");
+        wrong.put("agent: claude, model: [claude-opus-5-5]", "model is no text");
+        wrong.put("agent: claude, modell: claude-opus-5-5", "unknown key 'modell'");
+        wrong.forEach(
+                (section, fault) ->
+                        assertThat(WorkReader.read(RULES + "deputy: {" + section + "}\n").faults())
+                                .as(section)
+                                .containsExactly(
+                                        "stories/work.yml: deputy: "
+                                                + fault
+                                                + ", so the built-in 1 retry and 10 minutes hold"
+                                                + " and its start names no agent"));
+    }
+
+    @Test
     void aWrongDeputySectionIsALoadFaultAndTheBuiltInRetryHolds() {
         // Harm: a bound the person mistyped is dropped unseen, or hides every rule of the file.
         for (final String wrong :
@@ -208,6 +249,14 @@ class WorkReaderPlanTest {
                         "deputy: {interval: 0}",
                         "deputy: {interval: 61}",
                         "deputy: {interval: 10m}",
+                        "deputy: {agent: claude}",
+                        "deputy: {model: claude-opus-5-5}",
+                        "deputy: {agent: claude, model: null}",
+                        "deputy: {agent: \"\", model: claude-opus-5-5}",
+                        "deputy: {agent: claude, model: \" \"}",
+                        "deputy: {agent: 3, model: claude-opus-5-5}",
+                        "deputy: {agent: claude, model: [claude-opus-5-5]}",
+                        "deputy: {retries: 3, agent: claude, modell: claude-opus-5-5}",
                         "deputy: often")) {
             final Work work = WorkReader.read(RULES + wrong + "\n");
             assertThat(work.deputy()).as(wrong).isEqualTo(new DeputyRules(1));

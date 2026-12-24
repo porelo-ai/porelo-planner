@@ -32,6 +32,7 @@ import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.porelo.TaskStops;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.fuin.porelo.planner.store.PlanStore;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -652,6 +653,59 @@ class PlanDeputiesTest {
         assertThat(sent).as("as soon as nothing holds it").hasSize(3);
     }
 
+    private static final String REFUSED =
+            "Porelo refused the start of its deputy (StartFailed). The planner tries it again by"
+                    + " itself.";
+
+    private static PoreloStarts.Refusal startFailed(final String words) {
+        return new PoreloStarts.Refusal.Other(
+                "StartFailed", List.of(new PoreloStarts.Parameter("exitCode", "69")), words);
+    }
+
+    @Test
+    void whyPoreloRefusedAStartIsShownAndLoggedOnceATryInItsOwnWords() {
+        // Harm: the plan stands still and neither the window nor the log says what to do.
+        final String words = "Several agents are installed,\nso --agent is required";
+        refusal = startFailed(words);
+        deputies.look();
+        deputies.look();
+        assertThat(words()).startsWith(REFUSED).endsWith(words);
+        assertThat(told)
+                .as("one line for the one try")
+                .singleElement()
+                .asString()
+                .contains(PLAN, "StartFailed")
+                .endsWith("Several agents are installed, so --agent is required");
+        minutes(10);
+        assertThat(sent).hasSize(2);
+        assertThat(told).as("and one for the next").hasSize(2);
+
+        refusal = new PoreloStarts.Refusal.ConversationUnreachable("the chat is gone");
+        minutes(10);
+        assertThat(words()).contains("(ConversationUnreachable)").endsWith("the chat is gone");
+    }
+
+    @Test
+    void longWordsOfARefusedStartKeepTheirEndWithinTheBound() {
+        // Harm: a build's whole output fills the plan's page, or the reason at its end is cut off.
+        refusal = startFailed("\u001b[31m" + "x".repeat(5000) + " so --agent is required");
+        deputies.look();
+        assertThat(words())
+                .hasSizeLessThanOrEqualTo(
+                        REFUSED.length() + " Porelo said: ".length() + StartRefusal.MOST_DETAIL)
+                .doesNotContain("\u001b")
+                .endsWith(" so --agent is required");
+    }
+
+    @Test
+    void aRefusedStartWithoutWordsIsNamedAlone() {
+        // Harm: the plan's reason ends in words nobody said.
+        refusal = startFailed(" ");
+        deputies.look();
+        assertThat(words()).isEqualTo(REFUSED);
+        assertThat(told).singleElement().asString().endsWith("(StartFailed)");
+    }
+
     @Test
     void aDeputyARestartOfTheHostInterruptedIsWaitedForUnlessItCannotComeBack() {
         // Harm: a second deputy starts beside one that comes back, or a lost one is waited for.
@@ -859,6 +913,63 @@ class PlanDeputiesTest {
         minutes(22);
         assertThat(stops).containsExactly("deputy-1");
         assertThat(sent).hasSize(2);
+    }
+
+    @Test
+    void theLimitOfTheAgentTheRulesNameDecidesWhetherASilentDeputyIsReplaced() {
+        // Harm: the person names another agent as the deputy's own is at its limit, and it waits
+        // on.
+        deputies.look();
+        deputies.called(key(0));
+        listed.put(key(0), new DeputyTasks.Listed(null, DeputyTasks.AfterRestart.RUNS, "claude"));
+        rules = naming("codex", "gpt-5.6-terra");
+        limited("codex");
+        minutes(22);
+        assertThat(stops).as("the agent named is at its limit").isEmpty();
+        limited("claude");
+        minutes(1);
+        assertThat(stops).as("only the agent before is").containsExactly("deputy-1");
+        assertThat(sent.getLast().offered().task().agent()).isEqualTo("codex");
+    }
+
+    @Test
+    void anAgentNamedLaterHoldsFromTheNextStartAndTheRunningDeputyGoesOn() {
+        // Harm: a deputy at work is stopped for a changed word, or a later one never takes it.
+        deputies.look();
+        deputies.called(key(0));
+        assertThat(sent.getFirst().offered().task().agent()).isEmpty();
+        rules = naming("claude", "claude-opus-5-5");
+        minutes(15);
+        assertThat(stops).as("the deputy that runs").isEmpty();
+        assertThat(sent).hasSize(1);
+        minutes(7);
+        assertThat(sent).as("replaced once silent").hasSize(2);
+        assertThat(sent.getLast().offered().task().agent()).isEqualTo("claude");
+        assertThat(sent.getLast().offered().task().model()).isEqualTo("claude-opus-5-5");
+    }
+
+    @Test
+    void aStartSentAgainUnderItsKeyNamesTheAgentTheRulesNameNow() {
+        // Harm: a Start without an answer is repeated without the agent the person named since.
+        startSlow = true;
+        deputies.look();
+        rules = naming("claude", "claude-opus-5-5");
+        minutes(10);
+        assertThat(sent).hasSize(2);
+        assertThat(key(1)).isEqualTo(key(0));
+        assertThat(sent.getLast().offered().task().agent()).isEqualTo("claude");
+    }
+
+    /** The rules with the deputy's agent and model named. */
+    private Work naming(final String agent, final String model) {
+        return new Work(
+                Map.of(),
+                List.of(),
+                Map.of(DEPUTY.name(), DEPUTY),
+                null,
+                null,
+                new DeputyRules(1, Duration.ofMinutes(10), agent, model),
+                rules.watch());
     }
 
     @Test

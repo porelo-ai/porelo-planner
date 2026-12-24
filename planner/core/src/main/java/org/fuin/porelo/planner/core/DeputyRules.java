@@ -10,8 +10,11 @@ import java.time.Duration;
  * @param interval how often the deputy reads its plan's watch: it counts as silent after two of
  *     them without a call, and is started at most once in one; whole minutes, 1 to {@link
  *     #MOST_MINUTES}
+ * @param agent the agent program a deputy's start names, or empty for none: Porelo then picks the
+ *     one signed in, and refuses the start where several are
+ * @param model the model its start names, or empty for none; named with the agent alone
  */
-public record DeputyRules(int retries, Duration interval) {
+public record DeputyRules(int retries, Duration interval, String agent, String model) {
 
     /** The most retries the work rules may give. */
     public static final int MOST_RETRIES = 3;
@@ -32,6 +35,19 @@ public record DeputyRules(int retries, Duration interval) {
             throw new IllegalArgumentException(
                     "deputy: interval is 1 to " + MOST_MINUTES + " minutes");
         }
+        if (agent.isBlank() != model.isBlank()) {
+            throw new IllegalArgumentException("deputy: agent and model are named together");
+        }
+    }
+
+    /**
+     * Rules that name no agent and no model.
+     *
+     * @param retries the retries
+     * @param interval the interval
+     */
+    public DeputyRules(final int retries, final Duration interval) {
+        this(retries, interval, "", "");
     }
 
     /**
@@ -41,5 +57,15 @@ public record DeputyRules(int retries, Duration interval) {
      */
     public DeputyRules(final int retries) {
         this(retries, BUILT_IN.interval());
+    }
+
+    /**
+     * The agent whose usage limit keeps a deputy's next start.
+     *
+     * @param before the agent of the deputy it replaces, or empty where Porelo names none
+     * @return the agent the rules name, else that one
+     */
+    public String agentAfter(final String before) {
+        return agent.isBlank() ? before : agent;
     }
 }

@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.app.ScriptedPorelo;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.junit.jupiter.api.Test;
 
 /** Tests the start of an analysis's agent over Porelo's calls. */
@@ -41,7 +42,8 @@ class AnalysisTasksTest {
                 "machine-a",
                 role -> reader.get(),
                 java.util.Set::of,
-                (name, since) -> List.of());
+                (name, since) -> List.of(),
+                () -> RepositoryKeys.SAME);
     }
 
     private static AgentTasks.Start start() {
@@ -59,6 +61,47 @@ class AnalysisTasksTest {
                 "echo marker",
                 Map.of(),
                 "result.md");
+    }
+
+    // Harm: a lane reads another repository than the one it analyzes, or Porelo refuses it.
+    @Test
+    void aLanesStartNamesItsRepositoryByPorelosKey() {
+        assertThat(lane("porelo").toDocument()).containsEntry("repository", "core");
+        assertThatThrownBy(() -> lane("core"))
+                .as("a key is no name of the board's")
+                .isInstanceOf(TaskRecords.Unanswered.class)
+                .hasMessageContaining("names no repository core");
+    }
+
+    private static org.fuin.porelo.contracts.daemon.taskcontrol.StartRequest lane(
+            final String repository) {
+        final Agent agent =
+                new Agent(
+                        "lane-a",
+                        Agent.Kind.LANE,
+                        List.of(repository),
+                        false,
+                        "reader",
+                        "claude",
+                        "opus");
+        return new AnalysisTasks(
+                        new FakeCalls(method -> Map.of()),
+                        "porelo",
+                        "machine-a",
+                        role -> ROLE,
+                        java.util.Set::of,
+                        (name, since) -> List.of(),
+                        () -> org.fuin.porelo.planner.app.RenamedRepositories.KEYS)
+                .request(
+                        new AgentTasks.Start(
+                                "analysis-1",
+                                agent,
+                                "plan-1",
+                                "echo marker",
+                                Map.of(),
+                                "result.md"),
+                        ROLE,
+                        "key");
     }
 
     // Harm: Porelo's own words of why it refused a start are dropped, so the person sees only an

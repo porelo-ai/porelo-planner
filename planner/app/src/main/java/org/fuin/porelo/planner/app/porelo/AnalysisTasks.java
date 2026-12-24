@@ -29,6 +29,7 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkRefusal;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.jspecify.annotations.Nullable;
 
@@ -55,6 +56,8 @@ public final class AnalysisTasks implements AgentTasks {
     private final Supplier<Set<String>> takingNoModel;
     private final PlanListService.Records records;
 
+    private final Supplier<RepositoryKeys> repositories;
+
     /**
      * Runs the tasks of one project.
      *
@@ -64,6 +67,7 @@ public final class AnalysisTasks implements AgentTasks {
      * @param roles the role an agent's role name stands for, or null for none
      * @param takingNoModel the agent programs that take no model
      * @param records Porelo's task records, which the usage is summed from
+     * @param repositories what Porelo calls the project's repositories
      */
     public AnalysisTasks(
             final PoreloCalls calls,
@@ -71,7 +75,8 @@ public final class AnalysisTasks implements AgentTasks {
             final String machine,
             final Function<String, @Nullable Role> roles,
             final Supplier<Set<String>> takingNoModel,
-            final PlanListService.Records records) {
+            final PlanListService.Records records,
+            final Supplier<RepositoryKeys> repositories) {
         this.calls = calls;
         this.support = new ToolSupport(calls);
         this.project = project;
@@ -79,6 +84,7 @@ public final class AnalysisTasks implements AgentTasks {
         this.roles = roles;
         this.takingNoModel = takingNoModel;
         this.records = records;
+        this.repositories = repositories;
     }
 
     @Override
@@ -178,7 +184,17 @@ public final class AnalysisTasks implements AgentTasks {
         // A lane of one repository reads that one; any other agent reads them all, which Porelo
         // takes as read only by itself and refuses readOnly beside.
         if (!agent.wholeProject() && agent.repositories().size() == 1) {
-            request.repository(agent.repositories().getFirst()).readOnly(true);
+            final String name = agent.repositories().getFirst();
+            final @Nullable String repository = repositories.get().key(name);
+            if (repository == null) {
+                throw new TaskRecords.Unanswered(
+                        "The project's project.yml names no repository "
+                                + name
+                                + ", so the agent "
+                                + agent.name()
+                                + " was not started there.");
+            }
+            request.repository(repository).readOnly(true);
         } else {
             request.allRepositories(true);
         }

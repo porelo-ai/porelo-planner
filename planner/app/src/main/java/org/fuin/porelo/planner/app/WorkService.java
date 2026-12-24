@@ -37,6 +37,7 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.deputy.DeputyKeys;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.StockPurposes;
@@ -441,7 +442,9 @@ public class WorkService {
     public StoryWorkProposal proposeStoryWork(
             final String project, final String checked, final StoryWorkProposalRequest body) {
         return WorkAnswers.proposal(
-                projects.work(project).proposed(checked, body.to(), body.issues()), noModel.get());
+                projects.work(project).proposed(checked, body.to(), body.issues()),
+                noModel.get(),
+                RepositoryKeys.of(projects.store(project).board()));
     }
 
     /** Records a task event and announces its board and report. */

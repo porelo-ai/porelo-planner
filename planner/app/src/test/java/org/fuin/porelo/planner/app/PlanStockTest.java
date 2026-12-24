@@ -247,14 +247,14 @@ class PlanStockTest {
                 service.getProjectWork(PROJECT).planStocks().getFirst();
 
         assertThat(stock.releaseRepositories())
-                .as("each repository of the plan once, in the order of the names")
+                .as("each repository of the plan once by Porelo's key, in the order of the names")
                 .extracting(
                         org.fuin.porelo.contracts.planner.ReleaseRepository::repository,
                         org.fuin.porelo.contracts.planner.ReleaseRepository::wanted,
                         org.fuin.porelo.contracts.planner.ReleaseRepository::left)
                 .containsExactly(
                         org.assertj.core.groups.Tuple.tuple("alpha", 1L, 1L),
-                        org.assertj.core.groups.Tuple.tuple("beta", 1L, 0L),
+                        org.assertj.core.groups.Tuple.tuple("key-b", 1L, 0L),
                         org.assertj.core.groups.Tuple.tuple("delta", 1L, 0L),
                         org.assertj.core.groups.Tuple.tuple("gamma", 1L, 0L));
         assertThat(
@@ -457,7 +457,7 @@ class PlanStockTest {
         assertThat(own.releaseRepositories())
                 .as("so does the run of a Start from the board")
                 .extracting(org.fuin.porelo.contracts.planner.ReleaseRepository::repository)
-                .containsExactly("beta", "zeta");
+                .containsExactly("key-b", "zeta");
         assertThat(own.wholeProject()).isFalse();
         assertThat(own.issue()).as("a Start of the story names no issue").isNull();
     }
@@ -493,7 +493,7 @@ class PlanStockTest {
                         org.fuin.porelo.contracts.planner.ReleaseRepository::repository,
                         org.fuin.porelo.contracts.planner.ReleaseRepository::wanted,
                         org.fuin.porelo.contracts.planner.ReleaseRepository::left)
-                .containsExactly(org.assertj.core.groups.Tuple.tuple("beta", 1L, null));
+                .containsExactly(org.assertj.core.groups.Tuple.tuple("key-b", 1L, null));
 
         order("ST2", "Building", List.of("BB2"));
 
@@ -1464,8 +1464,13 @@ class PlanStockTest {
                                 issue("BB2", "beta"),
                                 issue("CC3", "gamma"),
                                 issue(ALONE, "delta")),
-                        ProjectRepository.named(
-                                List.of("project", "alpha", "beta", "gamma", "delta")));
+                        List.of(
+                                ProjectRepository.named("project"),
+                                ProjectRepository.named("alpha"),
+                                // Porelo calls it otherwise than the forge.
+                                new ProjectRepository("beta", "key-b"),
+                                ProjectRepository.named("gamma"),
+                                ProjectRepository.named("delta")));
 
         private static Story story(final String id, final String issue) {
             return new Story(id, "Story " + id, "Backlog", "High", null, List.of(issue), "", null);
@@ -1511,10 +1516,10 @@ class PlanStockTest {
             }
             final List<Issue> issues = new ArrayList<>(board.issues());
             issues.add(issue(id, repository));
-            final List<String> names = new ArrayList<>(board.names());
+            final List<ProjectRepository> repositories = new ArrayList<>(board.repositories());
             // A board names each repository once.
-            if (!names.contains(repository)) {
-                names.add(repository);
+            if (!board.names().contains(repository)) {
+                repositories.add(ProjectRepository.named(repository));
             }
             board =
                     new Board(
@@ -1522,7 +1527,7 @@ class PlanStockTest {
                             board.workflow(),
                             stories,
                             issues,
-                            ProjectRepository.named(names));
+                            repositories);
         }
 
         @Override

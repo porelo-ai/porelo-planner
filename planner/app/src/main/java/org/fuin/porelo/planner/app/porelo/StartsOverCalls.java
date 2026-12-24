@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import org.fuin.porelo.contracts.daemon.common.ParameterValue;
 import org.fuin.porelo.contracts.daemon.common.StartsHold;
 import org.fuin.porelo.contracts.daemon.common.VaultLocked;
@@ -33,8 +34,10 @@ import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
+import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Traces;
 import org.fuin.porelo.planner.store.git.LogText;
 import org.jspecify.annotations.Nullable;
@@ -76,6 +79,9 @@ public final class StartsOverCalls implements PoreloStarts {
 
     private final TaskLookup runs;
 
+    /** What Porelo calls each project's repositories, by the project's name. */
+    private final Function<String, RepositoryKeys> repositories;
+
     private final Duration pause;
 
     private final UsedKeys usedKeys;
@@ -84,7 +90,8 @@ public final class StartsOverCalls implements PoreloStarts {
     private final PoreloAgents agents;
 
     /**
-     * Starts over porelod's socket with no task records, so what a used key stands for stays open.
+     * Starts over porelod's socket with no task records, so what a used key stands for stays open,
+     * and with repositories Porelo calls as the planner does.
      *
      * @param calls the calls to porelod
      * @param runs finds the run of an offer in Porelo's records
@@ -97,7 +104,8 @@ public final class StartsOverCalls implements PoreloStarts {
                 pause,
                 (project, since) -> {
                     throw new TaskRecords.Unanswered("no task records");
-                });
+                },
+                project -> RepositoryKeys.SAME);
     }
 
     /**
@@ -107,16 +115,19 @@ public final class StartsOverCalls implements PoreloStarts {
      * @param runs finds the run of an offer in Porelo's records
      * @param pause how long to wait between two looks for the run of a task that stands
      * @param records the task records, which say whether a used key's task ran
+     * @param repositories what Porelo calls each project's repositories, by the project's name
      */
     public StartsOverCalls(
             final PoreloCalls calls,
             final TaskLookup runs,
             final Duration pause,
-            final TaskRecords records) {
+            final TaskRecords records,
+            final Function<String, RepositoryKeys> repositories) {
         this.usedKeys = new UsedKeys(calls, records, Clock.systemUTC());
         this.calls = calls;
         this.runs = runs;
         this.pause = pause;
+        this.repositories = repositories;
         this.agents = new PoreloAgents(calls);
     }
 
@@ -130,6 +141,29 @@ public final class StartsOverCalls implements PoreloStarts {
                             List.of(new Parameter("parameter", "mode")),
                             "The run mode is none of SHELL, AGENT or UNATTENDED"));
         }
+        final @Nullable String name = repository(offer.order());
+        @Nullable String repository = null;
+        if (name != null) {
+            try {
+                repository = repositories.apply(offer.project()).key(name);
+            } catch (final StoreException unread) {
+                // Nothing was sent, and the next pass finds that no task has the key.
+                LOG.warn(
+                        "A start in project {} waits, as its repositories cannot be read: {}",
+                        LogText.of(offer.project()),
+                        LogText.of(String.valueOf(unread.getMessage())));
+                return new Outcome.NoAnswer();
+            }
+            if (repository == null) {
+                return new Outcome.Refused(
+                        new Refusal.Other(
+                                "UnknownRepository",
+                                List.of(new Parameter("repository", name)),
+                                "The project's project.yml names no repository "
+                                        + name
+                                        + ", so no task was started there."));
+            }
+        }
         final Set<String> noModel = agents.takingNoModel();
         final boolean takesModel = noModel == null || !noModel.contains(offer.order().agent());
         if (!takesModel && offer.rerun() == null && !offer.order().model().isBlank()) {
@@ -138,7 +172,7 @@ public final class StartsOverCalls implements PoreloStarts {
                     "Agent {} takes no model, so its start names none",
                     LogText.of(offer.order().agent()));
         }
-        final StartRequest request = request(offer, mode, takesModel);
+        final StartRequest request = request(offer, repository, mode, takesModel);
         return offer.rerun() == null
                 ? read(offer, request, new Run())
                 : again(offer, request, new Run());
@@ -331,16 +365,30 @@ public final class StartsOverCalls implements PoreloStarts {
                 : org.fuin.porelo.planner.core.work.StartRefusal.words(words);
     }
 
+    /**
+     * The repository Start is asked for: none for a discussion, which works over every repository,
+     * and none for a task that reads them all, whose repository is the one its run is ordered for.
+     */
+    private static @Nullable String repository(final WorkOrder.Task task) {
+        final Role role = task.role();
+        return task.repository().isBlank()
+                        || role != null && role.workspace() == Role.Workspace.ALL_REPOSITORIES
+                ? null
+                : task.repository();
+    }
+
     private static StartRequest request(
-            final Offer offer, final Mode mode, final boolean takesModel) {
+            final Offer offer,
+            final @Nullable String repository,
+            final Mode mode,
+            final boolean takesModel) {
         final WorkOrder.Task task = offer.order();
         final Role role = task.role();
         final StartRequest.Builder request =
                 StartRequest.builder()
                         .task(offer.rerun())
                         .project(offer.project())
-                        // A discussion works over every repository and names none.
-                        .repository(task.repository().isBlank() ? null : task.repository())
+                        .repository(repository)
                         // A task whose role alone was chosen leaves the agent to Porelo.
                         .agent(task.agent().isBlank() ? null : task.agent())
                         .mode(mode)
@@ -361,9 +409,8 @@ public final class StartsOverCalls implements PoreloStarts {
                 request.readOnly(true);
             }
             if (role.workspace() == Role.Workspace.ALL_REPOSITORIES) {
-                // Read only by itself: Porelo refuses readOnly beside it, and the repository a
-                // run's task is ordered for.
-                request.allRepositories(true).repository(null);
+                // Read only by itself: Porelo refuses readOnly and a repository beside it.
+                request.allRepositories(true);
             }
             if (role.workspace() == Role.Workspace.NONE) {
                 request.noGate(true);

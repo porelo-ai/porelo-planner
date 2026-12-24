@@ -34,6 +34,7 @@ import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlanChat;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
@@ -226,19 +227,22 @@ class DraftAnalysisHttpTest {
                     @Override
                     public AgentTasks tasks(
                             final String project,
-                            final java.util.function.Function<String, @Nullable Role> roles) {
+                            final java.util.function.Function<String, @Nullable Role> roles,
+                            final java.util.function.Supplier<RepositoryKeys> repositories) {
                         return new AnalysisTasks(
                                 porelo,
                                 project,
                                 "machine-a",
                                 roles,
                                 java.util.Set::of,
-                                (name, since) -> List.copyOf(records));
+                                (name, since) -> List.copyOf(records),
+                                repositories);
                     }
 
                     @Override
                     public KeyStocks stocks() {
-                        return new PoreloKeyStocks(porelo);
+                        return new PoreloKeyStocks(
+                                porelo, name -> RepositoryKeys.of(projects.store(name).board()));
                     }
                 };
         service =

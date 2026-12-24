@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.core.porelo.StockPurposes;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StartRefusal;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -138,7 +139,8 @@ public final class PlanDeputies implements PlanStarts.Deputies {
      * @param live judges whether a deputy lives
      * @param clock the time source
      * @param changed told that a deputy began or ceased to live; must not wait
-     * @param told takes a line about a plan whose deputy could not be looked after
+     * @param told takes a line about a plan whose deputy could not be looked after or whose start
+     *     Porelo refused
      */
     public PlanDeputies(
             final Project project,
@@ -293,10 +295,10 @@ public final class PlanDeputies implements PlanStarts.Deputies {
         return due(plan, rules)
                 && obstacle(plan, role) == null
                 && porelo.holds().usage() instanceof PlanHolds.Usage.Read read
-                && !limited(read, listed == null ? "" : listed.agent());
+                && !limited(read, rules.agentAfter(listed == null ? "" : listed.agent()));
     }
 
-    /** Whether the deputy's own agent is at its limit; one Porelo does not name is not. */
+    /** Whether the new deputy's agent is at its limit; one nobody names is not. */
     private static boolean limited(final PlanHolds.Usage.Read read, final String agent) {
         return !agent.isBlank() && read.keeps(agent);
     }
@@ -415,13 +417,33 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             }
             default -> {
                 change(plan, key, refused);
+                final StartRefusal said =
+                        StartRefusal.clipped(refusal.name(), Map.of(), detail(refusal));
+                final String words = said.detail().strip();
                 why.put(
                         plan,
                         "Porelo refused the start of its deputy ("
-                                + refusal.name()
-                                + "). The planner tries it again by itself.");
+                                + said.name()
+                                + "). The planner tries it again by itself."
+                                + (words.isEmpty() ? "" : " Porelo said: " + words));
+                told.accept(
+                        "Porelo refused the start of the deputy of the plan "
+                                + plan
+                                + " ("
+                                + said.name()
+                                + ")"
+                                + (words.isEmpty() ? "" : ": " + words.replaceAll("\\s+", " ")));
             }
         }
+    }
+
+    /** Porelo's own words of a refusal, empty where it has none. */
+    private static String detail(final PoreloStarts.Refusal refusal) {
+        return switch (refusal) {
+            case PoreloStarts.Refusal.Other other -> other.detail();
+            case PoreloStarts.Refusal.ConversationUnreachable gone -> gone.detail();
+            default -> "";
+        };
     }
 
     /** Settles a key Porelo refused as used: its Start made a task, failed, or is under way. */

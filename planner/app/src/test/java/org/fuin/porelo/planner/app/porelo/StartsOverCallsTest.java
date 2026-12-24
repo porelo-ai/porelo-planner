@@ -9,13 +9,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Predicate;
+import org.fuin.porelo.planner.app.RenamedRepositories;
 import org.fuin.porelo.planner.app.ScriptedPorelo;
+import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.TaskRecords;
 import org.fuin.porelo.planner.core.WorkOrder;
+import org.fuin.porelo.planner.core.deputy.DeputyOrder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
 import org.fuin.porelo.planner.core.porelo.StockEnds;
 import org.fuin.porelo.planner.core.porelo.TaskLookup;
@@ -146,27 +150,129 @@ class StartsOverCallsTest {
     void aTaskWithoutAnAgentAModelOrARepositoryNamesNoneAndGetsNoWorkspace() {
         final Stream calls = new Stream();
         calls.replies = List.of(AGENT_STARTED);
-        final PoreloStarts.Offer deputy =
-                org.fuin.porelo.planner.core.deputy.DeputyOrder.of(
-                        "example",
-                        "a1",
-                        "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11",
-                        new Role(
-                                "deputy",
-                                Role.End.HANDS_BACK_RESULT,
-                                Role.Workspace.NONE,
-                                false,
-                                true,
-                                List.of(Role.Right.REPORT, Role.Right.DECIDE)),
-                        org.fuin.porelo.planner.core.DeputyRules.BUILT_IN);
 
-        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5)).start(deputy);
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(deputy(DeputyRules.BUILT_IN));
 
         assertThat(calls.asked.getFirst())
                 .doesNotContainKeys("agent", "model", "repository", "allRepositories")
                 .containsEntry("noGate", true)
                 .containsEntry("certifiedAhead", "planner/a1")
                 .containsEntry("mode", "UNATTENDED");
+    }
+
+    // Harm: work for one repository starts in another, which Porelo calls by the first one's name
+    // at the forge.
+    @Test
+    void aStartNamesItsRepositoryByPorelosKey() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(AGENT_STARTED);
+
+        started(calls, "porelo", project -> RenamedRepositories.KEYS);
+
+        assertThat(calls.asked.getFirst()).containsEntry("repository", "core");
+    }
+
+    // Harm: a repository the project does not know is handed to Porelo, which may know another by
+    // that word; or a start is refused for good while the project cannot be read for a moment.
+    @Test
+    void aStartForARepositoryTheProjectDoesNotNameIsNotSent() {
+        final Stream calls = new Stream();
+
+        assertThat(started(calls, "core", project -> RenamedRepositories.KEYS))
+                .as("the key is no name of the board's")
+                .isInstanceOfSatisfying(
+                        PoreloStarts.Outcome.Refused.class,
+                        refused ->
+                                assertThat(refused.refusal().name())
+                                        .isEqualTo("UnknownRepository"));
+        assertThat(
+                        started(
+                                calls,
+                                "porelo",
+                                project -> {
+                                    throw new org.fuin.porelo.planner.store.StoreException
+                                            .WorkflowMissing("porelo-project");
+                                }))
+                .as("tried again")
+                .isInstanceOf(PoreloStarts.Outcome.NoAnswer.class);
+        assertThat(calls.asked).isEmpty();
+    }
+
+    private static PoreloStarts.Outcome started(
+            final Stream calls,
+            final String repository,
+            final java.util.function.Function<String, RepositoryKeys> repositories) {
+        final PoreloStarts.Offer plain = offer(null);
+        final WorkOrder.Task task = plain.order();
+        return new StartsOverCalls(
+                        calls,
+                        NO_RUN,
+                        Duration.ofMillis(5),
+                        (project, since) -> List.of(),
+                        repositories)
+                .start(
+                        new PoreloStarts.Offer(
+                                "porelo",
+                                new Offered(
+                                        plain.offered().offer(),
+                                        new WorkOrder.Task(
+                                                repository,
+                                                List.of(repository + "#1"),
+                                                task.role(),
+                                                task.agent(),
+                                                task.model(),
+                                                task.effort(),
+                                                task.mode(),
+                                                task.prompt(),
+                                                List.of(),
+                                                "",
+                                                null,
+                                                null,
+                                                List.of(),
+                                                Map.of(),
+                                                false,
+                                                false,
+                                                null)),
+                                null,
+                                240,
+                                true,
+                                null,
+                                null));
+    }
+
+    // Harm: Porelo refuses the deputy where several agents are signed in, whatever the rules name.
+    @Test
+    void aDeputysStartNamesTheAgentAndTheModelOfTheWorkRules() {
+        final Stream calls = new Stream();
+        calls.replies = List.of(AGENT_STARTED);
+
+        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                .start(
+                        deputy(
+                                new DeputyRules(
+                                        1, Duration.ofMinutes(10), "claude", "claude-opus-5-5")));
+
+        assertThat(calls.asked.getFirst())
+                .containsEntry("agent", "claude")
+                .containsEntry("model", "claude-opus-5-5")
+                .doesNotContainKeys("repository", "allRepositories")
+                .containsEntry("noGate", true);
+    }
+
+    private static PoreloStarts.Offer deputy(final DeputyRules rules) {
+        return DeputyOrder.of(
+                "example",
+                "a1",
+                "5b1c9c5e-6d2f-4a52-9a3e-0d1f4f7a1b11",
+                new Role(
+                        "deputy",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(Role.Right.REPORT, Role.Right.DECIDE)),
+                rules);
     }
 
     /** Refuses a mode outside the wire enum before it reaches Start. */

@@ -27,10 +27,12 @@ import org.fuin.porelo.planner.core.TaskRecord;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
+import org.fuin.porelo.planner.store.ProjectRepository;
 import org.fuin.porelo.planner.store.Revision;
 import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.Story;
@@ -155,19 +157,23 @@ class AnalysisHttpTest {
 
                     @Override
                     public AgentTasks tasks(
-                            final String project, final Function<String, @Nullable Role> roles) {
+                            final String project,
+                            final Function<String, @Nullable Role> roles,
+                            final java.util.function.Supplier<RepositoryKeys> repositories) {
                         return new AnalysisTasks(
                                 porelo,
                                 project,
                                 "machine-a",
                                 roles,
                                 java.util.Set::of,
-                                (name, since) -> List.copyOf(records));
+                                (name, since) -> List.copyOf(records),
+                                repositories);
                     }
 
                     @Override
                     public KeyStocks stocks() {
-                        return new PoreloKeyStocks(porelo);
+                        return new PoreloKeyStocks(
+                                porelo, name -> RepositoryKeys.of(store.board()));
                     }
                 };
         service =
@@ -862,6 +868,37 @@ class AnalysisHttpTest {
     }
 
     @Test
+    void anAnalysisIsReleasedAndStartedByPorelosKeysWhereTheForgeCallsTheRepositoriesOtherwise()
+            throws Exception {
+        // Harm: the window releases a repository Porelo does not know, or another one, so the
+        // analysis never starts; or a lane reads another repository than its issues'.
+        store.named =
+                List.of(
+                        new ProjectRepository("porelo-project", "project"),
+                        new ProjectRepository("alpha", "core"),
+                        new ProjectRepository("beta", "alpha"));
+        store.place(List.of("AA1"), Map.of());
+        final JsonNode made = json(post(ANALYSES, made()), 200);
+        final String id = made.path("analysis").asString();
+        assertThat(made.path("release").path("releaseRepositories"))
+                .extracting(each -> each.path("repository").asString())
+                .containsExactly("core");
+
+        keysRelease.set(Map.of("repositories", List.of("alpha"), "wholeProject", true));
+        assertThat(json(post(ANALYSES + "/" + id + "/start", ""), 409).path("title").asString())
+                .as("released for beta, which Porelo calls alpha")
+                .isEqualTo("AnalysisKeysNotReleased");
+
+        keysRelease.set(Map.of("repositories", List.of("core"), "wholeProject", true));
+        json(post(ANALYSES + "/" + id + "/start", ""), 200);
+        assertThat(asked("Start"))
+                .filteredOn(start -> start.containsKey("repository"))
+                .extracting(start -> start.get("repository"))
+                .as("the lane")
+                .containsExactly("core");
+    }
+
+    @Test
     void anAcceptWhoseStopFailsEndsTheStockAndTheNextPollStopsTheTask() throws Exception {
         // Harm: an accepted analysis keeps its keys usable, or an agent runs on after it.
         final String id = started();
@@ -1192,6 +1229,10 @@ class AnalysisHttpTest {
         private volatile Map<String, String> repositories = Map.of();
         private volatile Board current;
 
+        /** The project's repositories, the own one first, shown from the next place on. */
+        volatile List<ProjectRepository> named =
+                ProjectRepository.named(List.of("project", "alpha", "beta"));
+
         /** How often the board was read. */
         final java.util.concurrent.atomic.AtomicInteger reads =
                 new java.util.concurrent.atomic.AtomicInteger();
@@ -1243,8 +1284,7 @@ class AnalysisHttpTest {
                             .marked(List.of("In analysis"), null),
                     List.of(new Story("ST1", "Story", "Backlog", "High", null, ids, "", null)),
                     issues,
-                    org.fuin.porelo.planner.store.ProjectRepository.named(
-                            List.of("project", "alpha", "beta")));
+                    named);
         }
 
         @Override

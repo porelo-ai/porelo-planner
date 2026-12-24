@@ -10,6 +10,7 @@ import org.fuin.porelo.planner.core.ReadingCycle;
 import org.fuin.porelo.planner.core.Work;
 import org.fuin.porelo.planner.core.WorkRule;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.Offered;
@@ -1202,7 +1203,8 @@ class WorkAnswersTest {
                                                         org.fuin.porelo.planner.core.porelo
                                                                 .ReleaseRepositories.NONE,
                                                         null),
-                                                java.util.Set.of())
+                                                java.util.Set.of(),
+                                                RepositoryKeys.SAME)
                                         .repositories()
                                         .getFirst()
                                         .main()
@@ -1449,7 +1451,8 @@ class WorkAnswersTest {
                                                 org.fuin.porelo.planner.core.porelo
                                                         .ReleaseRepositories.NONE,
                                                 null),
-                                        java.util.Set.of("stub", "codex"))
+                                        java.util.Set.of("stub", "codex"),
+                                        RepositoryKeys.SAME)
                                 .noModel())
                 .as("the agents Porelo lists without a model flag, by name")
                 .containsExactly("codex", "stub");
@@ -1460,7 +1463,8 @@ class WorkAnswersTest {
                                                 org.fuin.porelo.planner.core.porelo
                                                         .ReleaseRepositories.NONE,
                                                 null),
-                                        java.util.Set.of())
+                                        java.util.Set.of(),
+                                        RepositoryKeys.SAME)
                                 .noModel())
                 .as("none where Porelo could not list its agents")
                 .isEmpty();

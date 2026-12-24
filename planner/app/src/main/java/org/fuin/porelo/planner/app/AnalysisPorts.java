@@ -3,12 +3,14 @@ package org.fuin.porelo.planner.app;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.fuin.porelo.planner.analysis.AgentTasks;
 import org.fuin.porelo.planner.analysis.Journal;
 import org.fuin.porelo.planner.app.porelo.AnalysisTasks;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 
@@ -35,9 +37,13 @@ public interface AnalysisPorts {
      *
      * @param project the project's checked name
      * @param roles the role each agent's role name stands for, or null for none
+     * @param repositories what Porelo calls the project's repositories
      * @return the tasks
      */
-    AgentTasks tasks(String project, Function<String, @Nullable Role> roles);
+    AgentTasks tasks(
+            String project,
+            Function<String, @Nullable Role> roles,
+            Supplier<RepositoryKeys> repositories);
 
     /**
      * Porelo's key stocks.
@@ -87,14 +93,17 @@ public interface AnalysisPorts {
 
             @Override
             public AgentTasks tasks(
-                    final String project, final Function<String, @Nullable Role> roles) {
+                    final String project,
+                    final Function<String, @Nullable Role> roles,
+                    final Supplier<RepositoryKeys> repositories) {
                 return new AnalysisTasks(
                         calls,
                         project,
                         MachineName.get(),
                         roles,
                         agents::takingNoModelOrNone,
-                        records);
+                        records,
+                        repositories);
             }
 
             @Override

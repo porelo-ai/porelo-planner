@@ -690,6 +690,15 @@ release a plan, a story or an issue in one sentence: the repositories of the off
 agent works are known at the release; an issue added later in another repository waits for one press for that
 repository.
 
+## The board names a repository as the forge does, Porelo by its key
+
+Porelo knows a repository by its key in `project.yml`, the project's own one by the project's name, and compares a
+key's release by that word alone. The board keeps the name at the forge, which the tracker's issues carry and a person
+reads there, and which may be the key of another repository. So the planner turns the name into the key where it starts
+a task or answers what a release has to name, and a release's key into the name where it reads a stock. A name or key
+the project does not know is never guessed: its start is refused and nothing is sent, a release's unknown key lets no
+task start, and an answer leaves out what the release has to name.
+
 ## A plan's usage bound counts what is not known as reached
 
 A plan runs while nobody watches, so its usage bound holds without the person: the planner sums the tokens Porelo

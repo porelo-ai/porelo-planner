@@ -8,10 +8,13 @@ import org.fuin.porelo.planner.app.RuleNodes.Fault;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.jspecify.annotations.Nullable;
 
-/** Reads what the work rules say of a plan's deputy: {@code deputy: {retries, interval}}. */
+/**
+ * Reads what the work rules say of a plan's deputy: {@code deputy: {retries, interval, agent,
+ * model}}.
+ */
 final class DeputyReader {
 
-    private static final Set<String> KEYS = Set.of("retries", "interval");
+    private static final Set<String> KEYS = Set.of("retries", "interval", "agent", "model");
 
     private DeputyReader() {}
 
@@ -28,9 +31,15 @@ final class DeputyReader {
         }
         try {
             if (!node.isObject()) {
-                throw new Fault("is no mapping of retries and interval");
+                throw new Fault("is no mapping of retries, interval, agent and model");
             }
             RuleNodes.known(node, KEYS);
+            final boolean named = node.hasNonNull("agent") || node.hasNonNull("model");
+            final String agent = named ? RuleNodes.text(node, "agent") : "";
+            final String model = named ? RuleNodes.text(node, "model") : "";
+            if (named && (agent.isBlank() || model.isBlank())) {
+                throw new Fault("agent and model are each a name");
+            }
             return new DeputyRules(
                     whole(
                             node,
@@ -44,7 +53,9 @@ final class DeputyReader {
                                     "interval",
                                     1,
                                     DeputyRules.MOST_MINUTES,
-                                    (int) DeputyRules.BUILT_IN.interval().toMinutes())));
+                                    (int) DeputyRules.BUILT_IN.interval().toMinutes())),
+                    agent,
+                    model);
         } catch (final Fault e) {
             faults.add(
                     WorkReader.FILE
@@ -54,7 +65,7 @@ final class DeputyReader {
                             + DeputyRules.BUILT_IN.retries()
                             + " retry and "
                             + DeputyRules.BUILT_IN.interval().toMinutes()
-                            + " minutes hold");
+                            + " minutes hold and its start names no agent");
             return DeputyRules.BUILT_IN;
         }
     }

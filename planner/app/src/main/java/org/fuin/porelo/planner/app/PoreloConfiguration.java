@@ -37,6 +37,7 @@ import org.fuin.porelo.planner.core.deputy.LiveDeputy;
 import org.fuin.porelo.planner.core.deputy.PlanDeputies;
 import org.fuin.porelo.planner.core.features.FeatureHolder;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartPlaces;
 import org.fuin.porelo.planner.core.watch.LastSigns;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
@@ -530,11 +531,17 @@ public class PoreloConfiguration {
      * The key stocks the person certified ahead, read and ended through porelod.
      *
      * @param calls the calls to porelod
+     * @param projects the projects the planner plans, whose boards name the repositories
      * @return the stocks
      */
     @Bean
-    KeyStocks keyStocks(final PoreloCalls calls) {
-        return new PoreloKeyStocks(calls);
+    KeyStocks keyStocks(final PoreloCalls calls, final Projects projects) {
+        return new PoreloKeyStocks(calls, repositories(projects));
+    }
+
+    /** What Porelo calls the repositories of each project, as its board was read with them. */
+    private static Function<String, RepositoryKeys> repositories(final Projects projects) {
+        return project -> RepositoryKeys.of(projects.store(project).board());
     }
 
     /**
@@ -751,7 +758,8 @@ public class PoreloConfiguration {
                         calls,
                         lookup(calls, projects, factors),
                         factors.polling(StartsOverCalls.PAUSE),
-                        taskRuns(calls, projects, factors)),
+                        taskRuns(calls, projects, factors),
+                        repositories(projects)),
                 new ToolSupport(calls));
     }
 }

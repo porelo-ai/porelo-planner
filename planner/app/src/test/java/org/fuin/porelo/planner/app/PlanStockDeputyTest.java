@@ -20,7 +20,7 @@ class PlanStockDeputyTest {
     void aPlansStockCountsTheKeysItsDeputyStillDraws() {
         final ProjectWorkReply answer =
                 ProjectWorks.of(
-                        null,
+                        RenamedRepositories.BOARD,
                         new Work(Map.of(), List.of()),
                         new Snapshot(1, Map.of()),
                         TaskHelds.Counts.NONE,
@@ -31,7 +31,9 @@ class PlanStockDeputyTest {
                         null,
                         null,
                         null,
-                        Map.of("plan-a", new ReleaseRepositories(Map.of("own", 3), false, true)));
+                        Map.of(
+                                "plan-a",
+                                new ReleaseRepositories(Map.of("porelo-project", 3), false, true)));
 
         assertThat(answer.planStocks())
                 .singleElement()
@@ -43,7 +45,36 @@ class PlanStockDeputyTest {
                             assertThat(stock.releaseRepositories())
                                     .singleElement()
                                     .satisfies(
-                                            each -> assertThat(each.repository()).isEqualTo("own"));
+                                            each ->
+                                                    assertThat(each.repository())
+                                                            .as("the key Porelo certifies it by")
+                                                            .isEqualTo("porelo"));
                         });
+    }
+
+    // Harm: the release of an analysis names a repository Porelo does not know, or another one.
+    @Test
+    void anAnalysissReleaseNamesPorelosKeysAndLeavesOutWhatTheProjectDoesNotName() {
+        assertThat(
+                        AnalysisService.release(
+                                        "a1",
+                                        List.of(lane("porelo"), lane("porelo-frontend"), lane("x")),
+                                        0,
+                                        java.time.Instant.parse("2030-01-01T00:00:00Z"),
+                                        () -> RenamedRepositories.KEYS)
+                                .releaseRepositories())
+                .extracting(org.fuin.porelo.contracts.planner.ReleaseRepository::repository)
+                .containsExactly("core", "frontend");
+    }
+
+    private static org.fuin.porelo.planner.analysis.Agent lane(final String repository) {
+        return new org.fuin.porelo.planner.analysis.Agent(
+                "lane-" + repository,
+                org.fuin.porelo.planner.analysis.Agent.Kind.LANE,
+                List.of(repository),
+                false,
+                "reader",
+                "claude",
+                "opus");
     }
 }

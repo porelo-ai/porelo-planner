@@ -350,7 +350,8 @@ What it answers:
   `releaseRepositories` with `wholeProject`: each repository of an offer that waits or of an open issue an agent works,
   those held back included, with the tasks that wait for a key there, one that reads every repository and names none
   in the project's own, and the keys left that fit it, absent while that is not known, so a repository stands there
-  before its first task is offered; a run names `issue` where its Start named that one issue alone. A task
+  before its first task is offered; it is named by Porelo's key, as in every answer's `releaseRepositories`, since the
+  window hands the name on to Porelo; a run names `issue` where its Start named that one issue alone. A task
   that ended stays named while such an item names its issue; a task no run of this planner started is never named. It
   answers from the planner's own record and starts no read of a store.
 
@@ -1022,7 +1023,8 @@ nothing of this is asked or held, and what needs a person waits for the person.
   naming what the project does not release, and again before each start of a deputy, where the plan's reason names it.
   The start names exactly the tools of the role, and none goes to a Porelo that does not judge tools.
 - **It takes no place of the plan's work**: no lane, no place in progress, no repository and no workspace. Its start
-  names no agent and no model, so Porelo chooses them.
+  names the agent and the model the work rules' `deputy` names; without them Porelo takes the one agent signed in, and
+  refuses the start where several are. The plan's reason and the log then give its words.
 - **It lives while its task stands and its last call is no older than two intervals** (`deputy.interval` of the work
   rules, 10 minutes unless they say otherwise). Any call of its task to an operation of the plan counts, found by the
   key its start was given and never by its name.

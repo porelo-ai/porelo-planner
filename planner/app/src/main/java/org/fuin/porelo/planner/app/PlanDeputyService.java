@@ -198,7 +198,23 @@ final class PlanDeputyService implements AutoCloseable {
                 live,
                 clock,
                 () -> changed.accept(project),
-                line -> LOG.warn("In project {} {}", LogText.of(project), LogText.of(line)));
+                line -> LOG.warn("In project {} {}", LogText.of(project), whole(line)));
+    }
+
+    /**
+     * A line about a deputy made fit for the log and kept whole: it may end in Porelo's words,
+     * which the refusal bounds, and their reason stands at the end.
+     */
+    private static String whole(final String line) {
+        final int[] points = line.codePoints().toArray();
+        final StringBuilder whole = new StringBuilder(line.length());
+        for (int from = 0; from < points.length; from += LogText.MOST) {
+            whole.append(
+                    LogText.of(
+                            new String(
+                                    points, from, Math.min(LogText.MOST, points.length - from))));
+        }
+        return whole.toString();
     }
 
     /** How each plan of the project stands; one that is over or was never released is not named. */

@@ -42,6 +42,7 @@ import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
+import org.fuin.porelo.planner.core.porelo.RepositoryKeys;
 import org.fuin.porelo.planner.core.porelo.StartResult;
 import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.IssueBuild;
@@ -130,7 +131,8 @@ public final class WorkAnswers {
                 .toList();
     }
 
-    static StoryWorkProposal proposal(final WorkRun.Proposed proposed, final Set<String> noModel) {
+    static StoryWorkProposal proposal(
+            final WorkRun.Proposed proposed, final Set<String> noModel, final RepositoryKeys keys) {
         final WorkProposal proposal = proposed.proposal();
         return new StoryWorkProposal(
                 proposal.modes(),
@@ -151,8 +153,9 @@ public final class WorkAnswers {
                         .toList(),
                 noModel.stream().sorted().toList(),
                 // No stock exists yet, so no key is left.
-                // A proposal counts each task in the repository its work names, so it is known.
-                Objects.requireNonNull(ProjectWorks.repositories(proposed.release(), null)),
+                // A proposal counts each task in the repository its work names, one of the board's,
+                // so it is known.
+                Objects.requireNonNull(ProjectWorks.repositories(proposed.release(), null, keys)),
                 proposed.release().wholeProject(),
                 proposed.issue());
     }
