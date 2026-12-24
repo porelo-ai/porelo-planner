@@ -164,6 +164,8 @@ class BoardChainGrowthTest {
     private void check(final Growth growth, final Step step) throws Exception {
         growth.unit("issue")
                 .sizes(1000, 2000, 4000)
+                // A median of 9 holds against the few runs a busy machine slows down.
+                .runs(5, 9, 5)
                 // A run allocates the bytes of all its repetitions, so it is held to the budget
                 // per issue of one step times the repetitions.
                 .limits(new Limits(3.0, 2.5, 3.0, step.bytesPerIssue * step.repetitions))
@@ -178,17 +180,17 @@ class BoardChainGrowthTest {
      * measured run repeats it. A budget is half again what the step allocated at its largest per
      * issue on the build machine, so a step that starts to allocate more per issue fails although
      * it still grows linearly. Each step's wall time, CPU time and allocated bytes are checked; a
-     * step of a few milliseconds is repeated so that a run takes tens of milliseconds at 1000
-     * issues, long enough to time on a loaded machine. At 1000 issues one /stories page took about
-     * 2 ms, one /outline page about 1 ms, one change look at most 13 ms, one whole read through the
-     * wire about 31 ms, one mapping about 35 ms and one start about 40 ms.
+     * step is repeated so that a run takes at least about 60 ms of CPU time at 1000 issues, long
+     * enough to time on a loaded machine. On the build machine, at 1000 issues, one /stories page
+     * and one /outline page took about 0.3 ms of CPU time each, one change look about 0.5 ms, one
+     * whole read through the wire about 40 ms, one mapping about 18 ms and one start about 45 ms.
      */
     private enum Step {
         WIRE(159_000, 3),
-        MAPPING(44_000, 3),
-        STORIES(3_800, 20),
-        OUTLINE(1_600, 40),
-        CHANGE(38_000, 20),
+        MAPPING(44_000, 4),
+        STORIES(3_800, 240),
+        OUTLINE(1_600, 240),
+        CHANGE(38_000, 150),
         START(162_000, 4);
 
         private final long bytesPerIssue;
