@@ -1791,21 +1791,23 @@ final class WritePaths {
         return items == 1 ? 1 : items == 4 ? 2 : items;
     }
 
-    /** Releases a plan of a story and has Porelo refuse each start; answers the plan's id. */
-    static String refusedPlan(final WritePathRig rig, final int n) throws Exception {
+    /**
+     * Releases a plan of each story given and has Porelo refuse each start; answers the plan's id.
+     */
+    static String refusedPlan(final WritePathRig rig, final int... items) throws Exception {
         rig.rules = StandInBoard.unattended(rig.rules);
-        final String story = WritePathRig.story(storyOf(n));
-        rig.issuesOf(storyOf(n)).forEach(id -> rig.tracker.estimated(id, 30));
+        final List<Scope.Entry> scope = new ArrayList<>();
+        for (final int n : items) {
+            for (final String id : rig.issuesOf(storyOf(n))) {
+                rig.tracker.estimated(id, 30);
+                scope.add(new Scope.Entry(id, WritePathRig.story(storyOf(n))));
+            }
+        }
         rig.givePlannable();
         final Plan draft =
                 rig.work()
                         .releases()
-                        .create(
-                                new Scope(
-                                        rig.issuesOf(storyOf(n)).stream()
-                                                .map(id -> new Scope.Entry(id, story))
-                                                .toList()),
-                                WritePathRig.PROJECT)
+                        .create(new Scope(List.copyOf(scope)), WritePathRig.PROJECT)
                         .plan();
         rig.call(
                 "POST",
@@ -1814,31 +1816,30 @@ final class WritePaths {
                 "{\"seen\":{\"revision\":"
                         + draft.revision()
                         + "},\"end\":\"2099-01-01T00:00:00Z\",\"tokens\":600000000}");
-        for (final var offer : planned(rig, draft.id()).offers()) {
-            rig.work()
-                    .report(
-                            "task-" + offer.id().substring(0, 8),
-                            org.fuin.porelo.planner.core.work.Report.refused(
-                                    offer.id(),
-                                    "workstation",
-                                    new org.fuin.porelo.planner.core.work.StartRefusal(
-                                            "ProviderUnreachable", Map.of(), "No answer.")));
+        for (final var run : rig.work().snapshot().runs().values()) {
+            if (!draft.id().equals(run.plan())) {
+                continue;
+            }
+            for (final var offer : run.offers()) {
+                rig.work()
+                        .report(
+                                "task-" + offer.id().substring(0, 8),
+                                org.fuin.porelo.planner.core.work.Report.refused(
+                                        offer.id(),
+                                        "workstation",
+                                        new org.fuin.porelo.planner.core.work.StartRefusal(
+                                                "ProviderUnreachable", Map.of(), "No answer.")));
+            }
         }
         return draft.id();
     }
 
-    private static org.fuin.porelo.planner.core.work.Run planned(
-            final WritePathRig rig, final String plan) {
-        return rig.work().snapshot().runs().values().stream()
-                .filter(run -> plan.equals(run.plan()))
-                .findFirst()
-                .orElseThrow();
-    }
-
     /** Whether an issue of a plan asks the person. */
     static boolean asks(final WritePathRig rig, final String plan, final String issue) {
-        final var progress = planned(rig, plan).issues().get(issue);
-        return progress != null && progress.needsYou();
+        return rig.work().snapshot().runs().values().stream()
+                .filter(run -> plan.equals(run.plan()))
+                .map(run -> run.issues().get(issue))
+                .anyMatch(progress -> progress != null && progress.needsYou());
     }
 
     /** The answer that tries an issue's refused start again, on what stands now. */

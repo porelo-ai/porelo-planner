@@ -110,6 +110,48 @@ class PlanWorkServiceTest {
     }
 
     @Test
+    void eachRefusedStartTellsTheCausePoreloGaveForItsOwnIssue() throws Exception {
+        // Harm: the deputy guesses why a start was refused or takes another issue's cause for it,
+        // tries again what cannot pass, or leaves to the person what would.
+        try (WritePathRig rig = rig()) {
+            final String plan = WritePaths.refusedPlan(rig, 1, 4);
+            gives(rig, plan, rig.issuesOf(1).getFirst(), deputy(), DeputyAnswer.RETRY_START);
+            gives(rig, plan, rig.issuesOf(2).getFirst(), deputy(), DeputyAnswer.RETRY_START);
+            final List<Offer> offers = offered(rig, plan);
+            assertThat(offers).as("starts refused apart").hasSizeGreaterThan(1);
+            final Map<String, StartRefusal> causes = new java.util.HashMap<>();
+            for (int at = 0; at < offers.size(); at++) {
+                final StartRefusal cause =
+                        new StartRefusal(
+                                "StartRuleBroken",
+                                Map.of("rule", "toolNotReleased", "detail", "tool " + at),
+                                "tool " + at);
+                offers.get(at).binding().issues().forEach(issue -> causes.put(issue, cause));
+                rig.work()
+                        .report(
+                                "task-again-" + at,
+                                Report.refused(offers.get(at).id(), "workstation", cause));
+            }
+
+            final Map<String, StartRefusal> told = new java.util.HashMap<>();
+            for (final JsonNode need : get(rig, plan, decided(false)).path("needsYou")) {
+                final JsonNode refusal = need.path("startRefusal");
+                final Map<String, String> parameters = new java.util.HashMap<>();
+                refusal.path("parameters")
+                        .properties()
+                        .forEach(each -> parameters.put(each.getKey(), each.getValue().asString()));
+                told.put(
+                        need.path("issue").asString(),
+                        new StartRefusal(
+                                refusal.path("name").asString(),
+                                parameters,
+                                refusal.path("detail").asString()));
+            }
+            assertThat(told).as("the cause by issue").isEqualTo(causes);
+        }
+    }
+
+    @Test
     void aPlanHeldOrNotYetPassedOverNamesNoAnswerAndAnEndedOneNoWork() throws Exception {
         // Harm: a deputy is told to go on in a plan the person holds or that is over.
         try (WritePathRig rig = rig()) {
@@ -195,6 +237,9 @@ class PlanWorkServiceTest {
             assertThat(waits.getFirst().path("reason").asString()).isEqualTo(reason);
             assertThat(waits.getFirst().path("deputyAnswers").isArray()).isTrue();
             assertThat(waits.getFirst().path("deputyAnswers")).isEmpty();
+            assertThat(waits.getFirst().has("startRefusal"))
+                    .as("a cause where Porelo refused nothing")
+                    .isFalse();
             assertThat(waits.getFirst().path("versions").path("item").asString()).isNotEmpty();
         }
     }

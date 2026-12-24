@@ -125,7 +125,8 @@ The planner alone judges `decide` and never names it to Porelo. Such a role hand
 `report`, has no workspace, and holds neither `push` nor `start`. It names under `tools` the operations of the planner
 it works with: `getPlanWatch` and `getPlanWork` by name or by an access, `answerNeedsYou` and `reportTask` by name or by
 `access: write`; a pattern does not count, and a role without one of them does not load. `getPlanWatch` says what the
-plan's tasks do, `getPlanWork` which issues ask and what the deputy may answer to each:
+plan's tasks do, `getPlanWork` which issues ask, the cause where a start or a stop was refused, and what the deputy
+may answer to each:
 
 ```yaml
   deputy:

@@ -71,6 +71,7 @@ public final class WorkAnswers {
         return new PlanningStartTask(
                 offer,
                 null,
+                null,
                 List.of(),
                 PlanningStartTask.KindWords.DISCUSSION,
                 null,
@@ -397,6 +398,7 @@ public final class WorkAnswers {
         return new PlanningStartTask(
                 offer.offer(),
                 task.repository(),
+                null,
                 task.issues(),
                 PlanningStartTask.KindWords.WORK,
                 role(role),
@@ -643,7 +645,7 @@ public final class WorkAnswers {
      * The refusal of a Start that stands on an issue's offer, served only while the issue asks the
      * person because of it; under any other reason, or once nothing is asked, none.
      */
-    private static org.fuin.porelo.contracts.planner.@Nullable TaskRefusal startRefusal(
+    static org.fuin.porelo.contracts.planner.@Nullable TaskRefusal startRefusal(
             final Run run, final String issue, final NextStep.Progress progress) {
         if (!progress.needsYou()
                 || !(progress.reason().equals(WorkRun.START_REFUSED)

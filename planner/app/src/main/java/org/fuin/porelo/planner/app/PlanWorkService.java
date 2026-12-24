@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
@@ -106,18 +107,26 @@ final class PlanWorkService {
                 // Asked of the runs, since the project's work tells what waits for a key by its
                 // plan and not by its issue.
                 planned.runs().values().stream()
-                        .flatMap(run -> ProjectWorks.needs(board, run, false).stream())
-                        // An issue the board lost has no version to answer on.
-                        .filter(need -> open.needs().containsKey(need.issue()))
+                        .flatMap(
+                                run ->
+                                        ProjectWorks.needs(board, run, false).stream()
+                                                // An issue the board lost has no version to
+                                                // answer on.
+                                                .filter(
+                                                        need ->
+                                                                open.needs()
+                                                                        .containsKey(need.issue()))
+                                                .map(need -> told(need, run, open.needs())))
                         .sorted(
-                                Comparator.comparing(ProjectWorkNeed::story)
-                                        .thenComparing(ProjectWorkNeed::issue))
-                        .map(need -> told(need, open.needs()))
+                                Comparator.comparing(PlanWorkNeed::story)
+                                        .thenComparing(PlanWorkNeed::issue))
                         .toList());
     }
 
     private static PlanWorkNeed told(
-            final ProjectWorkNeed need, final Map<String, DeputyAnswers.Need> needs) {
+            final ProjectWorkNeed need,
+            final Run run,
+            final Map<String, DeputyAnswers.Need> needs) {
         final DeputyAnswers.Need asked = Objects.requireNonNull(needs.get(need.issue()));
         return new PlanWorkNeed(
                 need.issue(),
@@ -125,7 +134,9 @@ final class PlanWorkService {
                 need.reason(),
                 need.since(),
                 new NeedVersions(asked.issueVersion(), asked.itemMark()),
-                asked.answers().stream().map(DeputyAnswer::name).toList());
+                asked.answers().stream().map(DeputyAnswer::name).toList(),
+                WorkAnswers.startRefusal(
+                        run, need.issue(), Objects.requireNonNull(run.issues().get(need.issue()))));
     }
 
     /** The record with the runs of one plan alone. */
