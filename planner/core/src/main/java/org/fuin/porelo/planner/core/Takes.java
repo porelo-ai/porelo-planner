@@ -19,8 +19,9 @@ public final class Takes {
 
     /**
      * Whether a claim of the offers given holds the issue: one not owed back, of an offer that was
-     * started or still waits for its Start. A take whose task started holds by the state alone,
-     * since the run moves the issue on itself.
+     * started or still waits for its Start. A take whose task this run started holds by the state
+     * alone, since the run moves the issue on itself; one carried void from an earlier run holds
+     * only while the issue did not move since.
      *
      * @param board the board as read now, by which a take's issue moved again since is no longer
      *     its own
@@ -32,7 +33,9 @@ public final class Takes {
         for (final Offer offer : offers) {
             final Claim claim = offer.claim();
             if (claim != null
-                    && (offer.task() == null ? stands(claim, board, issue) : claim.holds(issue))
+                    && (offer.task() == null || offer.status().equals("VOID")
+                            ? stands(claim, board, issue)
+                            : claim.holds(issue))
                     && !claim.owedBack()
                     && (claim.startSent() || !offer.status().equals("VOID"))) {
                 return true;

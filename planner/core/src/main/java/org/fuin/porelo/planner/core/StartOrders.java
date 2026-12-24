@@ -3,10 +3,12 @@ package org.fuin.porelo.planner.core;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -785,7 +787,7 @@ final class StartOrders {
                         // The story's analysis or estimate runs in the analysis module, which
                         // has its own keys; the run makes no offer and waits for its acceptance.
                         final List<String> issues = ordered(order);
-                        final List<Offer> owed = owing(old, read, List.of());
+                        final List<Offer> owed = owing(old, read, List.of(), Set.of());
                         for (final String id : issues) {
                             progress.put(
                                     id,
@@ -1060,7 +1062,7 @@ final class StartOrders {
                                             ? o
                                             : o.judgedOn(
                                                     versions(read, storyId, o.binding().issues())));
-                    offers.addAll(0, owing(old, read, offers));
+                    offers.addAll(0, owing(old, read, offers, fresh));
                     final Map<String, IssuePlace> places = carriedPlaces(old, offers, fresh);
                     final List<String> heldBack =
                             decision.issues() == null || start.into() != null
@@ -1181,16 +1183,19 @@ final class StartOrders {
     /**
      * The offers of the old run that owe back what they took on the board, carried void into the
      * run that replaces it in their old order, so the give-back still finds them: an offer not
-     * started ends with the old run and owes its take back as any such end does. One whose take
-     * still holds an issue the new run works is carried too: that issue stands in its working state
-     * by that take, and without it the new run's start would find it as another planner's.
+     * started ends with the old run and owes its take back as any such end does. The takes that
+     * {@link #standing} finds are carried with them.
      */
     private static List<Offer> owing(
-            final @Nullable Run old, final Board board, final List<Offer> offers) {
+            final @Nullable Run old,
+            final Board board,
+            final List<Offer> offers,
+            final Set<String> fresh) {
         final List<Offer> owing = new ArrayList<>();
         if (old == null) {
             return owing;
         }
+        final Map<String, Offer> standing = standing(old, board, offers, fresh);
         for (final Offer before : old.offers()) {
             if (offers.stream().anyMatch(o -> o.id().equals(before.id()))) {
                 continue;
@@ -1202,23 +1207,85 @@ final class StartOrders {
             final Claim taken = ended.claim();
             if (taken != null && taken.owedBack()) {
                 owing.add(ended);
-            } else if (taken != null
-                    && taken.startSent()
-                    && ended.binding().issues().stream()
-                            .filter(id -> worked(offers, id))
-                            .flatMap(id -> board.issue(id).stream())
-                            .filter(issue -> issue.state().equals(ended.binding().state()))
-                            .anyMatch(issue -> Takes.stands(taken, board, issue.id()))) {
-                owing.add(
-                        ended.status().equals("VOID") ? ended : RunSaves.withStatus(ended, "VOID"));
+            } else if (standing.get(before.id()) instanceof Offer kept) {
+                owing.add(kept);
             }
         }
         return owing;
     }
 
-    /** Whether one of the offers works the issue. */
-    private static boolean worked(final List<Offer> offers, final String issue) {
-        return offers.stream().anyMatch(o -> o.binding().issues().contains(issue));
+    /**
+     * The old run's takes that still hold an issue the new run works, by offer, void and with those
+     * issues alone: such an issue stands in its working state by that take, and without it the new
+     * run's start would find it as another planner's. An issue moved since its take is not among
+     * them, nor one whose take kept no mark though the store tells when it moved. An author run a
+     * kept place names is carried with its place instead.
+     */
+    private static Map<String, Offer> standing(
+            final Run old, final Board board, final List<Offer> offers, final Set<String> fresh) {
+        final Set<String> placed = new HashSet<>();
+        old.places()
+                .forEach(
+                        (issue, place) -> {
+                            if (!fresh.contains(issue)) {
+                                placed.addAll(place.authorRuns());
+                            }
+                        });
+        final Set<String> open = new HashSet<>();
+        offers.forEach(o -> open.addAll(o.binding().issues()));
+        final Map<String, Offer> standing = new HashMap<>();
+        // The latest take of an issue is the one that holds it.
+        for (final Offer before : old.offers().reversed()) {
+            final Claim taken = before.claim();
+            if (taken == null
+                    || taken.owedBack()
+                    || !taken.startSent()
+                    || placed.contains(before.id())) {
+                continue;
+            }
+            final Map<String, String> from = new LinkedHashMap<>(taken.from());
+            from.keySet()
+                    .removeIf(
+                            id ->
+                                    !open.contains(id)
+                                            || board.issue(id)
+                                                    .filter(
+                                                            issue ->
+                                                                    issue.state()
+                                                                                    .equals(
+                                                                                            before.binding()
+                                                                                                    .state())
+                                                                            && Objects.equals(
+                                                                                    taken.marks()
+                                                                                            .get(
+                                                                                                    id),
+                                                                                    Takes.mark(
+                                                                                            issue)))
+                                                    .isEmpty());
+            if (!from.isEmpty()) {
+                open.removeAll(from.keySet());
+                final Map<String, String> marks = new LinkedHashMap<>(taken.marks());
+                marks.keySet().retainAll(from.keySet());
+                standing.put(
+                        before.id(),
+                        RunSaves.withStatus(before, "VOID")
+                                .withClaim(new Claim(from, true, false, marks)));
+            }
+        }
+        return standing;
+    }
+
+    /**
+     * An offer of an earlier run carried void for its place or its build: its run moved its issues
+     * on itself, so its take holds them by their state alone.
+     */
+    private static Offer carried(final Offer offer) {
+        final Offer ended =
+                offer.status().equals("VOID") ? offer : RunSaves.withStatus(offer, "VOID");
+        final Claim taken = ended.claim();
+        return taken == null || offer.task() == null
+                ? ended
+                : ended.withClaim(taken.marked(Map.of()));
     }
 
     /**
@@ -1240,7 +1307,7 @@ final class StartOrders {
         final List<Offer> carried = new ArrayList<>();
         for (final Offer run : old.offers()) {
             if (named.remove(run.id()) && offers.stream().noneMatch(o -> o.id().equals(run.id()))) {
-                carried.add(run.status().equals("VOID") ? run : RunSaves.withStatus(run, "VOID"));
+                carried.add(carried(run));
             }
         }
         // The record's check holds every author run a place names to an offer of its run.
@@ -1266,7 +1333,7 @@ final class StartOrders {
                                                 && o.binding().issues().contains(issueId)
                                                 && o.task() != null)
                         .reduce((left, right) -> right)
-                        .map(o -> o.status().equals("VOID") ? o : RunSaves.withStatus(o, "VOID"));
+                        .map(StartOrders::carried);
     }
 
     /**

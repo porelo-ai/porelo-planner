@@ -1267,6 +1267,99 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         assertThat(planner.offer(second).status()).as("the new offer").isEqualTo("VOID");
     }
 
+    @Test
+    void anIssueAnotherPlannerTakesWhileTheStartAgainWaitsIsNotStarted() {
+        // Harm: a start again waits hours for a key, and then runs a second task beside the one
+        // another planner has put on the issue since.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        ended(f, planner, planner.order(f), "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        final Offered second = lastOf(again(f, f.passOver(ended, "AA1", "FAILED")));
+        personMoves(f, "Building", 1);
+
+        planner.pass(second);
+
+        assertThat(planner.calls).as("no second start").hasSize(1);
+        assertThat(planner.offer(second).status()).as("the new offer").isEqualTo("VOID");
+    }
+
+    @Test
+    void aTaskOfTwoIssuesIsNotStartedAgainWhereAnotherPlannerTookOneOfThem() {
+        // Harm: the issue the run still holds lends its take to the one another planner works, so
+        // two tasks work that one.
+        final Fixture f = twoFree();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered both = planner.order(f);
+        assertThat(both.task().issues()).as("one task of both").containsExactly("AA1", "AA2");
+        ended(f, planner, both, "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        personMoves(f, "Building", 1);
+
+        final Offered second =
+                lastOf(naming(f, f.passOver(ended, "AA1", "FAILED"), List.of("AA1", "AA2")));
+        planner.pass(second);
+
+        assertThat(planner.calls).as("no second start").hasSize(1);
+        assertThat(planner.offer(second).status()).as("the new offer").isEqualTo("VOID");
+    }
+
+    @Test
+    void aStartAgainThatEndsUnstartedLeavesTheIssueAndCanBeMadeOnceMore() {
+        // Harm: stopping a start that still waits moves failed work back to the backlog, or takes
+        // the run's hold of it, so it never starts again.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        ended(f, planner, planner.order(f), "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        again(f, f.passOver(ended, "AA1", "FAILED"));
+
+        final Run stopped = Objects.requireNonNull(f.run.stop("ST1"));
+        f.run.giveBack();
+
+        assertThat(state(f)).as("the issue stays where it was worked").isEqualTo("Building");
+        ended(f, planner, lastOf(again(f, f.passOver(stopped, "AA1", "STOPPED"))), "FAILED", 2);
+    }
+
+    @Test
+    void anIssueStartedAgainIsStillTheRunsOnceItIsRead() {
+        // Harm: the reading of work that was started again offers no rework, since the run takes
+        // the issue it moved on itself for another planner's.
+        final Fixture f = new Fixture();
+        f.store.stamps = STAMPS;
+        final Planner planner = new Planner(f, f.record, f.run);
+        ended(f, planner, planner.order(f), "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        ended(f, planner, lastOf(again(f, f.passOver(ended, "AA1", "FAILED"))), "FAILED", 2);
+
+        personMoves(f, "Reading", 1);
+
+        assertThat(
+                        Takes.held(
+                                f.store.board(),
+                                Objects.requireNonNull(f.run.work("ST1")).offers(),
+                                "AA1"))
+                .as("the run's own issue, moved on by the run")
+                .isTrue();
+    }
+
+    @Test
+    void anIssueWhoseTakeKeptNoMarkIsNotStartedAgain() {
+        // Harm: a take that cannot be told from another planner's later one starts a second task.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        ended(f, planner, planner.order(f), "FAILED", 1);
+        final Run ended = Objects.requireNonNull(f.run.work("ST1"));
+        personMoves(f, "Building", 1);
+
+        planner.pass(lastOf(again(f, f.passOver(ended, "AA1", "FAILED"))));
+
+        assertThat(planner.calls).as("no second start").hasSize(1);
+    }
+
     /** The task an order offers, the only one. */
     private static Offered lastOf(final org.fuin.porelo.planner.core.work.Order order) {
         assertThat(order.tasks()).as("the order's tasks").hasSize(1);

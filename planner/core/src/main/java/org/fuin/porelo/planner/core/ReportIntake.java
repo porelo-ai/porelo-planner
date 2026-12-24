@@ -714,7 +714,7 @@ final class ReportIntake {
             // Issues already in the working state that no take of the run holds are another
             // planner's: the task is not refused, but nothing moves them and the person is asked.
             final Map<String, String> anothers = Takes.anothers(board, run.offers(), known);
-            final Claim claim = taken(board, known, writes);
+            final Claim claim = taken(board, run, known, writes);
             if (known.arguments().atAnothersWork()) {
                 reviewing(draft, known);
             }
@@ -964,17 +964,18 @@ final class ReportIntake {
     /**
      * The offer's take after its Start was reported: its claim as it stands, with each issue the
      * start's writes move added with the state it came from; a start that moves an issue of an
-     * offer that took none records that move as its take, its Start sent.
+     * offer that took none records that move as its take, its Start sent. An issue that a take
+     * carried void from an earlier run still holds becomes this offer's own, with its mark.
      */
     private static @Nullable Claim taken(
-            final Board board, final Offer known, final Writes writes) {
+            final Board board, final Run run, final Offer known, final Writes writes) {
+        final Claim claim = over(board, run, known);
         final Map<String, String> from = new LinkedHashMap<>();
         for (final String id : known.binding().issues()) {
             if (writes.issues().containsKey(id)) {
                 from.put(id, board.issue(id).orElseThrow().state());
             }
         }
-        final Claim claim = known.claim();
         if (from.isEmpty()) {
             return claim;
         }
@@ -987,6 +988,40 @@ final class ReportIntake {
         final Map<String, String> marks = new LinkedHashMap<>(claim.marks());
         marks.keySet().removeAll(from.keySet());
         return new Claim(merged, claim.startSent(), claim.owedBack(), marks);
+    }
+
+    /** The offer's claim with each of its issues a take carried void into the run still holds. */
+    private static @Nullable Claim over(final Board board, final Run run, final Offer known) {
+        final Claim own = known.claim();
+        final Map<String, String> from = new LinkedHashMap<>(own == null ? Map.of() : own.from());
+        final Map<String, String> marks = new LinkedHashMap<>(own == null ? Map.of() : own.marks());
+        for (final Offer carried : run.offers()) {
+            final Claim taken = carried.claim();
+            if (taken == null
+                    || !carried.status().equals("VOID")
+                    || carried.task() == null
+                    || taken.owedBack()
+                    || !taken.startSent()) {
+                continue;
+            }
+            for (final String id : known.binding().issues()) {
+                if (!from.containsKey(id)
+                        && taken.holds(id)
+                        && Takes.stands(taken, board, id)
+                        && board.issue(id)
+                                .filter(i -> i.state().equals(known.binding().state()))
+                                .isPresent()) {
+                    from.put(id, taken.from().get(id));
+                    if (taken.marks().get(id) instanceof String mark) {
+                        marks.put(id, mark);
+                    }
+                }
+            }
+        }
+        return from.isEmpty()
+                ? own
+                : new Claim(
+                        from, own == null || own.startSent(), own != null && own.owedBack(), marks);
     }
 
     /**
