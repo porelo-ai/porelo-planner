@@ -2,10 +2,12 @@ package org.fuin.porelo.planner.app;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -18,14 +20,17 @@ import org.fuin.porelo.planner.store.Fields;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Revision;
+import org.fuin.porelo.planner.store.Risk;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.Version;
+import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** A board change of changed issues as a use case, over a fake store and without HTTP. */
 class BoardChangeServiceTest {
@@ -55,6 +60,8 @@ class BoardChangeServiceTest {
 
     private final List<String> written = new ArrayList<>();
 
+    private final List<Fields> fieldsWritten = new ArrayList<>();
+
     /** Whether the project's lock was held at each write the store was asked for. */
     private final List<Boolean> locked = new ArrayList<>();
 
@@ -65,7 +72,11 @@ class BoardChangeServiceTest {
 
     private final CountDownLatch polls = new CountDownLatch(1);
 
+    private PlanningStore store;
+
     private Projects projects;
+
+    @TempDir private Path state;
 
     private ChangesRegistry changes;
 
@@ -78,7 +89,7 @@ class BoardChangeServiceTest {
 
     @BeforeEach
     void serve() {
-        final PlanningStore store =
+        store =
                 new PlanningStore() {
                     @Override
                     public Board board() {
@@ -99,6 +110,10 @@ class BoardChangeServiceTest {
                             throw refusal;
                         }
                         written.add("fields " + issue + " " + fields.priority());
+                        fieldsWritten.add(fields);
+                        if (fields.priority() == null) {
+                            return moved(current.issues());
+                        }
                         return moved(
                                 current.issues().stream()
                                         .map(
@@ -143,18 +158,17 @@ class BoardChangeServiceTest {
                     }
                 });
         changes = new ChangesRegistry(projects.tracker(), Duration.ofHours(1), scheduler);
-        service =
-                new BoardChangeService(
-                        projects.tracker(),
-                        changes,
-                        BoardService.of(
-                                projects.tracker(),
-                                changes,
-                                CommandQueues.DIRECT,
-                                Problems.ITEMS,
-                                CallBudget.DEFAULT),
-                        Problems.ITEMS,
-                        CallBudget.DEFAULT);
+        service = service(projects, CommandQueues.DIRECT);
+    }
+
+    private BoardChangeService service(final Projects served, final CommandQueues queues) {
+        return new BoardChangeService(
+                served.tracker(),
+                changes,
+                BoardService.of(
+                        served.tracker(), changes, queues, Problems.ITEMS, CallBudget.DEFAULT),
+                Problems.ITEMS,
+                CallBudget.DEFAULT);
     }
 
     @AfterEach
@@ -205,6 +219,69 @@ class BoardChangeServiceTest {
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the board after the change")
                 .contains("r2");
+    }
+
+    @Test
+    void aSizeAndAnEstimateAreClearedThroughTheOutbox() {
+        // Harm: a size or an estimate set once can never be taken away again.
+        moved(
+                List.of(
+                        new Issue(
+                                "AB1",
+                                "porelo-store",
+                                "Issue AB1",
+                                "Idea",
+                                "M",
+                                List.of(),
+                                null,
+                                null,
+                                "",
+                                Worker.MANUAL,
+                                Risk.ORDINARY,
+                                30.0,
+                                null,
+                                null,
+                                List.of(),
+                                List.of()),
+                        issue("AB2", List.of("AB3")),
+                        issue("AB3", List.of())));
+        try (WorkRecord durable =
+                new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false)) {
+            final Projects queued =
+                    TestProjects.of(
+                            Openers.ruled(() -> store, () -> WorkReader.read(FileRules.CARRIED)),
+                            durable);
+            queued.put("alpha", "git@example.org:a/porelo-store.git", null);
+            service = service(queued, queued::queue);
+            for (final Fields.Field field : List.of(Fields.Field.SIZE, Fields.Field.ESTIMATE)) {
+                fieldsWritten.clear();
+                final BatchSaved saved =
+                        apply(
+                                new BoardChangeRequests.Update(
+                                        "AB1",
+                                        null,
+                                        null,
+                                        field == Fields.Field.SIZE
+                                                ? new BoardChangeRequests.Size(null)
+                                                : null,
+                                        field == Fields.Field.ESTIMATE
+                                                ? new BoardChangeRequests.Estimate(null)
+                                                : null,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        null));
+
+                assertThat(saved.results().getFirst().outcome())
+                        .as("the item without its %s", field)
+                        .isEqualTo(ItemResult.OutcomeWords.SAVED);
+                assertThat(fieldsWritten)
+                        .as("%s named and without a value", field)
+                        .containsExactly(new Fields(Set.of(field), null, null, null, null));
+            }
+        }
     }
 
     @Test

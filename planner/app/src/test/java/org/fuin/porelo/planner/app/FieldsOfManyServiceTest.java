@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,6 +29,7 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The fields of many items set in one command group as a use case, over a fake store and without
@@ -55,13 +57,17 @@ class FieldsOfManyServiceTest {
 
     private final CountDownLatch polls = new CountDownLatch(1);
 
+    private PlanningStore store;
+
     private Projects projects;
+
+    @TempDir private Path state;
 
     private ChangesRegistry changes;
 
     private FieldsOfManyService service;
 
-    private static Board boardOf(final String revision, final String size) {
+    private static Board boardOf(final String revision, final @Nullable String size) {
         return new Board(
                 new Revision(revision),
                 new Workflow(
@@ -91,7 +97,7 @@ class FieldsOfManyServiceTest {
 
     @BeforeEach
     void serve() {
-        final PlanningStore store =
+        store =
                 new PlanningStore() {
                     @Override
                     public Board board() {
@@ -151,7 +157,7 @@ class FieldsOfManyServiceTest {
         changes.close();
     }
 
-    private static FieldsOfMany.IssueAsk size(final String issue, final String size) {
+    private static FieldsOfMany.IssueAsk size(final String issue, final @Nullable String size) {
         return new FieldsOfMany.IssueAsk(
                 issue, new Fields(Set.of(Fields.Field.SIZE), size, null, null, null), null);
     }
@@ -173,6 +179,28 @@ class FieldsOfManyServiceTest {
         assertThat(window.next(Duration.ofSeconds(2)).map(board -> board.revision().value()))
                 .as("the window is told the saved board")
                 .contains("r3");
+    }
+
+    @Test
+    void aSizeIsClearedThroughTheOutbox() {
+        // Harm: a size set once can never be taken away again.
+        try (WorkRecord durable =
+                new WorkRecord(Map.of("XDG_STATE_HOME", state.toString()), false)) {
+            final Projects queued =
+                    TestProjects.of((project, repository, branch) -> store, durable);
+            queued.put("alpha", "git@example.org:a/porelo-store.git", null);
+            final FieldsOfManyService queueing =
+                    new FieldsOfManyService(
+                            queued.tracker(), changes, queued::queue, Problems.ITEMS);
+
+            final BatchSaved saved =
+                    queueing.setFieldsOfMany("alpha", List.of(size("AB1", null)), List.of());
+
+            assertThat(saved.results().getFirst().outcome())
+                    .as("the item")
+                    .isEqualTo(ItemResult.OutcomeWords.SAVED);
+            assertThat(written).as("the one write").containsExactly("AB1 size null");
+        }
     }
 
     @Test

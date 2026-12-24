@@ -776,6 +776,34 @@ class EditsEndpointTest {
     }
 
     @Test
+    void aFieldSentAsNullIsClearedThroughTheOutbox() throws Exception {
+        // Harm: an estimate, size or rank set once can never be taken away again.
+        throughTheOutbox();
+        final Map<String, Fields.Field> members =
+                Map.of(
+                        "size", Fields.Field.SIZE,
+                        "estimateMinutes", Fields.Field.ESTIMATE,
+                        "rank", Fields.Field.RANK);
+        for (final Map.Entry<String, Fields.Field> member : members.entrySet()) {
+            written.clear();
+            send(
+                            "PUT",
+                            "/issues/AB1/fields",
+                            "{\""
+                                    + member.getKey()
+                                    + "\": null, \"seen\": "
+                                    + Seens.of(current)
+                                    + "}")
+                    .andExpect(status().isOk());
+            assertThat(written)
+                    .as("%s named and without a value", member.getKey())
+                    .containsExactly(
+                            new Fields(
+                                    java.util.Set.of(member.getValue()), null, null, null, null));
+        }
+    }
+
+    @Test
     void aTitleAloneIsSavedThroughTheOutbox() throws Exception {
         // Harm: a rename that can never be saved, answered as a fault of the planner.
         throughTheOutbox();

@@ -412,10 +412,10 @@ final class OutboxStates {
                         target,
                         new Fields(
                                 named,
-                                values.get("SIZE"),
-                                number(values.get("ESTIMATE")),
+                                valueOrCleared(values, "SIZE"),
+                                number(valueOrCleared(values, "ESTIMATE")),
                                 values.get("PRIORITY"),
-                                number(values.get("RANK"))),
+                                number(valueOrCleared(values, "RANK"))),
                         basis,
                         recheck);
             }
@@ -574,6 +574,15 @@ final class OutboxStates {
             throw new IllegalArgumentException("a value missing");
         }
         return value;
+    }
+
+    /**
+     * A field's value; a cleared field is written as an empty text, since the file holds no null.
+     */
+    private static @Nullable String valueOrCleared(
+            final Map<String, String> values, final String name) {
+        final String value = values.get(name);
+        return value == null || value.isEmpty() ? null : value;
     }
 
     static @Nullable Integer number(final @Nullable String value) {

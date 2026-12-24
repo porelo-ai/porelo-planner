@@ -865,6 +865,41 @@ class CommandOutboxTest {
     }
 
     @Test
+    void aClearedSizeEstimateAndRankAreReadBackAsCleared() {
+        // Harm: a clearing refused before it is queued, or one that a restart turns into a value.
+        final java.util.Set<org.fuin.porelo.planner.store.Fields.Field> clearable =
+                java.util.EnumSet.complementOf(
+                        java.util.EnumSet.of(org.fuin.porelo.planner.store.Fields.Field.PRIORITY));
+        final List<Command> clearings = new ArrayList<>();
+        clearable.forEach(
+                field -> clearings.add(clearing("clear " + field, java.util.Set.of(field))));
+        clearings.add(clearing("clear all", clearable));
+        final CommandOutbox outbox = outbox();
+        outbox.open(ids -> BEFORE);
+        outbox.enqueue(new CommandGroup("g1", clearings));
+        outbox.close();
+
+        final CommandOutbox again = outbox();
+        again.open(ids -> BEFORE);
+        for (final Command queued : clearings) {
+            assertThat(withoutRule(again.command(queued.id())))
+                    .as(queued.id())
+                    .isEqualTo(withoutRule(queued));
+        }
+    }
+
+    private static Command clearing(
+            final String id,
+            final java.util.Set<org.fuin.porelo.planner.store.Fields.Field> named) {
+        return new Command.SetFields(
+                id,
+                "AA1",
+                new org.fuin.porelo.planner.store.Fields(named, null, null, null, null),
+                Basis.of(BEFORE),
+                Recheck.none());
+    }
+
+    @Test
     void everyKindOfCommandIsReadBackAsItWasQueued() {
         // Harm: a command read back after a restart writing other changes than those judged.
         final org.fuin.porelo.planner.store.Fields fields =
