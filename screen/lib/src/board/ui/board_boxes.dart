@@ -10,9 +10,9 @@ import 'board_marks.dart';
 import 'board_view_model.dart';
 import '../../shared/ui/style.dart';
 
-/// What stands pinned at the top of a phase's column while it scrolls: the Start discussion button in the phase of the
-/// workflow's first state, the box of each of the phase's states that names one, and Reopen in the phase of the closed
-/// states. The boxes are the only places a story is dropped on to enter a waiting or closed state.
+/// What stands pinned at the top of a phase's column while it scrolls: the box of each of the phase's states that names
+/// one, and in the phase of the workflow's first state the Start discussion button above them and Reopen below, since a
+/// reopened story lands there. The boxes are the only places a story is dropped on to enter a waiting or closed state.
 class PhaseBoxes extends StatelessWidget {
   /// Takes the page's shared model, the phase and whether its column is folded.
   const PhaseBoxes({required this.model, required this.phase, required this.folded, super.key});
@@ -32,14 +32,13 @@ class PhaseBoxes extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final first = board.reopenTo;
-    final closed = board.states.where((state) => state.kind == 'CLOSED').firstOrNull;
     final children = <Widget>[
       if (first != null && phase.states.contains(first.name))
         if (model.places.discussion(context) case final discussion?) _discussion(context, discussion),
       for (final state in board.states)
         if (phase.states.contains(state.name) && state.boxLabel != null && state.kind != 'WORKING')
           _box(context, target: state, label: state.boxLabel!, id: state.name),
-      if (first != null && closed != null && phase.states.contains(closed.name))
+      if (first != null && phase.states.contains(first.name))
         _box(context, target: first, label: 'Reopen', id: 'reopen'),
     ];
     if (children.isEmpty) return const SizedBox.shrink();

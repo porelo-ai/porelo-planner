@@ -191,8 +191,8 @@ Prepare rejection, and whose Backlog carries Straight to Backlog:
   a held one's correction too.
 - **A box on a working state refuses the project**, naming the state: a working state is entered by starting its
   work, on its heading.
-- **Reopen** stands at the top of the phase of the closed states without a key of its own, and takes a closed story
-  back to the workflow's first state; the planner reopens a closed story into no other.
+- **Reopen** stands at the top of the phase of the workflow's first state without a key of its own, and takes a closed
+  story back to that state; the planner reopens a closed story into no other.
 
 The work rules, `stories/work.yml`, are the one file read elsewhere: always from the planning repository's default
 branch, whichever branch the project names. The board is read without them: a default branch that cannot be read is a

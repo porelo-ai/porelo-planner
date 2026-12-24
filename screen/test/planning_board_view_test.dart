@@ -883,6 +883,59 @@ void main() {
     expect(find.byKey(const Key('story-work-dialog')), findsNothing, reason: 'no work is started');
   });
 
+  // Harm: Reopen among the closed states' boxes reads as one more way to close, away from where the story lands.
+  testWidgets('Reopen stands among the boxes of the first state\'s column, whichever that state is', (tester) async {
+    final (backend, _) = await _showBoard(tester);
+    Future<void> show(String first, String second) async {
+      backend.push('checkout', {
+        ...backend.boards['checkout']!,
+        'revision': 'first $first',
+        'states': [
+          {'name': first, 'kind': 'WAITING'},
+          {'name': second, 'kind': 'WAITING'},
+          {'name': 'Done', 'kind': 'CLOSED', 'box': 'Prepare done'},
+        ],
+        'phases': [
+          {
+            'name': 'Ideas',
+            'states': ['New'],
+          },
+          {
+            'name': 'Backlog',
+            'states': ['Ready'],
+          },
+          {
+            'name': 'End',
+            'states': ['Done'],
+          },
+        ],
+        'stories': [
+          {'id': 'StoryOne', 'title': 'A story', 'state': 'Done', 'issues': <Map<String, dynamic>>[]},
+        ],
+      });
+      await settle(tester);
+    }
+
+    Finder reopenIn(String phase) => find.descendant(
+      of: find.byKey(Key('planning-boxes $phase')),
+      matching: find.byKey(const Key('planning-box reopen')),
+    );
+
+    await show('New', 'Ready');
+    expect(find.byKey(const Key('planning-box reopen')), findsOneWidget);
+    expect(reopenIn('Ideas'), findsOneWidget, reason: 'where the reopened story lands');
+    expect(reopenIn('End'), findsNothing, reason: 'not where it leaves');
+
+    await show('Ready', 'New');
+    expect(find.byKey(const Key('planning-box reopen')), findsOneWidget);
+    expect(reopenIn('Backlog'), findsOneWidget, reason: 'it follows the first state');
+
+    await _dropOnBox(tester, 'StoryOne', 'reopen');
+    expect(backend.moveCalls.single['moves'], [
+      {'story': 'StoryOne', 'to': 'Ready'},
+    ], reason: 'saved into the first state, across columns');
+  });
+
   // Harm: a workflow whose first state is a working one turns Reopen into a start, or lets an open story in.
   testWidgets('Reopen saves a closed story into a working first state and takes no open one', (tester) async {
     final (backend, plans) = await _showBoard(tester);
