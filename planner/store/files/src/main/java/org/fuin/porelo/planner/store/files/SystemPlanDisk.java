@@ -21,6 +21,7 @@ final class SystemPlanDisk implements PlanDisk {
 
     private final Path directory;
     private final PrivateFiles files;
+    private final DiskForce force = new DiskForce();
 
     /**
      * Steps in one private directory.
@@ -88,10 +89,7 @@ final class SystemPlanDisk implements PlanDisk {
 
     @Override
     public void force(final String name) throws IOException {
-        try (FileChannel channel =
-                FileChannel.open(own(name), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-            channel.force(true);
-        }
+        force.file(own(name));
     }
 
     @Override
@@ -99,8 +97,8 @@ final class SystemPlanDisk implements PlanDisk {
         try (FileChannel channel =
                 FileChannel.open(own(name), StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
             channel.truncate(length);
-            channel.force(true);
         }
+        force.file(directory.resolve(name));
     }
 
     @Override
@@ -123,8 +121,8 @@ final class SystemPlanDisk implements PlanDisk {
                 while (buffer.hasRemaining()) {
                     channel.write(buffer);
                 }
-                channel.force(true);
             }
+            force.file(temporary);
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
         } finally {
             Files.deleteIfExists(temporary);
@@ -139,10 +137,7 @@ final class SystemPlanDisk implements PlanDisk {
 
     @Override
     public void forceDirectory() throws IOException {
-        try (FileChannel channel =
-                FileChannel.open(directory, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-            channel.force(true);
-        }
+        force.directory(directory);
     }
 
     /** Refuses a file that is a link, another account's, open to others or linked twice. */

@@ -3,12 +3,15 @@ package org.fuin.porelo.planner.store.local;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -21,9 +24,13 @@ class ItemsDirectoriesTest {
     @TempDir Path temp;
 
     private ItemsDirectories directories() {
+        return directories(new DiskForce());
+    }
+
+    private ItemsDirectories directories(final DiskForce force) {
         final Map<String, String> environment =
                 Map.of("HOME", temp.toString(), "XDG_STATE_HOME", temp.resolve("state").toString());
-        return new ItemsDirectories(PrivateFiles.ofSystem(), environment);
+        return new ItemsDirectories(PrivateFiles.ofSystem(), environment, "", force);
     }
 
     private Path kept() {
@@ -65,6 +72,101 @@ class ItemsDirectoriesTest {
         assertThat(directories().kept("planning"))
                 .as("null goes back to the default")
                 .isEqualTo(new ItemsDirectories.Default());
+    }
+
+    @Test
+    void aChoiceIsForcedBeforeItsMoveAndItsDirectoryAfterTheMoveAndTheRemoval() throws Exception {
+        // Harm: a power cut loses the choice answered as kept, or leaves it empty, so the items are
+        // looked for in another directory.
+        final Path own = own("own");
+        final List<String> steps = new ArrayList<>();
+        final ItemsDirectories directories =
+                directories(
+                        new DiskForce() {
+                            @Override
+                            public void file(final Path file) throws IOException {
+                                steps.add(
+                                        (Files.readString(file).contains(own.toString())
+                                                        ? "whole file"
+                                                        : "part of a file")
+                                                + (Files.exists(kept())
+                                                        ? ", moved"
+                                                        : ", not moved"));
+                                super.file(file);
+                            }
+
+                            @Override
+                            public void directory(final Path directory) throws IOException {
+                                assertThat(directory)
+                                        .as("the directory forced")
+                                        .isEqualTo(kept().getParent());
+                                steps.add(
+                                        "directory"
+                                                + (Files.exists(kept())
+                                                        ? ", choice there"
+                                                        : ", choice gone"));
+                                super.directory(directory);
+                            }
+                        });
+
+        directories.keep("planning", own);
+        directories.keep("planning", null);
+
+        assertThat(steps)
+                .as("the steps to the disk")
+                .containsExactly(
+                        "whole file, not moved",
+                        "directory, choice there",
+                        "directory, choice gone");
+    }
+
+    @Test
+    void aChoiceThatCannotBeForcedIsNotKeptAndOneThatStandsIsToldApart() throws Exception {
+        // Harm: a choice that stands is told as not kept, so the store goes on in another
+        // directory than the one read at the next start.
+        final Path first = own("first");
+        final Path second = own("second");
+        directories().keep("planning", first);
+
+        assertThatThrownBy(
+                        () ->
+                                directories(
+                                                new DiskForce() {
+                                                    @Override
+                                                    public void file(final Path file)
+                                                            throws IOException {
+                                                        throw new IOException("no file");
+                                                    }
+                                                })
+                                        .keep("planning", second))
+                .as("a file not forced")
+                .isInstanceOf(java.io.UncheckedIOException.class)
+                .isNotInstanceOf(ItemsDirectories.NotForced.class);
+        assertThat(directories().kept("planning"))
+                .as("the choice before stands")
+                .isEqualTo(new ItemsDirectories.Chosen(first));
+        try (var listed = Files.list(kept().getParent())) {
+            assertThat(listed.map(p -> p.getFileName().toString()).toList())
+                    .as("no written file is left beside it")
+                    .containsExactly(ItemsDirectories.FILE);
+        }
+
+        assertThatThrownBy(
+                        () ->
+                                directories(
+                                                new DiskForce() {
+                                                    @Override
+                                                    public void directory(final Path directory)
+                                                            throws IOException {
+                                                        throw new IOException("no directory");
+                                                    }
+                                                })
+                                        .keep("planning", second))
+                .as("a directory not forced")
+                .isInstanceOf(ItemsDirectories.NotForced.class);
+        assertThat(directories().kept("planning"))
+                .as("the new choice stands")
+                .isEqualTo(new ItemsDirectories.Chosen(second));
     }
 
     @Test

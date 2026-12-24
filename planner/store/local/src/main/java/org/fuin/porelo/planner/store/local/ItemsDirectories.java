@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StoreException;
+import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 
@@ -26,8 +27,9 @@ import org.jspecify.annotations.Nullable;
  * The directory the person chose for each local project's stories and issues, kept in the planner's
  * own state on this computer and never in the project's files: {@code
  * $XDG_STATE_HOME/porelo-planner/<project>/items.json}. No file means the default directory. A
- * choice is written to a new file first and moved into place, so a reader sees the one before or
- * the one after, never a part.
+ * choice is written to a new file first, forced to the disk and moved into place, and its directory
+ * is forced after it, so a reader, after a power cut too, sees the one before or the one after,
+ * never a part.
  */
 public final class ItemsDirectories {
 
@@ -72,6 +74,8 @@ public final class ItemsDirectories {
     /** A state directory given instead of the account's; empty for none. */
     private final String base;
 
+    private final DiskForce force;
+
     /**
      * Keeps the choices in the planner's state directory.
      *
@@ -92,6 +96,23 @@ public final class ItemsDirectories {
      */
     public ItemsDirectories(
             final PrivateFiles files, final Map<String, String> environment, final String base) {
+        this(files, environment, base, new DiskForce());
+    }
+
+    /**
+     * Keeps the choices with its own steps to the disk.
+     *
+     * @param files the account's checks of directories and files
+     * @param environment the planner's environment, which names the state directory
+     * @param base a state directory given instead of the account's; empty for none
+     * @param force the steps that let a choice survive a power cut
+     */
+    ItemsDirectories(
+            final PrivateFiles files,
+            final Map<String, String> environment,
+            final String base,
+            final DiskForce force) {
+        this.force = force;
         this.files = files;
         this.environment = Map.copyOf(environment);
         this.base = base;
@@ -117,6 +138,16 @@ public final class ItemsDirectories {
      * @param reason why, in fixed words for the log
      */
     public record Unusable(String reason) implements Kept {}
+
+    /** A choice stands in its file, but its directory could not be forced to the disk. */
+    public static final class NotForced extends UncheckedIOException {
+
+        private static final long serialVersionUID = 1L;
+
+        NotForced(final IOException cause) {
+            super("The choice of directory is kept but may not survive a power cut", cause);
+        }
+    }
 
     /**
      * Reads a project's kept choice.
@@ -168,7 +199,8 @@ public final class ItemsDirectories {
      *
      * @param project the project's name
      * @param directory the directory, checked by {@link #checked}, or null for the default
-     * @throws UncheckedIOException when it cannot be written
+     * @throws NotForced when the choice stands but may not survive a power cut
+     * @throws UncheckedIOException when it cannot be written; the choice before stands
      * @throws IllegalStateException when the state directory is not the account's alone
      */
     public synchronized void keep(final String project, final @Nullable Path directory) {
@@ -177,26 +209,58 @@ public final class ItemsDirectories {
         try {
             if (directory == null) {
                 Files.deleteIfExists(file);
-                return;
-            }
-            final Path written = state.resolve(FILE + "." + UUID.randomUUID() + ".new");
-            try {
-                Files.createFile(written, files.ownerOnlyFile());
-                Files.write(
-                        written,
-                        LocalItem.JSON.writeValueAsBytes(Map.of(DIRECTORY, directory.toString())),
-                        StandardOpenOption.WRITE,
-                        StandardOpenOption.TRUNCATE_EXISTING);
-                Files.move(
-                        written,
-                        file,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(written);
+            } else {
+                write(state, file, directory);
             }
         } catch (final IOException e) {
             throw new UncheckedIOException("The choice of directory cannot be kept", e);
+        }
+        forced(state);
+    }
+
+    /**
+     * Forces a choice kept before to the disk again, for one whose {@link #keep} could not.
+     *
+     * @param project the project's name
+     * @throws NotForced when it cannot be forced; the choice stands
+     * @throws IllegalStateException when the state directory is not the account's alone
+     */
+    public synchronized void force(final String project) {
+        forced(directory(project));
+    }
+
+    private void forced(final Path state) {
+        try {
+            force.directory(state);
+        } catch (final IOException e) {
+            throw new NotForced(e);
+        }
+    }
+
+    private void write(final Path state, final Path file, final Path directory) throws IOException {
+        final Path written = state.resolve(FILE + "." + UUID.randomUUID() + ".new");
+        try {
+            Files.createFile(written, files.ownerOnlyFile());
+            Files.write(
+                    written,
+                    LocalItem.JSON.writeValueAsBytes(Map.of(DIRECTORY, directory.toString())),
+                    StandardOpenOption.WRITE,
+                    StandardOpenOption.TRUNCATE_EXISTING);
+            force.file(written);
+            Files.move(
+                    written,
+                    file,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (final IOException e) {
+            // Removed on a failure alone: after the move, a failed removal would deny a choice that
+            // stands.
+            try {
+                Files.deleteIfExists(written);
+            } catch (final IOException left) {
+                e.addSuppressed(left);
+            }
+            throw e;
         }
     }
 

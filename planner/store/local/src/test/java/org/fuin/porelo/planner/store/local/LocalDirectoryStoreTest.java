@@ -38,10 +38,12 @@ import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
 import org.fuin.porelo.planner.store.TextEdit;
 import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.TrackedStores;
 import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -245,6 +247,20 @@ class LocalDirectoryStoreTest {
         return new LocalDirectoryStore(items, hooked, PROJECT, () -> PROJECT, CLOCK);
     }
 
+    private LocalDirectoryStore store(
+            final PrivateFiles given, final TrackedStores.Source again, final DiskForce force) {
+        return new LocalDirectoryStore(
+                items,
+                items,
+                given,
+                PROJECT,
+                again,
+                CLOCK,
+                LocalDirectoryStore.LOCK_WAIT,
+                message -> {},
+                force);
+    }
+
     private static NewIssue.Added issue(final LocalDirectoryStore store) {
         return store.createIssue(
                 store.board().revision(),
@@ -322,7 +338,8 @@ class LocalDirectoryStoreTest {
                         () -> PROJECT,
                         CLOCK,
                         java.time.Duration.ofMillis(50),
-                        said::add);
+                        said::add,
+                        new DiskForce());
         final var save = new org.fuin.porelo.planner.store.files.FileProjectLock(items).acquire();
         final java.util.concurrent.CompletableFuture<Void> retiring =
                 java.util.concurrent.CompletableFuture.runAsync(store::retire);
@@ -1473,14 +1490,8 @@ class LocalDirectoryStoreTest {
         assertThat(Files.readString(file)).as("the person's file stands").isEqualTo(persons);
     }
 
-    @Test
-    void aSaveCutOffHalfWayAnswersWhatIsOnDisk() throws Exception {
-        // Harm: after a partly written save the window is shown the board before it, and its next
-        // save is refused or decided on items that changed.
-        final HookedFiles hooked = new HookedFiles();
-        final LocalDirectoryStore store = store(hooked);
-        issue(store);
-        issue(store);
+    /** Makes the second move of the next save of engine#1 and engine#2 fail. */
+    private void failTheSecondMove(final HookedFiles hooked) {
         hooked.beforeNewFile(
                 2,
                 () -> {
@@ -1501,6 +1512,222 @@ class LocalDirectoryStoreTest {
                     Files.delete(other);
                     Files.writeString(Files.createDirectory(other).resolve("entry"), "x");
                 });
+    }
+
+    private static final Writes BOTH_TO_BACKLOG =
+            new Writes(Map.of("engine#1", "Backlog", "engine#2", "Backlog"), Map.of());
+
+    /** How many item files, not the temporary ones, hold the state Backlog. */
+    private long inBacklog() throws java.io.IOException {
+        long count = 0;
+        for (final String name : List.of("engine-1.md", "engine-2.md")) {
+            final Path file = items.resolve(name);
+            if (Files.isRegularFile(file)
+                    && Files.readString(file).contains("\"Status\" : \"Backlog\"")) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void aSaveForcesEachFileBeforeTheFirstMoveAndTheDirectoryAfterTheLast() throws Exception {
+        // Harm: a save answered as saved is empty, half or gone after a power cut.
+        final List<String> steps = new ArrayList<>();
+        final DiskForce recorded =
+                new DiskForce() {
+                    @Override
+                    public void file(final Path file) throws java.io.IOException {
+                        final boolean whole =
+                                Files.readString(file).contains("\"Status\" : \"Backlog\"");
+                        steps.add(
+                                (whole ? "whole file, " : "part of a file, ")
+                                        + inBacklog()
+                                        + " moved");
+                        super.file(file);
+                    }
+
+                    @Override
+                    public void directory(final Path directory) throws java.io.IOException {
+                        assertThat(directory).as("the directory forced").isEqualTo(items);
+                        steps.add("directory, " + inBacklog() + " moved");
+                        super.directory(directory);
+                    }
+                };
+        final LocalDirectoryStore store = store(files, () -> PROJECT, recorded);
+        issue(store);
+        issue(store);
+        steps.clear();
+
+        store.save(store.board().revision(), BOTH_TO_BACKLOG);
+
+        assertThat(steps)
+                .as("the steps to the disk, each with the moves done before it")
+                .containsExactly(
+                        "whole file, 0 moved", "whole file, 0 moved", "directory, 2 moved");
+    }
+
+    @Test
+    void aFileThatCannotBeForcedRefusesTheSaveAndLeavesNothing() throws Exception {
+        // Harm: a file the disk did not take replaces the item's good one.
+        final FailingForce force = new FailingForce();
+        final LocalDirectoryStore store = store(files, () -> PROJECT, force);
+        issue(store);
+        issue(store);
+        force.files = true;
+
+        assertThatThrownBy(() -> store.save(store.board().revision(), BOTH_TO_BACKLOG))
+                .as("the save")
+                .isInstanceOf(StoreException.NotSavable.class);
+
+        assertThat(inBacklog()).as("the files changed").isZero();
+        try (var names = Files.list(items)) {
+            assertThat(names.map(path -> path.getFileName().toString()))
+                    .as("no temporary file is left")
+                    .noneMatch(name -> name.endsWith(".tmp"));
+        }
+    }
+
+    @Test
+    void aSaveWhoseDirectoryCannotBeForcedNamesWhatStandsAndMayBeLost() {
+        // Harm: a save a power cut may still undo is told as saved, or a task's result that stands
+        // is recorded as refused.
+        final FailingForce force = new FailingForce();
+        final LocalDirectoryStore store = store(files, () -> PROJECT, force);
+        issue(store);
+        issue(store);
+        force.directories = true;
+
+        assertThatThrownBy(() -> store.save(store.board().revision(), BOTH_TO_BACKLOG))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly -> {
+                            assertThat(partly.issues())
+                                    .as("the items written")
+                                    .containsExactlyInAnyOrder("engine#1", "engine#2");
+                            assertThat(partly.pushed())
+                                    .as("their repositories")
+                                    .containsExactly("engine");
+                            assertThat(partly.getCause())
+                                    .as("the cause that tells a save that may stand")
+                                    .isInstanceOf(StoreException.Unreachable.class);
+                        });
+        assertThat(store.board().issues())
+                .as("the board shows what stands")
+                .extracting(Issue::state)
+                .containsExactly("Backlog", "Backlog");
+
+        assertThatThrownBy(() -> issue(store))
+                .as("a new issue is named too, so nobody makes it again")
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly -> assertThat(partly.issues()).containsExactly("engine#3"));
+    }
+
+    @Test
+    void aSaveSentAgainIsSavedOnlyOnceTheDirectoryIsForced() {
+        // Harm: the same save sent again changes no text, so it is told as saved while a power cut
+        // may still undo the first one.
+        final FailingForce force = new FailingForce();
+        final LocalDirectoryStore store = store(files, () -> PROJECT, force);
+        issue(store);
+        issue(store);
+        force.directories = true;
+        assertThatThrownBy(() -> store.save(store.board().revision(), BOTH_TO_BACKLOG))
+                .as("the first save")
+                .isInstanceOf(StoreException.PartlySaved.class);
+
+        assertThatThrownBy(() -> store.save(store.board().revision(), BOTH_TO_BACKLOG))
+                .as("the same save while the directory still cannot be forced")
+                .isInstanceOf(StoreException.PartlySaved.class);
+        force.directories = false;
+        force.forced = 0;
+        store.save(store.board().revision(), BOTH_TO_BACKLOG);
+
+        assertThat(force.forced).as("the directory forced by the save told as saved").isEqualTo(1);
+    }
+
+    @Test
+    void aSaveCutOffHalfWayForcesWhatWasMovedAndKeepsItsAnswerOverLaterFailures() throws Exception {
+        // Harm: the item told as written is lost in a power cut, or a second failure hides which
+        // item was written.
+        final HookedFiles hooked = new HookedFiles();
+        final FailingForce force = new FailingForce();
+        final java.util.concurrent.atomic.AtomicBoolean unread =
+                new java.util.concurrent.atomic.AtomicBoolean();
+        final LocalDirectoryStore store =
+                store(
+                        hooked,
+                        () -> {
+                            if (unread.get()) {
+                                throw new StoreException.Unreadable("plans", "gone meanwhile");
+                            }
+                            return PROJECT;
+                        },
+                        force);
+        issue(store);
+        issue(store);
+        failTheSecondMove(hooked);
+        force.directories = true;
+        force.forced = 0;
+        force.before = () -> unread.set(true);
+
+        assertThatThrownBy(() -> store.save(store.board().revision(), BOTH_TO_BACKLOG))
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly -> {
+                            assertThat(partly)
+                                    .as("the answer names both items")
+                                    .hasMessageContainingAll("engine#1", "engine#2");
+                            assertThat(partly.getSuppressed())
+                                    .as("the failed force and the failed read, kept beside it")
+                                    .hasExactlyElementsOfTypes(
+                                            java.io.IOException.class,
+                                            StoreException.Unreadable.class);
+                        });
+        assertThat(force.forced).as("the directory forced for the item moved").isEqualTo(1);
+    }
+
+    /** Steps to the disk that fail while a test says so. */
+    private static final class FailingForce extends DiskForce {
+
+        private boolean files;
+
+        private boolean directories;
+
+        /** How often a directory was to be forced. */
+        private int forced;
+
+        private Runnable before = () -> {};
+
+        @Override
+        public void file(final Path file) throws java.io.IOException {
+            if (files) {
+                throw new java.io.IOException("the disk takes no file");
+            }
+            super.file(file);
+        }
+
+        @Override
+        public void directory(final Path directory) throws java.io.IOException {
+            forced++;
+            before.run();
+            if (directories) {
+                throw new java.io.IOException("the disk takes no directory");
+            }
+            super.directory(directory);
+        }
+    }
+
+    @Test
+    void aSaveCutOffHalfWayAnswersWhatIsOnDisk() throws Exception {
+        // Harm: after a partly written save the window is shown the board before it, and its next
+        // save is refused or decided on items that changed.
+        final HookedFiles hooked = new HookedFiles();
+        final LocalDirectoryStore store = store(hooked);
+        issue(store);
+        issue(store);
+        failTheSecondMove(hooked);
         final Board before = store.board();
 
         assertThatThrownBy(

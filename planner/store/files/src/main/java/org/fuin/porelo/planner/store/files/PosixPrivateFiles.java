@@ -10,8 +10,10 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -37,6 +39,22 @@ public final class PosixPrivateFiles implements PrivateFiles {
 
     private static final Path RUN_USER = Path.of("/run/user");
 
+    private final DiskForce force;
+
+    /** The system's private files. */
+    public PosixPrivateFiles() {
+        this(new DiskForce());
+    }
+
+    /**
+     * The system's private files with their own steps to the disk.
+     *
+     * @param force the steps that let a directory made survive a power cut
+     */
+    PosixPrivateFiles(final DiskForce force) {
+        this.force = force;
+    }
+
     @Override
     public Path base(final Kind kind, final Map<String, String> environment) {
         return switch (kind) {
@@ -60,7 +78,15 @@ public final class PosixPrivateFiles implements PrivateFiles {
                 throw new IllegalStateException(base + " is not in its plain form");
             }
             final int uid = ownUid();
-            if (create && !Files.exists(base, LinkOption.NOFOLLOW_LINKS)) {
+            final List<Path> made = new ArrayList<>();
+            if (create) {
+                for (Path missing = base;
+                        missing != null && !Files.exists(missing, LinkOption.NOFOLLOW_LINKS);
+                        missing = missing.getParent()) {
+                    made.add(missing);
+                }
+            }
+            if (!made.isEmpty()) {
                 Files.createDirectories(
                         base, PosixFilePermissions.asFileAttribute(OWNER_ONLY_DIRECTORY));
             }
@@ -69,10 +95,13 @@ public final class PosixPrivateFiles implements PrivateFiles {
                 requireOwnersAlone(base, uid);
             }
             requireNoWayRound(base, uid, kind == Kind.CACHE ? OTHERS_WRITE : GROUP_OR_OTHERS_WRITE);
+            lasting(kind, made);
             Path directory = base;
             for (int i = 0; i < steps.size(); i++) {
                 directory = directory.resolve(steps.get(i));
-                createOwnerOnly(directory);
+                if (createOwnerOnly(directory)) {
+                    lasting(kind, List.of(directory));
+                }
                 if (kind == Kind.LOGS && i < steps.size() - 1) {
                     requireOnTheWay(directory, uid);
                 } else {
@@ -182,16 +211,48 @@ public final class PosixPrivateFiles implements PrivateFiles {
         return Path.of(home).resolve(inHome);
     }
 
-    /** Makes the directory owner-only unless it exists; one made by a racing start is checked. */
-    private static void createOwnerOnly(final Path directory) throws IOException {
+    /**
+     * Forces the parent of each directory just made for the items or the state, so what is saved in
+     * it is not lost with it. On a failure they are removed again, or the next call would find them
+     * and force nothing.
+     *
+     * @param made the directories made, the deepest first
+     */
+    private void lasting(final Kind kind, final List<Path> made) throws IOException {
+        if (kind != Kind.DATA && kind != Kind.STATE) {
+            return;
+        }
+        try {
+            for (final Path directory : made) {
+                force.directory(Objects.requireNonNull(directory.getParent()));
+            }
+        } catch (final IOException e) {
+            for (final Path directory : made) {
+                try {
+                    Files.deleteIfExists(directory);
+                } catch (final IOException left) {
+                    e.addSuppressed(left);
+                }
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Makes the directory owner-only unless it exists; one made by a racing start is checked.
+     *
+     * @return whether it was made
+     */
+    private static boolean createOwnerOnly(final Path directory) throws IOException {
         try {
             Files.createDirectory(
                     directory, PosixFilePermissions.asFileAttribute(OWNER_ONLY_DIRECTORY));
         } catch (final FileAlreadyExistsException exists) {
-            return;
+            return false;
         }
         // The umask may have taken bits the attribute asked for; owner-only is set again exactly.
         Files.setPosixFilePermissions(directory, OWNER_ONLY_DIRECTORY);
+        return true;
     }
 
     private static void requireOwnersAlone(final Path path, final int uid) throws IOException {

@@ -20,6 +20,7 @@ import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.local.ItemsDirectories;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStores;
+import org.fuin.porelo.planner.store.local.UnforcedDirectories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
@@ -47,7 +48,11 @@ class TrackerServiceTest {
 
     private final List<String> opened = new ArrayList<>();
 
+    private final UnforcedDirectories disk = new UnforcedDirectories();
+
     private ItemsDirectories directories;
+
+    private Projects projects;
 
     private TrackerService service;
 
@@ -66,11 +71,11 @@ class TrackerServiceTest {
                         data.toString(),
                         "XDG_STATE_HOME",
                         temp.resolve("state").toString());
-        directories = new ItemsDirectories(PrivateFiles.ofSystem(), environment);
+        directories = disk.itemsDirectories(environment);
         final LocalDirectoryStores local =
                 new LocalDirectoryStores(
                         PrivateFiles.ofSystem(), environment, Clock.systemUTC(), directories);
-        final Projects projects =
+        projects =
                 TestProjects.of(
                         (project, repository, branch) -> {
                             opened.add(project);
@@ -122,6 +127,42 @@ class TrackerServiceTest {
                 .as("the choice kept")
                 .isEqualTo(new ItemsDirectories.Chosen(own));
         assertThat(opened).as("the store opened anew on the choice").containsExactly("alpha");
+    }
+
+    @Test
+    void aChoiceThatMayNotLastIsInUseAndRefusedUntilItsDirectoryIsForced() throws Exception {
+        // Harm: the file names one directory and the running store another, so what is saved until
+        // the next start is missing after it; or a choice sent again is told as kept unforced.
+        final Path own = own("own");
+        for (final Path chosen : new Path[] {own, null}) {
+            disk.fails = true;
+            for (final String call : List.of("the choice", "the same choice again")) {
+                assertThat(catchThrowable(() -> service.setItemsDirectory("alpha", chosen)))
+                        .as("%s of %s", call, chosen)
+                        .isInstanceOfSatisfying(
+                                WorkRefusal.class,
+                                refused -> {
+                                    assertThat(refused.name()).isEqualTo("SavesUnavailable");
+                                    assertThat(refused.parameters())
+                                            .containsEntry("nothingSaved", false);
+                                });
+                final Tracker used = projects.store("alpha").tracker();
+                assertThat(used.items())
+                        .as("the directory in use after %s of %s", call, chosen)
+                        .isEqualTo(chosen == null ? used.defaultItems() : chosen.toString());
+                assertThat(directories.kept("alpha"))
+                        .as("the choice kept after %s of %s", call, chosen)
+                        .isEqualTo(
+                                chosen == null
+                                        ? new ItemsDirectories.Default()
+                                        : new ItemsDirectories.Chosen(chosen));
+            }
+
+            disk.fails = false;
+            disk.forced = 0;
+            service.setItemsDirectory("alpha", chosen);
+            assertThat(disk.forced).as("forced before %s is told as kept", chosen).isEqualTo(1);
+        }
     }
 
     @Test

@@ -1,0 +1,2 @@
+title: A save to a project kept in a local directory, and the choice of that directory, is answered as saved only once it reached the disk, so a power cut no longer loses it.
+type: fixed

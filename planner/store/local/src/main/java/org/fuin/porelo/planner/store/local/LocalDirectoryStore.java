@@ -51,6 +51,7 @@ import org.fuin.porelo.planner.store.Tracker;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.Writes;
+import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.FileProjectLock;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.files.ProjectLock;
@@ -73,9 +74,10 @@ import org.slf4j.LoggerFactory;
  * <p>Every read and every write checks the directory again - absolute, the account's alone, reached
  * through no link - and never makes it. Reads and writes hold a lock file inside it, so two
  * planners never interleave; a write reads the files again under the lock and refuses a save whose
- * revision no longer matches, writes every changed file to a temporary one first and then moves
- * each into place. The revision is the digest of the item files' names, sizes, times and contents,
- * so a change by hand is seen even when it keeps a file's size and time.
+ * revision no longer matches, writes every changed file to a temporary one first, forces it to the
+ * disk and then moves each into place, and forces the directory before it answers, so a save told
+ * as saved survives a power cut. The revision is the digest of the item files' names, sizes, times
+ * and contents, so a change by hand is seen even when it keeps a file's size and time.
  *
  * <p>The board's {@link Board#owner()} is null: no tracker keeps the items, and an id such as
  * {@code engine#4} names no issue on any forge, so it must never reach Porelo's Start as a forge's
@@ -105,6 +107,8 @@ public final class LocalDirectoryStore implements PlanningStore {
     private final Path standard;
 
     private final PrivateFiles files;
+
+    private final DiskForce force;
 
     private final TrackedStores.Source again;
 
@@ -189,11 +193,12 @@ public final class LocalDirectoryStore implements PlanningStore {
                 again,
                 clock,
                 lockWait,
-                message -> LOG.warn("{}", message));
+                message -> LOG.warn("{}", message),
+                new DiskForce());
     }
 
     /**
-     * Makes the store with its own sink for the warning of a wait.
+     * Makes the store with its own sink for the warning of a wait and its own steps to the disk.
      *
      * @param directory the project's items directory, which must exist
      * @param standard the project's default items directory
@@ -203,6 +208,7 @@ public final class LocalDirectoryStore implements PlanningStore {
      * @param clock tells when a stage's result is saved, which its entry keeps as its end
      * @param lockWait how long a call waits for the lock before it is refused as busy
      * @param warn takes a warning said while a call waits
+     * @param force the steps that let a save survive a power cut
      */
     LocalDirectoryStore(
             final Path directory,
@@ -212,8 +218,10 @@ public final class LocalDirectoryStore implements PlanningStore {
             final TrackedStores.Source again,
             final Clock clock,
             final Duration lockWait,
-            final java.util.function.Consumer<String> warn) {
+            final java.util.function.Consumer<String> warn,
+            final DiskForce force) {
         this.warn = warn;
+        this.force = force;
         this.directory = directory;
         this.standard = standard;
         this.files = files;
@@ -1071,8 +1079,13 @@ public final class LocalDirectoryStore implements PlanningStore {
                                 readNow().board().revision().value(),
                                 Objects.requireNonNull(e.changed()));
                     } catch (final StoreException.PartlySaved e) {
-                        // The board held and its revision show what is on disk now.
-                        readNow();
+                        try {
+                            // The board held and its revision show what is on disk now.
+                            readNow();
+                        } catch (final RuntimeException unread) {
+                            // Only this answer tells which items stand.
+                            e.addSuppressed(unread);
+                        }
                         throw e;
                     }
                     if (wrote) {
@@ -1169,9 +1182,13 @@ public final class LocalDirectoryStore implements PlanningStore {
 
         /**
          * Writes every changed item: each new file is claimed by its name first, then every
-         * temporary file is written, then each is moved into place.
+         * temporary file is written and forced to the disk, then each is moved into place, and the
+         * directory is forced last.
          *
          * @return whether anything was written
+         * @throws StoreException.PartlySaved when a later file could not be moved, or when every
+         *     file stands but the directory could not be forced; the second has an {@link
+         *     StoreException.Unreachable} as its cause, since such a save may stand
          */
         boolean commit() {
             final Map<String, byte[]> texts = new LinkedHashMap<>();
@@ -1194,6 +1211,8 @@ public final class LocalDirectoryStore implements PlanningStore {
                 texts.put(item.id(), bytes);
             }
             if (texts.isEmpty()) {
+                // The files may stand from a try whose directory could not be forced.
+                forceDirectory(List.copyOf(changed.keySet()));
                 return false;
             }
             final List<Path> claimed = new ArrayList<>();
@@ -1221,6 +1240,7 @@ public final class LocalDirectoryStore implements PlanningStore {
                                             + ".tmp");
                     create(file, text.getValue());
                     temporary.put(text.getKey(), file);
+                    force.file(file);
                 }
             } catch (final IOException e) {
                 clean(temporary.values(), claimed);
@@ -1250,17 +1270,53 @@ public final class LocalDirectoryStore implements PlanningStore {
                     if (written.isEmpty()) {
                         throw new StoreException.NotSavable(id, "its file cannot be written");
                     }
-                    throw new StoreException.PartlySaved(
-                            Ids.repositoryOf(id),
-                            written.stream().map(Ids::repositoryOf).distinct().toList(),
-                            "The files of "
-                                    + String.join(", ", written)
-                                    + " were written, but not the file of "
-                                    + id);
+                    final StoreException.PartlySaved partly =
+                            new StoreException.PartlySaved(
+                                    Ids.repositoryOf(id),
+                                    written.stream().map(Ids::repositoryOf).distinct().toList(),
+                                    "The files of "
+                                            + String.join(", ", written)
+                                            + " were written, but not the file of "
+                                            + id);
+                    try {
+                        force.directory(directory);
+                    } catch (final IOException unforced) {
+                        partly.addSuppressed(unforced);
+                    }
+                    throw partly;
                 }
                 written.add(id);
             }
+            forceDirectory(written);
             return true;
+        }
+
+        /** Forces the directory after a save, or tells that the items named may not last. */
+        private void forceDirectory(final List<String> standing) {
+            try {
+                force.directory(directory);
+            } catch (final IOException e) {
+                final String reason =
+                        (standing.isEmpty()
+                                        ? "The files of the save stand"
+                                        : "The files of "
+                                                + String.join(", ", standing)
+                                                + " were written")
+                                + " but may not survive a power cut, since their directory could"
+                                + " not be forced to the disk";
+                final StoreException.Unreachable unforced =
+                        new StoreException.Unreachable(
+                                own, "the items directory could not be forced to the disk");
+                unforced.initCause(e);
+                final StoreException.PartlySaved partly =
+                        new StoreException.PartlySaved(
+                                own,
+                                standing.stream().map(Ids::repositoryOf).distinct().toList(),
+                                standing,
+                                reason);
+                partly.initCause(unforced);
+                throw partly;
+            }
         }
 
         private Path target(final String id) {

@@ -476,6 +476,7 @@ store.WriteEach tracker
 store.Writes tracker
 store.Written tracker
 store.WrittenTogether tracker
+store.files.DiskForce neutral
 store.files.FeatureLockFile planner
 store.files.FilePlanResults planner
 store.files.FilePlanStore planner
