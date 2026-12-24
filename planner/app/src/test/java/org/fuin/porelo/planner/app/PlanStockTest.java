@@ -968,6 +968,53 @@ class PlanStockTest {
         return chats;
     }
 
+    // Harm: a plan short of memory stands still and nobody sees why, or asks the person for it.
+    @Test
+    void aPlanShortOfMemorySaysSoInPorelosWordsUntilItsTasksStart() {
+        final String plan = released("AA1");
+        final String other = released("BB2");
+        porelo.keys.put("planner/" + plan, 1);
+        porelo.keys.put("planner/" + other, 1);
+        porelo.memory = "You may use 32 GB, 30 GB are in use, 2 GB are free.";
+        final java.util.concurrent.atomic.AtomicInteger looks =
+                new java.util.concurrent.atomic.AtomicInteger();
+        starter.memory(
+                offer ->
+                        porelo.memory == null
+                                ? new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Goes()
+                                : new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Short(
+                                        looks.incrementAndGet() + " GB are free."));
+        service.handingOver(starter);
+        starter.pass(PROJECT);
+
+        final ProjectWorkReply waiting = service.getProjectWork(PROJECT);
+        assertThat(waiting.planHeld())
+                .as("one reason, its words once")
+                .singleElement()
+                .satisfies(
+                        reason -> {
+                            assertThat(reason.code()).isEqualTo("MEMORY_SHORT");
+                            assertThat(reason.text()).containsOnlyOnce(porelo.memory);
+                        });
+        assertThat(waiting.needsYou()).as("nobody is asked").isEmpty();
+
+        // Harm: a pass takes the issues again and gives them back, or the page shows one shortage
+        // as many times as tasks wait, each with a figure of its own.
+        starter.pass(PROJECT);
+        assertThat(looks)
+                .as("each waiting start is asked for before it takes anything")
+                .hasValue(2);
+        assertThat(service.getProjectWork(PROJECT).planHeld())
+                .singleElement()
+                .satisfies(reason -> assertThat(reason.text()).containsOnlyOnce("GB are free."));
+
+        porelo.memory = null;
+        starter.pass(PROJECT);
+
+        assertThat(porelo.started).containsExactlyInAnyOrder("alpha", "beta");
+        assertThat(service.getProjectWork(PROJECT).planHeld()).isNull();
+    }
+
     // Harm: a plan whose chat is down stands still and nobody sees why.
     @Test
     void aPlanWhoseChatIsOutOfReachSaysSoInPorelosWordsUntilItsTasksStart() {
@@ -1332,6 +1379,9 @@ class PlanStockTest {
         /** What Porelo says of a chat it cannot reach, or null while it reaches every chat. */
         @Nullable String unreachable;
 
+        /** What Porelo says of too little memory for any start, or null while enough is free. */
+        @Nullable String memory;
+
         /** Whether a start finds the Porelo-Vault locked. */
         boolean locked;
 
@@ -1349,6 +1399,9 @@ class PlanStockTest {
             asked.add(offer);
             if (locked) {
                 return new Outcome.Refused(new Refusal.VaultLocked());
+            }
+            if (memory != null) {
+                return new Outcome.Refused(new Refusal.MemoryShort(memory));
             }
             if (unreachable != null && offer.conversation() != null) {
                 return new Outcome.Refused(new Refusal.ConversationUnreachable(unreachable));

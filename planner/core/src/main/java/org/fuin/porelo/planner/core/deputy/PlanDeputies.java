@@ -125,6 +125,10 @@ public final class PlanDeputies implements PlanStarts.Deputies {
     /** Why a plan's deputy does not go on by itself, by the plan's id. */
     private final Map<String, String> why = new ConcurrentHashMap<>();
 
+    /** How the words of a deputy that waits for memory begin; Porelo's own follow. */
+    private static final String MEMORY =
+            "Its deputy waits for memory. The planner tries it again by itself. Porelo said: ";
+
     /** Whether the rules named a deputy role when they could last tell, or null before that. */
     private volatile @Nullable Boolean wantedAtLast;
 
@@ -365,7 +369,11 @@ public final class PlanDeputies implements PlanStarts.Deputies {
 
     private boolean kept(final String plan, final Role role) {
         final @Nullable String obstacle = obstacle(plan, role);
-        if (obstacle == null || obstacle.isEmpty()) {
+        if (obstacle == null) {
+            // A wait for memory is told in its first words until its Start is answered otherwise,
+            // since Porelo's figures change at every look and each change is an event of the plan.
+            why.computeIfPresent(plan, (id, words) -> words.startsWith(MEMORY) ? words : null);
+        } else if (obstacle.isEmpty()) {
             why.remove(plan);
         } else {
             why.put(plan, obstacle);
@@ -388,8 +396,10 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             final UnaryOperator<PlanDeputy> refused) {
         switch (porelo.starts()
                 .start(DeputyOrder.of(project.name(), plan, next.key(), next.role(), rules))) {
-            case PoreloStarts.Outcome.Started started ->
-                    change(plan, next.key(), deputy -> deputy.running(started.container(), now()));
+            case PoreloStarts.Outcome.Started started -> {
+                why.remove(plan);
+                change(plan, next.key(), deputy -> deputy.running(started.container(), now()));
+            }
             // Whether a task stands is found by the key at the next look.
             case PoreloStarts.Outcome.NoAnswer unknown -> {}
             case PoreloStarts.Outcome.Refused answer ->
@@ -407,6 +417,15 @@ public final class PlanDeputies implements PlanStarts.Deputies {
             case PoreloStarts.Refusal.CallerKeyUsed used -> used(plan, key, used);
             case PoreloStarts.Refusal.StartsHeld held -> change(plan, key, untried);
             case PoreloStarts.Refusal.VaultLocked locked -> change(plan, key, untried);
+            case PoreloStarts.Refusal.MemoryShort little -> {
+                change(plan, key, untried);
+                why.compute(
+                        plan,
+                        (id, words) ->
+                                words != null && words.startsWith(MEMORY)
+                                        ? words
+                                        : MEMORY + little.detail());
+            }
             case PoreloStarts.Refusal.NoCertifiedKey none -> {
                 change(plan, key, refused);
                 why.put(plan, NO_KEY);

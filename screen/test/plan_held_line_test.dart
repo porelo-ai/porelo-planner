@@ -152,6 +152,21 @@ void main() {
     expect(find.textContaining('starts nothing'), findsNothing);
   });
 
+  // Harm: a plan whose tasks work on is told as one that stands still, for a shortage that passes.
+  testWidgets('a wait for memory is said in Porelo\'s words alone', (tester) async {
+    const words = 'You may use 32 GB, 30 GB are in use, 2 GB are free.';
+    await _show(
+      tester,
+      _PlainWindow(),
+      _read([
+        {'code': 'MEMORY_SHORT', 'text': words, 'holds': <Object>[]},
+      ]),
+    );
+
+    expect(find.text(words), findsOne);
+    expect(find.textContaining('starts nothing'), findsNothing);
+  });
+
   // Harm: a reason why nothing starts left out, so the person looks for the wrong one.
   testWidgets('every reason is shown, a locked vault with the time of the placements it rests on', (tester) async {
     await _show(

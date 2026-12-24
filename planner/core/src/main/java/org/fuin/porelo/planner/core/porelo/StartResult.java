@@ -20,7 +20,9 @@ public sealed interface StartResult {
         /** The plan's chat cannot be reached now. */
         CONVERSATION_UNREACHABLE,
         /** This machine's Porelo does not offer a function the start needs. */
-        FUNCTION_NOT_OFFERED
+        FUNCTION_NOT_OFFERED,
+        /** Too little of the person's memory on the host is free. */
+        MEMORY_SHORT
     }
 
     /** Start was called and has not answered, or was not called yet. */

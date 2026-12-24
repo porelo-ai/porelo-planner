@@ -325,6 +325,7 @@ public final class WorkAnswers {
                                         StartedTask.WaitsOnWords.CONVERSATION_UNREACHABLE;
                                 case FUNCTION_NOT_OFFERED ->
                                         StartedTask.WaitsOnWords.FUNCTION_NOT_OFFERED;
+                                case MEMORY_SHORT -> StartedTask.WaitsOnWords.MEMORY_SHORT;
                             },
                             waiting.functions().isEmpty() ? null : waiting.functions(),
                             null);

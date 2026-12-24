@@ -1292,7 +1292,12 @@ public final class Plans {
             }
         }
         for (final Reason reason : now) {
-            if (!plan.held().contains(reason)) {
+            // Porelo's figures of the free memory change at every look, which begins no new wait.
+            final boolean told =
+                    reason.code().equals(PlanHeld.Code.MEMORY_SHORT.name())
+                            ? plan.held().stream().anyMatch(was -> was.code().equals(reason.code()))
+                            : plan.held().contains(reason);
+            if (!told) {
                 return new PlanEvent(
                         revision,
                         clock.instant(),

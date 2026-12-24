@@ -686,6 +686,28 @@ class PlanDeputiesTest {
     }
 
     @Test
+    void aDeputyShortOfMemoryUsesUpNoTryAndSaysWhyInPorelosWords() {
+        // Harm: a shortage that passes counts as refused tries, and a plan without its deputy
+        // starts nothing.
+        refusal = new PoreloStarts.Refusal.MemoryShort("2 GB are free.");
+        deputies.look();
+        assertThat(words()).contains("memory").endsWith("2 GB are free.");
+        assertThat(told).as("no refusal is told").isEmpty();
+        // Harm: each new figure is an event more in the plan's log, twice a minute.
+        refusal = new PoreloStarts.Refusal.MemoryShort("1 GB is free.");
+        minutes(1);
+        assertThat(words()).as("the first words stand while it waits").endsWith("2 GB are free.");
+        refusal = null;
+        minutes(1);
+        assertThat(sent)
+                .as("it goes out again at each look, not after the interval of a refusal")
+                .hasSize(3);
+        assertThat(words()).as("started, it waits for memory no more").doesNotContain("memory");
+        deputies.called(key(2));
+        assertThat(held()).as("its first call frees the plan").isFalse();
+    }
+
+    @Test
     void longWordsOfARefusedStartKeepTheirEndWithinTheBound() {
         // Harm: a build's whole output fills the plan's page, or the reason at its end is cut off.
         refusal = startFailed("\u001b[31m" + "x".repeat(5000) + " so --agent is required");

@@ -38,6 +38,7 @@ class PlanHeldLine extends StatefulWidget {
 
 class _PlanHeldLineState extends State<PlanHeldLine> {
   static final _unread = ValueNotifier<ProjectWorkState>(const ProjectWorkUnknown('The running work is not read.'));
+  static const _keepsSome = {'CONVERSATION_UNREACHABLE', 'FUNCTION_NOT_OFFERED', 'MEMORY_SHORT'};
   bool _notOpened = false;
 
   void _open(PlanningMachinePage page) {
@@ -83,10 +84,9 @@ class _PlanHeldLineState extends State<PlanHeldLine> {
             crossAxisAlignment: CrossAxisAlignment.start,
             spacing: Space.small,
             children: [
-              // A plan's chat out of reach or a function not offered may keep only some tasks, as its own words say.
-              if (read.heldReasons.any(
-                (reason) => reason.code != 'CONVERSATION_UNREACHABLE' && reason.code != 'FUNCTION_NOT_OFFERED',
-              ))
+              // A plan's chat out of reach, a function not offered or short memory may keep only some tasks, as its own
+              // words say.
+              if (read.heldReasons.any((reason) => !_keepsSome.contains(reason.code)))
                 const Text('The plan starts nothing now:'),
               for (final reason in read.heldReasons) ...[
                 Text(reason.text, key: Key('plan-held-${reason.code}')),

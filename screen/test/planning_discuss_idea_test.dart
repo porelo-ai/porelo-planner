@@ -198,6 +198,7 @@ void main() {
   // asks again.
   for (final (wait, words) in [
     ('vaultLocked', 'Porelo-Vault is locked'),
+    ('memoryShort', 'too little of your memory on the host is free'),
     ('startsHeld', 'holds the starts'),
     ('functionNotOffered', 'does not offer Gate, Machine'),
   ]) {

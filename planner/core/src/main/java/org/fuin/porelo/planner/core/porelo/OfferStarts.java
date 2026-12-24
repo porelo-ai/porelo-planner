@@ -370,6 +370,7 @@ public final class OfferStarts {
     private final OfferTakes takes;
     private final StartPlaces places;
     private final OfferedFunctions functions;
+    private final MemoryLooks memory;
 
     /** The offers whose pull request ended under their Start, decided anew in the same pass. */
     private final Set<List<String>> anew = new HashSet<>();
@@ -396,6 +397,8 @@ public final class OfferStarts {
     // The offers whose last Start Porelo refused as not released, each with what was read of its
     // stock before it, or null where nothing was read yet.
     private final Map<List<String>, KeyStocks.@Nullable StockLeft> notReleased = new HashMap<>();
+    // The offers whose last Start Porelo refused for too little memory.
+    private final Set<List<String>> shortOfMemory = new HashSet<>();
     // What this pass read of each stock, by project and purpose; a start that drew from it counts
     // one key less there.
     private final Map<List<String>, KeyStocks.StockLeft> reads = new HashMap<>();
@@ -556,6 +559,52 @@ public final class OfferStarts {
             final OfferTakes takes,
             final StartPlaces places,
             final OfferedFunctions functions) {
+        this(
+                starts,
+                lookup,
+                refusals,
+                machine,
+                stockEnds,
+                holds,
+                keyAsk,
+                placing,
+                takes,
+                places,
+                functions,
+                MemoryLooks.NONE);
+    }
+
+    /**
+     * A starter that asks whether memory is still short before it takes an offer again.
+     *
+     * @param starts Porelo's Start
+     * @param lookup finds a task by the key of its offer
+     * @param refusals takes the report of each refused start
+     * @param machine the machine the planner and its tasks run on
+     * @param stockEnds ends the stock of a press once its start was answered
+     * @param holds what Porelo says keeps the starts back, read at each pass
+     * @param keyAsk how an offer that finds no certified key asks the person
+     * @param placing decides from the running plan's placements which offers start now, or null
+     *     where every offer starts as it waits
+     * @param takes takes an offer's issues on the board and keeps its Start sent in the record
+     * @param places decides where an offer starts
+     * @param functions which functions Porelo offers, asked once at each pass with offers waiting
+     * @param memory whether memory is still short for an offer refused for it
+     */
+    public OfferStarts(
+            final PoreloStarts starts,
+            final TaskLookup lookup,
+            final Consumer<Report> refusals,
+            final String machine,
+            final StockEnds stockEnds,
+            final StartsHolds holds,
+            final KeyAsk keyAsk,
+            final @Nullable Placing placing,
+            final OfferTakes takes,
+            final StartPlaces places,
+            final OfferedFunctions functions,
+            final MemoryLooks memory) {
+        this.memory = memory;
         this.functions = functions;
         this.places = places;
         this.takes = takes;
@@ -622,6 +671,7 @@ public final class OfferStarts {
                         begun.remove(key);
                         noKey.remove(key);
                         notReleased.remove(key);
+                        shortOfMemory.remove(key);
                     });
         } finally {
             monitor.unlock();
@@ -1029,13 +1079,15 @@ public final class OfferStarts {
 
     /**
      * The decision with what only a start finds and no decision knows before, for what is shown:
-     * why a plan's chat keeps its new tasks, in Porelo's words, and that the vault is locked.
+     * why a plan's chat keeps its new tasks and that memory is short, both in Porelo's words, and
+     * that the vault is locked.
      */
     private PlacedOffers.Decision withWaits(
             final String project,
             final List<Candidate> candidates,
             final PlacedOffers.Decision decision) {
         final Map<String, String> words = new LinkedHashMap<>();
+        @Nullable String little = null;
         boolean locked = false;
         for (final Candidate candidate : candidates) {
             final @Nullable String plan = candidate.plan();
@@ -1045,6 +1097,10 @@ public final class OfferStarts {
                 continue;
             }
             locked |= waiting.on() == StartResult.WaitsOn.VAULT_LOCKED;
+            if (little == null && waiting.on() == StartResult.WaitsOn.MEMORY_SHORT) {
+                // One shortage, told once, though each start was answered with figures of its own.
+                little = waiting.words();
+            }
             if (waiting.on() == StartResult.WaitsOn.CONVERSATION_UNREACHABLE) {
                 words.put(
                         plan,
@@ -1054,10 +1110,13 @@ public final class OfferStarts {
                                 + waiting.words());
             }
         }
-        final PlacedOffers.Decision shown =
+        PlacedOffers.Decision shown =
                 locked && !decision.plan().vaultLocked()
                         ? decision.showing(new PlanHeld(PlanHeld.Code.VAULT_LOCKED))
                         : decision;
+        if (little != null) {
+            shown = shown.showing(new PlanHeld(PlanHeld.Code.MEMORY_SHORT, little, List.of()));
+        }
         return words.isEmpty()
                 ? shown
                 : shown.showing(
@@ -1155,6 +1214,11 @@ public final class OfferStarts {
                 return false;
             }
         }
+        if (!inFlight.containsKey(key)
+                && shortOfMemory.contains(key)
+                && stillShort(project, candidate)) {
+            return false;
+        }
         return decided(project, waiting, offered, onlyFound, ended);
     }
 
@@ -1174,6 +1238,46 @@ public final class OfferStarts {
         }
         keyless.remove(key);
         return false;
+    }
+
+    /**
+     * Whether memory is still short for an offer refused for it, or Porelo does not say. Then it
+     * takes nothing, so its issues do not move back and forth, and a take that stands is owed back
+     * after one period.
+     */
+    private boolean stillShort(final String project, final Candidate candidate) {
+        final List<String> key = List.of(project, key(candidate));
+        final MemoryLooks.Look look = outside(() -> memory.look(sent(project, candidate)));
+        if (!shortOfMemory.contains(key)) {
+            // Its run ended while Porelo was asked, so nothing is kept of the offer any more.
+            return true;
+        }
+        switch (look) {
+            case MemoryLooks.Look.Goes goes -> {
+                return false;
+            }
+            case MemoryLooks.Look.Unanswered none -> {
+                // Porelo's last words stand, also where a hold was shown in between.
+                if (!(results.get(key) instanceof StartResult.Waiting waiting)
+                        || waiting.on() != StartResult.WaitsOn.MEMORY_SHORT) {
+                    results.put(
+                            key,
+                            new StartResult.Waiting(
+                                    StartResult.WaitsOn.MEMORY_SHORT,
+                                    PlanHeld.Code.MEMORY_SHORT.text()));
+                }
+            }
+            case MemoryLooks.Look.Short little ->
+                    results.put(
+                            key,
+                            new StartResult.Waiting(
+                                    StartResult.WaitsOn.MEMORY_SHORT, little.words()));
+        }
+        // Porelo refused the Start of this very process, so no task stands, whatever the record
+        // could not be told of it.
+        oweAfterWait(project, candidate);
+        keyless.remove(key);
+        return true;
     }
 
     /** Decides where a candidate starts and starts it there; whether it is settled. */
@@ -1574,6 +1678,20 @@ public final class OfferStarts {
                         candidate.offered().task().inNoChat(candidate.plan()));
     }
 
+    /** The start of a candidate as Porelo is sent it. */
+    private static PoreloStarts.Offer sent(final String project, final Candidate candidate) {
+        return new PoreloStarts.Offer(
+                project,
+                asSent(candidate),
+                candidate.rerun(),
+                RUN_MINUTES,
+                true,
+                // A key of a stock names a new task; one that stands has its own.
+                candidate.rerun() != null ? null : purpose(candidate),
+                conversation(candidate),
+                candidate.goesOnIn());
+    }
+
     /** Whether an offer goes on at its task's own pull request, as decided before its Start. */
     private boolean atOwn(final Candidate candidate) {
         final org.fuin.porelo.planner.core.RunPlace place = candidate.offered().task().place();
@@ -1588,7 +1706,6 @@ public final class OfferStarts {
      * offer that Porelo keeps waiting longer than one polling period owes its take back, once.
      */
     private boolean startOne(final String project, final Candidate candidate, final boolean taken) {
-        final String purpose = purpose(candidate);
         if (candidate.rerun() != null
                 && inFlight.containsKey(List.of(project, key(candidate)))
                 && !(lookup.byCallerKey(project, key(candidate))
@@ -1597,18 +1714,8 @@ public final class OfferStarts {
             // of it to refuse the same Start by.
             return restarted(project, candidate);
         }
-        final PoreloStarts.Outcome answered =
-                starts.start(
-                        new PoreloStarts.Offer(
-                                project,
-                                asSent(candidate),
-                                candidate.rerun(),
-                                RUN_MINUTES,
-                                true,
-                                // A key of a stock names a new task; one that stands has its own.
-                                candidate.rerun() != null ? null : purpose,
-                                conversation(candidate),
-                                candidate.goesOnIn()));
+        final String purpose = purpose(candidate);
+        final PoreloStarts.Outcome answered = starts.start(sent(project, candidate));
         final List<String> key = List.of(project, key(candidate));
         final PoreloStarts.UsedKey used =
                 answered instanceof PoreloStarts.Outcome.Refused refused
@@ -1668,6 +1775,12 @@ public final class OfferStarts {
             notReleased.put(key, reads.get(List.of(project, purpose)));
         } else {
             notReleased.remove(key);
+        }
+        if (result instanceof StartResult.Waiting waiting
+                && waiting.on() == StartResult.WaitsOn.MEMORY_SHORT) {
+            shortOfMemory.add(key);
+        } else {
+            shortOfMemory.remove(key);
         }
         if (taken && result instanceof StartResult.Waiting) {
             // Porelo made no task, so a restart starts it again instead of asking the person.
@@ -1892,6 +2005,9 @@ public final class OfferStarts {
                                 new StartResult.Waiting(
                                         StartResult.WaitsOn.CONVERSATION_UNREACHABLE,
                                         unreachable.detail());
+                        case PoreloStarts.Refusal.MemoryShort little ->
+                                new StartResult.Waiting(
+                                        StartResult.WaitsOn.MEMORY_SHORT, little.detail());
                         // What the key stands for is not known yet.
                         case PoreloStarts.Refusal.CallerKeyUsed used -> new StartResult.Starting();
                         case PoreloStarts.Refusal.NotReleased missing ->

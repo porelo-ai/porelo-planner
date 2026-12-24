@@ -436,6 +436,11 @@ void main() {
     ('starting', {'state': 'starting'}, 'Starting'),
     ('waiting for the vault', {'state': 'waiting', 'waitsOn': 'vaultLocked'}, 'Waiting: the Porelo-Vault is locked'),
     (
+      'waiting for memory',
+      {'state': 'waiting', 'waitsOn': 'memoryShort'},
+      'Waiting: too little of your memory on the host is free; the planner tries again by itself',
+    ),
+    (
       'waiting for the hold on starts',
       {'state': 'waiting', 'waitsOn': 'startsHeld'},
       'Waiting: Porelo holds the starts on this machine',

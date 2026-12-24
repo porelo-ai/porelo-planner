@@ -54,10 +54,13 @@ public final class StartsOverCalls implements PoreloStarts {
     private static final Logger LOG = LoggerFactory.getLogger(StartsOverCalls.class);
 
     /** The origin Porelo records for a parameter the planner gave. */
-    private static final String ORIGIN = "planner";
+    static final String ORIGIN = "planner";
 
     /** The reason of a start whose conversation is out of reach for now, which passes by itself. */
     private static final String CHAT_TAKEN_OUT = "conversation_being_taken_out";
+
+    /** The reason of a start for which too little of the person's memory is free now. */
+    private static final String MEMORY_SHORT = "memory_short";
 
     /** The reasons of a start that only the locked Porelo-Vault keeps back. */
     private static final Set<String> NEED_VAULT = Set.of("vault_needed", "vault_locked");
@@ -298,11 +301,13 @@ public final class StartsOverCalls implements PoreloStarts {
         }
         if (exitCode.get() != null && exitCode.get() != 0) {
             final long code = exitCode.get();
+            final String told = failed.get() != null ? failed.get() : last.get();
+            final String said = told == null ? "Porelo gave no reason." : told;
             if (CHAT_TAKEN_OUT.equals(reason.get())) {
-                final String said = failed.get() != null ? failed.get() : last.get();
-                return new Outcome.Refused(
-                        new Refusal.ConversationUnreachable(
-                                said == null ? "Porelo gave no reason." : said));
+                return new Outcome.Refused(new Refusal.ConversationUnreachable(said));
+            }
+            if (MEMORY_SHORT.equals(reason.get())) {
+                return new Outcome.Refused(new Refusal.MemoryShort(said));
             }
             if (reason.get() != null && NEED_VAULT.contains(reason.get())) {
                 return new Outcome.Refused(new Refusal.VaultLocked());
@@ -369,7 +374,7 @@ public final class StartsOverCalls implements PoreloStarts {
      * The repository Start is asked for: none for a discussion, which works over every repository,
      * and none for a task that reads them all, whose repository is the one its run is ordered for.
      */
-    private static @Nullable String repository(final WorkOrder.Task task) {
+    static @Nullable String repository(final WorkOrder.Task task) {
         final Role role = task.role();
         return task.repository().isBlank()
                         || role != null && role.workspace() == Role.Workspace.ALL_REPOSITORIES

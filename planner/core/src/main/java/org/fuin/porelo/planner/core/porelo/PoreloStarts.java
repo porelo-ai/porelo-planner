@@ -240,6 +240,18 @@ public interface PoreloStarts {
             }
         }
 
+        /**
+         * Too little of the person's memory on the host is free now, which passes by itself.
+         *
+         * @param detail Porelo's words
+         */
+        record MemoryShort(String detail) implements Refusal {
+            @Override
+            public String name() {
+                return "MemoryShort";
+            }
+        }
+
         /** The person's Porelo-Vault is locked, so no start is made until it is unlocked. */
         record VaultLocked() implements Refusal {
             @Override

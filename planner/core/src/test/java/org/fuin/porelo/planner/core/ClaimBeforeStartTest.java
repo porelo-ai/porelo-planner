@@ -53,6 +53,19 @@ class ClaimBeforeStartTest extends WorkRunSupport {
         java.time.@Nullable Instant until;
         final org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions functions =
                 new org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions();
+
+        /** What Porelo says of the memory, asked before a take, and how often it was asked. */
+        org.fuin.porelo.planner.core.porelo.MemoryLooks.Look look =
+                new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Goes();
+
+        int looks;
+
+        /** Whether the record cannot be told that a Start made no task. */
+        boolean unsentFails;
+
+        /** What happens while Porelo is asked for the memory. */
+        Runnable onLook = () -> {};
+
         final OfferStarts starts;
 
         Planner(final Fixture f, final Memory record) {
@@ -113,9 +126,14 @@ class ClaimBeforeStartTest extends WorkRunSupport {
                                     },
                                     (p, o, on) -> {}),
                             null,
-                            takes(run),
+                            takes(run, () -> unsentFails),
                             org.fuin.porelo.planner.core.porelo.StartPlaces.NONE,
-                            functions);
+                            functions,
+                            offer -> {
+                                looks++;
+                                onLook.run();
+                                return look;
+                            });
         }
 
         Offered order(final Fixture f) {
@@ -757,6 +775,103 @@ class ClaimBeforeStartTest extends WorkRunSupport {
     }
 
     @Test
+    void anOfferShortOfMemoryGivesItsTakeBackOnceAndTakesNothingUntilEnoughIsFree() {
+        // Harm: the issues of a plan move back and forth on the board, each move written at the
+        // tracker, or the plan stops for good for a shortage that passes.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.MemoryShort("2 GB free"));
+        planner.look = new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Short("1 GB free");
+
+        planner.pass(offered);
+
+        assertThat(planner.looks).as("no offer is asked about before its first try").isZero();
+        assertThat(planner.calls).as("the first try").hasSize(1);
+        planner.pass(offered);
+        assertThat(planner.starts.result("alpha", offered.offer()))
+                .as("it waits, in Porelo's latest words")
+                .isEqualTo(new StartResult.Waiting(StartResult.WaitsOn.MEMORY_SHORT, "1 GB free"));
+
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+        assertThat(Objects.requireNonNull(planner.offer(offered).claim()).owedBack())
+                .as("the take is owed back after one period")
+                .isTrue();
+        f.run.giveBack();
+        assertThat(state(f)).as("the take is given back").isEqualTo("Backlog");
+        final int saves = f.store.saves;
+        for (int pass = 0; pass < 3; pass++) {
+            planner.now = planner.now.plus(Duration.ofMinutes(2));
+            planner.pass(offered);
+        }
+        planner.look = new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Unanswered();
+        planner.pass(offered);
+
+        assertThat(f.store.saves).as("nothing is written meanwhile").isEqualTo(saves);
+        assertThat(state(f)).as("the issue stays where it was given back").isEqualTo("Backlog");
+        assertThat(planner.calls).as("nor is a Start sent").hasSize(1);
+        assertThat(planner.refusals).as("nothing is reported as refused").isEmpty();
+        assertThat(Objects.requireNonNull(f.run.work("ST1")).issues().get("AA1").needsYou())
+                .as("nobody is asked")
+                .isFalse();
+
+        planner.look = new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Goes();
+        planner.answer = new PoreloStarts.Outcome.Started("box-1");
+        planner.pass(offered);
+
+        assertThat(state(f)).as("taken again once enough is free").isEqualTo("Building");
+        assertThat(planner.calls)
+                .as("and started under the same key")
+                .hasSize(2)
+                .extracting(PoreloStarts.Offer::callerKey)
+                .containsOnly(offered.offer());
+    }
+
+    @Test
+    void aTakeIsGivenBackForShortMemoryThoughTheRecordStillSaysItsStartWasSent() {
+        // Harm: the issues stand in their working state with no task for as long as memory is
+        // short, which can be days.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.MemoryShort("2 GB free"));
+        planner.look = new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Short("2 GB free");
+        planner.unsentFails = true;
+
+        planner.pass(offered);
+        planner.now = planner.now.plus(Duration.ofMinutes(3));
+        planner.pass(offered);
+
+        assertThat(Objects.requireNonNull(planner.offer(offered).claim()).owedBack())
+                .as("Porelo refused that Start, so its take is owed back")
+                .isTrue();
+    }
+
+    @Test
+    void nothingIsKeptOfAnOfferWhoseRunEndedWhilePoreloWasAskedForTheMemory() {
+        // Harm: the plan says for good that it waits for memory, for a run that is over.
+        final Fixture f = new Fixture();
+        final Planner planner = new Planner(f, f.record, f.run);
+        final Offered offered = planner.order(f);
+        planner.answer =
+                new PoreloStarts.Outcome.Refused(new PoreloStarts.Refusal.MemoryShort("2 GB free"));
+        planner.look = new org.fuin.porelo.planner.core.porelo.MemoryLooks.Look.Short("1 GB free");
+        planner.pass(offered);
+        final String run = Objects.requireNonNull(planner.run.work("ST1")).id();
+        planner.onLook = () -> planner.starts.runsEnded("alpha", List.of(run));
+
+        planner.pass(offered);
+
+        assertThat(planner.looks).as("it was asked for").isEqualTo(1);
+        assertThat(planner.starts.result("alpha", offered.offer()))
+                .as("the ended run's offer waits for nothing")
+                .isNotInstanceOf(StartResult.Waiting.class);
+    }
+
+    @Test
     void anOfferWhoseMachineLostAFunctionGivesItsTakeBackAndTakesNothingUntilItIsOffered() {
         // Harm: the issues of a run stay in their working state on a machine that cannot work
         // them, or move back and forth on the board at each period.
@@ -1100,6 +1215,11 @@ class ClaimBeforeStartTest extends WorkRunSupport {
     }
 
     private static OfferTakes takes(final WorkRun run) {
+        return takes(run, () -> false);
+    }
+
+    private static OfferTakes takes(
+            final WorkRun run, final java.util.function.BooleanSupplier unsentFails) {
         return new OfferTakes() {
             @Override
             public Take take(final String project, final String offer) {
@@ -1116,7 +1236,13 @@ class ClaimBeforeStartTest extends WorkRunSupport {
 
             @Override
             public boolean unsent(final String project, final String offer) {
-                return run.startUnsent(offer);
+                return !unsentFails.getAsBoolean() && run.startUnsent(offer);
+            }
+
+            @Override
+            public boolean unanswered(final String project, final String offer) {
+                final Claim claim = offerOf(Objects.requireNonNull(run.work("ST1")), offer).claim();
+                return claim != null && claim.startSent() && !claim.owedBack();
             }
 
             @Override

@@ -47,7 +47,9 @@ public record PlanHeld(Code code, String text, List<Hold> holds) {
         /** The plan's chat cannot be reached, so its new tasks wait; the others start. */
         CONVERSATION_UNREACHABLE("The plan's chat cannot be reached."),
         /** This machine's Porelo does not offer a function the plan's starts need. */
-        FUNCTION_NOT_OFFERED("This machine's Porelo does not offer what the work needs.");
+        FUNCTION_NOT_OFFERED("This machine's Porelo does not offer what the work needs."),
+        /** Too little of the person's memory is free for some starts; the others go on. */
+        MEMORY_SHORT("Too little of the person's memory on the host is free.");
 
         private final String text;
 

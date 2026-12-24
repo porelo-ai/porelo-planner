@@ -1245,6 +1245,38 @@ class StartsOverCallsTest {
                                         .contains("the homeserver does not answer"));
     }
 
+    // Harm: a plan stops for good and asks the person for a shortage that passes by itself.
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void tooLittleMemoryIsWaitedForWithPorelosWords(final boolean stands) {
+        final Stream calls = new Stream();
+        final Map<String, Object> last = new java.util.LinkedHashMap<>();
+        last.put("exitCode", 75);
+        last.put("reason", "memory_short");
+        if (stands) {
+            last.put("container", "repo-1");
+        }
+        calls.replies =
+                List.of(
+                        Map.of(
+                                "step",
+                                Map.of(
+                                        "step",
+                                        "CHECKS",
+                                        "state",
+                                        "FAILED",
+                                        "text",
+                                        "2 GB of your 32 GB are free")),
+                        last);
+        assertThat(
+                        new StartsOverCalls(calls, NO_RUN, Duration.ofMillis(5))
+                                .start(withFileAndValue(stands ? "repo-1" : null)))
+                .isEqualTo(
+                        new PoreloStarts.Outcome.Refused(
+                                new PoreloStarts.Refusal.MemoryShort(
+                                        "2 GB of your 32 GB are free")));
+    }
+
     // Harm: a locked vault is shown as a broken chat.
     @ParameterizedTest
     @CsvSource({"77, vault_needed", "69, vault_locked"})

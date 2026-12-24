@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.app.mock.MockMode;
 import org.fuin.porelo.planner.app.porelo.ListedDeputies;
 import org.fuin.porelo.planner.app.porelo.ListedKeys;
 import org.fuin.porelo.planner.app.porelo.ListedSigns;
+import org.fuin.porelo.planner.app.porelo.MemoryLooksOverCalls;
 import org.fuin.porelo.planner.app.porelo.PoreloAgents;
 import org.fuin.porelo.planner.app.porelo.PoreloKeyStocks;
 import org.fuin.porelo.planner.app.porelo.PoreloLiveTasks;
@@ -472,6 +473,7 @@ public class PoreloConfiguration {
                         () -> recordsRead(watch, mode),
                         records,
                         places);
+        starter.memory(new MemoryLooksOverCalls(calls, repositories(projects)));
         // Every save that can add offers is taken by the runs first, a task's event too.
         projects.onReacted(starter::changed);
         work.handingOver(starter);

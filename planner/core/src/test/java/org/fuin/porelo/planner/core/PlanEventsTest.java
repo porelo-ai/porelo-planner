@@ -1141,6 +1141,35 @@ class PlanEventsTest {
     }
 
     @Test
+    void aWaitForMemoryIsOneEventThoughItsFiguresChangeAtEachPass() {
+        // Harm: the plan's log fills with one event a pass for as long as memory is short.
+        final Planned p = new Planned();
+        p.order();
+        for (final String words : List.of("2 GB are free.", "1 GB is free.", "3 GB are free.")) {
+            p.plans()
+                    .held(
+                            List.of(
+                                    new org.fuin.porelo.planner.core.plan.PlanHeld(
+                                            org.fuin.porelo.planner.core.plan.PlanHeld.Code
+                                                    .MEMORY_SHORT,
+                                            words,
+                                            List.of())));
+        }
+        p.plans().held(List.of());
+
+        assertThat(
+                        p.plans().kept().stream()
+                                .map(PlanEvent::kind)
+                                .filter(
+                                        kind ->
+                                                kind == EventKind.PLAN_HELD
+                                                        || kind == EventKind.PLAN_RESUMED)
+                                .toList())
+                .as("held once and resumed once")
+                .containsExactly(EventKind.PLAN_HELD, EventKind.PLAN_RESUMED);
+    }
+
+    @Test
     void whyThePlanStartsNothingIsThePlannersHeldAndResumedEventEachOnce() {
         // Harm: a hold is never in the plan's log, written at every pass, or kept after it ended.
         final Planned p = new Planned();

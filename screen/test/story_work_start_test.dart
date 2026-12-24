@@ -499,6 +499,7 @@ void main() {
     ('startsHeld', 'holds the starts'),
     ('conversationUnreachable', 'chat cannot be reached'),
     ('functionNotOffered', 'does not offer Gate, Machine'),
+    ('memoryShort', 'too little of your memory on the host is free'),
   ]) {
     test('an order whose start waits on $wait is said on the board', () async {
       source.answers = [

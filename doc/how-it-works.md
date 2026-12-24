@@ -551,6 +551,12 @@ baselines and forecasts are kept per story, and per issue of no story.
   missing, or the installation cannot be read, no offer of a plan's run is handed to Start: it is held as NOT_PLACED,
   and one whose Start was sent before is looked up by its key. Where the window can open chats, the plan view
   has the link Open chat beside the plan's name; why a chat does not open is said by the window itself.
+- **A start short of memory waits by itself.** Where Porelo ends a start with the reason `memory_short`, too little of
+  the memory the host gives the person is free: the offer waits under the same key, asks nobody, and is shown in the
+  board's `planHeld` as MEMORY_SHORT in Porelo's words, which keeps no other offer and is not written to the plan. Before
+  its next take the planner asks Porelo's CanStart whether memory is still short; while it is, or Porelo does not answer,
+  no issue is taken and no start is sent, and a take that stands is given back after one polling period, so the issues do
+  not move back and forth. A plan's deputy that is refused so uses up no try and goes out again at the next look.
 - **Every plan has an end and a usage bound**: the draft proposes them from `plan: {hours, tokens}` in
   `stories/work.yml`, else 12 hours and 600,000,000 tokens, cache reads included, and the person releases them. Hours
   outside 1 to 168 or tokens not above 0 are a load fault of the work rules, and the plan takes the built-in bounds. A

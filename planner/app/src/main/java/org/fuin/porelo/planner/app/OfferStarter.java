@@ -18,6 +18,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
+import org.fuin.porelo.planner.core.porelo.MemoryLooks;
 import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.OfferTakes;
 import org.fuin.porelo.planner.core.porelo.PlacedOffers;
@@ -120,6 +121,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     private final Map<String, List<CompletableFuture<Void>>> waiters = new HashMap<>();
 
     private final Duration keyWait;
+
+    private volatile MemoryLooks memory = MemoryLooks.NONE;
 
     private final Duration firstPass;
 
@@ -300,6 +303,16 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         this.lookup = lookup;
         this.stockEnds = stockEnds;
         this.machine = MachineName.get();
+    }
+
+    /**
+     * Gives what says whether memory is still short for a start refused for it, before the first
+     * pass; without it each such start is tried again.
+     *
+     * @param looks what says it
+     */
+    void memory(final MemoryLooks looks) {
+        memory = looks;
     }
 
     /**
@@ -698,7 +711,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                                     placings.computeIfAbsent(name, this::placing),
                                     takes(name),
                                     places.apply(name),
-                                    () -> projects.work(name).offeredFunctions()));
+                                    () -> projects.work(name).offeredFunctions(),
+                                    offer -> memory.look(offer)));
         }
     }
 

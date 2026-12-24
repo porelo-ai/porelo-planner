@@ -348,6 +348,7 @@ const _waits = {
   StartedTaskWaitsOn.notReleased,
   StartedTaskWaitsOn.conversationUnreachable,
   StartedTaskWaitsOn.functionNotOffered,
+  StartedTaskWaitsOn.memoryShort,
 };
 
 /// Refuses a name the planner shows as given that is not 1 to 128 code points with no control character.

@@ -990,6 +990,8 @@ String _startWords(StartedTask start) => switch (start) {
     StartedTaskWaitsOn.notReleased => 'Waiting: its repository is not released',
     StartedTaskWaitsOn.conversationUnreachable => 'Waiting: the plan\'s chat cannot be reached',
     StartedTaskWaitsOn.functionNotOffered => 'Waiting: this machine\'s Porelo does not offer ${start.missingFunctions}',
+    StartedTaskWaitsOn.memoryShort =>
+      'Waiting: too little of your memory on the host is free; the planner tries again by itself',
     _ => 'Waiting',
   },
   _ => 'Not started',
