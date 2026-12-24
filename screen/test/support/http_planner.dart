@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:porelo_block/porelo_block.dart';
 import 'package:porelo_planning/src/board.dart';
 
+import 'attached.dart';
 import 'http_sources.dart';
 import 'served_story_work.dart';
 import 'whole_answers.dart';
@@ -251,7 +252,7 @@ List<int> boardEvent(
   Object? repositories = const ['porelo-project', 'porelo-other'],
   Map<String, Object?> more = const {},
 }) => utf8.encode(
-  'event:board\nid:$revision\ndata:${jsonEncode({...workflowAnswer(revision), 'priorities': planningPriorities, 'stories': storiesAnswer(revision)['stories'], 'noStory': const <Object?>[], 'repositoryWarnings': const <Object?>[], 'pendingSaves': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
+  'event:board\nid:$revision\ndata:${jsonEncode({...workflowAnswer(revision), 'priorities': planningPriorities, 'attachments': null, 'stories': storiesAnswer(revision)['stories'], 'noStory': const <Object?>[], 'repositoryWarnings': const <Object?>[], 'pendingSaves': const <Object?>[], 'repositories': ?repositories, ...more})}\n\n',
 );
 
 /// The planner's event streams, one per connection the source opened, each fed by the test.
@@ -286,6 +287,7 @@ Map<String, Object?> boardDocument(
   ...workflowAnswer(revision),
   'stories': stories,
   'priorities': planningPriorities,
+  'attachments': attachedLimits,
   'noStory': noStory,
   'repositories': const ['porelo-project', 'porelo-other'],
   'repositoryWarnings': const <Object?>[],
@@ -298,6 +300,7 @@ Map<String, Object?> shownOf(BoardSnapshot snapshot) => {
   'faults': snapshot.faults,
   'states': [for (final state in snapshot.states) state.name],
   'priorities': snapshot.priorities,
+  'attachments': snapshot.attachments?.toJson(),
   'repositories': snapshot.repositories,
   'stories': [
     for (final story in snapshot.stories)

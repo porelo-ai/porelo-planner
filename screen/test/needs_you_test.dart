@@ -717,11 +717,13 @@ void main() {
     env.block.boards.sources.single
       ..filter(PriorityLimit.high)
       ..foldPhase('Build')
+      ..foldAttachments('item')
       ..preferences.search = 'text';
     await env.restart();
     final again = env.block.boards.sources.single.preferences;
     expect(again.priority, PriorityLimit.high);
     expect(again.foldedPhases, contains('Build'));
+    expect(again.foldedAttachments, {'item'});
     expect(again.search, isEmpty);
   });
 

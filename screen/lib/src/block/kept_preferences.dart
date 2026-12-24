@@ -58,6 +58,7 @@ class KeptPreferences {
     'foldedStates': each.foldedStates.take(most).toList(),
     'expandedStories': each.expandedStories.take(most).toList(),
     'foldedDescriptions': each.foldedDescriptions.take(most).toList(),
+    'foldedAttachments': each.foldedAttachments.take(most).toList(),
   };
 
   void _read(Map<String, dynamic> stored) {
@@ -69,6 +70,7 @@ class KeptPreferences {
       _fill(each.foldedStates, value['foldedStates']);
       _fill(each.expandedStories, value['expandedStories']);
       _fill(each.foldedDescriptions, value['foldedDescriptions']);
+      _fill(each.foldedAttachments, value['foldedAttachments']);
     }
   }
 

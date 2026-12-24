@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../board_models.dart';
+import '../../shared/hooks.dart';
 import '../../shared/reading.dart';
 
 import 'package:flutter/material.dart';
@@ -9,7 +10,9 @@ import 'package:porelo_contracts_planner/planner.dart' show Issue, IssueDetail, 
 
 import '../planning_board.dart';
 import '../planning_detail.dart';
+import '../attachment_lines.dart';
 import 'board_places.dart';
+import 'planning_attachments.dart';
 import 'planning_detail_widgets.dart';
 import 'planning_text.dart';
 import '../../shared/ui/style.dart';
@@ -24,6 +27,7 @@ class BoardIssueView extends StatelessWidget {
     required this.openLink,
     this.onIssueOf,
     this.places = const NoPlaces(),
+    this.files,
     super.key,
   });
 
@@ -41,6 +45,9 @@ class BoardIssueView extends StatelessWidget {
 
   /// What fills the places of the page; each is empty without it.
   final BoardPlaces places;
+
+  /// The window's file dialogs, which add and save attachments; neither is offered without them.
+  final PlanningFiles? files;
 
   /// Opens a web address in the person's browser.
   final Future<void> Function(Uri) openLink;
@@ -63,7 +70,7 @@ class BoardIssueView extends StatelessWidget {
     final issue = written.onBoard;
     // A closed issue whose file is gone is answered from its index row alone.
     final settled = written.text.isEmpty && detail.board.state(issue.state)?.kind == 'CLOSED';
-    final text = _header(context, written, issue, settled);
+    final text = _header(context, written, issue, settled, _described(written, issue));
     final details = _details(context, written, issue);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -191,8 +198,16 @@ class BoardIssueView extends StatelessWidget {
     );
   }
 
-  /// What must be true as flowing text and the issue's own text as its format, then its last reading and sub-agents.
-  Widget _header(BuildContext context, IssueDetail reply, Issue issue, bool settled) => Column(
+  /// The issue's own text without what the page shows apart from it.
+  String _described(IssueDetail reply, Issue issue) => planningWithoutAttachments(
+    planningWithoutHeading(reply.text, issue.id, reply.textFormat, whatMustBeTrueShown: _whatMustBeTrueShown(reply)),
+    reply.textFormat,
+    planningListedAttachments(detail),
+  );
+
+  /// What must be true as flowing text, the issue's own text [described] as its format and its attachments, then its
+  /// last reading and sub-agents.
+  Widget _header(BuildContext context, IssueDetail reply, Issue issue, bool settled, String described) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     spacing: Space.wide,
     children: [
@@ -207,13 +222,7 @@ class BoardIssueView extends StatelessWidget {
           const Text('Acceptance criteria not reported'),
       ]),
       // A settled issue's file is gone and an empty text is said nowhere, so neither leaves an empty box.
-      if (!settled &&
-          planningWithoutHeading(
-            reply.text,
-            issue.id,
-            reply.textFormat,
-            whatMustBeTrueShown: _whatMustBeTrueShown(reply),
-          ).trim().isNotEmpty)
+      if (!settled && described.trim().isNotEmpty)
         _part(context, 'Description', [
           Card(
             margin: EdgeInsets.zero,
@@ -221,15 +230,21 @@ class BoardIssueView extends StatelessWidget {
               padding: const EdgeInsets.all(Space.wide),
               child: BoardText(
                 key: const Key('planning-issue-text'),
-                text: planningWithoutHeading(
-                  reply.text,
-                  issue.id,
-                  reply.textFormat,
-                  whatMustBeTrueShown: _whatMustBeTrueShown(reply),
-                ),
+                text: described,
                 format: reply.textFormat,
                 openLink: openLink,
               ),
+            ),
+          ),
+        ]),
+      if (PlanningAttachments.stands(detail))
+        _part(context, 'Attachments', [
+          Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(Space.wide, Space.small, Space.small, Space.small),
+              child: PlanningAttachments(detail: detail, files: files, openLink: openLink),
             ),
           ),
         ]),

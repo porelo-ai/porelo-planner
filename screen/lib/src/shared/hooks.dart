@@ -98,6 +98,19 @@ abstract interface class PlanningConsole {
   void closeConsole({required String machine, required String project, required String task});
 }
 
+/// What a window may also do for the screen: ask the person for a file of this computer.
+///
+/// Optional: the screen finds it by `host is PlanningFiles` and offers no way to add or save a file to a host without
+/// it. A `PlanningUnsupported` says that this window cannot ask at all; a `PlanningRefusal` why it did not ask now.
+abstract interface class PlanningFiles {
+  /// Asks for a file to open; its absolute path, or null where the person chose none or left the page meanwhile.
+  Future<String?> chooseFile();
+
+  /// Asks where a new file called [suggestedName] goes, a name `whyNotFileName` takes; the absolute path chosen, or
+  /// null as [chooseFile] answers it. The window asked already whether to replace a file that stands there.
+  Future<String?> chooseSaveLocation(String suggestedName);
+}
+
 /// What a window may also do for the screen: open the Porelo-Vault of the machine whose planner said it is locked.
 ///
 /// Optional: the screen finds it by `host is PlanningVaultUnlock` and offers no unlock to a host without it. The

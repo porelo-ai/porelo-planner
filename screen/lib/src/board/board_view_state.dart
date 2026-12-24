@@ -354,6 +354,11 @@ extension BoardViewing on ProjectBoard {
     _toggle(preferences.foldedPhases, name);
   }
 
+  /// Toggles the attachments on the page of [item], an issue or a story.
+  void foldAttachments(String item) {
+    _toggle(preferences.foldedAttachments, item);
+  }
+
   /// Toggles one state.
   void foldState(String name) {
     _toggle(preferences.foldedStates, name);

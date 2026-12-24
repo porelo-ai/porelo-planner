@@ -3,6 +3,7 @@ library;
 
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AttachmentLimits,
         Board,
         Correction,
         Issue,
@@ -491,6 +492,7 @@ class BoardSnapshot {
     this._rules,
     this.reasons = false,
     this._priorities,
+    this._attachments,
     this._repositories,
     this._repositoryWarnings,
     this._states,
@@ -515,6 +517,7 @@ class BoardSnapshot {
         ],
         reasons: board.reasons,
         priorities: board.priorities,
+        attachments: (limits: board.attachments),
         repositories: board.repositories,
         repositoryWarnings: _readable(board.repositoryWarnings),
         states: board.states,
@@ -556,6 +559,7 @@ class BoardSnapshot {
         // A save may mend or break a rule; none is shown until the next whole board names them anew.
         reasons: source.reasons,
         priorities: source._priorities,
+        attachments: source._attachments,
         repositories: source._repositories,
         repositoryWarnings: source._repositoryWarnings,
         states: source._states,
@@ -576,6 +580,7 @@ class BoardSnapshot {
         unlisted: board._unlisted ?? workflow._unlisted,
         pendingSaves: board._pendingSaves ?? workflow._pendingSaves,
         priorities: board._priorities ?? workflow._priorities,
+        attachments: board._attachments ?? workflow._attachments,
         repositories: board._repositories ?? workflow._repositories,
         repositoryWarnings: board._repositoryWarnings ?? workflow._repositoryWarnings,
         // Only a whole board names the breaches; a story list read beside the workflow names none.
@@ -601,6 +606,7 @@ class BoardSnapshot {
         freshness: prior.freshness,
         unlisted: prior._unlisted,
         pendingSaves: prior._pendingSaves,
+        attachments: prior._attachments,
         rules: source._rules,
       );
 
@@ -612,6 +618,7 @@ class BoardSnapshot {
     BoardFreshness? freshness,
     List<UnlistedIssue>? unlisted,
     List<PendingSave>? pendingSaves,
+    ({AttachmentLimits? limits})? attachments,
   }) : this._(
          revision: source.revision,
          tracker: source.tracker,
@@ -623,6 +630,7 @@ class BoardSnapshot {
          rules: rules,
          reasons: source.reasons,
          priorities: source._priorities,
+         attachments: source._attachments ?? attachments,
          repositories: source._repositories,
          repositoryWarnings: source._repositoryWarnings,
          states: source._states,
@@ -643,6 +651,7 @@ class BoardSnapshot {
   final List<PendingSave>? _pendingSaves;
   final List<RuleBreach>? _rules;
   final List<String>? _priorities;
+  final ({AttachmentLimits? limits})? _attachments;
   final List<String>? _repositories;
   final List<RepositoryWarning>? _repositoryWarnings;
   final List<State>? _states;
@@ -697,6 +706,12 @@ class BoardSnapshot {
 
   /// Whether the planner sent the priorities, as a whole board does.
   bool get prioritiesReported => _priorities != null;
+
+  /// What the board takes as attachments; null where it takes none or did not say.
+  AttachmentLimits? get attachments => _attachments?.limits;
+
+  /// Whether the planner said what the board takes as attachments, as a whole board does.
+  bool get attachmentsReported => _attachments != null;
 
   /// The project's repositories, its own first, as a whole board names them; empty when none were reported.
   List<String> get repositories => _repositories ?? const [];

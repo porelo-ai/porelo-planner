@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AttachmentRemoved,
+        AttachmentSaved,
         CorrectionPreview,
         CorrectionRequest,
         CorrectionSaved,
@@ -228,7 +230,29 @@ abstract interface class TrackerSource {
 
   /// Reads one issue and its last reader report.
   Future<IssueReply> getIssue(String project, String issue);
+
+  /// Attaches [file] to [item], an issue or a story, as [name] of the media type [type], against the item's [version].
+  /// It takes no key: one sent again after a lost answer may attach the file twice, so the item is read first.
+  Future<AttachmentSaved> attachFile(
+    String project,
+    String item,
+    Uint8List file, {
+    required String name,
+    required String type,
+    required String version,
+  });
+
+  /// Fetches the file [attachment] of [item], an id that holds only for the version it was read with; which file came
+  /// is told by its address alone.
+  Future<AttachmentFile> fetchAttachment(String project, String item, String attachment);
+
+  /// Takes [attachment] out of [item]'s text, against the item's [version]; the file stays at the tracker.
+  Future<AttachmentRemoved> removeAttachment(String project, String item, String attachment, {required String version});
 }
+
+/// A fetched file: its bytes, and its address at the tracker without a query and a fragment, null where the answer
+/// named none.
+typedef AttachmentFile = ({Uint8List bytes, String? location});
 
 /// The priorities a story may have, the highest first, as the planner names them.
 const planningPriorities = ['Highest', 'High', 'Medium', 'Low', 'Lowest'];

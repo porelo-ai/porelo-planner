@@ -76,7 +76,8 @@ class BlockPlanningHost
         PlanningMachineProjects,
         PlanningMachinePage,
         PlanningConversation,
-        PlanningConsole {
+        PlanningConsole,
+        PlanningFiles {
   /// Asks [window]; [planner] is the provider's name of this computer's planner, null for none.
   ///
   /// [read] gives the place a text of the window names, and [open] the block's first page of a project.
@@ -159,6 +160,20 @@ class BlockPlanningHost
 
   @override
   void openNeedsYou() => window.openNeedsYou();
+
+  @override
+  Future<String?> chooseFile() => _chosen(window.chooseFile);
+
+  @override
+  Future<String?> chooseSaveLocation(String suggestedName) => _chosen(() => window.chooseSaveLocation(suggestedName));
+
+  static Future<String?> _chosen(Future<String?> Function() ask) async {
+    try {
+      return await ask();
+    } on BlockRefusal catch (refused) {
+      throw planningRefusalOf(refused);
+    }
+  }
 
   /// Opens the vault only for this computer's planner; one unlock at a time, so a second ask while the first still
   /// waits on the person opens nothing more.

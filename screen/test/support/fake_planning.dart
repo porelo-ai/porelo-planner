@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AttachmentRemoved,
+        AttachmentSaved,
         CorrectionPreview,
         CorrectionRequest,
         CorrectionSaved,
@@ -516,6 +518,28 @@ class FakePlanningSource implements TrackerSource, PlannerSource {
 
   @override
   Future<SaveState> readSave(String project, String save) async => _notServed('GetSave');
+
+  @override
+  Future<AttachmentSaved> attachFile(
+    String project,
+    String item,
+    Uint8List file, {
+    required String name,
+    required String type,
+    required String version,
+  }) async => _notServed('AttachFile');
+
+  @override
+  Future<AttachmentFile> fetchAttachment(String project, String item, String attachment) async =>
+      _notServed('FetchAttachment');
+
+  @override
+  Future<AttachmentRemoved> removeAttachment(
+    String project,
+    String item,
+    String attachment, {
+    required String version,
+  }) async => _notServed('RemoveAttachment');
 
   @override
   Future<IssueReply> getIssue(String project, String issue) async => _notServed('GetIssue');

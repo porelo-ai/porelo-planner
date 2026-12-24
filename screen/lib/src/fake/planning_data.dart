@@ -3473,6 +3473,7 @@ Map<String, dynamic> planningSummary(Map<String, dynamic> board) => {
       },
   ],
   'revision': board['revision'],
+  'attachments': board['attachments'],
   // A planner's event names the issues in no story as its list of them does.
   if (board['states'] is List) 'noStory': mockPlanningNoStoryIssues(board),
   if (board['repositories'] case final List<dynamic> repositories) 'repositories': repositories,

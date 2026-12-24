@@ -39,6 +39,7 @@ import '../shared/reading.dart';
 import '../shared/planning_limits.dart';
 import '../shared/seconds.dart';
 import 'ui/planning_detail_widgets.dart' show planningLocalTime;
+import 'board_attachments.dart';
 import 'board_client.dart';
 import 'board_work.dart';
 import 'save_keys.dart';
@@ -112,6 +113,9 @@ class BoardPreferences {
 
   /// Stories whose page shows its description folded to its heading.
   final Set<String> foldedDescriptions = {};
+
+  /// Issues and stories whose page shows its attachments folded to one row.
+  final Set<String> foldedAttachments = {};
 
   final Map<String, BoardIssueFilter> _issueLists = {};
 
@@ -320,6 +324,9 @@ class ProjectBoard extends ChangeNotifier {
 
   /// Choices belonging to the project.
   final BoardPreferences preferences;
+
+  /// The calls on the attachments of this board's items, which outlast the pages that made them.
+  late final attachments = BoardAttachments(this, _changed);
 
   /// How long moves of a save answered too late may wait to show on the board before they are told as not saved.
   final Duration unansweredWait;

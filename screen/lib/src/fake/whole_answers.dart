@@ -62,6 +62,7 @@ Map<String, dynamic> wholeIssueDetail(Map<String, dynamic> named) => {
   'text': '',
   'textFormat': '',
   'subIssues': <String>[],
+  'attachments': <Object>[],
   ...wholeIssue(named),
 };
 
@@ -89,6 +90,7 @@ Map<String, dynamic> wholeStory(Map<String, dynamic> named) => _within(
 Map<String, dynamic> wholeStoryDetail(Map<String, dynamic> named) => {
   'description': '',
   'descriptionFormat': '',
+  'attachments': <Object>[],
   ...wholeStory(named),
 };
 
@@ -167,6 +169,7 @@ Map<String, dynamic> wholeWorkflow(Map<String, dynamic> named) => _within(
 Map<String, dynamic> wholeBoard(Map<String, dynamic> named) => _within(
   {
     'priorities': planningPriorities,
+    'attachments': null,
     'repositories': <String>[],
     'repositoryWarnings': <Object>[],
     'stories': <Object>[],

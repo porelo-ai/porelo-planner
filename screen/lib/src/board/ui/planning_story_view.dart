@@ -13,13 +13,16 @@ import '../planning_detail.dart';
 import '../story_groups.dart';
 import '../story_issue_counts.dart';
 import 'actions.dart';
+import '../attachment_lines.dart';
 import 'board_places.dart';
+import 'planning_attachments.dart';
 import 'planning_correction.dart';
 import 'planning_detail_widgets.dart';
 import '../../shared/ui/planning_menu.dart';
 import 'planning_state_kind.dart';
 import 'planning_text.dart';
 import 'planning_move_warning.dart';
+import '../../shared/hooks.dart';
 import '../../shared/ui/style.dart';
 
 /// The machine's standalone story and separately read issue list.
@@ -31,6 +34,7 @@ class BoardStoryView extends StatefulWidget {
     required this.openLink,
     this.onStartIssue,
     this.places = const NoPlaces(),
+    this.files,
     super.key,
   });
 
@@ -45,6 +49,9 @@ class BoardStoryView extends StatefulWidget {
 
   /// What fills the places of the page; each is empty without it.
   final BoardPlaces places;
+
+  /// The window's file dialogs, which add and save attachments; neither is offered without them.
+  final PlanningFiles? files;
 
   /// Opens a web address in the person's browser.
   final Future<void> Function(Uri) openLink;
@@ -195,6 +202,10 @@ class _BoardStoryViewState extends State<BoardStoryView> {
           ),
         // A card of its own, on the cards' line.
         if (written != null) _description(context, written),
+        if (PlanningAttachments.stands(detail))
+          planningSection(context, 'Attachments', [
+            PlanningAttachments(detail: detail, files: widget.files, openLink: openLink),
+          ]),
         planningSection(context, 'Issues', heading: _issuesHeading(context, issues), [
           if (detail.moveUnavailable case final reason? when !detail.loading && !detail.saving) Text(reason),
           if (detail.moveProblem case final problem?) Text(problem, key: const Key('planning-move-error')),
@@ -568,7 +579,14 @@ class _BoardStoryViewState extends State<BoardStoryView> {
           }),
         ),
       ],
-      [if (!folded) BoardText(text: story.told, format: story.descriptionFormat, openLink: openLink)],
+      [
+        if (!folded)
+          BoardText(
+            text: planningWithoutAttachments(story.told, story.descriptionFormat, planningListedAttachments(detail)),
+            format: story.descriptionFormat,
+            openLink: openLink,
+          ),
+      ],
     );
   }
 

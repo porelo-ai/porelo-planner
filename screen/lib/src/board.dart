@@ -2,6 +2,8 @@
 /// A window takes `porelo_planning.dart`.
 library;
 
+export 'board/attachment_lines.dart';
+export 'board/board_attachments.dart';
 export 'board/forge_access_offer.dart';
 export 'board/issue_filter.dart';
 export 'board/items_directory.dart';
@@ -9,8 +11,10 @@ export 'board/planning_board.dart';
 export 'board/planning_detail.dart';
 export 'board/story_issue_counts.dart';
 export 'board/ui/actions.dart';
+export 'board/ui/attachment_previews.dart';
 export 'board/ui/board_filter.dart';
 export 'board/ui/held_saves.dart';
+export 'board/ui/planning_attachments.dart';
 export 'board/ui/planning_detail_widgets.dart';
 export 'board/ui/planning_issue_view.dart';
 export 'board/ui/planning_move_warning.dart';

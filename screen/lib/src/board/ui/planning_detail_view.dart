@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../shared/hooks.dart';
 import '../../shared/reading.dart';
 import '../planning_board.dart';
 import '../planning_detail.dart';
@@ -25,12 +26,16 @@ class BoardDetailView extends StatefulWidget {
     required this.onIssueOf,
     required this.openLink,
     this.places = const NoPlaces(),
+    this.files,
     super.key,
   });
   final ProjectBoard board;
 
   /// What fills the places of the pages; each is empty without it.
   final BoardPlaces places;
+
+  /// The window's file dialogs; no attachment is added or saved without them.
+  final PlanningFiles? files;
   final Future<void> Function(Uri) openLink;
   final String story;
   final String? issue;
@@ -138,6 +143,7 @@ class _BoardDetailViewState extends State<BoardDetailView> {
               onStartIssue: widget.places.starts ? _startIssue : null,
               places: widget.places,
               onIssue: widget.onIssue,
+              files: widget.files,
               openLink: widget.openLink,
             )
           else
@@ -147,6 +153,7 @@ class _BoardDetailViewState extends State<BoardDetailView> {
               onIssue: widget.onIssue,
               onIssueOf: widget.onIssueOf,
               places: widget.places,
+              files: widget.files,
               openLink: widget.openLink,
             ),
         ],

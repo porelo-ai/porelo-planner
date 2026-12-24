@@ -253,6 +253,12 @@ class SideHost implements BlockHost {
   Future<String?> chooseDirectory({String? initial}) => _window.chooseDirectory(initial: initial);
 
   @override
+  Future<String?> chooseFile() => _window.chooseFile();
+
+  @override
+  Future<String?> chooseSaveLocation(String suggestedName) => _window.chooseSaveLocation(suggestedName);
+
+  @override
   Future<void> openLink(Uri address) => _window.openLink(address);
 
   @override

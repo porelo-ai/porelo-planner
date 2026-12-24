@@ -1,5 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:porelo_block/porelo_block.dart';
 
@@ -83,7 +86,7 @@ class PlannerLink {
         opened.destroy();
         throw const SocketException('the connection was given up before its socket opened');
       }
-      return opened;
+      return _AnswerFirst(opened);
     })..ignore();
     return ConnectionTask.fromSocket(guarded, () => cancelled = true);
   }
@@ -122,4 +125,92 @@ class PlannerLink {
     }
     return request;
   }
+}
+
+/// A socket for one request that stops sending once the answer begins. The planner may refuse a file by its head alone,
+/// answer and close; the client would then report only that its sending broke, and never the planner's reason.
+class _AnswerFirst extends Stream<Uint8List> implements Socket {
+  _AnswerFirst(this._socket) {
+    // Reading tells the same failure, so it is not reported as uncaught as well.
+    _socket.done.ignore();
+  }
+
+  /// How much is sent before the answer is looked for again.
+  static const _piece = 64 * 1024;
+
+  final Socket _socket;
+  final _answered = Completer<void>();
+
+  /// Whether there is still someone to send to.
+  var _sending = true;
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) async {
+    await for (final bytes in stream) {
+      for (var at = 0; _sending && at < bytes.length; at += _piece) {
+        _socket.add(at == 0 && bytes.length <= _piece ? bytes : bytes.sublist(at, min(at + _piece, bytes.length)));
+        await flush();
+      }
+    }
+  }
+
+  /// Waits until everything is sent, the answer began or the sending broke. Whether the planner is gone or only reads
+  /// no more is what reading the answer tells.
+  @override
+  Future<void> flush() async {
+    if (_sending) {
+      final sent = _socket.flush().then((_) => true, onError: (Object _) => false);
+      _sending = await Future.any([sent, _answered.future.then((_) => false)]);
+    }
+  }
+
+  @override
+  StreamSubscription<Uint8List> listen(
+    void Function(Uint8List bytes)? onData, {
+    Function? onError,
+    void Function()? onDone,
+    bool? cancelOnError,
+  }) => _socket
+      .map((bytes) {
+        if (!_answered.isCompleted) _answered.complete();
+        return bytes;
+      })
+      .listen(onData, onError: onError, onDone: onDone, cancelOnError: cancelOnError);
+
+  @override
+  Encoding get encoding => _socket.encoding;
+  @override
+  set encoding(Encoding value) => _socket.encoding = value;
+  @override
+  void add(List<int> data) => _socket.add(data);
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) => _socket.addError(error, stackTrace);
+  @override
+  void write(Object? object) => _socket.write(object);
+  @override
+  void writeAll(Iterable<dynamic> objects, [String separator = '']) => _socket.writeAll(objects, separator);
+  @override
+  void writeCharCode(int charCode) => _socket.writeCharCode(charCode);
+  @override
+  void writeln([Object? object = '']) => _socket.writeln(object);
+  @override
+  Future<dynamic> close() => _socket.close();
+  @override
+  Future<dynamic> get done => _socket.done;
+  @override
+  void destroy() => _socket.destroy();
+  @override
+  InternetAddress get address => _socket.address;
+  @override
+  int get port => _socket.port;
+  @override
+  InternetAddress get remoteAddress => _socket.remoteAddress;
+  @override
+  int get remotePort => _socket.remotePort;
+  @override
+  bool setOption(SocketOption option, bool enabled) => _socket.setOption(option, enabled);
+  @override
+  Uint8List getRawOption(RawSocketOption option) => _socket.getRawOption(option);
+  @override
+  void setRawOption(RawSocketOption option) => _socket.setRawOption(option);
 }

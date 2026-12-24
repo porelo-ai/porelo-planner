@@ -20,22 +20,32 @@ class PlannerWire {
 
   final PlannerConnection _connection;
 
+  /// The most bytes a fetched file may have, as the contract bounds one; no other answer may have as many.
+  static const mostFile = 25000000;
+
   /// Makes the one call [make] sends over the transport it gets, such as a call of the `PlannerClient` made from it.
   ///
   /// A GET may take the connection's `timeout` and any other method its `writeTimeout`, from connecting to the last
   /// byte, unless [wait] is given; [most] bounds the answer below the connection's `maxBody`. [revision] gives the
-  /// answer's revision where the call must answer one, and [array] says the call answers an array.
+  /// answer's revision where the call must answer one, and [array] says the call answers an array. [file] says that it
+  /// answers a file's bytes and no JSON, bounded by [mostFile] alone.
   Future<A> call<A>(
     Future<A> Function(Transport transport) make, {
     String Function(A answer)? revision,
     bool array = false,
+    bool file = false,
     int? most,
     Duration? wait,
   }) async {
     final exchange = _Exchange(
       _connection,
       wait: wait,
-      limit: most == null || most > _connection.maxBody ? _connection.maxBody : most,
+      limit: file
+          ? mostFile
+          : most == null || most > _connection.maxBody
+          ? _connection.maxBody
+          : most,
+      file: file,
       shape: array ? 'JSON array' : 'JSON object${revision == null ? '' : ' with a revision'}',
       array: array,
     );
@@ -47,7 +57,7 @@ class PlannerWire {
       exchange.ended(refusal);
       Error.throwWithStackTrace(refusal, stack);
     }
-    if (!exchange.typed || revision != null && revision(answer).trim().isEmpty) {
+    if (!file && !exchange.typed || revision != null && revision(answer).trim().isEmpty) {
       final misshapen = exchange.misshapen;
       exchange.ended(misshapen);
       throw misshapen;
@@ -68,11 +78,37 @@ class PlannerWire {
     PlanningJson.checked('project', project, PlanningJson.projectName);
     return call((transport) => make(PlannerClient(transport)), revision: revision, most: most, wait: wait);
   }
+
+  /// Makes the one call [make] sends about [project] that answers a file: its bytes, whole by the length the answer
+  /// names, and its address as `Content-Location` names it. It may take as long as a write.
+  Future<({Uint8List bytes, String? location})> fileOfProject(
+    String project,
+    Future<WireResponse> Function(PlannerClient client) make,
+  ) async {
+    PlanningJson.checked('project', project, PlanningJson.projectName);
+    return call(
+      (transport) async {
+        final answer = await make(PlannerClient(transport));
+        final bytes = BytesBuilder(copy: false);
+        await answer.body.forEach(bytes.add);
+        return (bytes: bytes.takeBytes(), location: answer.headers['content-location']);
+      },
+      file: true,
+      wait: _connection.writeTimeout,
+    );
+  }
 }
 
 /// One request over a new socket of the planner's link, its answer, and what a refusal of it is told from.
 class _Exchange implements Transport {
-  _Exchange(this._connection, {required this._wait, required this._limit, required this._shape, required this._array});
+  _Exchange(
+    this._connection, {
+    required this._wait,
+    required this._limit,
+    required this._shape,
+    required this._array,
+    required this._file,
+  });
 
   final PlannerConnection _connection;
   final Duration? _wait;
@@ -83,6 +119,9 @@ class _Exchange implements Transport {
   /// What the answer must be, in a refusal's words.
   final String _shape;
   final bool _array;
+
+  /// Whether a success answers a file's bytes.
+  final bool _file;
 
   String? _method;
   Duration _waited = Duration.zero;
@@ -161,6 +200,12 @@ class _Exchange implements Transport {
       _type = response.headers.contentType?.mimeType;
     } on HttpException {
       return _giveUp(_bad('the planner\'s answer has a malformed content type (HTTP $_status)'));
+    }
+    if (_file && _status >= 200 && _status < 300) {
+      // A file cut short must never look whole, so its length is named, and it is no part of one.
+      if (_status != HttpStatus.ok || response.contentLength != bytes.length) {
+        return _giveUp(_bad('the planner\'s answer is not the whole file (HTTP $_status)'));
+      }
     }
     _answer.complete(WireResponse(_status, headers, Stream.value(bytes)));
   }

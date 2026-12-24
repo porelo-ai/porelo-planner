@@ -197,6 +197,10 @@ class OpenedItem extends StatelessWidget {
       onStory: open,
       onIssue: (issue) => open(story, issue),
       onIssueOf: open,
+      files: switch (host) {
+        final PlanningFiles files => files,
+        _ => null,
+      },
       openLink: host.openLink,
     );
   }

@@ -79,6 +79,8 @@ abstract final class BoardJson {
       lookFailure: delta.lookFailure ?? board.lookFailure,
       tracker: delta.tracker ?? board.tracker,
       priorities: delta.priorities ?? board.priorities,
+      // No delta carries them: a change of them sends the board whole.
+      attachments: board.attachments,
       vaultLocked: delta.vaultLocked ?? board.vaultLocked,
       repositories: delta.repositories ?? board.repositories,
       repositoryWarnings: delta.repositoryWarnings ?? board.repositoryWarnings,

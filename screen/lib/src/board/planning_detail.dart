@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart' show Issue, IssueList, IssueReply, State, Story, StoryReply;
 
+import 'board_attachments.dart';
 import 'board_models.dart';
 import 'planning_board.dart';
 
@@ -139,13 +140,29 @@ class ItemDetail extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The item's attachments with the version they were read with; null before its first read.
+  AttachedItem? get attached {
+    if (issueId != null) {
+      final read = issue?.issue;
+      return read == null ? null : (item: read.id, version: read.version, files: read.attachments, story: false);
+    }
+    final read = story?.story;
+    return read == null ? null : (item: read.id, version: read.version, files: read.attachments, story: true);
+  }
+
   BoardSnapshot? _snapshot;
   int _generation = 0;
   bool _disposed = false;
 
+  /// The item's id: the issue's, or the story's on a story's page.
+  String get item => issueId ?? storyId;
+
+  /// The writes to the item's attachments the newest read began after.
+  int _writes = 0;
+
   void _boardChanged() {
     if (_disposed) return;
-    if (!identical(_snapshot, board.snapshot)) {
+    if (!identical(_snapshot, board.snapshot) || board.attachments.of(item).writes != _writes) {
       _snapshot = board.snapshot;
       unawaited(reload());
     } else {
@@ -173,6 +190,8 @@ class ItemDetail extends ChangeNotifier {
   Future<void> _readParts() async {
     if (_disposed || board.disposed) return;
     final generation = ++_generation;
+    final attachments = board.attachments.of(item);
+    final writes = _writes = attachments.writes;
     bool current() => !_disposed && !board.disposed && generation == _generation;
     loading = true;
     notifyListeners();
@@ -218,6 +237,7 @@ class ItemDetail extends ChangeNotifier {
     if (nextStory != null) story = nextStory;
     if (nextIssues != null) issues = nextIssues;
     if (nextIssue != null) issue = nextIssue;
+    if ((issueId == null ? nextStory : nextIssue) != null) attachments.readAfter(writes);
     storyProblem = storyError;
     issuesProblem = issuesError;
     issueProblem = issueError;

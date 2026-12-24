@@ -11,6 +11,7 @@ import 'package:porelo_planning/src/plans/plan_view.dart';
 import 'package:porelo_planning/src/plans/plans_need_homeserver.dart';
 import 'package:porelo_planning/src/board/planning_board.dart';
 
+import 'support/attached.dart';
 import 'support/read_work.dart';
 import 'support/story_work_support.dart';
 
@@ -25,9 +26,14 @@ Map<String, dynamic> _plan() =>
 const _missing = {'kind': 'HOMESERVER_MISSING'};
 
 /// A board of the mock's stories whose source serves the mock plan, under [installation] where one is given.
-Future<(MockPlanningSource, ProjectBoard)> _board(WidgetTester tester, {Map<String, dynamic>? installation}) async {
+/// Its tracker takes attachments as [limits] say, or none.
+Future<(MockPlanningSource, ProjectBoard)> _board(
+  WidgetTester tester, {
+  Map<String, dynamic>? installation,
+  Map<String, Object?>? limits,
+}) async {
   final source = MockPlanningSource();
-  source.boards['demo'] = {...mockPlanningBoard(), 'installation': ?installation};
+  source.boards['demo'] = {...mockPlanningBoard(), 'installation': ?installation, 'attachments': limits};
   source.plans['demo'] = _plan();
   final board = ProjectBoard(source, 'demo')..runs.planner = source;
   await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -51,6 +57,9 @@ class _Window extends Fake implements PlanningHost, PlanningMachinePage {
     return lists;
   }
 }
+
+/// A window with file dialogs.
+class _FilesWindow extends Fake implements PlanningHost, PlanningFiles {}
 
 /// A window that opens no machine's page.
 class _PlainWindow extends Fake implements PlanningHost {}
@@ -375,6 +384,16 @@ void main() {
     source.planGate!.complete();
     await _wait(t);
     expect(find.byKey(const Key('plan-gantt')), findsOneWidget);
+  });
+
+  // Harm: an item opened beside its plan lets a file be taken out, but none be added or saved.
+  testWidgets('an item opened beside its plan offers its files as its own page does', (t) async {
+    final (_, board) = await _board(t, limits: attachedLimits);
+    await _show(t, board, host: _FilesWindow());
+    await _openFirstBar(t);
+    await _wait(t);
+    expect(find.byKey(const Key('planning-attachments-fold')), findsOneWidget, reason: 'the area stands');
+    expect(find.byKey(const Key('planning-attachments-add')), findsOneWidget);
   });
 
   // Harm: a plan and its open step from before the homeserver was missing flash back when it returns.

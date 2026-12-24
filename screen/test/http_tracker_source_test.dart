@@ -2456,6 +2456,7 @@ void main() {
             ...workflowAnswer('r1'),
             'stories': [story],
             'noStory': <Object?>[],
+            'attachments': null,
             'repositories': ['porelo-project'],
             'repositoryWarnings': <Object?>[],
             'pendingSaves': <Object?>[],

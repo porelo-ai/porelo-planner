@@ -812,6 +812,10 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   Widget _panel(ThemeData theme, double whole, {bool narrow = false}) {
     final detail = _detail!;
     final open = widget.openLink ?? (_) async {};
+    final files = switch (widget.host) {
+      final PlanningFiles files => files,
+      _ => null,
+    };
     return Material(
       key: const Key('plan-panel'),
       elevation: 8,
@@ -873,6 +877,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                               detail: detail,
                               onIssue: (issue) => _go(_story!, issue),
                               places: _places,
+                              files: files,
                               openLink: open,
                             )
                           : BoardIssueView(
@@ -881,6 +886,7 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                               onIssue: (issue) => _go(_story!, issue),
                               onIssueOf: _go,
                               places: _places,
+                              files: files,
                               openLink: open,
                             ),
                     ),

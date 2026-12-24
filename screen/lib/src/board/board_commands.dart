@@ -803,6 +803,7 @@ extension BoardCommands on ProjectBoard {
     tracker = next;
     project = name;
     if (!sameProject) {
+      attachments.leave();
       snapshot = null;
       _heldSaves = const [];
       heldSavesReported = false;

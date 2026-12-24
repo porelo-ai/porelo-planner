@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AttachmentRemoved,
+        AttachmentSaved,
         CorrectionConfirm,
         CorrectionPreview,
         CorrectionRequest,
@@ -481,6 +483,50 @@ class HttpTrackerSource extends ChangeNotifier implements TrackerSource, Plannin
     );
     return answer.revision;
   }
+
+  @override
+  Future<AttachmentSaved> attachFile(
+    String project,
+    String item,
+    Uint8List file, {
+    required String name,
+    required String type,
+    required String version,
+  }) => _wire.ofProject(
+    project,
+    (client) => client.attachFile(
+      project,
+      PlanningJson.checked('item', item, PlanningJson.itemId),
+      file,
+      name: name,
+      type: type,
+      version: PlanningJson.checked('version', version, PlanningJson.versionId),
+    ),
+    revision: (answer) => answer.revision,
+  );
+
+  @override
+  Future<AttachmentFile> fetchAttachment(String project, String item, String attachment) => _wire.fileOfProject(
+    project,
+    (client) => client.fetchAttachment(project, PlanningJson.checked('item', item, PlanningJson.itemId), attachment),
+  );
+
+  @override
+  Future<AttachmentRemoved> removeAttachment(
+    String project,
+    String item,
+    String attachment, {
+    required String version,
+  }) => _wire.ofProject(
+    project,
+    (client) => client.removeAttachment(
+      project,
+      PlanningJson.checked('item', item, PlanningJson.itemId),
+      attachment,
+      version: PlanningJson.checked('version', version, PlanningJson.versionId),
+    ),
+    revision: (answer) => answer.revision,
+  );
 
   /// Makes a write that answers the board's revision after it.
   Future<String> _edited(String project, Future<EditSaved> Function(PlannerClient client) make) async =>

@@ -5,6 +5,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:porelo_contracts_planner/planner.dart'
     show
+        AttachmentRemoved,
+        AttachmentSaved,
         CorrectionPreview,
         CorrectionRequest,
         CorrectionSaved,
@@ -2611,6 +2613,35 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
       }),
     );
   }
+
+  /// Answers the calls on attachments where set; without them each is refused, as the planner's mock mode refuses it.
+  Future<AttachmentSaved> Function(String item, Uint8List file, String name, String type, String version)? attaching;
+  Future<AttachmentFile> Function(String item, String attachment)? fetchingAttachment;
+  Future<AttachmentRemoved> Function(String item, String attachment, String version)? removingAttachment;
+
+  @override
+  Future<AttachmentSaved> attachFile(
+    String project,
+    String item,
+    Uint8List file, {
+    required String name,
+    required String type,
+    required String version,
+  }) async =>
+      await (attaching ?? (throw mockRefusal('NotOffered', {'project': project})))(item, file, name, type, version);
+
+  @override
+  Future<AttachmentFile> fetchAttachment(String project, String item, String attachment) async =>
+      await (fetchingAttachment ?? (throw mockRefusal('NotOffered', {'project': project})))(item, attachment);
+
+  @override
+  Future<AttachmentRemoved> removeAttachment(
+    String project,
+    String item,
+    String attachment, {
+    required String version,
+  }) async =>
+      await (removingAttachment ?? (throw mockRefusal('NotOffered', {'project': project})))(item, attachment, version);
 
   @override
   Future<BoardSnapshot> planningWorkflow(String project) async {
