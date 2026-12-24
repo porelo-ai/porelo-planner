@@ -1801,7 +1801,7 @@ final class Batches {
     /**
      * Refuses an issue the board would show only as a warned issue for what blocks it: a story, or
      * an item the board does not place. A blocker that is no item leaves the issue waiting on it,
-     * so it is taken.
+     * so it is taken, and so is a closed one whose item is archived.
      */
     private void checkBlockers(final Board board, final String issue, final Issue held) {
         for (final IssueRef blocker : held.blockedBy()) {
@@ -1813,6 +1813,10 @@ final class Batches {
             if (STORY_TYPE.equals(found.type())) {
                 throw new StoreException.NotSavable(
                         issue, "It is blocked by a story," + warned(Warning.BLOCKED_BY_STORY));
+            }
+            if (found.archived() && !found.open()) {
+                // Finished work leaves the board; the board shows it as a done wait too.
+                continue;
             }
             if (board.issue(id).isEmpty()) {
                 throw new StoreException.NotSavable(

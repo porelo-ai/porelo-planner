@@ -1,0 +1,2 @@
+title: An issue is added to the board although a closed issue whose board item is archived blocks it, since that work is done; an open one still refuses it.
+type: fixed

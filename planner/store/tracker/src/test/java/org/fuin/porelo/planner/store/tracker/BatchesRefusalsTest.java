@@ -33,6 +33,7 @@ import org.fuin.porelo.planner.store.StageResult;
 import org.fuin.porelo.planner.store.StoreException;
 import org.fuin.porelo.planner.store.Story;
 import org.fuin.porelo.planner.store.StoryFromIssues;
+import org.fuin.porelo.planner.store.Warning;
 import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Writes;
 import org.fuin.porelo.planner.store.issues.IssueMapping;
@@ -466,6 +467,52 @@ class BatchesRefusalsTest {
                 .as("a story outside the own repository")
                 .isInstanceOf(StoreException.NotSavable.class)
                 .hasMessageContaining("outside the project's own repository");
+    }
+
+    // Harm: an issue cannot be put on the board because of work that is done.
+    @Test
+    void aClosedBlockerWhoseItemIsArchivedLetsTheIssueBeAdded() {
+        final IssueRef blocked = rig.tracker.seed("Blocked", null);
+        final IssueRef done = archivedBlocker(blocked, false);
+        final BatchesRig.Plans plans = plans(blocked, done);
+
+        assertThat(planned(plans.plan(add(blocked))))
+                .as("the add of an issue whose blocker is closed and archived")
+                .containsExactly("add");
+    }
+
+    // Harm: an issue stands on the board only as a warned issue no work starts on.
+    @Test
+    void anArchivedBlockerThatIsOpenOrAStoryStillRefusesTheAdd() {
+        final IssueRef behindOpen = rig.tracker.seed("Behind open work", null);
+        final IssueRef open = archivedBlocker(behindOpen, true);
+        final IssueRef behindStory = rig.tracker.seed("Behind a story", null);
+        final IssueRef story = archivedBlocker(behindStory, false);
+        rig.tracker.asPerson(story, entry -> entry.type = IssueMapping.STORY_TYPE);
+        final BatchesRig.Plans plans = plans(behindOpen, open, behindStory, story);
+
+        assertThatThrownBy(() -> plans.plan(add(behindOpen)))
+                .as("its archived blocker is open")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining(Warning.DEPENDS_ON_UNPLACED);
+        assertThatThrownBy(() -> plans.plan(add(behindStory)))
+                .as("its archived blocker is a closed story")
+                .isInstanceOf(StoreException.NotSavable.class)
+                .hasMessageContaining("It is blocked by a story");
+    }
+
+    /** An archived item that blocks the issue, open or closed as completed. */
+    private IssueRef archivedBlocker(final IssueRef blocked, final boolean open) {
+        final IssueRef blocker = rig.tracker.seed("Archived blocker", null);
+        rig.tracker.asPerson(
+                blocker,
+                entry -> {
+                    entry.archived = true;
+                    entry.open = open;
+                    entry.closeReason = open ? null : CloseReason.COMPLETED;
+                });
+        rig.tracker.asPerson(blocked, entry -> entry.blockedBy.add(blocker));
+        return blocker;
     }
 
     // ------------------------------------------------------------------ guards
