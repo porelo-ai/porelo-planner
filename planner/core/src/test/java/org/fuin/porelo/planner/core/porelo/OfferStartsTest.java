@@ -212,6 +212,18 @@ class OfferStartsTest {
     }
 
     @Test
+    void a_start_that_may_have_made_its_task_is_not_sent_again() {
+        // Harm: an answer to a refusal sends an offer again whose task Porelo runs already.
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+        rule.pass("p", List.of(unattended("k1")));
+
+        rule.again("p", "k1");
+        rule.pass("p", List.of(unattended("k1")));
+
+        assertThat(starts.script().calls()).as("one Start").hasSize(1);
+    }
+
+    @Test
     void a_held_start_and_a_missing_key_wait_for_porelo_and_are_no_refusal() {
         starts.script()
                 .then(

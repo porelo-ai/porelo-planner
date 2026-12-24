@@ -109,6 +109,10 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
     /** The ids of the offers the person ordered by pressing for them, kept as long as we run. */
     private final Set<String> pressed = new HashSet<>();
 
+    /** The offers, by project and id, whose refusal the record took from here. */
+    private final Set<List<String>> refusalKept =
+            java.util.concurrent.ConcurrentHashMap.newKeySet();
+
     /** The offers of discussions, which no run holds, by project and id, until they are settled. */
     private final Map<String, Map<String, Offered>> discussions = new HashMap<>();
 
@@ -513,6 +517,12 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         rule.runsEnded(project, over);
         rule.plansEnded(project, endedPlans);
         rule.offersVoid(project, waiting.voided());
+        // A candidate has no refusal in the record: one written there before was taken off since.
+        for (final OfferStarts.Candidate candidate : waiting.candidates()) {
+            if (refusalKept.remove(List.of(project, key(candidate)))) {
+                rule.again(project, key(candidate));
+            }
+        }
         // Taken for a start that its plan's end kept from being sent: nobody works on the issues.
         waiting.left().forEach(work::oweTake);
         final List<OfferStarts.Candidate> candidates = new ArrayList<>();
@@ -831,24 +841,30 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 return;
             }
         }
-        if (!inARun(project, report.offer())) {
+        if (kept(project, report.offer()) == null) {
             LOG.info(
                     "The refusal of an offer of project {} is not reported: no run holds it.",
                     LogText.of(project));
             return;
         }
         service.taskEvent(project, report.offer(), report);
+        // Not each refusal is kept, and one that is not must never have its offer sent again.
+        final @Nullable Offer kept = kept(project, report.offer());
+        if (kept != null && kept.startRefusal() != null) {
+            refusalKept.add(List.of(project, report.offer()));
+        }
     }
 
-    private boolean inARun(final String project, final String offer) {
+    /** The offer as a run of the project holds it, or null where none does. */
+    private @Nullable Offer kept(final String project, final String offer) {
         for (final Run run : projects.work(project).snapshot().runs().values()) {
             for (final Offer each : run.offers()) {
                 if (each.id().equals(offer)) {
-                    return true;
+                    return each;
                 }
             }
         }
-        return false;
+        return null;
     }
 
     /**

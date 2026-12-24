@@ -717,6 +717,31 @@ public final class OfferStarts {
     }
 
     /**
+     * Lets an offer whose start Porelo refused be sent to Start again, by the same key, as its
+     * refusal was taken off the record. One whose start is not known, or that the planner itself
+     * never starts, stays as it is.
+     *
+     * @param project the project's name
+     * @param offer the offer's id
+     */
+    public void again(final String project, final String offer) {
+        monitor.lock();
+        try {
+            final List<String> key = List.of(project, offer);
+            if (results.get(key) instanceof StartResult.Refused refused
+                    && !Set.of(START_UNKNOWN, NOT_STARTED).contains(refused.refusal().name())) {
+                settled.remove(key);
+                results.remove(key);
+                keyless.remove(key);
+                noKey.remove(key);
+                notReleased.remove(key);
+            }
+        } finally {
+            monitor.unlock();
+        }
+    }
+
+    /**
      * Ends the stock of each press that is not settled, as the planner ends and forgets presses:
      * the person presses again after a restart. It never waits for a pass that is under way.
      *

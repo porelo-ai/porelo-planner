@@ -159,6 +159,58 @@ class BlockedPlanTest {
                 .containsEntry("AA3", List.of("AA1"));
     }
 
+    // Harm: the answer to a refused start is taken and nobody is asked any more, yet no task ever
+    // starts until the planner itself is started anew.
+    @Test
+    void aRefusedStartThatIsAnsweredToBeTriedAgainIsSentToPoreloAgain() {
+        final String plan = released("AA1");
+        porelo.keys.put("planner/" + plan, 9);
+        porelo.refuses = true;
+        look();
+        look();
+        assertThat(porelo.refused).as("asked once, then the person's").containsExactly("AA1");
+        assertThat(asks("AA1")).isTrue();
+
+        triedAgain(plan, "AA1");
+        look();
+        assertThat(porelo.refused).as("sent again").containsExactly("AA1", "AA1");
+        assertThat(asks("AA1")).as("refused again, it asks again").isTrue();
+
+        porelo.refuses = false;
+        look();
+        assertThat(porelo.started).as("nobody answered yet").isEmpty();
+        triedAgain(plan, "AA1");
+        look();
+        assertThat(porelo.started).as("its task").containsExactly("AA1");
+    }
+
+    private boolean asks(final String issue) {
+        return Objects.requireNonNull(run("ST1").issues().get(issue)).needsYou();
+    }
+
+    /** The person's answer to a refused start of the plan. */
+    private void triedAgain(final String plan, final String issue) {
+        new NeedsYouAnswers(
+                        projects, changes, new PlanCallers((project, task) -> null), any -> null)
+                .answer(
+                        PROJECT,
+                        plan,
+                        issue,
+                        new org.fuin.porelo.planner.core.DeputyAnswers.Asked(
+                                org.fuin.porelo.planner.core.DeputyAnswer.RETRY_START,
+                                "The provider answers again.",
+                                store.board().issue(issue).orElseThrow().version().value(),
+                                projects.work(PROJECT)
+                                        .snapshot()
+                                        .deputy()
+                                        .getOrDefault(
+                                                org.fuin.porelo.planner.core.work.DeputyItem.key(
+                                                        plan, issue),
+                                                org.fuin.porelo.planner.core.work.DeputyItem.NONE)
+                                        .mark()),
+                        Caller.WINDOW);
+    }
+
     // Harm: an issue waits for its blocker's review and is built in a second task, though one agent
     // could go on from one to the other; or its own blocker in the task holds its start, its
     // reading or its restart back.
@@ -717,6 +769,11 @@ class BlockedPlanTest {
         final Map<String, Integer> keys = new HashMap<>();
         final List<String> started = new ArrayList<>();
 
+        /** Whether it refuses each start, and the issues of those it refused. */
+        volatile boolean refuses;
+
+        final List<String> refused = new ArrayList<>();
+
         /** What happens while the task of an issue is being started, by the issue. */
         final Map<String, Runnable> during = new HashMap<>();
 
@@ -724,6 +781,11 @@ class BlockedPlanTest {
 
         @Override
         public synchronized Outcome start(final PoreloStarts.Offer offer) {
+            if (refuses) {
+                refused.addAll(offer.offered().task().issues());
+                return new Outcome.Refused(
+                        new Refusal.Other("ProviderUnreachable", List.of(), "No answer."));
+            }
             final String purpose = java.util.Objects.requireNonNull(offer.certifiedAhead());
             final int left = keys.getOrDefault(purpose, 0);
             if (left == 0) {
