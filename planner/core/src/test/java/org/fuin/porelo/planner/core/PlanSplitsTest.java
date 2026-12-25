@@ -54,6 +54,7 @@ class PlanSplitsTest {
         AFTER_THE_FIRST_ISSUE,
         AFTER_THE_LAST_ISSUE,
         BEFORE_THE_EVENT,
+        INSIDE_THE_EVENTS,
         AFTER_THE_EVENT,
         AFTER_THE_JOIN
     }
@@ -545,12 +546,17 @@ class PlanSplitsTest {
                 tracker.stopsBeforeMove = true;
             }
             case BEFORE_THE_EVENT -> p.record.beforePlanLines = PlanSplitsTest::stops;
+            case INSIDE_THE_EVENTS -> {
+                p.record.cutsPlanLines = true;
+                p.record.afterCutPlanLines = PlanSplitsTest::stops;
+            }
             case AFTER_THE_EVENT -> joined.stops = true;
             case AFTER_THE_JOIN -> joined.stopsAfter = true;
         }
         final SplitCall asked = call(issue("One", 30), issue("Two", 20));
         assertThatThrownBy(() -> split(asked)).as("the stop").isInstanceOf(Stopped.class);
         p.record.beforePlanLines = () -> {};
+        p.record.cutsPlanLines = false;
         assertThat(splits.pending()).as("noted as under way").isTrue();
 
         resumed();

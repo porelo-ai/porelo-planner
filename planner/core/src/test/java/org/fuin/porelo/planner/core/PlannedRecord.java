@@ -136,11 +136,21 @@ final class PlannedRecord implements WorkRun.Record {
     /** Runs right before a write of the plan's log alone, as a stop of the planner there does. */
     volatile Runnable beforePlanLines = () -> {};
 
+    /** Whether a write of the plan's log alone keeps its first line only, as a power cut may. */
+    volatile boolean cutsPlanLines;
+
+    /** Runs once such a write was cut off, as the stop that cut it does. */
+    volatile Runnable afterCutPlanLines = () -> {};
+
     @Override
     public synchronized List<PlanStore.Line> commitPlanLines(
             final String id, final LongFunction<List<String>> lines) {
         written.add(id);
         beforePlanLines.run();
+        if (cutsPlanLines) {
+            plan(id).commit(revision -> lines.apply(revision).subList(0, 1), List.of());
+            afterCutPlanLines.run();
+        }
         return plan(id).commit(lines, List.of());
     }
 

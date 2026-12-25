@@ -1159,8 +1159,9 @@ public final class Plans {
     }
 
     /**
-     * Writes one event for each issue a split made, all in one write, unless the log holds them; a
-     * plan that ended meanwhile takes them too, as what was used of its bound is told of it.
+     * Writes one event for each issue a split made that the log does not tell of yet, all in one
+     * write; a plan that ended meanwhile takes them too, as what was used of its bound is told of
+     * it.
      *
      * @param split the split, of which each issue is known
      * @return the revision of the last of its events; the plan's present one where nothing was made
@@ -1174,15 +1175,19 @@ public final class Plans {
         record.commitPlanLines(
                 id,
                 revision -> {
-                    final @Nullable Long written = lastOf(split);
-                    if (written != null) {
-                        last[0] = written;
+                    final Map<String, Long> told = told(split);
+                    final List<StorySplit.Part> left =
+                            split.made().stream()
+                                    .filter(part -> !told.containsKey(part.issue()))
+                                    .toList();
+                    if (left.isEmpty()) {
+                        last[0] = java.util.Collections.max(told.values());
                         return List.of();
                     }
                     final List<String> lines = new ArrayList<>();
                     final Snapshot work = record.standing();
                     final Instant now = now(current(work, clock.instant()), work);
-                    for (final StorySplit.Part part : split.made()) {
+                    for (final StorySplit.Part part : left) {
                         last[0] = revision + lines.size();
                         lines.add(setup.codec().line(created(split, part, last[0], now)));
                     }
@@ -1213,14 +1218,16 @@ public final class Plans {
                         split.id()));
     }
 
-    /** The revision of the last event of a split the log holds, or null for none. */
-    private @Nullable Long lastOf(final StorySplit split) {
-        final EventPage kept = keptFrom(split.seen() + 1);
-        return kept.events().stream()
+    /**
+     * The issues of a split the log tells of, each with its event's revision: a power cut inside
+     * the write can leave its first events alone.
+     */
+    private Map<String, Long> told(final StorySplit split) {
+        return keptFrom(split.seen() + 1).events().stream()
                 .filter(event -> split.id().equals(event.change().get(PlanFold.SPLIT)))
-                .map(PlanEvent::revision)
-                .reduce((first, later) -> later)
-                .orElse(null);
+                .collect(
+                        java.util.stream.Collectors.toMap(
+                                PlanEvent::subject, PlanEvent::revision, Math::max));
     }
 
     /** The events from a revision on, or from the oldest kept. */
