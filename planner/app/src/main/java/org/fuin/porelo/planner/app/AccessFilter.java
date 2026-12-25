@@ -94,6 +94,8 @@ public final class AccessFilter implements Filter {
 
     private final AttachmentUploads uploads;
 
+    private final CertifiedCalls certified;
+
     /** The verifications that may run at once; the person's calls never take one. */
     private final Semaphore verifications = new Semaphore(MOST_VERIFICATIONS);
 
@@ -136,7 +138,7 @@ public final class AccessFilter implements Filter {
             final Clock clock,
             final TaskVerifier verifier,
             final AgentOperations operations) {
-        this(run, clock, verifier, operations, AttachmentUploads.none());
+        this(run, clock, verifier, operations, AttachmentUploads.none(), CertifiedCalls.PASSED);
     }
 
     /**
@@ -147,14 +149,17 @@ public final class AccessFilter implements Filter {
      * @param verifier The judge of a task's signature.
      * @param operations The operations a task may call, and which takes a file.
      * @param uploads Takes the body of the operation that takes a file.
+     * @param certified Sees each task's call once it is certified.
      */
     AccessFilter(
             final PlannerRun run,
             final Clock clock,
             final TaskVerifier verifier,
             final AgentOperations operations,
-            final AttachmentUploads uploads) {
+            final AttachmentUploads uploads,
+            final CertifiedCalls certified) {
         this.uploads = uploads;
+        this.certified = certified;
         this.run = run;
         this.clock = clock;
         this.verifier = verifier;
@@ -386,6 +391,21 @@ public final class AccessFilter implements Filter {
         // Taken only once Porelo certified the signature, so no stranger can fill the set.
         if (!nonces.first(PlannerSignature.base64(signed.nonce()), signed.time(), now)) {
             refuse(response);
+            return;
+        }
+        try {
+            certified.judge(caller, operation, request.getRequestURI());
+        } catch (final Refusal refused) {
+            LOG.info(
+                    "A call of the task {} was refused as {}",
+                    LogText.of(caller.name()),
+                    refused.name());
+            problem(
+                    response,
+                    refused.status().value(),
+                    refused.name(),
+                    String.valueOf(refused.getMessage()),
+                    refused.parameters());
             return;
         }
         request.setAttribute(Caller.ATTRIBUTE, new Caller(caller.name()));

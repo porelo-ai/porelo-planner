@@ -75,7 +75,8 @@ class AttachmentUploadsTest {
                                         throw new IllegalStateException(impossible);
                                     }
                                     return new ModelAndView();
-                                }));
+                                }),
+                        CertifiedCalls.PASSED);
     }
 
     @AfterEach

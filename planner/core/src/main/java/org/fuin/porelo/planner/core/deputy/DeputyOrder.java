@@ -1,14 +1,8 @@
 package org.fuin.porelo.planner.core.deputy;
 
-import java.util.List;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.Role;
-import org.fuin.porelo.planner.core.WorkOrder;
-import org.fuin.porelo.planner.core.porelo.OfferStarts;
-import org.fuin.porelo.planner.core.porelo.PlanChat;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
-import org.fuin.porelo.planner.core.porelo.StockPurposes;
-import org.fuin.porelo.planner.core.work.Offered;
 
 /**
  * What a deputy's Start is called with: a task of its plan, in no repository and for no issue, that
@@ -25,25 +19,8 @@ public final class DeputyOrder {
             final String key,
             final Role role,
             final DeputyRules rules) {
-        return new PoreloStarts.Offer(
-                project,
-                new Offered(
-                        key,
-                        new WorkOrder.Task(
-                                "",
-                                List.of(),
-                                role,
-                                rules.agent(),
-                                rules.model(),
-                                null,
-                                "UNATTENDED",
-                                prompt(project, plan, rules),
-                                List.of())),
-                null,
-                OfferStarts.RUN_MINUTES,
-                true,
-                StockPurposes.plan(plan),
-                PlanChat.name(plan));
+        return new PlanTaskOrder(project, plan, key, role, rules.agent(), rules.model())
+                .told(prompt(project, plan, rules));
     }
 
     private static String prompt(final String project, final String plan, final DeputyRules rules) {

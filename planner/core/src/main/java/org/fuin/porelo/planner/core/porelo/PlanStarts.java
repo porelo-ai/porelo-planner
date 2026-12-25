@@ -175,7 +175,8 @@ public final class PlanStarts implements OfferStarts.Placing {
         found = runs ? reasons.shown() : null;
         noDeputy = deputies.missing(groups.runningIds());
         final PlacedOffers.Decision decision =
-                placed.decide(candidates, inFlight, reasons, overBound, unread, noDeputy);
+                placed.decide(candidates, inFlight, reasons, overBound, unread, noDeputy)
+                        .measuring(measured);
         // Shown for the project only where it is true of every plan that runs.
         return runs && noDeputy.keySet().containsAll(groups.runningIds())
                 ? decision.showing(noDeputy.values().iterator().next())

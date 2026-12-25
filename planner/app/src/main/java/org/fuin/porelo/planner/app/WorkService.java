@@ -736,7 +736,7 @@ public class WorkService {
                 WorkViews.installation(projects.installation()),
                 DeputyKeys.wanted(
                         projects.work(project).allPlans(),
-                        snapshot.deputies(),
+                        snapshot,
                         rules,
                         board == null ? null : ReleaseRepositories.ownRepository(board),
                         Instant.now()));

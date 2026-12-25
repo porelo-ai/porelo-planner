@@ -107,9 +107,10 @@ public record Role(
     }
 
     /**
-     * What a task may do. All but {@link #DECIDE} are Porelo's fixed words in Porelo's order: the
-     * actions at its place, the rights of its own endpoint and the one judgment. What each of those
-     * allows is Porelo's to say; {@link #DECIDE} is the planner's own, and Porelo never hears it.
+     * What a task may do. All but {@link #DECIDE} and {@link #PLAN} are Porelo's fixed words in
+     * Porelo's order: the actions at its place, the rights of its own endpoint and the one
+     * judgment. What each of those allows is Porelo's to say; those two are the planner's own, and
+     * Porelo never hears them.
      */
     public enum Right {
         /** Push work to the gate. */
@@ -131,7 +132,9 @@ public record Role(
         /** Reject the waiting push that is its place, the only judgment. */
         REJECT("reject"),
         /** Answer in its own plan what a plan's deputy may; the planner alone judges it. */
-        DECIDE("decide");
+        DECIDE("decide"),
+        /** Change its own plan as a plan's assistant may; the planner alone judges it. */
+        PLAN("plan");
 
         private final String word;
 
@@ -154,7 +157,7 @@ public record Role(
          * @return false for the planner's own
          */
         public boolean porelos() {
-            return this != DECIDE;
+            return this != DECIDE && this != PLAN;
         }
 
         /**
@@ -220,7 +223,21 @@ public record Role(
         /** A role holds {@code decide} and has a workspace. */
         DECIDE_WITH_WORKSPACE("decideWithWorkspace"),
         /** A role holds {@code decide} and does not name the operations a deputy works with. */
-        DECIDE_NEEDS_TOOLS("decideNeedsTools");
+        DECIDE_NEEDS_TOOLS("decideNeedsTools"),
+        /** A role holds {@code plan} together with {@code push}. */
+        PLAN_WITH_PUSH("planWithPush"),
+        /** A role holds {@code plan} together with {@code start}. */
+        PLAN_WITH_START("planWithStart"),
+        /** A role holds {@code plan} together with {@code stop}. */
+        PLAN_WITH_STOP("planWithStop"),
+        /** A role holds {@code plan} together with {@code decide}. */
+        PLAN_WITH_DECIDE("planWithDecide"),
+        /** A role holds {@code plan} and hands back no result. */
+        PLAN_NEEDS_RESULT("planNeedsResult"),
+        /** A role holds {@code plan} and has a workspace. */
+        PLAN_WITH_WORKSPACE("planWithWorkspace"),
+        /** A role holds {@code plan} and does not name the operations an assistant works with. */
+        PLAN_NEEDS_TOOLS("planNeedsTools");
 
         private final String word;
 
@@ -310,6 +327,16 @@ public record Role(
      */
     public boolean holds(final Right right) {
         return rights.contains(right);
+    }
+
+    /**
+     * Whether a task of the role stands beside a plan, as its deputy or its assistant, and works on
+     * none of its issues.
+     *
+     * @return whether it holds a right only such a task has
+     */
+    public boolean besideAPlan() {
+        return holds(Right.DECIDE) || holds(Right.PLAN);
     }
 
     /**
@@ -468,10 +495,40 @@ public record Role(
             if (workspace != Workspace.NONE) {
                 broken.add(Broken.DECIDE_WITH_WORKSPACE);
             }
-            if (!DeputyOperations.named(tools)) {
+            if (!PlanOperations.ofDeputy(tools)) {
                 broken.add(Broken.DECIDE_NEEDS_TOOLS);
             }
         }
+        if (holds(Right.PLAN)) {
+            broken.addAll(brokenWithPlan());
+        }
         return List.copyOf(broken);
+    }
+
+    /** What keeps a role from holding {@code plan}: a task that plans neither works nor decides. */
+    private List<Broken> brokenWithPlan() {
+        final List<Broken> broken = new ArrayList<>();
+        if (holds(Right.PUSH)) {
+            broken.add(Broken.PLAN_WITH_PUSH);
+        }
+        if (holds(Right.START)) {
+            broken.add(Broken.PLAN_WITH_START);
+        }
+        if (holds(Right.STOP)) {
+            broken.add(Broken.PLAN_WITH_STOP);
+        }
+        if (holds(Right.DECIDE)) {
+            broken.add(Broken.PLAN_WITH_DECIDE);
+        }
+        if (!handsBackResult()) {
+            broken.add(Broken.PLAN_NEEDS_RESULT);
+        }
+        if (workspace != Workspace.NONE) {
+            broken.add(Broken.PLAN_WITH_WORKSPACE);
+        }
+        if (!PlanOperations.ofAssistant(tools)) {
+            broken.add(Broken.PLAN_NEEDS_TOOLS);
+        }
+        return broken;
     }
 }

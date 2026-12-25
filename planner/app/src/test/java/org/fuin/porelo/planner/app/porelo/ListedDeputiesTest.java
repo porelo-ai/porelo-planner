@@ -68,6 +68,21 @@ class ListedDeputiesTest {
         assertThat(deputies.of("shop", "other")).isNull();
     }
 
+    // Harm: no call of an assistant ever counts as its life, or another project's task keeps it
+    // alive.
+    @Test
+    void aTasksKeyIsFoundByItsNameInItsProjectAlone() {
+        final ListedDeputies deputies = new ListedDeputies();
+        assertThat(deputies.key("shop", "watch")).as("before the first list").isNull();
+        deputies.listed(
+                answer(new java.util.HashMap<>(Map.of("callerKey", "key", "task", "watch"))));
+        assertThat(deputies.key("shop", "watch")).isEqualTo("key");
+        assertThat(deputies.key("shop", "box-1")).as("the container's name").isNull();
+        assertThat(deputies.key("docs", "watch")).as("another project").isNull();
+        deputies.listed(answer(new java.util.HashMap<>(Map.of("callerKey", "", "task", "watch"))));
+        assertThat(deputies.key("shop", "watch")).as("a task without a key").isNull();
+    }
+
     // Harm: a silent deputy is left standing for another agent's usage limit, or stopped at its
     // own.
     @Test

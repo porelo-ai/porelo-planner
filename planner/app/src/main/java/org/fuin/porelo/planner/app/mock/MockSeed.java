@@ -170,6 +170,7 @@ public final class MockSeed {
                 work.plan(),
                 work.analysis(),
                 work.deputy(),
-                work.watch());
+                work.watch(),
+                work.assistant());
     }
 }

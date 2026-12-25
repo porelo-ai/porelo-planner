@@ -19,6 +19,7 @@ import org.fuin.porelo.planner.core.work.Ended;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PendingSave;
+import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.PlanIds;
 import org.fuin.porelo.planner.core.work.Report;
 import org.fuin.porelo.planner.core.work.Run;
@@ -83,13 +84,8 @@ final class RecordValidation {
                             planId(refused.plan());
                         });
         doc.deputy().forEach(DeputyItem::checked);
-        // A deputy's times and acts refuse what is no such thing themselves.
-        doc.deputies()
-                .forEach(
-                        (plan, deputy) -> {
-                            planId(plan);
-                            deputy.acts().forEach(act -> Ids.issue(act.issue()));
-                        });
+        planTasks(doc.deputies());
+        planTasks(doc.assistants());
         // What a report must hold beside its names is refused by the report itself.
         doc.reported()
                 .forEach(
@@ -513,5 +509,14 @@ final class RecordValidation {
             }
         }
         return all <= StageOrder.MOST_ALL;
+    }
+
+    /** The times and acts of a plan's task refuse what is no such thing themselves. */
+    private static void planTasks(final Map<String, PlanDeputy> tasks) {
+        tasks.forEach(
+                (plan, task) -> {
+                    planId(plan);
+                    task.acts().forEach(act -> Ids.issue(act.issue()));
+                });
     }
 }

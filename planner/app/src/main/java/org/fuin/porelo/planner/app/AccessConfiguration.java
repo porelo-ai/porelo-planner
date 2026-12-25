@@ -219,6 +219,8 @@ public class AccessConfiguration {
      * @param operations the description's operations
      * @param projects the projects, whose stores say what files they take
      * @param transfers the files in transfer
+     * @param assistants judges what a plan's assistant may call; asked for only once a task calls,
+     *     since the server's filters are made before it
      * @param refusals answers a refusal as the controllers' are answered; asked for only once one
      *     is, since the server's filters are made before it
      * @return Its registration.
@@ -231,6 +233,7 @@ public class AccessConfiguration {
             final AgentOperations operations,
             final TrackerProjects projects,
             final TransferFolder transfers,
+            final ObjectProvider<AssistantCalls> assistants,
             @Qualifier("handlerExceptionResolver")
                     final ObjectProvider<HandlerExceptionResolver> refusals) {
         final TaskVerifier verifier =
@@ -251,7 +254,9 @@ public class AccessConfiguration {
                                                 refusals.getObject()
                                                         .resolveException(
                                                                 request, response, handler,
-                                                                refusal))));
+                                                                refusal)),
+                                (caller, operation, path) ->
+                                        assistants.getObject().judge(caller, operation, path)));
         registration.addUrlPatterns("/*");
         registration.setDispatcherTypes(
                 DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);

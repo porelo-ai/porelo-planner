@@ -52,15 +52,15 @@ public record PlanUsage(String plan, Used total, List<Used> models) {
      *     tell them all
      * @param records the task records of the plan's time at least, or null where Porelo did not
      *     answer
-     * @return the sums; null while the work record holds no run of the plan, of which nothing can
-     *     start
+     * @return the sums; null while the work record holds no run of the plan and no record is its
+     *     assistant's
      */
     public static @Nullable PlanUsage of(
             final Plan plan,
             final Map<String, Run> runs,
             final @Nullable Set<String> started,
             final @Nullable List<TaskRecord> records) {
-        if (runs.values().stream().noneMatch(run -> plan.id().equals(run.plan()))) {
+        if (!PlanList.used(plan, runs, records)) {
             return null;
         }
         final @Nullable List<TaskRecord> own =

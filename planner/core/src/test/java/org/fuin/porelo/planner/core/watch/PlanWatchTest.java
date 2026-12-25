@@ -294,6 +294,26 @@ class PlanWatchTest {
     }
 
     @Test
+    void aTaskWithTheRightToPlanIsNoTaskOfTheWatch() {
+        // Harm: the deputy stops the plan's assistant, which is silent whenever it waits.
+        final Role assistant =
+                new Role(
+                        "assistant",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(Role.Right.PLAN));
+        final Snapshot work =
+                working(offer(BUILD, "AA1", BEGIN, assistant, "STARTED", null, "box-1"));
+        signs.listed(List.of(row(0, 0, false)));
+        passes(600);
+
+        assertThat(watch(work, TWENTY).tasks()).as("the tasks watched").isEmpty();
+        assertThat(watch(work, TWENTY).findings()).as("the findings").isEmpty();
+    }
+
+    @Test
     void roundsAreExceededOnlyOnceTheyAreUsedUp() {
         // Harm: an issue stopped at its first blocking reading is taken as out of rounds.
         assertThat(watch(reading(new ReadingCycle.Rounds(1, 3, true)), TWENTY).findings())

@@ -129,7 +129,8 @@ final class WorkReader {
                 plan(root.get("plan"), repositories, faults),
                 analysis(root.get("analysis"), roles, refused, faults),
                 DeputyReader.read(root.get("deputy"), faults),
-                WatchReader.read(root.get("watch"), faults));
+                WatchReader.read(root.get("watch"), faults),
+                AssistantReader.read(root.get("assistant"), faults));
     }
 
     /**
@@ -545,6 +546,13 @@ final class WorkReader {
                             + "' names the repository of a task per story, and this rule's tasks are"
                             + " not per story");
         }
+        final Role role = offered(text(node, "role"), roles, refused);
+        if (role.holds(Role.Right.PLAN)) {
+            throw new Fault(
+                    "role '"
+                            + role.name()
+                            + "' has the right to plan, which a plan's assistant alone has");
+        }
         return new WorkRule(
                 strings(node, "from", "states"),
                 text(node, "done"),
@@ -556,7 +564,7 @@ final class WorkReader {
                 models(node),
                 risks(node),
                 result(optional(node, "result")),
-                offered(text(node, "role"), roles, refused),
+                role,
                 repository(repository, repositories));
     }
 

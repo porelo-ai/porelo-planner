@@ -363,7 +363,32 @@ class WorkReaderTest {
                     "breaks decideNeedsTools (decide without the planner's getPlanWatch,"
                             + " getPlanWork, answerNeedsYou and reportTask under tools)");
         }
-        assertThat(broken).as("the broken roles' reference set").hasSize(25);
+        broken.put(
+                "{end: push, workspace: own, rights: [push, plan], tools: {planner: {access: read, tools: [changePlanInputs, splitStory]}}}",
+                "breaks planWithPush (plan together with push), planNeedsResult (plan with an end"
+                        + " that hands back no result), planWithWorkspace (plan with a workspace)");
+        broken.put(
+                "{end: result, workspace: none, rights: [start, report, plan], tools: {planner: {access: read, tools: [changePlanInputs, splitStory]}}}",
+                "breaks planWithStart (plan together with start)");
+        broken.put(
+                "{end: result, workspace: none, rights: [stop, report, plan], tools: {planner: {access: read, tools: [changePlanInputs, splitStory]}}}",
+                "breaks planWithStop (plan together with stop)");
+        broken.put(
+                "{end: result, workspace: none, rights: [report, decide, plan], tools: {planner: {access: read, tools: [answerNeedsYou, reportTask, changePlanInputs, splitStory]}}}",
+                "breaks planWithDecide (plan together with decide)");
+        for (final String tools :
+                List.of(
+                        "",
+                        ", tools: {planner: {access: read}}",
+                        ", tools: {planner: {patterns: [\".*\"]}}",
+                        ", tools: {planner: {access: read, tools: [changePlanInputs]}}",
+                        ", tools: {planner: {tools: [getPlan, changePlanInputs, splitStory]}}")) {
+            broken.put(
+                    "{end: result, workspace: none, rights: [report, plan]" + tools + "}",
+                    "breaks planNeedsTools (plan without the planner's getPlan, getPlanEvents,"
+                            + " changePlanInputs and splitStory under tools)");
+        }
+        assertThat(broken).as("the broken roles' reference set").hasSize(34);
         assertThat(Arrays.stream(Role.Broken.values()).map(Role.Broken::word))
                 .as("every rule a role can break is among them")
                 .allMatch(word -> broken.values().stream().anyMatch(fault -> fault.contains(word)));
@@ -391,6 +416,48 @@ class WorkReaderTest {
                     .as("the deputy's rights")
                     .containsExactly("report", "decide");
         }
+    }
+
+    // Prevents a project from being unable to give its plans an assistant, and Porelo from being
+    // told a right it does not know, which it would refuse the start for.
+    @Test
+    void anAssistantsRoleHoldingPlanLoadsAndPlanIsNoRightOfPorelos() {
+        for (final String tools :
+                List.of(
+                        "access: read, tools: [changePlanInputs, splitStory]",
+                        "tools: [getPlan, getPlanEvents, changePlanInputs, splitStory]",
+                        "access: write")) {
+            final Work work =
+                    WorkReader.read(
+                            offering(
+                                    "author",
+                                    "{end: result, workspace: none, rights: [report, plan],"
+                                            + " tools: {planner: {"
+                                            + tools
+                                            + "}}}"));
+            assertThat(work.faults()).as("no fault with %s", tools).isEmpty();
+            assertThat(work.roles().get("tester").rights().stream().filter(Role.Right::porelos))
+                    .as("the rights Porelo is told")
+                    .containsExactly(Role.Right.REPORT);
+        }
+    }
+
+    // Prevents a task that works on issues from being taken for a plan's assistant, which may then
+    // write nothing it is started for.
+    @Test
+    void aRuleThatNamesAnAssistantsRoleIsDroppedWithItsReason() {
+        final Work work =
+                WorkReader.read(
+                        offering(
+                                "tester",
+                                "{end: result, workspace: none, rights: [report, plan], tools: {planner: {access: read, tools: [changePlanInputs, splitStory]}}}"));
+        assertThat(work.rules()).as("the rules").isEmpty();
+        assertThat(work.roles().keySet()).as("the role itself loads").contains("tester");
+        assertThat(work.faults())
+                .as("the rule's fault")
+                .containsExactly(
+                        "stories/work.yml: Building: role 'tester' has the right to plan, which a"
+                                + " plan's assistant alone has");
     }
 
     // Prevents one role that did not load from hiding the rules and roles that did.
@@ -438,11 +505,11 @@ class WorkReaderTest {
         refusedTester(
                 "{end: findings, workspace: foreign, rights: [report, approve]}",
                 "right 'approve' is none of push, reply, openThreads, resolveThreads, start, stop,"
-                        + " done, report, reject and decide");
+                        + " done, report, reject, decide and plan");
         refusedTester(
                 "{end: findings, workspace: foreign, rights: [Report]}",
                 "right 'Report' is none of push, reply, openThreads, resolveThreads, start, stop,"
-                        + " done, report, reject and decide");
+                        + " done, report, reject, decide and plan");
     }
 
     // Prevents a role from carrying credentials, a clearance or an upstream into a task, which a

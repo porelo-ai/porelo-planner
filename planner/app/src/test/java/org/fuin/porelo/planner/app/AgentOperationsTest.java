@@ -271,4 +271,26 @@ class AgentOperationsTest {
             return new ObjectMapper().readTree(in);
         }
     }
+
+    @Test
+    void theRightAnOperationNeedsIsReadFromItsDescription() throws Exception {
+        // Harm: a write that needs no right of the plan's assistant is open to it, unseen.
+        final List<String> wrong = new ArrayList<>();
+        for (final var path : description().path("paths").properties()) {
+            for (final var method : path.getValue().properties()) {
+                final AgentOperation open =
+                        operations.named(
+                                method.getKey().toUpperCase(Locale.ROOT),
+                                path.getKey().replaceAll("\\{[^}]+\\}", "x"));
+                final String needed = method.getValue().path("x-needs-right").asText();
+                if (open != null && !needed.equals(open.right() == null ? "" : open.right())) {
+                    wrong.add(path.getKey() + " " + method.getKey());
+                }
+            }
+        }
+        assertThat(wrong).as("operations with another right than described").isEmpty();
+        assertThat(operations.open())
+                .as("one that needs a right")
+                .contains(new AgentOperation("answerNeedsYou", ToolAccess.WRITE, "decide"));
+    }
 }

@@ -1053,10 +1053,37 @@ nothing of this is asked or held, and what needs a person waits for the person.
   that cannot be read change nothing for a plan that runs. While work rules with a fault name no deputy role, a planner
   started anew holds the project's plans if its work record keeps a deputy of any of them, until the rules are mended.
 - **The deputies of one project's plans are looked after one after the other.** A deputy's start that builds an image
-  delays the checks of the project's other plans until Porelo answers it; other projects go on.
+  delays the checks of the project's other plans until Porelo answers it; other projects go on, and an assistant's start
+  delays no deputy.
 - **The work record keeps when it ran and what it did**, each answer and report with its time and issue, and one plan's
   answer names them as `deputy`; a list of plans does not. A project keeps at most 4000 such times and acts over all its
   plans and then drops the oldest, so the record can always be written.
+
+### A plan's assistant
+
+Where the work rules name a role with the right `plan`, each running plan has one more task of its own of that role,
+its assistant, which watches the plan for the persons in its chat and answers them. The planner keeps it as it keeps
+the [deputy](#a-plans-deputy), under the same rules for its key, its replacement, its certificate and its end, and with
+these differences:
+
+- **No plan waits for it.** What keeps an assistant from starting stands in the planner's log and is no reason of the
+  plan. It takes no lane and no place in progress.
+- **It starts after the deputy.** While the work rules name a deputy's role, an assistant starts only while its plan's
+  deputy lives; without one it starts by itself. One that runs goes on when the deputy falls silent.
+- **It takes no key the plan needs.** It starts only while the plan's stock holds more keys that fit it than the plan's
+  open work and its deputy still want, the readings and reworks its rounds still allow among them, in each of their
+  repositories, and never before each story of the plan was ordered. A release and the plan's stock count one key for
+  each four hours the plan runs for it too, the first among the first tasks and the others among the later ones.
+- **It counts against the plan's usage bound**, one that was replaced included, since its key names its plan. At a
+  reached bound, and before the planner read the plan's usage, none starts, and one that runs goes on.
+- **It lives while it calls.** Any certified call below its plan counts, a read of the plan, its events, its report or
+  its variants and a preview among them. It calls every 10 minutes at the latest; one silent for two such intervals is
+  stopped and replaced, which the plan's events tell with the reason ASSISTANT_SILENT.
+- **It writes nothing but what needs its right.** Every other write of a task that was started as an assistant is
+  refused as OperationNotGranted before anything is judged, also while it is stopped, once it was replaced and after its
+  end. Porelo's list tells which task calls. It is asked for a write alone, and only in a project whose work record
+  names an assistant. A task the list does not name is refused too, and while the list cannot be read each such write is
+  refused as TasksUnreadable.
 
 ## The analysis of stories
 

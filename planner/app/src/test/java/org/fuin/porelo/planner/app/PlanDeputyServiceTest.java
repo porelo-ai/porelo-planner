@@ -7,8 +7,10 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -39,8 +41,10 @@ import org.fuin.porelo.planner.core.plan.PlanDrafts;
 import org.fuin.porelo.planner.core.plan.PlanEvent;
 import org.fuin.porelo.planner.core.plan.PlanReasons;
 import org.fuin.porelo.planner.core.plan.PlanRules;
+import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.KeyStocks;
+import org.fuin.porelo.planner.core.porelo.PlacedOffers;
 import org.fuin.porelo.planner.core.porelo.PlanHolds;
 import org.fuin.porelo.planner.core.porelo.PoreloStarts;
 import org.fuin.porelo.planner.core.porelo.StartsHolds;
@@ -49,6 +53,7 @@ import org.fuin.porelo.planner.core.porelo.TaskStops;
 import org.fuin.porelo.planner.core.porelo.ToolReleases;
 import org.fuin.porelo.planner.core.watch.ObservedTime;
 import org.fuin.porelo.planner.core.watch.TaskSigns;
+import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
 import org.fuin.porelo.planner.core.work.Snapshot;
@@ -63,6 +68,7 @@ import org.fuin.porelo.planner.store.Worker;
 import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.wire.LimitFactors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -82,6 +88,21 @@ class PlanDeputyServiceTest {
                     false,
                     true,
                     List.of(Role.Right.REPORT, Role.Right.DECIDE));
+
+    private static final Role ASSISTANT =
+            new Role(
+                    "assistant",
+                    Role.End.HANDS_BACK_RESULT,
+                    Role.Workspace.NONE,
+                    false,
+                    true,
+                    List.of(Role.Right.PLAN));
+
+    /** Whether the work rules name an assistant's role. */
+    private volatile boolean assistant;
+
+    /** What the project's plans decided at the last pass, or null before one. */
+    private volatile PlacedOffers.@Nullable Decision decision;
 
     /** Stocks with five keys each. */
     private static final KeyStocks STOCKS =
@@ -159,13 +180,17 @@ class PlanDeputyServiceTest {
         return TestProjects.of(
                 Openers.ruled(
                         () -> store,
-                        () ->
-                                new Work(
-                                        Map.of("Building", RULE),
-                                        List.of(),
-                                        Map.of("deputy", role, RULE.role().name(), RULE.role()),
-                                        null)),
+                        () -> new Work(Map.of("Building", RULE), List.of(), roles(), null)),
                 kept);
+    }
+
+    private Map<String, Role> roles() {
+        final Map<String, Role> named = new HashMap<>(Map.of(RULE.role().name(), RULE.role()));
+        named.put(role.name(), role);
+        if (assistant) {
+            named.put(ASSISTANT.name(), ASSISTANT);
+        }
+        return named;
     }
 
     /** The keys Porelo was sent a Start with, in order; each task runs on. */
@@ -176,6 +201,9 @@ class PlanDeputyServiceTest {
     /** What Porelo answers a Start with. */
     private PoreloStarts.Outcome answer = new PoreloStarts.Outcome.Started("box");
 
+    /** Happens while Porelo starts an assistant. */
+    private Runnable starting = () -> {};
+
     private PlanDeputyService planner() {
         final Clock clock = Clock.systemUTC();
         return new PlanDeputyService(
@@ -184,6 +212,9 @@ class PlanDeputyServiceTest {
                         new PlanDeputies.Porelo(
                                 offer -> {
                                     sent.add(offer.callerKey());
+                                    if (AssistantKeys.names(offer.callerKey())) {
+                                        starting.run();
+                                    }
                                     return answer;
                                 },
                                 this::find,
@@ -206,6 +237,7 @@ class PlanDeputyServiceTest {
                                 (project, role) -> null),
                 () -> Set.of("one"),
                 changed::add,
+                project -> decision,
                 new LiveDeputy(new ObservedTime(clock), clock),
                 clock);
     }
@@ -621,6 +653,22 @@ class PlanDeputyServiceTest {
 
     private void release(final String plan, final String story, final String issue) {
         release(records, plan, story, issue);
+        ordered(plan, story);
+    }
+
+    private void ordered(final String plan, final String story) {
+        commit(
+                records,
+                new PlanEvent(
+                        0,
+                        NOW,
+                        EventKind.RUN_ORDERED,
+                        Maker.PLANNER,
+                        PlanReasons.ORDER_REFUSED,
+                        null,
+                        story,
+                        Map.of("refused", "NoIssues")),
+                plan);
     }
 
     private static void release(
@@ -651,9 +699,13 @@ class PlanDeputyServiceTest {
     }
 
     private static void commit(final WorkRecord records, final PlanEvent event) {
+        commit(records, event, event.subject());
+    }
+
+    private static void commit(final WorkRecord records, final PlanEvent event, final String plan) {
         final PlanFileCodec codec = new PlanFileCodec();
         records.open("one", REPOSITORY, null)
-                .commitPlan(event.subject(), revision -> codec.line(event.withRevision(revision)));
+                .commitPlan(plan, revision -> codec.line(event.withRevision(revision)));
     }
 
     private static Story story(final String id, final String issue) {
@@ -743,5 +795,198 @@ class PlanDeputyServiceTest {
     void aProjectWithNothingAtWorkIsNotFollowedWithoutAWindow() throws Exception {
         // Harm: the planner polls every project it knows for nothing.
         assertThat(followedWithoutAWindow(onDisk())).isFalse();
+    }
+
+    private static PlacedOffers.Decision decided(final Map<String, PlanUsage> overBound) {
+        return new PlacedOffers.Decision(
+                List.of(),
+                List.of(),
+                List.of(),
+                new PlanHolds.Reasons(List.of(), false),
+                null,
+                false,
+                Set.of(),
+                overBound,
+                Set.of(),
+                Set.of("plan-a"));
+    }
+
+    /** The keys of the assistants started, in order. */
+    private List<String> assistants() {
+        return sent.stream().filter(AssistantKeys::names).toList();
+    }
+
+    /** Looks after the project and waits until that look is over. */
+    private static void looked(final PlanDeputyService service) {
+        service.look("one");
+    }
+
+    @Test
+    void aPlansAssistantStartsOnceItsDeputyCalledAndLivesOnOverARestart() {
+        // Harm: a plan gets no assistant, one before its deputy, or a second one at each restart.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        assistant = true;
+        try (PlanDeputyService service = planner()) {
+            looked(service);
+            assertThat(sent).as("the deputy alone before its first call").hasSize(1);
+            service.called("one", sent.getFirst());
+            looked(service);
+            assertThat(assistants()).as("before the plan's usage was measured").isEmpty();
+
+            decision = decided(Map.of());
+            looked(service);
+            assertThat(assistants()).as("once the deputy lives").hasSize(1);
+            assertThat(service.of("one").missing(List.of("plan-a")))
+                    .as("what holds the plan")
+                    .isEmpty();
+            service.assistantCalled("one", assistants().getFirst());
+            assertThat(kept().called()).as("its call is kept").isNotNull();
+        }
+        try (PlanDeputyService after = planner()) {
+            looked(after);
+            looked(after);
+            assertThat(assistants()).as("after a restart").hasSize(1);
+        }
+    }
+
+    private PlanDeputy.Current kept() {
+        final PlanDeputy plans =
+                Objects.requireNonNull(projects.work("one").snapshot().assistants().get("plan-a"));
+        return Objects.requireNonNull(plans.current());
+    }
+
+    @Test
+    void whereTheRulesNameNoDeputyTheAssistantStartsWithoutOne() {
+        // Harm: a project that wants an assistant alone never gets it.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        role = RULE.role();
+        assistant = true;
+        decision = decided(Map.of());
+        try (PlanDeputyService service = planner()) {
+            looked(service);
+            assertThat(assistants()).as("the assistant").hasSize(1);
+            assertThat(sent).as("and nothing else").hasSize(1);
+        }
+    }
+
+    @Test
+    void aPlanAtItsUsageBoundStartsNoAssistant() {
+        // Harm: a plan whose tokens are spent spends more on being watched.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        role = RULE.role();
+        assistant = true;
+        decision =
+                decided(
+                        Map.of(
+                                "plan-a",
+                                new PlanUsage(
+                                        "plan-a",
+                                        new PlanUsage.Used(null, 1_000L, 1_000L),
+                                        List.of())));
+        try (PlanDeputyService service = planner()) {
+            looked(service);
+            assertThat(sent).as("starts").isEmpty();
+        }
+    }
+
+    @Test
+    void anAssistantThatStillStandsKeepsItsProjectFollowedThoughItsPlanIsOver() throws Exception {
+        // Harm: after a restart nobody stops the assistant of an ended plan.
+        final WorkRecord kept = onDisk();
+        kept.open("one", REPOSITORY, null)
+                .<Boolean>locked(
+                        session -> {
+                            final var before = session.read();
+                            session.write(
+                                    before.withAssistants(
+                                                    Map.of(
+                                                            "plan-over",
+                                                            PlanDeputy.NONE.ordered(
+                                                                    new PlanDeputy.Current(
+                                                                            "key", ASSISTANT,
+                                                                            NOW))))
+                                            .withGeneration(before.generation() + 1));
+                            return true;
+                        });
+        assertThat(followedWithoutAWindow(kept)).as("followed").isTrue();
+    }
+
+    @Test
+    void aPlanWhoseUsageWasNotReadYetStartsNoAssistant() {
+        // Harm: after a restart a plan long past its bound spends more on being watched, as
+        // another plan's usage was read and its own was not.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        role = RULE.role();
+        assistant = true;
+        decision = decided(Map.of()).measuring(Set.of("plan-b"));
+        try (PlanDeputyService service = planner()) {
+            looked(service);
+            assertThat(sent).as("before its usage was read").isEmpty();
+            decision = decided(Map.of());
+            looked(service);
+            assertThat(sent).as("once it was").hasSize(1);
+        }
+    }
+
+    @Test
+    void aPlanWithAStoryNotOrderedYetStartsNoAssistant() {
+        // Harm: a plan cut off while its stories are ordered gives a key of theirs to its
+        // assistant, as nothing names them as waiting yet.
+        projects.put("one", REPOSITORY, null);
+        release(records, "plan-a", "ST1", "AA1");
+        role = RULE.role();
+        assistant = true;
+        decision = decided(Map.of());
+        try (PlanDeputyService service = planner()) {
+            looked(service);
+            assertThat(sent).as("while a story waits for its order").isEmpty();
+            ordered("plan-a", "ST1");
+            looked(service);
+            assertThat(sent).as("once each was ordered").hasSize(1);
+        }
+    }
+
+    @Test
+    void aDeputyStartsWhileAnAssistantsStartIsNotAnsweredYet() throws Exception {
+        // Harm: a plan stands still without its deputy for as long as Porelo takes to start
+        // another plan's assistant.
+        projects.put("one", REPOSITORY, null);
+        release("plan-a", "ST1", "AA1");
+        assistant = true;
+        decision = decided(Map.of());
+        final java.util.concurrent.CountDownLatch answered =
+                new java.util.concurrent.CountDownLatch(1);
+        starting =
+                () -> {
+                    try {
+                        answered.await(20, java.util.concurrent.TimeUnit.SECONDS);
+                    } catch (final InterruptedException stopped) {
+                        Thread.currentThread().interrupt();
+                    }
+                };
+        try (PlanDeputyService service = planner()) {
+            ((PlanDeputies) service.of("one")).look();
+            service.called("one", sent.getFirst());
+            service.soon("one");
+            await(() -> !assistants().isEmpty());
+            release("plan-b", "ST2", "AA2");
+            service.soon("one");
+            await(() -> sent.size() == 3);
+            assertThat(sent).as("two deputies and the assistant still starting").hasSize(3);
+        } finally {
+            answered.countDown();
+        }
+    }
+
+    private static void await(final java.util.function.BooleanSupplier done)
+            throws InterruptedException {
+        final long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (!done.getAsBoolean() && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
     }
 }

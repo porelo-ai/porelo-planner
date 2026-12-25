@@ -5,7 +5,10 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Stream;
+import org.fuin.porelo.planner.core.deputy.AssistantRole;
 import org.fuin.porelo.planner.core.deputy.DeputyRole;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.ToolReleases;
@@ -71,10 +74,11 @@ public final class ToolCheck {
             StoryState.of(board.workflow(), List.of())
                     .ifPresent(state -> order(project, work, state.building()));
         }
-        final @Nullable Role deputy = DeputyRole.of(work);
-        if (deputy != null) {
-            roles(project, List.of(deputy));
-        }
+        roles(
+                project,
+                Stream.of(DeputyRole.of(work), AssistantRole.of(work))
+                        .filter(Objects::nonNull)
+                        .toList());
     }
 
     /**

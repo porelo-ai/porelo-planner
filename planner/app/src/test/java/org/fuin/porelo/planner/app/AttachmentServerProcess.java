@@ -48,7 +48,8 @@ final class AttachmentServerProcess {
                                     new AttachmentUploads(
                                             project -> Optional.of(Attaching.LIMITS.attach()),
                                             folder.transfers()::lend,
-                                            (request, response, handler, failure) -> null)));
+                                            (request, response, handler, failure) -> null),
+                                    CertifiedCalls.PASSED));
             access.setOrder(1);
             final FilterRegistrationBean<KeyedSaves> keys =
                     new FilterRegistrationBean<>(

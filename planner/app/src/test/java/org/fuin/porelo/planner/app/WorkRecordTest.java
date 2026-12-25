@@ -1413,6 +1413,7 @@ class WorkRecordTest {
                     .as("a deputy without its key is refused")
                     .isInstanceOf(WorkRefusal.class);
             document.remove("deputies");
+            document.remove("assistants");
             Files.writeString(file, json.writeValueAsString(document));
             records.forget("project");
             assertThat(deputies(records)).as("an older record holds none").isEmpty();
@@ -4925,5 +4926,58 @@ class WorkRecordTest {
                 false,
                 false,
                 null);
+    }
+
+    @Test
+    void anAssistantIsKeptOverARestartBesideTheDeputyOfItsPlan() throws Exception {
+        // Harm: a planner started anew starts a second assistant beside the one that runs, or a
+        // record made wrong by hand is taken for a sound one.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final java.time.Instant at = java.time.Instant.parse("2026-01-01T00:00:00Z");
+        final Role role =
+                new Role(
+                        "assistant",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(Role.Right.PLAN));
+        final PlanDeputy deputy =
+                PlanDeputy.NONE.ordered(new PlanDeputy.Current("key-1", DEPUTY, at));
+        final PlanDeputy assistant =
+                PlanDeputy.NONE
+                        .ordered(new PlanDeputy.Current("assistant.plan-a.1", role, at))
+                        .running("box-2", at)
+                        .called(at.plusSeconds(60));
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            write(records, deputy);
+            final var open = records.open("project", "https://example.org/store.git", null);
+            open.locked(
+                    session -> {
+                        final Snapshot now = session.read();
+                        session.write(
+                                now.withAssistants(Map.of("plan-a", assistant))
+                                        .withGeneration(now.generation() + 1));
+                        return null;
+                    });
+            records.forget("project");
+            final Snapshot read =
+                    records.open("project", "https://example.org/store.git", null).latest();
+            assertThat(read.assistants())
+                    .as("the assistants")
+                    .isEqualTo(Map.of("plan-a", assistant));
+            assertThat(read.deputies()).as("the deputies").isEqualTo(Map.of("plan-a", deputy));
+
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            ((ObjectNode) document.path("assistants")).set("../plan", json.valueToTree(assistant));
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThatThrownBy(() -> deputies(records))
+                    .as("an assistant of no plan's id")
+                    .isInstanceOf(WorkRefusal.class);
+        }
     }
 }

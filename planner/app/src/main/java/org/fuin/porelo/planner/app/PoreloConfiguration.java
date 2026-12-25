@@ -227,6 +227,7 @@ public class PoreloConfiguration {
                                         DeputyTools.over(projects::tools)),
                         changes::followedNames,
                         starter::changed,
+                        starter::placed,
                         new LiveDeputy(observed, Clock.systemUTC()),
                         Clock.systemUTC());
         if (mode.getIfAvailable() == null) {
@@ -234,6 +235,28 @@ public class PoreloConfiguration {
             projects.onReacted(service::soon);
         }
         return service;
+    }
+
+    /**
+     * What a plan's assistant may call.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param listed what the list last said of the tasks
+     * @param deputies told of each call of an assistant below its plan, which is its life
+     * @return the judge
+     */
+    @Bean
+    AssistantCalls assistantCalls(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ListedDeputies listed,
+            final PlanDeputyService deputies) {
+        return new AssistantCalls(
+                project -> projects.work(project).snapshot(),
+                new ListedKeys(calls)::key,
+                listed::key,
+                deputies::assistantCalled);
     }
 
     /**

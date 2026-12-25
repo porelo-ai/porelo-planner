@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.ReadingCycle;
-import org.fuin.porelo.planner.core.Role;
 import org.fuin.porelo.planner.core.WatchRules;
 import org.fuin.porelo.planner.core.work.Offer;
 import org.fuin.porelo.planner.core.work.RefusedStarts;
@@ -140,11 +139,11 @@ public record PlanWatch(Instant at, List<Task> tasks, List<Finding> findings) {
         return new PlanWatch(now, tasks, findings);
     }
 
-    /** Whether an offer's task is at work and is not the plan's deputy. */
+    /** Whether an offer's task is at work and is not the plan's deputy or assistant. */
     private static boolean works(final Offer offer) {
         return offer.status().equals("STARTED")
                 && offer.ended() == null
-                && !offer.binding().role().holds(Role.Right.DECIDE);
+                && !offer.binding().role().besideAPlan();
     }
 
     private static Task task(

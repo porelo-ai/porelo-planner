@@ -777,6 +777,16 @@ A deputy that is asked to stop has no rights from that moment, and the next one 
 end, so two never decide for one plan. A plan rather stands still for an interval than have two. When it ran and what
 it did is written as it happens and not read back from the plan's events, of which the first ones may be gone.
 
+## The planner sees only that a plan's assistant calls
+
+When an assistant looks at its whole plan stands in the order it is started with, and it alone keeps those times. The
+planner enforces none of them and counts none: a time kept twice would be judged by two clocks, and an assistant that
+looks late harms nothing, as no plan waits for it. The planner sees only that it calls, since one that hangs answers
+nobody, and replaces it then.
+
+Its key names what it is and for which plan, so a task that was replaced or has ended is still known as an assistant
+without a list of all that ever ran. Its certificate holds past its end, and so does the refusal of its writes.
+
 ## A plan's watch counts only the silence the planner saw
 
 A task is named as stalled only for time in which the planner followed Porelo's list without a gap. Porelo gives no

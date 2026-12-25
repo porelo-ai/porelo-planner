@@ -56,6 +56,7 @@ final class RecordCodec {
                 doc.refusedStarts(),
                 doc.deputy(),
                 doc.deputies(),
+                doc.assistants(),
                 doc.reported());
     }
 
@@ -129,6 +130,10 @@ final class RecordCodec {
         // A record written before a plan had a deputy of its own holds none.
         if (tree instanceof ObjectNode root && !root.has("deputies")) {
             root.putObject("deputies");
+        }
+        // A record written before a plan had an assistant of its own holds none.
+        if (tree instanceof ObjectNode root && !root.has("assistants")) {
+            root.putObject("assistants");
         }
         // A record written before a deputy could report a task holds no report.
         if (tree instanceof ObjectNode root && !root.has("reported")) {
@@ -417,6 +422,7 @@ final class RecordCodec {
                                     snapshot.refusedStarts(),
                                     snapshot.deputy(),
                                     snapshot.deputies(),
+                                    snapshot.assistants(),
                                     snapshot.reported()));
             if (bytes.length > WorkRecord.MOST_RECORD) {
                 throw WorkRefusal.recordUnavailable(project, "The work record is full.");

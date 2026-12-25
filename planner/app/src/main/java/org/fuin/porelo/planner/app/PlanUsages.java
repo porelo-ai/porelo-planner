@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.core.plan.Plan;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
 import org.fuin.porelo.planner.store.LogText;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -35,7 +36,8 @@ final class PlanUsages {
      * @param work the project's work
      * @param running the project's running plans
      * @param records Porelo's task records
-     * @return the usage of each plan that has a run, every sum unknown where Porelo does not answer
+     * @return the usage of each plan that has a run or an assistant, every sum unknown where Porelo
+     *     does not answer
      */
     static List<PlanUsage> of(
             final String project,
@@ -43,13 +45,20 @@ final class PlanUsages {
             final List<Plan> running,
             final PlanListService.Records records) {
         // The runs first: a task they name has its record when the records are read after.
-        final Map<String, Run> runs = work.snapshot().runs();
+        final Snapshot snapshot = work.snapshot();
+        final Map<String, Run> runs = snapshot.runs();
         final List<Plan> judged =
                 running.stream()
                         .filter(
                                 plan ->
-                                        runs.values().stream()
-                                                .anyMatch(run -> plan.id().equals(run.plan())))
+                                        snapshot.assistants().containsKey(plan.id())
+                                                || runs.values().stream()
+                                                        .anyMatch(
+                                                                run ->
+                                                                        plan.id()
+                                                                                .equals(
+                                                                                        run
+                                                                                                .plan())))
                         .toList();
         // Then each plan's log, also before the records: a task started meanwhile has none yet.
         final Map<String, java.util.Set<String>> started = new HashMap<>();

@@ -505,4 +505,48 @@ class AccessFilterTaskTest {
                 },
                 command -> Thread.ofVirtual().start(command));
     }
+
+    @Test
+    void aCallJudgedAwayOnceItIsCertifiedIsAnsweredWithItsRefusalAndNothingIsHandedOn()
+            throws Exception {
+        // Harm: the write of a plan's assistant is refused only after the board changed, or a call
+        // Porelo never certified counts as its life.
+        final List<String> judged = new ArrayList<>();
+        final AccessFilter judging =
+                new AccessFilter(
+                        run,
+                        Clock.fixed(Instant.ofEpochSecond(time), ZoneOffset.UTC),
+                        (project, form, signature, operation) -> verdict,
+                        AgentOperations.described(),
+                        AttachmentUploads.none(),
+                        (caller, operation, path) -> {
+                            judged.add(caller.name() + " " + operation.name() + " " + path);
+                            throw new Refusal(
+                                    "OperationNotGranted",
+                                    org.springframework.http.HttpStatus.FORBIDDEN,
+                                    "words",
+                                    java.util.Map.of("operation", "setIssueFields"));
+                        });
+        final String path = "/projects/walk357/issues/a%231/fields";
+        final Chain chain = new Chain();
+        final TaskVerifier.Verdict certified = verdict;
+        verdict = new TaskVerifier.Refused("certificate has expired");
+        judging.doFilter(request("PUT", path), new MockHttpServletResponse(), chain);
+        assertThat(judged).as("judged without a certificate").isEmpty();
+
+        verdict = certified;
+        final MockHttpServletResponse response = new MockHttpServletResponse();
+        judging.doFilter(request("PUT", path), response, chain);
+        assertThat(judged)
+                .as("what is judged")
+                .containsExactly("task:walk357:coord setIssueFields " + path);
+        assertThat(chain.bodies).as("handed on").isEmpty();
+        assertThat(response.getStatus()).as("the status").isEqualTo(403);
+        assertThat(problem(response).get("type").asString())
+                .as("the refusal")
+                .isEqualTo("urn:porelo-planner:OperationNotGranted");
+        assertThat(problem(response).at("/parameters/operation").asString())
+                .as("what it names")
+                .isEqualTo("setIssueFields");
+    }
 }

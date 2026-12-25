@@ -17,8 +17,13 @@ public final class DeputyRole {
      * @return the role, or null where they name none, so that no plan has a deputy
      */
     public static @Nullable Role of(final Work work) {
+        return first(work, Role.Right.DECIDE);
+    }
+
+    /** Of the roles that hold a right the first by name, or null for none. */
+    static @Nullable Role first(final Work work, final Role.Right right) {
         return work.roles().values().stream()
-                .filter(role -> role.holds(Role.Right.DECIDE))
+                .filter(role -> role.holds(right))
                 .min(Comparator.comparing(Role::name))
                 .orElse(null);
     }

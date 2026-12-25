@@ -21,7 +21,7 @@ the planner hands it only the parts.
   `.git`, so landed work cannot be read there.
 - **`projectServices`**: whether the task has the project's services; when absent, `true`, except at `foreign`, where
   it is `false`.
-- **`rights`**: a list of Porelo's words, and `decide`, the planner's own. No role loads with an empty list.
+- **`rights`**: a list of Porelo's words, and `decide` and `plan`, the planner's own. No role loads with an empty list.
 - **`tools`**: what the role's tasks may call of the project's services and outside MCP servers, as
   [the tools of a role](#the-tools-of-a-role) shows; when absent, nothing.
 
@@ -108,12 +108,12 @@ what the role's tasks get of it, with the keys of a release in the project's fil
   none either.
 - **A role at another task's work names no tools**: a call could lead that work out, as the project's services could.
 - **The project has to release what a role names**, by name or by pattern where the role names a tool so. Under a
-  release by `access` alone a tool named is refused, so a project that gives a plan's deputy its operations lists them
-  by name beside `access: read`.
+  release by `access` alone a tool named is refused, so a project that gives a plan's deputy or its assistant their operations lists
+  them by name beside `access: read`.
 
 The planner checks the form alone; what a pattern matches and what the project releases is Porelo's to judge. Before
 work is ordered, a plan is released or an analysis is started, again or extended, the planner asks Porelo about each
-role with tools the work uses, those of its readings and reworks and of a plan's deputy among them. What the project does not release refuses
+role with tools the work uses, those of its readings and reworks and of a plan's deputy and assistant among them. What the project does not release refuses
 the call as `ToolNotReleased`, naming the role, the server and the first entry not released, or the server alone where
 the project does not list it. Where Porelo did not judge the tools, the refusal names the role and says why. A project's
 file changed later is judged again at each start, and an issue whose start is refused asks the person.
@@ -220,6 +220,51 @@ by hand and one whose offer ended, was stopped or was taken back are refused wit
 the right with `NeedsRight`, and while Porelo's list cannot be read every such call is refused with `TasksUnreadable`.
 The person's calls are not judged so.
 
+## A plan's assistant
+
+A role with the right `plan` is that of a plan's assistant, which watches its own plan and answers the persons in the
+plan's chat. The planner alone judges `plan` and never names it to Porelo. Such a role hands back a result, so it holds
+`report`, and no work rule may name it, since it works on no issue: such a rule does not load. It names under `tools`
+the operations of the planner it works with: `getPlan` and `getPlanEvents` by name or by an access, `changePlanInputs`
+and `splitStory` by name or by `access: write`; a pattern does not count, and a role without one of them does not load:
+
+```yaml
+  assistant:
+    end: result
+    workspace: none
+    rights: [report, plan]
+    tools:
+      planner: {access: read, tools: [changePlanInputs, splitStory]}
+```
+
+The project's file has to list the planner as signed and release those operations in the same form, the two named beside
+`access: read` too. The planner asks Porelo so at a plan's release and before each start of an assistant, as for a
+deputy; an assistant whose tools are not released does not start, and the planner's log says which one is missing.
+
+Its operations reach it through `porelo-mcp` 0.1.0~snapshot.47 or newer on the person's computer. An older one, such as
+0.1.0~snapshot.43, cannot offer the planner's description as tools: the assistant starts all the same and answers in the
+chat, but knows nothing of its plan.
+
+Without such a role in the work rules no assistant starts. Each running plan has its own, as
+[how it works](how-it-works.md#a-plans-assistant) says. Of several roles with `plan` the first by name is the
+assistant's. The planner refuses its task every write that does not need the right `plan`, whatever the project
+releases.
+
+The optional key `assistant` of `stories/work.yml` says when it looks at the whole plan again, and names the agent it
+runs with:
+
+```yaml
+assistant: {every: 60, afterTasks: 5, agent: claude, model: claude-opus-5-5}
+```
+
+- **`every`** is after how many minutes it does so: 1 to 1440, and 60 when absent.
+- **`afterTasks`** is after how many ended tasks of the plan it does so too: 1 to 100, and 5 when absent.
+- **`agent`** and **`model`** are the agent program and the model its start names, both or neither, as the deputy's.
+
+It looks at the whole plan too once a run ended or an issue stopped. The three stand in the order it is started with,
+and it keeps them itself. A wrong value or an unknown key is a fault of the load: the built-in times hold, and the
+start names no agent.
+
 ## What fails the load
 
 A file that is missing, is no YAML or has no `work` mapping leaves no rule, with one fault. Otherwise a role or a
@@ -237,14 +282,14 @@ of its faults.
   `access '<word>' is neither read nor write`.
 - An unknown word: `unknown key '<key>'`, `end '<word>' is none of push, findings, points and result`,
   `workspace '<word>' is none of own, foreign, readOnly, allRepositories and none`, `right '<word>' is none of push,
-  reply, openThreads, resolveThreads, start, stop, done, report, reject and decide`.
+  reply, openThreads, resolveThreads, start, stop, done, report, reject, decide and plan`.
 - Checked against the workflow, a rule: `the role '<name>' <end>, so the rule names blocked`,
   `the rule names blocked, and the role '<name>' <end>`, `blocked '<state>' is no work on what was found: its role
   '<name>' <end>` when the role at `blocked` pushes no work, `the role '<name>' <end>, so the rule names no then`,
   `then '<state>' reads no work: its role '<name>' <end>`, and `a rule with a result names no then and no blocked`.
 - A rule a role breaks: `breaks <word> (<plain words>)`, naming every rule broken. The first five words are
   [Porelo's own rules](https://porelo-ai.github.io/core/rights/#the-rules-porelo-keeps-itself), which its Start
-  would refuse; the planner adds the other fourteen.
+  would refuse; the planner adds the others.
 
 | Word | The role holds |
 |---|---|
@@ -268,6 +313,13 @@ of its faults.
 | `decideNeedsResult` | decide with an end that hands back no result |
 | `decideWithWorkspace` | decide with a workspace |
 | `decideNeedsTools` | decide without the planner's getPlanWatch, getPlanWork, answerNeedsYou and reportTask under tools |
+| `planWithPush` | plan together with push |
+| `planWithStart` | plan together with start |
+| `planWithStop` | plan together with stop |
+| `planWithDecide` | plan together with decide |
+| `planNeedsResult` | plan with an end that hands back no result |
+| `planWithWorkspace` | plan with a workspace |
+| `planNeedsTools` | plan without the planner's getPlan, getPlanEvents, changePlanInputs and splitStory under tools |
 
 ## Where a task works
 

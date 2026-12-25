@@ -210,6 +210,25 @@ class DeputyActsHttpTest {
             assertThat(makerOf(work.withDeputies(Map.of(plan, stopping)), WritePathRig.DEPUTY))
                     .as("while it is being stopped")
                     .isEqualTo(BY_DEPUTY);
+            final PlanDeputy.Current helper =
+                    new PlanDeputy.Current(
+                            "assistant.key",
+                            new org.fuin.porelo.planner.core.Role(
+                                    "assistant",
+                                    org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
+                                    org.fuin.porelo.planner.core.Role.Workspace.NONE,
+                                    false,
+                                    true,
+                                    java.util.List.of(
+                                            org.fuin.porelo.planner.core.Role.Right.PLAN)),
+                            Instant.now());
+            assertThat(
+                            makerOf(
+                                    work.withAssistants(
+                                            Map.of(plan, PlanDeputy.NONE.ordered(helper))),
+                                    helper.key()))
+                    .as("the plan's assistant")
+                    .isEqualTo(Maker.task("assistant", helper.key()));
             for (final String key : new String[] {"echo-marker", null}) {
                 assertThatThrownBy(() -> makerOf(work, key))
                         .as("a task listed under the key %s", key)
@@ -255,6 +274,7 @@ class DeputyActsHttpTest {
                         () -> new PlanDeputies.Porelo(null, null, null, null, null, null, null),
                         Set::of,
                         project -> {},
+                        project -> null,
                         new LiveDeputy(new ObservedTime(clock), clock),
                         clock)) {
             calls.of(

@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  *     nothing
  * @param watch what the work rules say of the watch of a plan's tasks, the built-in rules where
  *     they say nothing
+ * @param assistant what the work rules say of a plan's assistant, the built-in rules where they say
+ *     nothing
  */
 public record Work(
         Map<String, WorkRule> rules,
@@ -28,7 +30,8 @@ public record Work(
         @Nullable PlanBounds plan,
         @Nullable AnalysisRules analysis,
         DeputyRules deputy,
-        WatchRules watch) {
+        WatchRules watch,
+        AssistantRules assistant) {
 
     /**
      * What the work rules give an analysis of stories.
@@ -94,6 +97,28 @@ public record Work(
             throw new IllegalArgumentException(
                     "The role '" + role.name() + "' reads no main alone, read only");
         }
+    }
+
+    /**
+     * Rules that say nothing of a plan's assistant.
+     *
+     * @param rules the rules
+     * @param faults the faults
+     * @param roles the roles
+     * @param plan the bounds of a new plan, or null
+     * @param analysis what the work rules give an analysis, or null
+     * @param deputy what they say of a plan's deputy
+     * @param watch what they say of the watch
+     */
+    public Work(
+            final Map<String, WorkRule> rules,
+            final List<String> faults,
+            final Map<String, Role> roles,
+            final @Nullable PlanBounds plan,
+            final @Nullable AnalysisRules analysis,
+            final DeputyRules deputy,
+            final WatchRules watch) {
+        this(rules, faults, roles, plan, analysis, deputy, watch, AssistantRules.BUILT_IN);
     }
 
     /**

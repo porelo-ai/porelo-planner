@@ -124,6 +124,15 @@ final class RoleReader {
             case DECIDE_NEEDS_TOOLS ->
                     "decide without the planner's getPlanWatch, getPlanWork, answerNeedsYou and"
                             + " reportTask under tools";
+            case PLAN_WITH_PUSH -> "plan together with push";
+            case PLAN_WITH_START -> "plan together with start";
+            case PLAN_WITH_STOP -> "plan together with stop";
+            case PLAN_WITH_DECIDE -> "plan together with decide";
+            case PLAN_NEEDS_RESULT -> "plan with an end that hands back no result";
+            case PLAN_WITH_WORKSPACE -> "plan with a workspace";
+            case PLAN_NEEDS_TOOLS ->
+                    "plan without the planner's getPlan, getPlanEvents, changePlanInputs and"
+                            + " splitStory under tools";
         };
     }
 

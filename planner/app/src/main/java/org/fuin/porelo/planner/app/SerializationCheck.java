@@ -381,6 +381,7 @@ final class SerializationCheck {
                                         2,
                                         true))),
                 Map.of("plan-1", deputy()),
+                Map.of("plan-1", deputy()),
                 Map.of(
                         "00000000-0000-0000-0000-000000000004",
                         new org.fuin.porelo.planner.core.work.ReportedTask(

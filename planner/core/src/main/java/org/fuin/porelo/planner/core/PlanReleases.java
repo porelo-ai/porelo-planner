@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.porelo.OfferedFunctions;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.porelo.StartRule;
 import org.fuin.porelo.planner.core.work.Order;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.Start;
 import org.fuin.porelo.planner.store.Basis;
 import org.fuin.porelo.planner.store.Board;
@@ -485,6 +486,63 @@ public final class PlanReleases {
     }
 
     /** Whether the planner starts a plan's task of the rule with no press; false for no rule. */
+    /**
+     * The readings and reworks the reading rounds still allow the open issues of a plan's run, each
+     * of which draws a key once it starts. None of them is offered yet.
+     *
+     * @param run the run
+     * @param shown the board as it stands
+     * @param work the work rules
+     * @return the keys, by the issues' repositories
+     */
+    public static ReleaseRepositories later(final Run run, final Board shown, final Work work) {
+        final Board board = NoStoryRuns.with(shown, run);
+        final Map<String, WorkRule> rules = WorkRules.check(board.workflow(), work).rules();
+        final @Nullable WorkRule rule = rules.get(run.to());
+        final @Nullable String then = rule == null ? null : rule.then();
+        final @Nullable WorkRule reading = then == null ? null : rules.get(then);
+        if (run.stopped() || rule == null || reading == null || !drawnInPlan(reading)) {
+            return ReleaseRepositories.NONE;
+        }
+        final @Nullable String blocked = reading.blocked();
+        final boolean reworks =
+                StartRule.drawn(rule.role(), run.mode())
+                        && blocked != null
+                        && drawnInPlan(rules.get(blocked));
+        final Map<String, Integer> left = new java.util.HashMap<>();
+        run.issues()
+                .forEach(
+                        (issue, progress) ->
+                                left.put(
+                                        issue,
+                                        progress.rounds().roundsMost()
+                                                - progress.rounds().rounds()));
+        for (final String issue : run.heldBack()) {
+            left.put(
+                    issue,
+                    run.issueReadingRounds().stream()
+                            .filter(each -> each.issue().equals(issue))
+                            .mapToInt(WorkProposal.IssueRounds::rounds)
+                            .findFirst()
+                            .orElse(run.readingRounds()));
+        }
+        final Set<String> done = Blockers.doneStates(board);
+        final Map<String, Integer> wanted = new java.util.HashMap<>();
+        left.forEach(
+                (id, rounds) ->
+                        board.issue(id)
+                                .filter(issue -> rounds > 0)
+                                .filter(issue -> !done.contains(issue.state()))
+                                .filter(issue -> worked(board, id))
+                                .ifPresent(
+                                        issue ->
+                                                wanted.merge(
+                                                        issue.repository(),
+                                                        reworks ? 2 * rounds : rounds,
+                                                        Integer::sum)));
+        return new ReleaseRepositories(wanted, false, true);
+    }
+
     private static boolean drawnInPlan(final @Nullable WorkRule rule) {
         return rule != null && StartRule.drawn(rule.role(), NextStep.Settings.mode(rule, true));
     }

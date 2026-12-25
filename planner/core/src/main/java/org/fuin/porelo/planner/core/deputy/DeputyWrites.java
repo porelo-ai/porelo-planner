@@ -41,20 +41,22 @@ public final class DeputyWrites {
     }
 
     /**
-     * Changes a plan's deputy as it stands in the hold.
+     * Changes a plan's task of a kind as it stands in the hold.
      *
+     * @param kind the kind
      * @param plan the plan's id
      * @param change what changes; nothing is written where it changes nothing
      * @param event the plan's event of the change, or null for none
      */
     void change(
+            final PlanTaskKind kind,
             final String plan,
             final UnaryOperator<PlanDeputy> change,
             final @Nullable PlanEvent event) {
         record.<Snapshot>locked(
                 session -> {
                     final Snapshot before = session.read();
-                    Snapshot after = DeputyRecord.changed(before, plan, change);
+                    Snapshot after = DeputyRecord.changed(kind, before, plan, change);
                     if (after == before) {
                         return after;
                     }

@@ -357,7 +357,7 @@ public final class DeputyReports {
     private static boolean works(final Offer offer, final String task) {
         return offer.status().equals("STARTED")
                 && task.equals(offer.task())
-                && !offer.binding().role().holds(Role.Right.DECIDE);
+                && !offer.binding().role().besideAPlan();
     }
 
     /**

@@ -45,14 +45,18 @@ public final class LiveDeputy {
      */
     public boolean lives(final Snapshot work, final String plan, final DeputyRules rules) {
         final PlanDeputy.@Nullable Current current = DeputyRecord.of(work, plan).current();
-        return current != null
-                && current.called() != null
-                && current.stopAsked() == null
-                && !silent(current, rules);
+        return current != null && lives(current, rules.interval());
     }
 
-    /** Whether a deputy whose task runs made no call for two intervals. */
-    boolean silent(final PlanDeputy.Current current, final DeputyRules rules) {
+    /** Whether a plan's task lives that is to call once in each interval. */
+    boolean lives(final PlanDeputy.Current current, final Duration interval) {
+        return current.called() != null
+                && current.stopAsked() == null
+                && !silent(current, interval);
+    }
+
+    /** Whether a task that runs made no call for two intervals. */
+    boolean silent(final PlanDeputy.Current current, final Duration interval) {
         Instant last = current.sent();
         for (final Instant later :
                 new @Nullable Instant[] {current.started(), current.called(), observed.since()}) {
@@ -61,7 +65,7 @@ public final class LiveDeputy {
             }
         }
         return Duration.between(last, clock.instant())
-                        .compareTo(rules.interval().multipliedBy(SILENT_AFTER))
+                        .compareTo(interval.multipliedBy(SILENT_AFTER))
                 > 0;
     }
 }

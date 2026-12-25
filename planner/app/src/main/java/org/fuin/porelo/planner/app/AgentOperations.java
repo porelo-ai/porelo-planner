@@ -11,6 +11,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.fuin.porelo.contracts.daemon.common.ToolAccess;
@@ -50,6 +51,9 @@ final class AgentOperations {
 
     /** The member that says whether an operation reads or writes. */
     private static final String ACCESS = "x-mcp-access";
+
+    /** The member that names the right of the planner's own a task's role needs. */
+    private static final String RIGHT = "x-needs-right";
 
     /** A percent sign that begins no encoded character. */
     private static final Pattern MALFORMED = Pattern.compile("%(?![0-9A-Fa-f]{2})");
@@ -156,7 +160,7 @@ final class AgentOperations {
                         && path.contains(PROJECT)
                         && !name.isEmpty()
                         && access != null
-                ? new AgentOperation(name, access)
+                ? new AgentOperation(name, access, operation.path(RIGHT).asText(null))
                 : null;
     }
 
@@ -169,6 +173,15 @@ final class AgentOperations {
             at = parameters.end();
         }
         return pattern.append(Pattern.quote(path.substring(at))).toString();
+    }
+
+    /**
+     * Every operation open to tasks.
+     *
+     * @return Them.
+     */
+    List<AgentOperation> open() {
+        return operations.stream().map(Described::open).filter(Objects::nonNull).toList();
     }
 
     /**

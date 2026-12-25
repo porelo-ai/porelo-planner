@@ -83,6 +83,8 @@ public final class PlacedOffers {
      * @param overBound the usage of each running plan that reached a bound of its own, by its id
      * @param lookedUp the ids of the offers whose Start was sent and not answered, of a plan that
      *     starts nothing of theirs now: Start is not called again, only their task is looked for
+     * @param measured the ids of the running plans whose usage was read, those under their bound
+     *     too
      */
     public record Decision(
             List<OfferStarts.Candidate> offered,
@@ -93,7 +95,8 @@ public final class PlacedOffers {
             boolean stale,
             Set<String> grouped,
             Map<String, PlanUsage> overBound,
-            Set<String> lookedUp) {
+            Set<String> lookedUp,
+            Set<String> measured) {
         /** Keeps the lists. */
         public Decision {
             offered = List.copyOf(offered);
@@ -102,6 +105,35 @@ public final class PlacedOffers {
             grouped = Set.copyOf(grouped);
             overBound = Map.copyOf(overBound);
             lookedUp = Set.copyOf(lookedUp);
+            measured = Set.copyOf(measured);
+        }
+
+        /** A decision before any plan's usage was read. */
+        public Decision(
+                final List<OfferStarts.Candidate> offered,
+                final List<HeldGroup> held,
+                final List<String> takenBack,
+                final PlanHolds.Reasons plan,
+                final @Nullable Instant placedAt,
+                final boolean stale,
+                final Set<String> grouped,
+                final Map<String, PlanUsage> overBound,
+                final Set<String> lookedUp) {
+            this(
+                    offered, held, takenBack, plan, placedAt, stale, grouped, overBound, lookedUp,
+                    Set.of());
+        }
+
+        /**
+         * This decision with the plans whose usage was read for it.
+         *
+         * @param plans the plans' ids
+         * @return the decision
+         */
+        public Decision measuring(final Set<String> plans) {
+            return new Decision(
+                    offered, held, takenBack, plan, placedAt, stale, grouped, overBound, lookedUp,
+                    plans);
         }
 
         /**
@@ -122,7 +154,8 @@ public final class PlacedOffers {
                     stale,
                     grouped,
                     overBound,
-                    lookedUp);
+                    lookedUp,
+                    measured);
         }
     }
 

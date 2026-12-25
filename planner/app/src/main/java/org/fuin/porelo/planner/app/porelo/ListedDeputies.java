@@ -9,10 +9,13 @@ import org.fuin.porelo.contracts.daemon.taskcontrol.WatchAnswer;
 import org.fuin.porelo.planner.core.deputy.DeputyTasks;
 import org.jspecify.annotations.Nullable;
 
-/** What porelod's list last said of the tasks, for the plans' deputies, each by its key. */
+/** What porelod's list last said of the tasks, for the plans' deputies and assistants. */
 public final class ListedDeputies implements DeputyTasks {
 
-    private record Named(String project, String key) {}
+    private record Named(String project, String name) {}
+
+    /** The key of each task that has a name and a key, by its project and its name. */
+    private volatile Map<Named, String> keys = Map.of();
 
     private volatile Map<Named, Listed> last = Map.of();
 
@@ -23,6 +26,7 @@ public final class ListedDeputies implements DeputyTasks {
      */
     public void listed(final WatchAnswer answer) {
         final Map<Named, Listed> now = new HashMap<>();
+        final Map<Named, String> named = new HashMap<>();
         for (final Task task : answer.tasks()) {
             if (!task.callerKey().isEmpty()) {
                 now.put(
@@ -31,9 +35,25 @@ public final class ListedDeputies implements DeputyTasks {
                                 instant(task.certifiedUntil()),
                                 afterRestart(task.afterRestart()),
                                 task.agent()));
+                final @Nullable String name = task.task();
+                if (name != null) {
+                    named.put(new Named(task.project(), name), task.callerKey());
+                }
             }
         }
         last = Map.copyOf(now);
+        keys = Map.copyOf(named);
+    }
+
+    /**
+     * The key of a task as the last list named it.
+     *
+     * @param project the project's name
+     * @param task the task's name in it
+     * @return the key, or null where the list named no such task or none with a key
+     */
+    public @Nullable String key(final String project, final String task) {
+        return keys.get(new Named(project, task));
     }
 
     @Override

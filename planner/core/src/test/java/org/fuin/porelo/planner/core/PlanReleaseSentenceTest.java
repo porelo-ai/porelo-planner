@@ -20,7 +20,9 @@ import org.fuin.porelo.planner.core.plan.PlanSetup;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.FakeOfferedFunctions;
+import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.work.Offered;
+import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.Risk;
@@ -359,6 +361,46 @@ class PlanReleaseSentenceTest {
         assertThat(release.laterTasks())
                 .as("a reading and two rounds of a reading for each issue, no rework")
                 .isEqualTo(6);
+    }
+
+    @Test
+    void aRunningPlansReadingsAndReworksNotYetOfferedStillWantTheirKeys() {
+        // Harm: assistants that end one after another draw the keys of the night's readings, and
+        // the plan stands still until the person releases more.
+        for (final String state : List.of("Building", "Reading", "Reworking")) {
+            modes(state, List.of("AGENT", "UNATTENDED"), null);
+        }
+        final PlanReleases.Released released =
+                release(
+                        draft(oneStory()),
+                        new PlanDrafts.Given(NOW.plus(Duration.ofHours(30)), 50_000_000L));
+        final Run ordered =
+                run.snapshot().runs().values().stream()
+                        .filter(each -> released.plan().id().equals(each.plan()))
+                        .findFirst()
+                        .orElseThrow();
+        final int rounds =
+                Objects.requireNonNull(ordered.issues().get("AA1"), "progress")
+                        .rounds()
+                        .roundsMost();
+        assertThat(rounds).as("the readings allowed").isPositive();
+        final Work now = run.rules().current();
+
+        assertThat(keys(PlanReleases.later(ordered, f.store.current, now)))
+                .as("a reading and a rework for each round")
+                .isEqualTo(2 * rounds);
+        modes("Reworking", List.of("AGENT"), null);
+        assertThat(keys(PlanReleases.later(ordered, f.store.current, run.rules().current())))
+                .as("a rework the person presses draws none")
+                .isEqualTo(rounds);
+        modes("Reading", List.of("AGENT"), null);
+        assertThat(keys(PlanReleases.later(ordered, f.store.current, run.rules().current())))
+                .as("nor does such a reading")
+                .isZero();
+    }
+
+    private static int keys(final ReleaseRepositories wanted) {
+        return wanted.wanted().values().stream().mapToInt(Integer::intValue).sum();
     }
 
     @Test

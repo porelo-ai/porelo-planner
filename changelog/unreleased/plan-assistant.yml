@@ -1,0 +1,2 @@
+title: Each running plan has an assistant of its own where the work rules name a role with the right `plan`, which watches the plan, answers in its chat, counts against its usage bound and can write nothing else, and which no plan waits for.
+type: added

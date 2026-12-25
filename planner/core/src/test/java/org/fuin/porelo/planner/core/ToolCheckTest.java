@@ -323,4 +323,30 @@ class ToolCheckTest {
         check.release("project", work, mixed, scope(mixed));
         assertThat(asked).containsExactly("project planner", "project search");
     }
+
+    @Test
+    void aReleaseJudgesTheAssistantsRoleToo() {
+        // Harm: a plan is released whose assistant may never call, and is started again and again.
+        final Role assistant =
+                with(
+                        new Role(
+                                "assistant",
+                                Role.End.HANDS_BACK_RESULT,
+                                Role.Workspace.NONE,
+                                false,
+                                true,
+                                List.of(Role.Right.PLAN)),
+                        "planner");
+        final Work plain = work(AUTHOR, READER, AUTHOR, CHECKER);
+        final Map<String, Role> roles = new LinkedHashMap<>(plain.roles());
+        roles.put("assistant", assistant);
+        final Work work = new Work(plain.rules(), List.of(), roles, null);
+        final Board manual = board(Worker.MANUAL);
+        answers.put("planner", new ToolReleases.Answer.NotReleased("planner", "getPlan"));
+
+        refused(
+                () -> check.release("project", work, manual, scope(manual)),
+                Map.of("role", "assistant", "server", "planner", "entry", "getPlan"),
+                "getPlan");
+    }
 }

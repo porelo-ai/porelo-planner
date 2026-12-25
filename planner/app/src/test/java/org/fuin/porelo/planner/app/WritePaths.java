@@ -1311,11 +1311,11 @@ final class WritePaths {
         all.add(undriven("putLogLevel", "It sets a logger of the running planner."));
         all.add(
                 new Entry(
-                        "the starts, signs and ends of a plan's deputy",
+                        "the starts, signs and ends of a plan's deputy and of its assistant",
                         Set.of(),
                         Set.of("DeputyWrites.change"),
                         null,
-                        "It writes the plan's deputy in the work record alone, with the plan's event"
+                        "It writes the plan's task in the work record alone, with the plan's event"
                                 + " of it, and asks no store or tracker."));
         all.add(
                 new Entry(

@@ -3,6 +3,7 @@ package org.fuin.porelo.planner.app;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import org.fuin.porelo.planner.core.AssistantRules;
 import org.fuin.porelo.planner.core.DeputyRules;
 import org.fuin.porelo.planner.core.WatchRules;
 import org.fuin.porelo.planner.core.Work;
@@ -321,5 +322,53 @@ class WorkReaderPlanTest {
                     .startsWith("stories/work.yml: watch: ");
             assertThat(work.rules()).as("the rules beside " + wrong).hasSize(1);
         }
+    }
+
+    @Test
+    void theAssistantsTimesAgentAndModelAreReadAndTheBuiltInOnesHoldWithoutThem() {
+        // Harm: an assistant looks at the plan at other times than the person set.
+        final AssistantRules builtIn = new AssistantRules(Duration.ofMinutes(60), 5, "", "");
+        for (final String none :
+                java.util.List.of("", "assistant: {}\n", "assistant: {agent: null}\n")) {
+            final Work work = WorkReader.read(RULES + none);
+            assertThat(work.assistant()).as("the rules of '%s'", none).isEqualTo(builtIn);
+            assertThat(work.faults()).as("the faults of '%s'", none).isEmpty();
+        }
+        final Work work =
+                WorkReader.read(
+                        RULES
+                                + "assistant: {every: 30, afterTasks: 2, agent: claude, model:"
+                                + " some-model}\n");
+        assertThat(work.faults()).as("the faults").isEmpty();
+        assertThat(work.assistant())
+                .as("the rules")
+                .isEqualTo(new AssistantRules(Duration.ofMinutes(30), 2, "claude", "some-model"));
+    }
+
+    @Test
+    void aWrongAssistantSectionIsALoadFaultThatNamesWhatIsWrong() {
+        // Harm: a time the person mistyped is dropped unseen, or hides every rule of the file.
+        final java.util.Map<String, String> wrong = new java.util.LinkedHashMap<>();
+        wrong.put("{every: 0}", "every is a whole number from 1 to 1440");
+        wrong.put("{every: 10m}", "every is a whole number from 1 to 1440");
+        wrong.put("{afterTasks: 101}", "afterTasks is a whole number from 1 to 100");
+        wrong.put("{agent: claude}", "model is missing");
+        wrong.put("{interval: 5}", "unknown key 'interval'");
+        wrong.put("often", "is no mapping of every, afterTasks, agent and model");
+        wrong.forEach(
+                (section, fault) -> {
+                    final Work work = WorkReader.read(RULES + "assistant: " + section + "\n");
+                    assertThat(work.faults())
+                            .as(section)
+                            .containsExactly(
+                                    "stories/work.yml: assistant: "
+                                            + fault
+                                            + ", so the built-in 60 minutes and 5 tasks hold and"
+                                            + " its start names no agent");
+                    assertThat(work.assistant())
+                            .as("the rules of %s", section)
+                            .isEqualTo(AssistantRules.BUILT_IN);
+                    assertThat(work.rules()).as("the other rules").isNotEmpty();
+                });
     }
 }

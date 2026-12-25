@@ -14,12 +14,16 @@ import org.fuin.porelo.planner.core.porelo.OfferStarts;
 import org.fuin.porelo.planner.core.porelo.ReleaseNeed;
 import org.fuin.porelo.planner.core.porelo.ReleaseRepositories;
 import org.fuin.porelo.planner.core.work.PlanDeputy;
+import org.fuin.porelo.planner.core.work.Run;
+import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.store.Board;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The certified keys a plan's deputy still draws: one for each run it takes until the plan ends,
- * and one at least while the plan runs, which is kept for its next start. Each has to be released
- * for the project's own repository, where Porelo settles a task that names none.
+ * The certified keys a plan's deputy and its assistant still draw: one for each run it takes until
+ * the plan ends, and for the deputy one at least while the plan runs, which is kept for its next
+ * start. Each has to be released for the project's own repository, where Porelo settles a task that
+ * names none.
  */
 public final class DeputyKeys {
 
@@ -73,10 +77,51 @@ public final class DeputyKeys {
     }
 
     /**
-     * What the stock of each running plan still has to hold for its deputy.
+     * What the stock of a running plan still has to hold for its deputy and its assistant.
+     *
+     * @param plan the plan
+     * @param record the work record
+     * @param work the work rules
+     * @param ownRepository the project's own repository, or null where it is not known
+     * @param now the time
+     * @return the keys, none for a plan that does not run or wants neither
+     */
+    public static ReleaseRepositories wanted(
+            final Plan plan,
+            final Snapshot record,
+            final Work work,
+            final @Nullable String ownRepository,
+            final Instant now) {
+        return wanted(
+                        plan,
+                        record.deputies().getOrDefault(plan.id(), PlanDeputy.NONE),
+                        work,
+                        ownRepository,
+                        now)
+                .plus(assistant(plan, record, work, ownRepository, now));
+    }
+
+    /** None is kept beside the one that runs: no plan waits for its assistant. */
+    private static ReleaseRepositories assistant(
+            final Plan plan,
+            final Snapshot record,
+            final Work work,
+            final @Nullable String ownRepository,
+            final Instant now) {
+        if (!plan.running() || AssistantRole.of(work) == null) {
+            return ReleaseRepositories.NONE;
+        }
+        final int starts = starts(Duration.between(now, plan.bounds().end()));
+        final PlanDeputy kept = record.assistants().getOrDefault(plan.id(), PlanDeputy.NONE);
+        final int left = kept.current() == null ? starts : starts - 1;
+        return left == 0 ? ReleaseRepositories.NONE : in(ownRepository, left);
+    }
+
+    /**
+     * What the stock of each running plan still has to hold for its deputy and its assistant.
      *
      * @param plans the project's plans; one that cannot be read is left out
-     * @param deputies the plans' deputies as recorded
+     * @param record the work record
      * @param work the work rules
      * @param ownRepository the project's own repository, or null where it is not known
      * @param now the time
@@ -84,11 +129,11 @@ public final class DeputyKeys {
      */
     public static Map<String, ReleaseRepositories> wanted(
             final List<Plans> plans,
-            final Map<String, PlanDeputy> deputies,
+            final Snapshot record,
             final Work work,
             final @Nullable String ownRepository,
             final Instant now) {
-        if (DeputyRole.of(work) == null) {
+        if (kinds(work) == 0) {
             return Map.of();
         }
         final Map<String, ReleaseRepositories> wanted = new TreeMap<>();
@@ -100,43 +145,77 @@ public final class DeputyKeys {
                 continue;
             }
             if (plan != null && plan.running()) {
-                wanted.put(
-                        each.id(),
-                        wanted(
-                                plan,
-                                deputies.getOrDefault(each.id(), PlanDeputy.NONE),
-                                work,
-                                ownRepository,
-                                now));
+                wanted.put(each.id(), wanted(plan, record, work, ownRepository, now));
             }
         }
         return wanted;
     }
 
     /**
-     * What the release of a draft has to name with its deputy: the first start among its first
-     * tasks, the restarts among the later ones.
+     * What the stock of a running plan has to keep before its assistant may draw from it: a key for
+     * each task of the plan's open work that waits for one, for each reading and rework still
+     * allowed, and those its deputy still draws.
+     *
+     * @param plan the plan
+     * @param record the work record
+     * @param board the board as it stands
+     * @param work the work rules
+     * @param now the time
+     * @return the keys
+     */
+    public static ReleaseRepositories beforeAssistant(
+            final Plan plan,
+            final Snapshot record,
+            final Board board,
+            final Work work,
+            final Instant now) {
+        ReleaseRepositories wanted =
+                wanted(
+                        plan,
+                        record.deputies().getOrDefault(plan.id(), PlanDeputy.NONE),
+                        work,
+                        ReleaseRepositories.ownRepository(board),
+                        now);
+        for (final Run run : record.runs().values()) {
+            if (plan.id().equals(run.plan())) {
+                wanted =
+                        wanted.plus(ReleaseRepositories.of(run, board, work))
+                                .plus(PlanReleases.later(run, board, work));
+            }
+        }
+        return wanted;
+    }
+
+    /**
+     * What the release of a draft has to name with its deputy and its assistant: the first start of
+     * each among its first tasks, the restarts among the later ones.
      *
      * @param release what its stories and issues need
      * @param work the work rules, whose hours the plan is to run
      * @param ownRepository the project's own repository, or null where it is not known
-     * @return the same where the plan wants no deputy
+     * @return the same where the plan wants neither
      */
     public static PlanReleases.DraftRelease added(
             final PlanReleases.DraftRelease release,
             final Work work,
             final @Nullable String ownRepository) {
-        if (DeputyRole.of(work) == null) {
+        final int kinds = kinds(work);
+        if (kinds == 0) {
             return release;
         }
         final int starts = starts(PlanRules.of(work.plan()).duration());
         return new PlanReleases.DraftRelease(
-                release.firstTasks() + 1,
+                release.firstTasks() + kinds,
                 release.heldBack(),
-                release.laterTasks() + starts - 1,
-                release.repositories().plus(in(ownRepository, starts)),
+                release.laterTasks() + kinds * (starts - 1),
+                release.repositories().plus(in(ownRepository, kinds * starts)),
                 release.byPerson(),
                 release.modes());
+    }
+
+    /** How many kinds of standing tasks a plan has by the work rules. */
+    private static int kinds(final Work work) {
+        return (DeputyRole.of(work) == null ? 0 : 1) + (AssistantRole.of(work) == null ? 0 : 1);
     }
 
     private static ReleaseRepositories in(final @Nullable String repository, final int keys) {

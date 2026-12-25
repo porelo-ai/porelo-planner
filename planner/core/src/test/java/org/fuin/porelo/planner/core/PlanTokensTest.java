@@ -16,6 +16,7 @@ import org.fuin.porelo.planner.core.plan.PlanList;
 import org.fuin.porelo.planner.core.plan.PlanState;
 import org.fuin.porelo.planner.core.plan.PlanUsage;
 import org.fuin.porelo.planner.core.plan.Scope;
+import org.fuin.porelo.planner.core.work.AssistantKeys;
 import org.fuin.porelo.planner.core.work.Event;
 import org.fuin.porelo.planner.core.work.Offered;
 import org.fuin.porelo.planner.core.work.Report;
@@ -49,6 +50,24 @@ class PlanTokensTest {
                                 Set.of(),
                                 List.of(record("build-1", offer, 1_200L))))
                 .as("its record counted")
+                .isEqualTo(1_200L);
+    }
+
+    @Test
+    void anAssistantsTokensCountWhileThePlanHasNoRunOfItsOwn() {
+        // Harm: a plan whose issues a person works spends past its bound on being watched, unseen.
+        final TaskRecord watched = record("assistant-1", AssistantKeys.next("plan-1"), 1_200L);
+
+        assertThat(PlanList.tokensUsed(plan("ST1"), Map.of(), Set.of(), List.of(watched)))
+                .as("the plan's tokens")
+                .isEqualTo(1_200L);
+        assertThat(
+                        Objects.requireNonNull(
+                                        PlanUsage.of(
+                                                plan("ST1"), Map.of(), Set.of(), List.of(watched)))
+                                .total()
+                                .tokens())
+                .as("against its bound")
                 .isEqualTo(1_200L);
     }
 
@@ -346,5 +365,26 @@ class PlanTokensTest {
                         null,
                         offer)
                 .withTokens(tokens);
+    }
+
+    @Test
+    void theTokensOfAPlansAssistantsCountAlsoThoseOfOneThatWasReplaced() {
+        // Harm: the assistant of a plan spends past the plan's bound, and nobody sees it.
+        final Run run = started();
+        final String offer = run.offers().getFirst().id();
+        final Map<String, Run> runs = Map.of("ST1@plan-1", in(run, "plan-1"));
+
+        assertThat(
+                        PlanList.tokensUsed(
+                                plan("ST1"),
+                                runs,
+                                Set.of(),
+                                List.of(
+                                        record("build-1", offer, 1_200L),
+                                        record("helper-1", AssistantKeys.next("plan-1"), 300L),
+                                        record("helper-2", AssistantKeys.next("plan-1"), 50L),
+                                        record("helper-3", AssistantKeys.next("plan-10"), 7_000L))))
+                .as("its two assistants and no other plan's")
+                .isEqualTo(1_550L);
     }
 }

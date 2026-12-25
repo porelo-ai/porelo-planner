@@ -58,14 +58,4 @@ public record DeputyRules(int retries, Duration interval, String agent, String m
     public DeputyRules(final int retries) {
         this(retries, BUILT_IN.interval());
     }
-
-    /**
-     * The agent whose usage limit keeps a deputy's next start.
-     *
-     * @param before the agent of the deputy it replaces, or empty where Porelo names none
-     * @return the agent the rules name, else that one
-     */
-    public String agentAfter(final String before) {
-        return agent.isBlank() ? before : agent;
-    }
 }

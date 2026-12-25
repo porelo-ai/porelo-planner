@@ -81,6 +81,47 @@ final class RuleNodes {
         return value.booleanValue();
     }
 
+    /** The whole number of a key, or the built-in one where it is not named. */
+    static int whole(
+            final JsonNode node,
+            final String key,
+            final int least,
+            final int most,
+            final int builtIn)
+            throws Fault {
+        final @Nullable JsonNode value = node.get(key);
+        if (value == null || value.isNull()) {
+            return builtIn;
+        }
+        if (!value.isIntegralNumber()
+                || !value.canConvertToInt()
+                || value.asInt() < least
+                || value.asInt() > most) {
+            throw new Fault(key + " is a whole number from " + least + " to " + most);
+        }
+        return value.asInt();
+    }
+
+    /**
+     * The agent program and the model a start names.
+     *
+     * @param agent the agent program, or empty for none
+     * @param model the model, or empty for none
+     */
+    record Program(String agent, String model) {}
+
+    /** The keys {@code agent} and {@code model}, both named or neither. */
+    static Program program(final JsonNode node) throws Fault {
+        if (!node.hasNonNull("agent") && !node.hasNonNull("model")) {
+            return new Program("", "");
+        }
+        final Program program = new Program(text(node, "agent"), text(node, "model"));
+        if (program.agent().isBlank() || program.model().isBlank()) {
+            throw new Fault("agent and model are each a name");
+        }
+        return program;
+    }
+
     /** Porelo's words in its order, the last joined by "and", for a fault that lists them. */
     static String oneOf(final List<String> words) {
         return String.join(", ", words.subList(0, words.size() - 1))

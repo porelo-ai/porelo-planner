@@ -27,6 +27,8 @@ app.AnswerConverter neutral
 app.AnswerJson neutral
 app.AnswerValues neutral
 app.AttachedFile neutral
+app.AssistantCalls planner
+app.AssistantReader planner
 app.AttachmentUploads neutral
 app.AttachmentViews tracker
 app.AttachmentsController tracker
@@ -58,6 +60,7 @@ app.CallSpans neutral
 app.Caller neutral
 app.CallerMakers planner
 app.CallerQueue tracker
+app.CertifiedCalls neutral
 app.ChangedItems neutral
 app.ChangesRegistry tracker
 app.ClientSpans neutral
@@ -271,10 +274,10 @@ core.Changes tracker
 core.Choice planner
 core.Corrections tracker
 core.DeputyReports planner
+core.AssistantRules planner
 core.DeputyRules planner
 core.DeputyAnswer planner
 core.DeputyAnswers planner
-core.DeputyOperations planner
 core.DeputyItems planner
 core.DeputyJudge planner
 core.deputy.* planner
@@ -309,6 +312,7 @@ core.Operation tracker
 core.PlaceRead planner
 core.PlaceReviews planner
 core.PlanMarks planner
+core.PlanOperations planner
 core.PlanRecording planner
 core.PlanReleases planner
 core.PlanVariants planner

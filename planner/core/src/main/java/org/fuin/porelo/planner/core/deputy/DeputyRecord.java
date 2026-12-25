@@ -29,7 +29,7 @@ public final class DeputyRecord {
      * @return its deputy, {@link PlanDeputy#NONE} where none was started yet
      */
     public static PlanDeputy of(final Snapshot work, final String plan) {
-        return work.deputies().getOrDefault(plan, PlanDeputy.NONE);
+        return DeputyKind.INSTANCE.kept(work, plan);
     }
 
     /**
@@ -42,28 +42,32 @@ public final class DeputyRecord {
      * @return the record with the act; the generation is the caller's to raise
      */
     public static Snapshot noted(final Snapshot work, final String plan, final PlanDeputy.Act act) {
-        return changed(work, plan, deputy -> deputy.did(act));
+        return changed(DeputyKind.INSTANCE, work, plan, deputy -> deputy.did(act));
     }
 
     /**
-     * Changes the deputy of one plan.
+     * Changes the task of a kind of one plan.
      *
+     * @param kind the kind
      * @param work the record about to be written
      * @param plan the plan's id
      * @param change what changes
      * @return the record with the change, the very one given where nothing changed
      */
     static Snapshot changed(
-            final Snapshot work, final String plan, final UnaryOperator<PlanDeputy> change) {
-        final PlanDeputy before = of(work, plan);
+            final PlanTaskKind kind,
+            final Snapshot work,
+            final String plan,
+            final UnaryOperator<PlanDeputy> change) {
+        final PlanDeputy before = kind.kept(work, plan);
         final PlanDeputy after = change.apply(before);
         if (after.equals(before)) {
             return work;
         }
-        final Map<String, PlanDeputy> deputies = new HashMap<>(work.deputies());
-        deputies.put(plan, after);
-        bound(deputies);
-        return work.withDeputies(deputies);
+        final Map<String, PlanDeputy> tasks = new HashMap<>(kind.kept(work));
+        tasks.put(plan, after);
+        bound(tasks);
+        return kind.withKept(work, tasks);
     }
 
     /** Drops the oldest times and acts over all plans until no more than the most are kept. */

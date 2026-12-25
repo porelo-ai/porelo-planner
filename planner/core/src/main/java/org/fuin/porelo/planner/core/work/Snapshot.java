@@ -2,6 +2,7 @@ package org.fuin.porelo.planner.core.work;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.HandedIdeas;
 import org.fuin.porelo.planner.core.HandedResults;
 import org.fuin.porelo.planner.core.ReportTaking;
@@ -28,6 +29,7 @@ import org.fuin.porelo.planner.store.PlanStore;
  *     succeeded, by issue
  * @param deputy what is kept of each plan's issues for its deputy, by {@link DeputyItem#key}
  * @param deputies the deputy of each plan that started one, by plan id
+ * @param assistants the assistant of each plan that started one, by plan id
  * @param reported what the plans' deputies reported of a task, by the offer of that task
  */
 public record Snapshot(
@@ -44,6 +46,7 @@ public record Snapshot(
         Map<String, RefusedStarts> refusedStarts,
         Map<String, DeputyItem> deputy,
         Map<String, PlanDeputy> deputies,
+        Map<String, PlanDeputy> assistants,
         Map<String, ReportedTask> reported) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
@@ -63,6 +66,7 @@ public record Snapshot(
         refusedStarts = Map.copyOf(refusedStarts);
         deputy = Map.copyOf(deputy);
         deputies = Map.copyOf(deputies);
+        assistants = Map.copyOf(assistants);
         reported = Map.copyOf(reported);
         java.util.Objects.requireNonNull(moves);
     }
@@ -85,6 +89,7 @@ public record Snapshot(
                 Map.of(),
                 Map.of(),
                 MovesRead.NONE,
+                Map.of(),
                 Map.of(),
                 Map.of(),
                 Map.of(),
@@ -114,6 +119,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -148,6 +154,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -173,6 +180,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -199,6 +207,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -228,6 +237,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -252,6 +262,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -277,6 +288,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -315,6 +327,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -340,6 +353,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -365,6 +379,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -390,6 +405,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 
@@ -415,7 +431,43 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
+    }
+
+    /**
+     * This record with other assistants of its plans, all else kept; the generation is the caller's
+     * to raise as for every write.
+     *
+     * @param assistants the assistant of each plan, by plan id
+     * @return the record
+     */
+    public Snapshot withAssistants(final Map<String, PlanDeputy> assistants) {
+        return new Snapshot(
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds,
+                refusedStarts,
+                deputy,
+                deputies,
+                assistants,
+                reported);
+    }
+
+    /**
+     * The standing tasks of the plans, of each kind: their deputies and their assistants.
+     *
+     * @return each with its plan's id
+     */
+    public List<Map.Entry<String, PlanDeputy>> planTasks() {
+        return Stream.concat(deputies.entrySet().stream(), assistants.entrySet().stream()).toList();
     }
 
     /**
@@ -440,6 +492,7 @@ public record Snapshot(
                 refusedStarts,
                 deputy,
                 deputies,
+                assistants,
                 reported);
     }
 }

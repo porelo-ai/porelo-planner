@@ -272,13 +272,14 @@ final class PlannedProjects implements ProjectRule.Plans {
     }
 
     /**
-     * Whether something goes on: a run neither stopped nor halted, a deputy that still stands and
-     * is stopped or replaced, or a plan that runs or cannot be read, which needs its deputy.
+     * Whether something goes on: a run neither stopped nor halted, a deputy or an assistant that
+     * still stands and is stopped or replaced, or a plan that runs or cannot be read, which needs
+     * its deputy.
      */
     static boolean working(final WorkRun work) {
         final Snapshot snapshot = work.snapshot();
         return snapshot.runs().values().stream().anyMatch(run -> !run.stopped() && !run.halted())
-                || snapshot.deputies().values().stream().anyMatch(each -> each.current() != null)
+                || snapshot.planTasks().stream().anyMatch(each -> each.getValue().current() != null)
                 || !PlanDeputyService.standing(work).isEmpty();
     }
 }

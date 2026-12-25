@@ -1248,7 +1248,8 @@ public class PlanService {
                         plan.bounds().perModel().isEmpty()
                                 ? null
                                 : new LinkedHashMap<>(plan.bounds().perModel()),
-                        storyBounds.isEmpty() ? null : storyBounds),
+                        storyBounds.isEmpty() ? null : storyBounds,
+                        null),
                 plan.held().stream().map(PlanService::reason).toList(),
                 ended == null ? null : reason(ended),
                 stories,
@@ -1267,7 +1268,8 @@ public class PlanService {
                 plan.state() == org.fuin.porelo.planner.core.plan.PlanState.DRAFT
                         ? null
                         : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()),
-                deputy);
+                deputy,
+                null);
     }
 
     private static PlanPlacement placement(

@@ -77,10 +77,10 @@ public record TaskRole(String offer, Role role, @Nullable String run, String pla
     /** What the task works for now, or null where that is nothing or not one thing. */
     private static @Nullable TaskRole current(
             final Snapshot work, final String task, final String key) {
-        for (final Map.Entry<String, PlanDeputy> each : work.deputies().entrySet()) {
-            final PlanDeputy.Current deputy = each.getValue().current();
-            if (deputy != null && deputy.is(key)) {
-                return new TaskRole(key, deputy.role(), null, each.getKey());
+        for (final Map.Entry<String, PlanDeputy> each : work.planTasks()) {
+            final PlanDeputy.Current standing = each.getValue().current();
+            if (standing != null && standing.is(key)) {
+                return new TaskRole(key, standing.role(), null, each.getKey());
             }
         }
         boolean started = false;

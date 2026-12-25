@@ -74,7 +74,8 @@ final class FileRules implements ProjectRules {
                 work.plan(),
                 work.analysis(),
                 work.deputy(),
-                work.watch());
+                work.watch(),
+                work.assistant());
     }
 
     /** The fault of work rules read from a default branch that could not be checked. */

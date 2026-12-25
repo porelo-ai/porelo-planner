@@ -34,28 +34,23 @@ final class DeputyReader {
                 throw new Fault("is no mapping of retries, interval, agent and model");
             }
             RuleNodes.known(node, KEYS);
-            final boolean named = node.hasNonNull("agent") || node.hasNonNull("model");
-            final String agent = named ? RuleNodes.text(node, "agent") : "";
-            final String model = named ? RuleNodes.text(node, "model") : "";
-            if (named && (agent.isBlank() || model.isBlank())) {
-                throw new Fault("agent and model are each a name");
-            }
+            final RuleNodes.Program program = RuleNodes.program(node);
             return new DeputyRules(
-                    whole(
+                    RuleNodes.whole(
                             node,
                             "retries",
                             0,
                             DeputyRules.MOST_RETRIES,
                             DeputyRules.BUILT_IN.retries()),
                     Duration.ofMinutes(
-                            whole(
+                            RuleNodes.whole(
                                     node,
                                     "interval",
                                     1,
                                     DeputyRules.MOST_MINUTES,
                                     (int) DeputyRules.BUILT_IN.interval().toMinutes())),
-                    agent,
-                    model);
+                    program.agent(),
+                    program.model());
         } catch (final Fault e) {
             faults.add(
                     WorkReader.FILE
@@ -68,26 +63,5 @@ final class DeputyReader {
                             + " minutes hold and its start names no agent");
             return DeputyRules.BUILT_IN;
         }
-    }
-
-    /** The whole number of a key, or the built-in one where it is not named. */
-    private static int whole(
-            final JsonNode node,
-            final String key,
-            final int least,
-            final int most,
-            final int builtIn)
-            throws Fault {
-        final @Nullable JsonNode value = node.get(key);
-        if (value == null || value.isNull()) {
-            return builtIn;
-        }
-        if (!value.isIntegralNumber()
-                || !value.canConvertToInt()
-                || value.asInt() < least
-                || value.asInt() > most) {
-            throw new Fault(key + " is a whole number from " + least + " to " + most);
-        }
-        return value.asInt();
     }
 }

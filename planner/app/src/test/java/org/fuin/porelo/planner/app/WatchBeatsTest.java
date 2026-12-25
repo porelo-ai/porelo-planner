@@ -128,6 +128,7 @@ class WatchBeatsTest {
                                 },
                                 Set::of,
                                 project -> {},
+                                project -> null,
                                 new LiveDeputy(observed, clock),
                                 clock)) {
             watch.start();

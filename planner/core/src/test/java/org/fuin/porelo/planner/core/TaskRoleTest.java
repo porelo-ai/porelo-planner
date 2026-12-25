@@ -245,4 +245,33 @@ class TaskRoleTest {
                 List.of(),
                 List.of());
     }
+
+    // Harm: a plan's assistant, which stands in no run, may do nothing its right is for, or the one
+    // it replaced goes on beside it.
+    @Test
+    void aPlansAssistantIsFoundByItsKeyUntilItIsStopped() {
+        final Role assistant =
+                new Role(
+                        "assistant",
+                        Role.End.HANDS_BACK_RESULT,
+                        Role.Workspace.NONE,
+                        false,
+                        true,
+                        List.of(Role.Right.PLAN));
+        final PlanDeputy ordered =
+                PlanDeputy.NONE.ordered(new PlanDeputy.Current(BY_HAND, assistant, Instant.EPOCH));
+        final Snapshot runs = work(null).withAssistants(Map.of("plan-a", ordered));
+        assertThat(TaskRole.inPlan(runs, "any", BY_HAND, "plan-a", Role.Right.PLAN))
+                .as("in its plan")
+                .isEqualTo(new TaskRole(BY_HAND, assistant, null, "plan-a"));
+        refused("NotThisPlan", () -> TaskRole.inPlan(runs, "any", BY_HAND, "plan-b", null));
+
+        final Snapshot stopped =
+                work(null)
+                        .withAssistants(
+                                Map.of(
+                                        "plan-a",
+                                        ordered.stopping(PlanDeputy.Why.SILENT, Instant.EPOCH)));
+        refused("NotThisPlan", () -> TaskRole.inPlan(stopped, "any", BY_HAND, "plan-a", null));
+    }
 }
