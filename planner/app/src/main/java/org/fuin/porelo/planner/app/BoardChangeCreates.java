@@ -15,6 +15,7 @@ import org.fuin.porelo.planner.store.Command;
 import org.fuin.porelo.planner.store.CommandGroup;
 import org.fuin.porelo.planner.store.CommandOutcome;
 import org.fuin.porelo.planner.store.CommandQueue;
+import org.fuin.porelo.planner.store.Issue;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.Recheck;
 import org.fuin.porelo.planner.store.SaveOrder;
@@ -108,7 +109,14 @@ final class BoardChangeCreates {
             final RuntimeException stop = sent(again.subList(at, at + 1), seen).stop();
             if (stop != null) {
                 again.subList(at + 1, again.size())
-                        .forEach(each -> progress.refused(each.index(), stop));
+                        .forEach(
+                                each ->
+                                        progress.refused(
+                                                each.index(),
+                                                stop instanceof StoreException.PartlySaved partly
+                                                                && partly.whole()
+                                                        ? withoutBlockers(each, partly)
+                                                        : stop));
                 return;
             }
         }
@@ -211,6 +219,7 @@ final class BoardChangeCreates {
                                         ? ""
                                         : store.board().repositories().getFirst().name(),
                                 outcome instanceof CommandOutcome.Held held ? held.until() : null);
+        final StoreException.@Nullable PartlySaved whole = CommandGroups.whole(outcome);
         final boolean unwritten =
                 outcome instanceof CommandOutcome.Refused refused && !refused.mayHaveWritten();
         if (!unwritten) {
@@ -226,6 +235,9 @@ final class BoardChangeCreates {
                         }
                         standing.add(each.issue());
                         progress.stands(each.index(), "blockers");
+                        if (whole != null) {
+                            progress.refused(each.index(), whole);
+                        }
                         return true;
                     });
             if (!standing.isEmpty()) {
@@ -243,8 +255,27 @@ final class BoardChangeCreates {
             progress.refused(left.getFirst().index(), why);
             return Sent.TOLD;
         }
-        left.forEach(each -> progress.refused(each.index(), why));
+        left.forEach(
+                each ->
+                        progress.refused(
+                                each.index(), whole == null ? why : withoutBlockers(each, whole)));
         return new Sent(List.of(), why);
+    }
+
+    /** The refusal of a new issue whose blockers were never sent, since a save before stopped. */
+    private RuntimeException withoutBlockers(
+            final Blocked each, final StoreException.PartlySaved stopped) {
+        final String repository =
+                store.board().issue(each.issue()).map(Issue::repository).orElse("");
+        return StoreException.PartlySaved.stopped(
+                repository,
+                List.of(repository),
+                List.of(each.issue()),
+                each.issue()
+                        + " is saved, and the save stopped since the disk did not confirm an"
+                        + " earlier write. Do not make it again.",
+                List.of("the blockers"),
+                stopped);
     }
 
     private static boolean stands(final Board board, final Blocked each) {

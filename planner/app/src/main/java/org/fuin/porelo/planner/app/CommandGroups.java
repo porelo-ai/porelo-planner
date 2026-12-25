@@ -134,6 +134,10 @@ final class CommandGroups {
         return switch (outcome) {
             case CommandOutcome.Done done -> done;
             case CommandOutcome.Refused refused -> {
+                final StoreException.@Nullable PartlySaved whole = whole(outcome);
+                if (whole != null) {
+                    throw stopped(refused, whole, store);
+                }
                 if (refused.done().isEmpty()) {
                     throw rethrown(refused.cause());
                 }
@@ -161,6 +165,78 @@ final class CommandGroups {
                         held.until() != null);
             }
         };
+    }
+
+    /**
+     * The failure of a group whose refused command stands and only may not last, as {@link
+     * StoreException.PartlySaved#whole()} tells it.
+     *
+     * @param outcome what became of the group
+     * @return that failure, or null for any other outcome
+     */
+    static StoreException.@Nullable PartlySaved whole(final CommandOutcome outcome) {
+        return outcome instanceof CommandOutcome.Refused refused
+                        && refused.cause() instanceof StoreException.PartlySaved partly
+                        && partly.whole()
+                ? partly
+                : null;
+    }
+
+    /**
+     * The cause a refused group is told by; one that stopped after a command that stands but may
+     * not last names what was not saved too.
+     *
+     * @param refused what became of the group
+     * @param store the project's store, read for the repositories a refusal names
+     * @return the cause
+     */
+    static Throwable told(final CommandOutcome.Refused refused, final PlanningStore store) {
+        final StoreException.@Nullable PartlySaved whole = whole(refused);
+        return whole == null ? refused.cause() : stopped(refused, whole, store);
+    }
+
+    /**
+     * The failure told of a group that stopped after a command that stands but may not last: that
+     * failure itself when nothing was left to write, else one that names what was not saved too.
+     */
+    private static StoreException.PartlySaved stopped(
+            final CommandOutcome.Refused refused,
+            final StoreException.PartlySaved whole,
+            final PlanningStore store) {
+        if (refused.unsent().isEmpty()) {
+            return whole;
+        }
+        final Board board = store.board();
+        final Set<String> issues = new LinkedHashSet<>();
+        final Set<String> pushed = new LinkedHashSet<>();
+        final Set<String> saved = new LinkedHashSet<>();
+        for (final Command command : refused.done()) {
+            final String target = target(command);
+            saved.add(target);
+            issues.add(target);
+            pushed.add(repository(board, target));
+        }
+        saved.removeAll(whole.issues());
+        issues.addAll(whole.issues());
+        pushed.addAll(whole.pushed());
+        final Set<String> left = new LinkedHashSet<>();
+        for (final Command command : refused.unsent()) {
+            final String target = target(command);
+            left.add(
+                    switch (command) {
+                        case Command.SetBlockers _ -> target + "'s blocker links";
+                        case Command.Write write when !write.writes().priorities().isEmpty() ->
+                                target + "'s priority";
+                        default -> notSaved(command, target, issues);
+                    });
+        }
+        return StoreException.PartlySaved.stopped(
+                repository(board, target(refused.unsent().getFirst())),
+                List.copyOf(pushed),
+                List.copyOf(issues),
+                (saved.isEmpty() ? "" : String.join(", ", saved) + " saved; ") + whole.getMessage(),
+                List.copyOf(left),
+                whole);
     }
 
     /**

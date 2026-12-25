@@ -249,6 +249,9 @@ public class BoardChangeService {
             final BoardChangeRequests.NewItem item = change.creates().get(index);
             final Outcome outcome = creates.get(index);
             notStarted(outcome, "", started);
+            if (outcome.blockers != null && !outcome.blockers.isEmpty()) {
+                outcome.later.add("the blockers");
+            }
             outcome.attempt(
                     () -> {
                         refusedKeys(outcome.blockers, refused);
@@ -409,6 +412,7 @@ public class BoardChangeService {
             final String id = outcome.item;
             if (id != null && blockers != null && !blockers.isEmpty()) {
                 // Refuses an item after a store that stopped the call.
+                outcome.later.clear();
                 outcome.attempt(
                         () ->
                                 blocked.add(
@@ -445,7 +449,9 @@ public class BoardChangeService {
                     () -> {
                         final BoardChangeRequests.Update item = items.get(at);
                         final String story = storyOf(outcome.story, made, item.issue());
-                        parts.put(at, parts(before, item, outcome, made));
+                        final BoardChangeWrites.Item part = parts(before, item, outcome, made);
+                        parts.put(at, part);
+                        outcome.part = part;
                         if (story != null
                                 && !before.story(story)
                                         .map(Story::issues)
@@ -453,6 +459,15 @@ public class BoardChangeService {
                                         .contains(item.issue())) {
                             joining.computeIfAbsent(story, s -> new ArrayList<>())
                                     .add(new BoardChangeWrites.Joining(at, item.issue()));
+                            outcome.later.add("the story");
+                        }
+                        if (item.state() != null
+                                && !item.state()
+                                        .equals(
+                                                before.issue(item.issue())
+                                                        .map(Issue::state)
+                                                        .orElse(null))) {
+                            outcome.later.add("the state");
                         }
                     });
         }
@@ -484,6 +499,7 @@ public class BoardChangeService {
                 // A state a person set since the call read the issue is theirs, not moved over.
                 final @Nullable String from =
                         before.issue(item.issue()).map(Issue::state).orElse(null);
+                outcome.later.remove("the state");
                 outcome.attempt(() -> move(name, given, item, from, outcome));
             }
         }
@@ -515,6 +531,13 @@ public class BoardChangeService {
                                         public void raises(final String story) {
                                             outcome.raises(story);
                                         }
+
+                                        @Override
+                                        public void stopped(
+                                                final List<String> unsure,
+                                                final List<String> left) {
+                                            outcome.stopped(unsure, left);
+                                        }
                                     }));
         }
         for (final String story : joining.keySet()) {
@@ -543,6 +566,7 @@ public class BoardChangeService {
                                     started.spent() && outcomes.get(each.index()).stands.isEmpty()
                                             ? CallBudget.spent(each.issue())
                                             : null);
+            joins.forEach(each -> outcomes.get(each.index()).later.remove("the story"));
             wrote.joined().forEach(at -> outcomes.get(at).stands("story"));
             wrote.refused().forEach((at, refusal) -> outcomes.get(at).attempt(throwing(refusal)));
             final RuntimeException failed = wrote.failed();
@@ -554,7 +578,8 @@ public class BoardChangeService {
                 // One that joined needs the rest only for a raise.
                 if (!wrote.refused().containsKey(at)
                         && (!wrote.joined().contains(at) || wrote.raising().contains(at))) {
-                    outcomes.get(each.index()).refusedBy(failed);
+                    outcomes.get(at).stopped(wrote.unsure(), wrote.left());
+                    outcomes.get(at).refusedBy(failed);
                 }
             }
         }
@@ -906,6 +931,18 @@ public class BoardChangeService {
         private @Nullable String state;
         private @Nullable TrackerProblem problem;
 
+        /** The parts an update asks, or null before they are read and for a new issue. */
+        private BoardChangeWrites.@Nullable Item part;
+
+        /** What the steps after the one that runs still write, in words. */
+        private final List<String> later = new ArrayList<>();
+
+        /** What the step that stopped wrote without the disk confirming it, in words. */
+        private List<String> unsure = List.of();
+
+        /** What the step that stopped did not write, in words. */
+        private List<String> left = List.of();
+
         Outcome(
                 final Call call,
                 final @Nullable String item,
@@ -933,6 +970,12 @@ public class BoardChangeService {
             if (problem == null) {
                 fail(failure);
             }
+        }
+
+        /** Notes what the step that stopped wrote, perhaps not to last, and what it did not. */
+        void stopped(final List<String> unsure, final List<String> left) {
+            this.unsure = unsure;
+            this.left = left;
         }
 
         /** Notes that a step of the item wrote. */
@@ -975,6 +1018,10 @@ public class BoardChangeService {
          * planner's refusals is the call's own and goes on.
          */
         void fail(final RuntimeException failure) {
+            if (failure instanceof StoreException.PartlySaved partly && partly.mayNotLast()) {
+                problem = call.problems.failed(notLasting(partly), call.items);
+                return;
+            }
             final TrackerProblem answer;
             if (failure instanceof StoreException.NotSavable notSavable) {
                 answer =
@@ -1001,6 +1048,46 @@ public class BoardChangeService {
                 answer = call.problems.refused(failure);
             }
             refuse(answer, false);
+        }
+
+        /**
+         * The failure of a step that stands but may not last: itself when it was the last one, else
+         * one that names what of the item is saved and what is not.
+         */
+        private StoreException.PartlySaved notLasting(final StoreException.PartlySaved partly) {
+            if (left.isEmpty() && later.isEmpty()) {
+                return partly;
+            }
+            final List<String> missing = new ArrayList<>(partly.left());
+            missing.addAll(left);
+            missing.addAll(later);
+            final BoardChangeWrites.Item asked = part;
+            if (item == null || asked == null || unsure.isEmpty()) {
+                return StoreException.PartlySaved.stopped(
+                        repository,
+                        partly.pushed(),
+                        partly.issues(),
+                        partly.saved(),
+                        missing,
+                        partly);
+            }
+            final List<String> sure =
+                    stands.stream()
+                            .flatMap(step -> BoardChangeWrites.words(asked, step).stream())
+                            .toList();
+            return StoreException.PartlySaved.stopped(
+                    repository,
+                    List.of(repository),
+                    List.of(item),
+                    item
+                            + ": "
+                            + (sure.isEmpty()
+                                    ? ""
+                                    : String.join(", ", sure)
+                                            + (sure.size() > 1 ? " are saved; " : " is saved; "))
+                            + StoreException.PartlySaved.mayBeLost(unsure),
+                    missing,
+                    partly);
         }
 
         /**

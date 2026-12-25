@@ -18,6 +18,7 @@ import org.fuin.porelo.planner.core.RunStops;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TrackedProject;
+import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStore;
 import org.fuin.porelo.planner.store.local.UnforcedDirectories;
@@ -77,8 +78,17 @@ final class ManySavesRig implements AutoCloseable {
      */
     static ManySavesRig local(
             final Path state, final UnforcedDirectories disk, final Runnable read) {
+        return local(state, disk, read, StandInBoard.WORKFLOW);
+    }
+
+    /** As {@link #local(Path, UnforcedDirectories, Runnable)}, the project under a workflow. */
+    static ManySavesRig local(
+            final Path state,
+            final UnforcedDirectories disk,
+            final Runnable read,
+            final Workflow workflow) {
         final Path items = state.resolve("items");
-        return local(state, items, () -> disk.store(items, StandInBoard.local(), read));
+        return local(state, items, () -> disk.store(items, StandInBoard.local(workflow), read));
     }
 
     private static ManySavesRig local(

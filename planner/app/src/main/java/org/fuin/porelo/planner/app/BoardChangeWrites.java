@@ -102,6 +102,14 @@ final class BoardChangeWrites {
          * @param story the story's id
          */
         void raises(String story);
+
+        /**
+         * Notes that the item's group stopped after a write that stands but may not last.
+         *
+         * @param unsure what that write saved, in words
+         * @param left what of the group was not saved, in words
+         */
+        void stopped(List<String> unsure, List<String> left);
     }
 
     private final String project;
@@ -207,9 +215,11 @@ final class BoardChangeWrites {
                                     () -> {
                                         final List<Step> steps = new ArrayList<>();
                                         final String group = UUID.randomUUID().toString();
-                                        final RuntimeException refusal = judge(group, item, steps);
+                                        final Set<String> open = asked(item);
+                                        final RuntimeException refusal =
+                                                judge(group, item, steps, open);
                                         if (!steps.isEmpty()) {
-                                            submit(group, item, steps, progress);
+                                            submit(group, item, steps, open, progress);
                                         }
                                         if (refusal != null) {
                                             throw refusal;
@@ -244,6 +254,71 @@ final class BoardChangeWrites {
         return SaveNames.storyIssues(board, story, List.copyOf(list));
     }
 
+    /** The names of the parts an item asks to change, in the order they are written. */
+    private Set<String> asked(final Item item) {
+        final Board board = board();
+        final Set<String> parts = new LinkedHashSet<>();
+        if (item.text() != null) {
+            parts.add("text");
+        }
+        if (item.fields() != null) {
+            parts.add("fields");
+        }
+        if (item.newWorker(board)) {
+            parts.add("worker");
+        }
+        if (item.newBlockers(board)) {
+            parts.add("blockers");
+        }
+        return parts;
+    }
+
+    /**
+     * What a part of an item writes, as a person is told it.
+     *
+     * @param item the item
+     * @param part the part's name, as {@link Progress#stands} names it
+     * @return the words
+     */
+    static List<String> words(final Item item, final String part) {
+        final TextEdit text = item.text();
+        final Fields set = item.fields();
+        final List<String> words = new ArrayList<>();
+        if (part.equals("text") && text != null) {
+            if (text.title() != null) {
+                words.add("the title");
+            }
+            if (!text.written().isEmpty() || !text.removed().isEmpty()) {
+                words.add("the text");
+            }
+        } else if (part.equals("fields") && set != null) {
+            for (final Fields.Field field : Fields.Field.values()) {
+                if (set.named().contains(field)) {
+                    words.add("the " + field.name().toLowerCase(java.util.Locale.ROOT));
+                }
+            }
+        } else {
+            words.add("the " + part);
+        }
+        return words;
+    }
+
+    private static List<String> words(final Item item, final List<Step> steps) {
+        return steps.stream()
+                .flatMap(
+                        step ->
+                                step.raised().isEmpty()
+                                        ? words(item, step.name()).stream()
+                                        : raises(step.command()))
+                .toList();
+    }
+
+    private static java.util.stream.Stream<String> raises(final Command command) {
+        return command instanceof Command.Write write
+                ? write.writes().priorities().keySet().stream().map(id -> "the priority of " + id)
+                : java.util.stream.Stream.of();
+    }
+
     /** One part of an item's group. */
     private record Step(String name, Command command) {
 
@@ -253,9 +328,12 @@ final class BoardChangeWrites {
         }
     }
 
-    /** Judges the parts in order into the commands, up to the one refused, and answers that. */
+    /**
+     * Judges the parts in order into the commands, up to the one refused, and answers that; the
+     * parts judged are taken out of those open.
+     */
     private @Nullable RuntimeException judge(
-            final String group, final Item item, final List<Step> steps) {
+            final String group, final Item item, final List<Step> steps, final Set<String> open) {
         final String issue = item.issue();
         final Fields set = item.fields();
         try {
@@ -280,6 +358,7 @@ final class BoardChangeWrites {
                                             Recheck.none())));
                 }
             }
+            open.remove("text");
             if (set != null) {
                 readRaised(Edits.raisedByFields(board(), issue, set).keySet());
                 final Board board = board();
@@ -305,6 +384,7 @@ final class BoardChangeWrites {
                                                         story,
                                                         priority))));
             }
+            open.remove("fields");
             final Worker worker = item.worker();
             if (worker != null) {
                 given.saves()
@@ -334,6 +414,7 @@ final class BoardChangeWrites {
                                     return Boolean.TRUE;
                                 });
             }
+            open.remove("worker");
             final List<String> ids = item.blockers();
             if (ids != null) {
                 final Board board = board();
@@ -352,6 +433,7 @@ final class BoardChangeWrites {
                                                     found -> Rules.blockedBy(found, issue, ids)))));
                 }
             }
+            open.remove("blockers");
             return null;
         } catch (final RuntimeException refused) {
             return refused;
@@ -386,14 +468,19 @@ final class BoardChangeWrites {
     }
 
     private void submit(
-            final String group, final Item item, final List<Step> steps, final Progress progress) {
+            final String group,
+            final Item item,
+            final List<Step> steps,
+            final Set<String> open,
+            final Progress progress) {
         final CommandOutcome outcome =
                 queue.submitUnread(
                         new CommandGroup(group, steps.stream().map(Step::command).toList()));
         final int stand = done(outcome, steps.size());
-        for (final Step step : steps.subList(0, stand)) {
+        final int written = written(outcome, steps.size());
+        for (final Step step : steps.subList(0, written)) {
             note(step.command());
-            if (step.raised().isEmpty()) {
+            if (step.raised().isEmpty() && steps.indexOf(step) < stand) {
                 progress.stands(step.name());
             }
             if (step.command() instanceof Command.SetFields set) {
@@ -408,6 +495,12 @@ final class BoardChangeWrites {
                                 raisedTo.put(story, priority);
                                 progress.raises(story);
                             });
+        }
+        if (written > stand) {
+            final List<String> left =
+                    new ArrayList<>(words(item, steps.subList(written, steps.size())));
+            open.forEach(part -> left.addAll(words(item, part)));
+            progress.stopped(words(item, steps.subList(stand, written)), left);
         }
         if (stand < steps.size()) {
             throw refusal(outcome, steps.get(stand).command());
@@ -431,6 +524,14 @@ final class BoardChangeWrites {
             case CommandOutcome.Refused refused -> refused.done().size();
             case CommandOutcome.Held held -> held.done().size();
         };
+    }
+
+    /** How many commands stand, those of a save that stands but may not last among them. */
+    private static int written(final CommandOutcome outcome, final int all) {
+        return CommandGroups.whole(outcome) != null
+                        && outcome instanceof CommandOutcome.Refused refused
+                ? all - refused.unsent().size()
+                : done(outcome, all);
     }
 
     /** The refusal of the first part not written, as that part alone is refused. */
@@ -467,12 +568,24 @@ final class BoardChangeWrites {
      * @param joined the items this write put into the story, standing even when the rest failed
      * @param raising those of them that stand above the story until it is raised
      * @param failed the refusal that the items of the rest share, or null when the story stands
+     * @param unsure what of the write stands but may not last, in words
+     * @param left what of it was not saved after that, in words
      */
     record StoryWritten(
             Map<Integer, RuntimeException> refused,
             Set<Integer> joined,
             Set<Integer> raising,
-            @Nullable RuntimeException failed) {
+            @Nullable RuntimeException failed,
+            List<String> unsure,
+            List<String> left) {
+
+        private StoryWritten(
+                final Map<Integer, RuntimeException> refused,
+                final Set<Integer> joined,
+                final Set<Integer> raising,
+                final @Nullable RuntimeException failed) {
+            this(refused, joined, raising, failed, List.of(), List.of());
+        }
 
         private static StoryWritten failed(final @Nullable RuntimeException failed) {
             return new StoryWritten(Map.of(), Set.of(), Set.of(), failed);
@@ -523,7 +636,13 @@ final class BoardChangeWrites {
             final Throwable why = tried.again();
             if (why == null) {
                 final StoryWritten one = tried.written();
-                return new StoryWritten(refused, one.joined(), one.raising(), one.failed());
+                return new StoryWritten(
+                        refused,
+                        one.joined(),
+                        one.raising(),
+                        one.failed(),
+                        one.unsure(),
+                        one.left());
             }
             rest = rest.stream().filter(each -> !refused.containsKey(each.index())).toList();
             final Set<String> named = named(why, story);
@@ -651,13 +770,14 @@ final class BoardChangeWrites {
         }
         final CommandOutcome outcome = queue.submitUnread(new CommandGroup(group, commands));
         final int stand = done(outcome, commands.size());
-        for (final Command command : commands.subList(0, stand)) {
+        final int wrote = written(outcome, commands.size());
+        for (final Command command : commands.subList(0, wrote)) {
             note(command);
             if (command instanceof Command.Write write) {
                 raisedTo.putAll(write.writes().priorities());
             }
         }
-        if (stand > 0 && grows) {
+        if (wrote > 0 && grows) {
             for (final Joining each : joined) {
                 // The story it came from lost it by the same write.
                 final Set<String> changed = new LinkedHashSet<>(Set.of(each.issue()));
@@ -688,7 +808,27 @@ final class BoardChangeWrites {
             queue.forget(group);
             return new Tried(StoryWritten.failed(failure), failed.cause());
         }
-        return new Tried(new StoryWritten(Map.of(), in, above, failure), null);
+        return new Tried(
+                new StoryWritten(
+                        Map.of(),
+                        in,
+                        above,
+                        failure,
+                        wrote > stand ? storyWords(commands.subList(stand, wrote)) : List.of(),
+                        wrote > stand
+                                ? storyWords(commands.subList(wrote, commands.size()))
+                                : List.of()),
+                null);
+    }
+
+    private static List<String> storyWords(final List<Command> commands) {
+        return commands.stream()
+                .flatMap(
+                        command ->
+                                command instanceof Command.SetStoryIssues
+                                        ? java.util.stream.Stream.of("the story")
+                                        : raises(command))
+                .toList();
     }
 
     /** The board the store holds with what this call wrote laid over it. */

@@ -1144,13 +1144,12 @@ public final class LocalDirectoryStore implements PlanningStore {
     }
 
     private static String mayBeLost(final List<String> standing, final Set<String> made) {
-        final boolean many = standing.size() > 1;
-        return (standing.isEmpty() ? "The save" : String.join(", ", standing))
-                + (many ? " are saved" : " is saved")
-                + ", but could be lost if the power fails now, since the disk did not confirm it."
+        return StoreException.PartlySaved.mayBeLost(standing)
                 + (standing.stream().noneMatch(made::contains)
                         ? ""
-                        : many ? " Do not make them again." : " Do not make it again.");
+                        : standing.size() > 1
+                                ? " Do not make them again."
+                                : " Do not make it again.");
     }
 
     /** The items one write changes or makes, written together once every part is planned. */

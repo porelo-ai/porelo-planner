@@ -562,10 +562,9 @@ public class MoveService {
                         .anyMatch(command -> Rebasing.target(command).equals(item.id()))) {
             return item;
         }
+        final Throwable told = CommandGroups.told(refused, store);
         final RuntimeException why =
-                refused.cause() instanceof RuntimeException cause
-                        ? cause
-                        : new IllegalStateException(refused.cause());
+                told instanceof RuntimeException cause ? cause : new IllegalStateException(told);
         return new org.fuin.porelo.contracts.planner.MoveQueued(
                 item.id(),
                 org.fuin.porelo.contracts.planner.MoveQueued.StateWords.REFUSED,
@@ -803,6 +802,8 @@ public class MoveService {
         @Nullable TrackerProblem stopped = null;
         // The store's refusal that stopped the batch part way, kept for the save's state.
         @Nullable StoreException halted = null;
+        // The same when it stopped at a write that stands but may not last.
+        StoreException.@Nullable PartlySaved unforced = null;
         // The asks still to be saved, in their order; one refused or failed leaves it.
         final Set<Integer> live = new LinkedHashSet<>();
         int most = 0;
@@ -895,11 +896,28 @@ public class MoveService {
                 } catch (final StoreException failure) {
                     stopped = refusal(store, failure);
                     halted = failure;
+                    unforced = notLasting(failure);
                     for (final int one : at) {
+                        if (unforced != null) {
+                            answered.put(
+                                    one,
+                                    stoppedAtStage(
+                                            store,
+                                            board,
+                                            asks.get(one),
+                                            state,
+                                            done(
+                                                    written,
+                                                    asks.get(one).issue(),
+                                                    stood.getOrDefault(one, List.of())),
+                                            unforced));
+                        }
                         if (stands(failure, asks.get(one).issue())) {
                             java.util.Objects.requireNonNull(stood.get(one)).add(state);
                         }
-                        failedStep(board, asks, one, stood, stopped, answered, written);
+                        if (unforced == null) {
+                            failedStep(board, asks, one, stood, stopped, answered, written);
+                        }
                         live.remove(one);
                         failed.add(asks.get(one).issue());
                     }
@@ -926,6 +944,7 @@ public class MoveService {
             } catch (final StoreException failure) {
                 stopped = refusal(store, failure);
                 halted = failure;
+                unforced = notLasting(failure);
                 for (final int at : targetAt) {
                     if (stands(failure, asks.get(at).issue())) {
                         stood.computeIfAbsent(at, none -> new ArrayList<>()).add(asks.get(at).to());
@@ -971,7 +990,18 @@ public class MoveService {
                 results.add(early);
                 continue;
             }
-            final @Nullable TrackerProblem refusal = result == null ? stopped : result.refusal();
+            if (result == null && unforced != null && stands(unforced, ask.issue())) {
+                // Its last state stands, so nothing of it was refused.
+                results.add(refused(ask.issue(), java.util.Objects.requireNonNull(stopped)));
+                failed.add(ask.issue());
+                continue;
+            }
+            final @Nullable TrackerProblem refusal =
+                    result != null
+                            ? result.refusal()
+                            : unforced == null
+                                    ? stopped
+                                    : refusal(store, untried(repository, ask.issue(), unforced));
             if (refusal == null && result != null) {
                 results.add(result);
                 moved.add(ask.issue());
@@ -1001,6 +1031,66 @@ public class MoveService {
                 new BatchSaved(after.revision().value(), results, Map.copyOf(versions)),
                 wrote,
                 halted == null ? null : SaveFailure.of(halted));
+    }
+
+    /** The failure of a save that stopped at a write that stands but may not last, or null. */
+    private static StoreException.@Nullable PartlySaved notLasting(final StoreException failure) {
+        return failure instanceof StoreException.PartlySaved partly && partly.mayNotLast()
+                ? partly
+                : null;
+    }
+
+    /** The failure of an issue no write was tried for, since the save stopped before it. */
+    private static StoreException untried(
+            final String repository, final String issue, final StoreException.PartlySaved stopped) {
+        final StoreException.Unreachable why =
+                new StoreException.Unreachable(
+                        repository,
+                        issue
+                                + " was not saved, since the disk did not confirm an earlier"
+                                + " write.");
+        why.initCause(stopped);
+        return why;
+    }
+
+    /** Answers an issue whose stage stands but may not last, or was not written at all. */
+    private ItemResult stoppedAtStage(
+            final PlanningStore store,
+            final Board board,
+            final MoveIssues.Ask ask,
+            final String state,
+            final List<String> before,
+            final StoreException.PartlySaved stopped) {
+        final String issue = ask.issue();
+        final String repository = board.issue(issue).map(Issue::repository).orElse("");
+        if (!stands(stopped, issue)) {
+            return refused(
+                    issue,
+                    partly(
+                            issue,
+                            repository,
+                            before,
+                            refusal(store, untried(repository, issue, stopped))));
+        }
+        final List<String> left = new ArrayList<>(List.of("the state " + ask.to()));
+        left.addAll(stopped.left());
+        return refused(
+                issue,
+                refusal(
+                        store,
+                        StoreException.PartlySaved.stopped(
+                                repository,
+                                List.of(repository),
+                                List.of(issue),
+                                issue
+                                        + ": "
+                                        + (before.isEmpty()
+                                                ? ""
+                                                : String.join(", ", before) + " saved; ")
+                                        + StoreException.PartlySaved.mayBeLost(
+                                                List.of("the state " + state)),
+                                left,
+                                stopped)));
     }
 
     /** The state the caller saw an issue in, or null once a stage of this call moved it on. */
@@ -1373,6 +1463,17 @@ public class MoveService {
             return failure;
         }
         final List<String> all = new ArrayList<>(stood);
+        final StoreException.@Nullable PartlySaved unforced = notLasting(failure);
+        if (unforced != null) {
+            all.addAll(unforced.issues());
+            return StoreException.PartlySaved.stopped(
+                    unforced.subject(),
+                    unforced.pushed(),
+                    all,
+                    String.join(", ", stood) + " saved; " + unforced.saved(),
+                    unforced.left(),
+                    unforced);
+        }
         if (failure instanceof StoreException.PartlySaved partly) {
             all.addAll(partly.issues());
         }

@@ -6,12 +6,16 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import org.fuin.porelo.planner.store.Board;
+import org.fuin.porelo.planner.store.Issue;
+import org.fuin.porelo.planner.store.Workflow;
 import org.fuin.porelo.planner.store.local.UnforcedDirectories;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.mock.web.MockHttpServletResponse;
 import tools.jackson.databind.JsonNode;
@@ -31,7 +35,11 @@ class SaveLookupTest {
     private String issue;
 
     private ManySavesRig local() {
-        final ManySavesRig rig = ManySavesRig.local(state, disk, () -> read.run());
+        return local(StandInBoard.WORKFLOW);
+    }
+
+    private ManySavesRig local(final Workflow workflow) {
+        final ManySavesRig rig = ManySavesRig.local(state, disk, () -> read.run(), workflow);
         issue = rig.tracker.childrenOf(StandInBoard.story(11)).getFirst();
         file = state.resolve("items").resolve(issue.replace('#', '-') + ".md");
         return rig;
@@ -248,6 +256,357 @@ class SaveLookupTest {
                     .as("a repository named as failed")
                     .isFalse();
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = '|',
+            textBlock =
+                    """
+                    0 | "estimateMinutes":77,"state":"Analyzed"                 | the estimate is | the state
+                    0 | "title":"Another","estimateMinutes":77,"state":"Analyzed" | the title is  | the estimate, the state
+                    0 | "estimateMinutes":77,"story":"STORY"                    | the estimate is | the story
+                    0 | "estimateMinutes":77,"size":"L","blockedBy":["OTHER"]   | the size, the estimate are | the blockers
+                    0 | "story":"STORY","state":"Analyzed"                      | the story is    | the state
+                    2 | "title":"Another","estimateMinutes":77,"state":"Analyzed" | the title is saved; the estimate is | the state
+                    """)
+    void aChangeThatStoppedNamesWhatIsNotSaved(
+            final int failsFrom, final String parts, final String saved, final String left)
+            throws Exception {
+        // Harm: an agent tells its person that a change is saved of which only the first part is.
+        try (ManySavesRig rig = local()) {
+            final String other = rig.tracker.childrenOf(StandInBoard.story(12)).getFirst();
+            disk.forced = 0;
+            disk.fails = failsFrom == 0;
+            disk.failsFrom = failsFrom;
+
+            final JsonNode refusal =
+                    refusal(
+                            change(
+                                    rig,
+                                    null,
+                                    parts.replace("STORY", StandInBoard.story(12))
+                                            .replace("OTHER", other)));
+
+            namesNotSaved(refusal, issue + ": " + saved + " saved", left);
+            final Issue stands = rig.readAnew().issue(issue).orElseThrow();
+            assertThat(stands.state()).as("the state").isEqualTo("Backlog");
+            assertThat(stands.blockedBy()).as("the blockers").isEmpty();
+        }
+    }
+
+    @Test
+    void aSaveOfManyItemsThatStoppedNamesTheItemsNotSaved() throws Exception {
+        // Harm: an agent tells its person that two items are saved of which one is.
+        try (ManySavesRig rig = local()) {
+            final String other = rig.tracker.childrenOf(StandInBoard.story(12)).getFirst();
+            disk.fails = true;
+
+            final JsonNode refusal =
+                    json(
+                            rig.answered(
+                                    "PUT",
+                                    "/fields",
+                                    List.of(),
+                                    "{\"issues\":[{\"issue\":\""
+                                            + issue
+                                            + "\",\"size\":\"L\"},{\"issue\":\""
+                                            + other
+                                            + "\",\"size\":\"L\"}]}"));
+
+            namesNotSaved(refusal, issue + " is saved", other);
+            assertThat(rig.readAnew().issue(other).orElseThrow().size()).isEqualTo("M");
+        }
+    }
+
+    @Test
+    void aNewIssueWhoseBlockersWereNotWrittenNamesThem() throws Exception {
+        // Harm: an issue is started before what it waits on, since nobody was told of the gap.
+        try (ManySavesRig rig = local()) {
+            disk.fails = true;
+
+            final JsonNode refusal =
+                    refusal(
+                            rig.answered(
+                                    "POST",
+                                    "/changes",
+                                    List.of(),
+                                    "{\"creates\":[{\"key\":\"n\",\"repository\":\"example-app\","
+                                            + "\"title\":\"New\",\"parts\":{\"whatMustBeTrue\":"
+                                            + "\"It works.\"},\"size\":\"S\",\"blockedBy\":[\""
+                                            + issue
+                                            + "\"]}]}"));
+
+            final String made = refusal.path("parameters").path("issues").asString("");
+            namesNotSaved(refusal, made + " is saved", "the blockers");
+            assertThat(refusal.path("detail").asString("")).contains("Do not make it again.");
+            assertThat(rig.readAnew().issue(made).orElseThrow().blockedBy()).isEmpty();
+        }
+    }
+
+    @Test
+    void twoNewIssuesWhoseBlockersStoppedAreEachToldWhatIsMissing() throws Exception {
+        // Harm: the first is told as saved without a word, the second with the first's words.
+        try (ManySavesRig rig = local()) {
+            final String made =
+                    "\"repository\":\"example-app\",\"title\":\"New\",\"parts\":"
+                            + "{\"whatMustBeTrue\":\"It works.\"},\"size\":\"S\",\"blockedBy\":[\""
+                            + issue
+                            + "\"]}";
+            disk.forced = 0;
+            disk.failsFrom = 3;
+
+            final JsonNode results =
+                    json(rig.answered(
+                                    "POST",
+                                    "/changes",
+                                    List.of(),
+                                    "{\"creates\":[{\"key\":\"a\","
+                                            + made
+                                            + ",{\"key\":\"b\","
+                                            + made
+                                            + "]}"))
+                            .path("results");
+
+            final String first = results.path(0).path("item").asString("");
+            final String second = results.path(1).path("item").asString("");
+            assertThat(results.path(0).path("refusal").path("detail").asString(""))
+                    .as("%s", results)
+                    .startsWith(first + " is saved, but could be lost")
+                    .doesNotContain("Not saved");
+            assertThat(results.path(1).path("refusal").path("detail").asString(""))
+                    .as("%s", results)
+                    .startsWith(second + " is saved, and")
+                    .endsWith(" Not saved: the blockers.");
+            assertThat(rig.readAnew().issue(second).orElseThrow().blockedBy()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"estimateMinutes\":77", "\"state\":\"Analyzed\""})
+    void aChangeThatStandsWholeNamesNothingAsNotSaved(final String parts) throws Exception {
+        // Harm: a person makes a change again that stands.
+        try (ManySavesRig rig = local()) {
+            disk.fails = true;
+
+            final JsonNode refusal = refusal(change(rig, null, parts));
+
+            assertThat(refusal.path("detail").asString(""))
+                    .contains("could be lost if the power fails now")
+                    .doesNotContain("Not saved")
+                    .doesNotContain("in part");
+            assertThat(refusal.path("parameters").has("failed")).as("%s", refusal).isFalse();
+        }
+    }
+
+    @Test
+    void aMoveThroughStagesThatStoppedNamesTheStateNotReached() throws Exception {
+        // Harm: a caller takes an issue as moved to its last state, or one never tried as saved.
+        try (ManySavesRig rig = local()) {
+            final String other = rig.tracker.childrenOf(StandInBoard.story(12)).getFirst();
+            disk.fails = true;
+
+            final JsonNode items =
+                    json(move(
+                                    rig,
+                                    null,
+                                    staged()
+                                            + ",{\"issue\":\""
+                                            + other
+                                            + "\",\"to\":\"Analyzed\"}"))
+                            .path("items");
+
+            namesNotSaved(
+                    items.path(0).path("refusal"),
+                    issue + ": the state Idea is saved",
+                    "the state Analyzed");
+            final JsonNode untried = items.path(1).path("refusal");
+            assertThat(untried.path("detail").asString(""))
+                    .as("%s", items)
+                    .contains(other + " was not saved")
+                    .doesNotContain(issue);
+            assertThat(untried.path("title").asString("")).isNotEqualTo("PartlySaved");
+            assertThat(rig.readAnew().issue(other).orElseThrow().state()).isEqualTo("Backlog");
+        }
+    }
+
+    @Test
+    void aBoardChangeStoppedAtAStageNamesTheStateNotReached() throws Exception {
+        // Harm: a caller takes an issue as moved to its last state.
+        try (ManySavesRig rig = local()) {
+            disk.fails = true;
+
+            final JsonNode refusal =
+                    refusal(change(rig, null, "\"state\":\"Analyzed\",\"through\":[\"Idea\"]"));
+
+            namesNotSaved(refusal, issue + ": the state Idea is saved", "the state Analyzed");
+        }
+    }
+
+    @Test
+    void aMoveThroughStagesThatStandsWholeNamesNothingAsRefused() throws Exception {
+        // Harm: a person moves an issue again that stands where they wanted it.
+        try (ManySavesRig rig = local()) {
+            disk.forced = 0;
+            disk.failsFrom = 2;
+
+            final JsonNode refusal =
+                    json(move(rig, null, staged())).path("items").path(0).path("refusal");
+
+            assertThat(rig.readAnew().issue(issue).orElseThrow().state()).isEqualTo("Analyzed");
+            assertThat(refusal.path("detail").asString(""))
+                    .contains("could be lost if the power fails now")
+                    .doesNotContain("refused")
+                    .doesNotContain("Not saved");
+            assertThat(refusal.path("parameters").has("failed")).as("%s", refusal).isFalse();
+        }
+    }
+
+    @Test
+    void aNewIssueThatRaisesItsStoryNamesItsBlockersToo() throws Exception {
+        // Harm: an issue is started before what it waits on, since nobody was told of the gap.
+        try (ManySavesRig rig = local()) {
+            disk.fails = true;
+
+            final JsonNode refusal =
+                    refusal(
+                            rig.answered(
+                                    "POST",
+                                    "/changes",
+                                    List.of(),
+                                    "{\"creates\":["
+                                            + made(
+                                                    "n",
+                                                    ",\"priority\":\"Highest\",\"story\":\""
+                                                            + StandInBoard.story(11)
+                                                            + "\"")
+                                            + "]}"));
+
+            assertThat(refusal.path("detail").asString(""))
+                    .contains("could be lost if the power fails now")
+                    .endsWith(
+                            " Not saved: " + StandInBoard.story(11) + "'s priority, the blockers.");
+        }
+    }
+
+    @Test
+    void aMoveThatFreesAnIssueNamesTheLinkNotRemoved() throws Exception {
+        // Harm: an issue stays blocked by one that is built, and nobody is told.
+        try (ManySavesRig rig = local(StandInBoard.PLANNABLE)) {
+            final String other = rig.tracker.childrenOf(StandInBoard.story(12)).getFirst();
+            rig.send(
+                    "POST",
+                    "/changes",
+                    List.of(),
+                    "{\"confirm\":true,\"updates\":[{\"issue\":\""
+                            + other
+                            + "\",\"blockedBy\":[\""
+                            + issue
+                            + "\"]},{\"issue\":\""
+                            + issue
+                            + "\",\"state\":\"Building\"}]}");
+            assertThat(rig.readAnew().issue(other).orElseThrow().blockedBy()).contains(issue);
+            assertThat(rig.readAnew().issue(issue).orElseThrow().state()).isEqualTo("Building");
+            disk.fails = true;
+
+            final JsonNode told =
+                    json(move(rig, null, "{\"issue\":\"" + issue + "\",\"to\":\"Review\"}"));
+
+            assertThat(rig.readAnew().issue(other).orElseThrow().blockedBy()).contains(issue);
+            assertThat(told.toString())
+                    .contains("Not saved: " + other + "'s blocker links.")
+                    .contains("\"failed\"");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void eachNewIssueWithoutItsBlockersIsToldSo(final int at) throws Exception {
+        // Harm: an issue is told with another's words, so its missing blockers go unseen.
+        try (ManySavesRig rig = local()) {
+            final Path items = state.resolve("items");
+            final List<String> before = rig.fileNames();
+            final int[] seen = {0};
+            read =
+                    () -> {
+                        try {
+                            final List<String> made = new ArrayList<>(rig.fileNames());
+                            made.removeAll(before);
+                            made.removeIf(name -> !name.endsWith(".md"));
+                            made.sort(null);
+                            if (made.size() == 3 && ++seen[0] == at) {
+                                final Path one = items.resolve(made.getFirst());
+                                Files.writeString(
+                                        one,
+                                        Files.readString(one).replace("\"New\"", "\"Changed\""));
+                            }
+                        } catch (final IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    };
+            disk.forced = 0;
+            disk.failsFrom = 4;
+
+            final JsonNode results =
+                    json(rig.answered(
+                                    "POST",
+                                    "/changes",
+                                    List.of(),
+                                    "{\"creates\":["
+                                            + made("a", "")
+                                            + ","
+                                            + made("b", "")
+                                            + ","
+                                            + made("c", "")
+                                            + "]}"))
+                            .path("results");
+
+            final Board board = rig.readAnew();
+            for (final JsonNode result : results) {
+                final String made = result.path("item").asString("");
+                final JsonNode refusal = result.path("refusal");
+                if (board.issue(made).orElseThrow().blockedBy().isEmpty()
+                        && "PartlySaved".equals(refusal.path("title").asString(""))) {
+                    assertThat(refusal.path("detail").asString(""))
+                            .as("%s", results)
+                            .startsWith(made)
+                            .contains("Not saved: the blockers.");
+                }
+                assertThat(refusal.isMissingNode() || refusal.isNull())
+                        .as("%s told as saved in %s", made, results)
+                        .isFalse();
+            }
+        }
+    }
+
+    /** A new issue that waits on the rig's issue, with more members. */
+    private String made(final String key, final String more) {
+        return "{\"key\":\""
+                + key
+                + "\",\"repository\":\"example-app\",\"title\":\"New\",\"parts\":"
+                + "{\"whatMustBeTrue\":\"It works.\"},\"size\":\"S\",\"blockedBy\":[\""
+                + issue
+                + "\"]"
+                + more
+                + "}";
+    }
+
+    private static void namesNotSaved(
+            final JsonNode refusal, final String saved, final String left) {
+        assertThat(refusal.path("detail").asString(""))
+                .startsWith(
+                        saved
+                                + ", but could be lost if the power fails now, since the disk did"
+                                + " not confirm it.")
+                .endsWith(" Not saved: " + left + ".");
+        assertThat(refusal.path("title").asString("")).isEqualTo("PartlySaved");
+        assertThat(refusal.path("parameters").has("failed"))
+                .as("a repository named as failed in %s", refusal)
+                .isTrue();
+    }
+
+    private static JsonNode refusal(final MockHttpServletResponse answer) throws Exception {
+        return json(answer).path("results").path(0).path("refusal");
     }
 
     private String staged() {

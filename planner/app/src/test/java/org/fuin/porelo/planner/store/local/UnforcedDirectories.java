@@ -15,6 +15,9 @@ public final class UnforcedDirectories extends DiskForce {
     /** Whether a directory cannot be forced. */
     public boolean fails;
 
+    /** The number of the force from which on every one fails, or 0 for none. */
+    public int failsFrom;
+
     /** How often a directory was to be forced. */
     public int forced;
 
@@ -56,7 +59,7 @@ public final class UnforcedDirectories extends DiskForce {
     @Override
     public void directory(final Path directory) throws IOException {
         forced++;
-        if (fails) {
+        if (fails || failsFrom > 0 && forced >= failsFrom) {
             throw new IOException("the disk takes no directory");
         }
         super.directory(directory);

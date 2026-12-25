@@ -93,13 +93,17 @@ final class StandInBoard {
 
     /** The same project, its items kept in a local directory. */
     static TrackedProject local() {
-        final TrackedProject tracked = project();
+        return local(WORKFLOW);
+    }
+
+    static TrackedProject local(final Workflow workflow) {
+        final TrackedProject tracked = project(workflow);
         return new TrackedProject(
                 null,
                 "",
                 LocalDirectoryStores.KIND,
                 tracked.repositories(),
-                WORKFLOW,
+                workflow,
                 "c0ffee0",
                 tracked.storyStates());
     }

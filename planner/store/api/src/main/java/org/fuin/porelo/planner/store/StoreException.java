@@ -691,7 +691,11 @@ public abstract sealed class StoreException extends RuntimeException
 
         private final java.util.List<String> issues;
 
-        private final boolean whole;
+        private final boolean unforced;
+
+        private final String saved;
+
+        private final java.util.List<String> left;
 
         /**
          * Names what was pushed and what failed.
@@ -719,19 +723,26 @@ public abstract sealed class StoreException extends RuntimeException
                 final java.util.List<String> pushed,
                 final java.util.List<String> issues,
                 final String reason) {
-            this(failed, pushed, issues, reason, false);
+            this(failed, pushed, issues, reason, java.util.List.of(), false);
         }
 
         private PartlySaved(
                 final String repository,
                 final java.util.List<String> pushed,
                 final java.util.List<String> issues,
-                final String reason,
-                final boolean whole) {
-            super(repository, reason);
+                final String saved,
+                final java.util.List<String> left,
+                final boolean unforced) {
+            super(
+                    repository,
+                    left.isEmpty()
+                            ? saved
+                            : saved + " Not saved: " + String.join(", ", left) + ".");
             this.pushed = java.util.List.copyOf(pushed);
             this.issues = java.util.List.copyOf(issues);
-            this.whole = whole;
+            this.saved = saved;
+            this.left = java.util.List.copyOf(left);
+            this.unforced = unforced;
         }
 
         /**
@@ -748,7 +759,71 @@ public abstract sealed class StoreException extends RuntimeException
                 final java.util.List<String> pushed,
                 final java.util.List<String> issues,
                 final String reason) {
-            return new PartlySaved(repository, pushed, issues, reason, true);
+            return new PartlySaved(repository, pushed, issues, reason, java.util.List.of(), true);
+        }
+
+        /**
+         * A save that stopped after a write that stands, but which a power cut may still undo.
+         *
+         * @param failed the repository of what was not saved
+         * @param pushed the repositories of what stands, in order
+         * @param issues the ids of the items that stand
+         * @param saved the sentence on what stands
+         * @param left what was not saved, in words
+         * @param cause the failure it stopped at
+         * @return the failure, whose message names both
+         */
+        public static PartlySaved stopped(
+                final String failed,
+                final java.util.List<String> pushed,
+                final java.util.List<String> issues,
+                final String saved,
+                final java.util.List<String> left,
+                final PartlySaved cause) {
+            final PartlySaved partly = new PartlySaved(failed, pushed, issues, saved, left, true);
+            partly.initCause(cause);
+            return partly;
+        }
+
+        /**
+         * Whether the save ended at a write that stands but may not last, as {@link #unforced} and
+         * {@link #stopped} make it.
+         *
+         * @return false for a save a repository refused
+         */
+        public boolean mayNotLast() {
+            return unforced;
+        }
+
+        /**
+         * The sentence on what stands, without what was not saved.
+         *
+         * @return the sentence
+         */
+        public String saved() {
+            return saved;
+        }
+
+        /**
+         * What was not saved after a write that may not last.
+         *
+         * @return it in words, empty when nothing was left
+         */
+        public java.util.List<String> left() {
+            return left;
+        }
+
+        /**
+         * Says that something stands, but that a power cut may still undo it.
+         *
+         * @param what what stands, joined with commas; empty for the save itself
+         * @return the sentence
+         */
+        public static String mayBeLost(final java.util.List<String> what) {
+            return (what.isEmpty() ? "The save" : String.join(", ", what))
+                    + (what.size() > 1 ? " are saved" : " is saved")
+                    + ", but could be lost if the power fails now, since the disk did not confirm"
+                    + " it.";
         }
 
         /**
@@ -757,7 +832,7 @@ public abstract sealed class StoreException extends RuntimeException
          * @return true for a save that only may not last
          */
         public boolean whole() {
-            return whole;
+            return unforced && left.isEmpty();
         }
 
         /**

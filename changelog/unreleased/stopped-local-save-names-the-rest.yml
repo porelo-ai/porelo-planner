@@ -1,0 +1,2 @@
+title: A change in a local directory that stopped after its first step, since the disk did not confirm it, names what was not saved, where it was told as saved.
+type: fixed

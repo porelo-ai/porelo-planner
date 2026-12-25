@@ -277,6 +277,39 @@ class DirectQueueTest {
     }
 
     @Test
+    void theMovesOfOneSaveThatMayNotLastAreNotNamedAsUnsent() {
+        // Harm: an item that stands is told as not saved, so it is written again.
+        final Recording store = new Recording();
+        store.refuseAt = 0;
+        store.refusal =
+                StoreException.PartlySaved.unforced(
+                        "own", List.of("own"), List.of("AA1", "AB2"), "They may not last.");
+        final Command text = new Command.Comment("c3", "AB2", "Why.");
+
+        final CommandOutcome outcome =
+                new DirectQueue(store)
+                        .submit(
+                                new CommandGroup(
+                                        "g1",
+                                        List.of(
+                                                together("c1", "AA1"),
+                                                together("c2", "AB2"),
+                                                text)));
+
+        assertThat(outcome)
+                .as("refused")
+                .isInstanceOfSatisfying(
+                        CommandOutcome.Refused.class,
+                        refused -> assertThat(refused.unsent()).containsExactly(text));
+    }
+
+    /** A move judged on the versions the other moves of its save are judged on. */
+    private static Command together(final String id, final String issue) {
+        return new Command.Write(
+                id, issue, new Writes(Map.of(issue, "Building"), Map.of()), SEEN, Recheck.none());
+    }
+
+    @Test
     void aRefusalMidwayNamesTheRefusedCommandAndLeavesTheRestUnsent() {
         // Harm: a group written in part without saying which issues stand.
         final Recording store = new Recording();

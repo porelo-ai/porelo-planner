@@ -70,12 +70,15 @@ public final class DirectQueue implements CommandQueue {
                 after = run > 1 ? saved(sent) : written(command, created);
             } catch (final RuntimeException | Error refused) {
                 // An Error is kept as the cause: thrown on, it would lose which commands stand.
+                // A save that stands whole wrote every command of its run.
+                final boolean whole =
+                        refused instanceof StoreException.PartlySaved partly && partly.whole();
                 return new CommandOutcome.Refused(
                         commands.get(index),
                         refused,
                         !StoreException.refusedBeforeWriting(refused),
                         done,
-                        commands.subList(index + 1, commands.size()),
+                        commands.subList(index + (whole ? run : 1), commands.size()),
                         created);
             }
             if (after != null) {
