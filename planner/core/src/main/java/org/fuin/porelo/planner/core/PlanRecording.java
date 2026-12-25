@@ -417,8 +417,9 @@ final class PlanRecording implements WorkRun.Record {
     }
 
     @Override
-    public PlanStore.Line commitPlan(final String id, final LongFunction<String> line) {
-        return record.commitPlan(id, line);
+    public List<PlanStore.Line> commitPlanLines(
+            final String id, final LongFunction<List<String>> lines) {
+        return record.commitPlanLines(id, lines);
     }
 
     @Override

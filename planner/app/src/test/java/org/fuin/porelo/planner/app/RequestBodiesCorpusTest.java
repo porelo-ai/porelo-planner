@@ -120,9 +120,11 @@ class RequestBodiesCorpusTest {
         return masked;
     }
 
-    /** Answered over the tasks' socket alone, so no body of the person's reaches it. */
-    private static final String TASKS_ALONE =
-            "POST /projects/{project}/plans/{plan}/tasks/{task}/report";
+    /** Answered over the tasks' socket alone, so no body of the person's reaches them. */
+    private static final Set<String> TASKS_ALONE =
+            Set.of(
+                    "POST /projects/{project}/plans/{plan}/inputs",
+                    "POST /projects/{project}/plans/{plan}/tasks/{task}/report");
 
     /** The largest bodies the readers and the planner's filter take, each beside its excess. */
     private static final List<Integer> SIZES = List.of(8192, 65536, 131072, 1056672);
@@ -406,7 +408,7 @@ class RequestBodiesCorpusTest {
 
     private static Set<String> missing(final List<Form> forms) {
         final Set<String> described = new TreeSet<>(RequestMembers.operations());
-        described.remove(TASKS_ALONE);
+        described.removeAll(TASKS_ALONE);
         forms.forEach(form -> described.remove(form.method() + " " + form.operation()));
         return described;
     }

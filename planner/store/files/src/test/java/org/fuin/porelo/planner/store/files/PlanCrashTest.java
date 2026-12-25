@@ -287,13 +287,15 @@ class PlanCrashTest {
             final int marker = ++counter;
             final PlanStore.Line line =
                     journal.commit(
-                            revision ->
-                                    "{\"revision\":"
-                                            + revision
-                                            + ",\"marker\":\"change "
-                                            + marker
-                                            + "\"}",
-                            pending);
+                                    revision ->
+                                            List.of(
+                                                    "{\"revision\":"
+                                                            + revision
+                                                            + ",\"marker\":\"change "
+                                                            + marker
+                                                            + "\"}"),
+                                    pending)
+                            .getFirst();
             attempted.put(line.revision(), line.line());
             committed.add(line.revision());
             pending = journal.stillPending(pending);

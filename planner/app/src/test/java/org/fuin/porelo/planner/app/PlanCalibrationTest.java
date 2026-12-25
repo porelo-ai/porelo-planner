@@ -99,11 +99,14 @@ class PlanCalibrationTest {
                             }
                         });
         interrupted.open(List.of());
-        interrupted.commit(revision -> CODEC.line(start("one", revision, 1)), List.of());
-        interrupted.commit(revision -> CODEC.line(placed("story-0", revision)), List.of());
-        interrupted.commit(revision -> CODEC.line(reached("story-0", revision)), List.of());
+        interrupted.commit(revision -> List.of(CODEC.line(start("one", revision, 1))), List.of());
+        interrupted.commit(revision -> List.of(CODEC.line(placed("story-0", revision))), List.of());
+        interrupted.commit(
+                revision -> List.of(CODEC.line(reached("story-0", revision))), List.of());
         final PlanStore.Line end =
-                interrupted.commit(revision -> CODEC.line(ended("one", revision)), List.of());
+                interrupted
+                        .commit(revision -> List.of(CODEC.line(ended("one", revision))), List.of())
+                        .getFirst();
         assertThat(interrupted.last())
                 .as("the ending stands although its result could not follow")
                 .isEqualTo(end.revision());
@@ -164,11 +167,14 @@ class PlanCalibrationTest {
                         Clock.fixed(START, ZoneOffset.UTC),
                         RESULTS.journal(() -> results));
         journal.open(List.of());
-        journal.commit(revision -> CODEC.line(start("one", revision, 1)), List.of());
+        journal.commit(revision -> List.of(CODEC.line(start("one", revision, 1))), List.of());
         failing[0] = true;
 
         final PlanStore.Line placed =
-                journal.commit(revision -> CODEC.line(placed("story-0", revision)), List.of());
+                journal.commit(
+                                revision -> List.of(CODEC.line(placed("story-0", revision))),
+                                List.of())
+                        .getFirst();
 
         assertThat(journal.last()).as("the event stands in the log").isEqualTo(placed.revision());
         failing[0] = false;

@@ -107,6 +107,9 @@ class PlanStartsTest {
 
     private boolean running = true;
 
+    /** The blockers the assistant added, by the issue's id, set by the test. */
+    private Map<String, List<String>> planBlockers = Map.of();
+
     /** What each plan's tasks used, by the plan's id, set by the test; a plan not named nothing. */
     private final Map<String, PlanUsage> usages = new LinkedHashMap<>();
 
@@ -264,7 +267,10 @@ class PlanStartsTest {
                                 Map.of(),
                                 Map.of(),
                                 null,
-                                Map.of()),
+                                Map.of(),
+                                new Inputs.Person(Map.of(), null),
+                                Map.of(),
+                                planBlockers),
                         List.of(),
                         Map.of(),
                         Map.of(),
@@ -397,6 +403,78 @@ class PlanStartsTest {
 
         assertThat(started()).as("offered by itself once the first ended").containsExactly("o2");
         assertThat(placed().held()).as("nothing waits any more").isEmpty();
+    }
+
+    @Test
+    void a_task_of_two_issues_waits_for_the_blocker_the_plan_gave_one_of_them() {
+        // Harm: the assistant's blocker is shown and the issue is worked before it all the same.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        items.put("O2", after("O2", "S1", "B1"));
+        issue("B1", "S1", "beta", PlanSchedule.State.RUNNING);
+        final OfferStarts.Candidate both = offerOfTwo("o1", "S1");
+        planBlockers = Map.of("O2", List.of("B1"));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(both);
+
+        assertThat(started()).as("no Start while the blocker is worked").isEmpty();
+        assertThat(placed().held())
+                .as("it waits as the issue held back does")
+                .extracting(PlacedOffers.HeldGroup::group, PlacedOffers.HeldGroup::reasonCode)
+                .containsExactly(Tuple.tuple("S1:O2", "BLOCKED_BY"));
+
+        issue("B1", "S1", "beta", PlanSchedule.State.DONE);
+        pass(both);
+
+        assertThat(started()).as("once the blocker is done").containsExactly("o1");
+    }
+
+    @Test
+    void a_task_of_two_issues_starts_though_one_waits_for_the_other() {
+        // Harm: a task waits for its own work and never starts.
+        issue("O1", "S1", PlanSchedule.State.OPEN);
+        items.put("O2", after("O2", "S1", "O1"));
+        planBlockers = Map.of("O2", List.of("O1"));
+        starts.script().then(new PoreloStarts.Outcome.Started("task-1"));
+
+        pass(offerOfTwo("o1", "S1"));
+
+        assertThat(started()).as("the task starts").containsExactly("o1");
+    }
+
+    /** An open issue of the plan that waits for another. */
+    private static PlanSchedule.Item after(
+            final String issue, final String story, final String blocker) {
+        return new PlanSchedule.Item(
+                issue,
+                story,
+                "alpha",
+                60.0,
+                false,
+                null,
+                List.of(blocker),
+                PlanSchedule.State.OPEN,
+                null,
+                false);
+    }
+
+    /** One offer of the issues O1 and O2. */
+    private static OfferStarts.Candidate offerOfTwo(final String offer, final String story) {
+        return new OfferStarts.Candidate(
+                new Offered(
+                        offer,
+                        new WorkOrder.Task(
+                                "alpha",
+                                List.of("O1", "O2"),
+                                AUTHOR,
+                                "claude",
+                                "opus",
+                                null,
+                                "UNATTENDED",
+                                "go")),
+                null,
+                "r" + story,
+                false);
     }
 
     @Test

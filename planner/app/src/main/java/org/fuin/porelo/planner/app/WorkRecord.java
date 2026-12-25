@@ -1648,15 +1648,15 @@ public final class WorkRecord implements AutoCloseable {
 
         /** Commits a change of the plan alone under the mutex, so no write shares its revision. */
         @Override
-        public PlanStore.Line commitPlan(
-                final String id, final java.util.function.LongFunction<String> line) {
+        public List<PlanStore.Line> commitPlanLines(
+                final String id, final java.util.function.LongFunction<List<String>> lines) {
             mutex.lock();
             try {
                 requirePlanWritable(id);
                 final PlanJournal plan = journalOf(id);
                 final List<PlanStore.Line> pending =
                         stored.planEvents().getOrDefault(id, List.of());
-                final PlanStore.Line committed = plan.commit(line, pending);
+                final List<PlanStore.Line> committed = plan.commit(lines, pending);
                 final Map<String, List<PlanStore.Line>> left =
                         new java.util.LinkedHashMap<>(stored.planEvents());
                 final List<PlanStore.Line> waiting = plan.stillPending(pending);
@@ -1669,7 +1669,9 @@ public final class WorkRecord implements AutoCloseable {
                 if (!memory) {
                     settle(stored);
                 }
-                planToTell.set(true);
+                if (!committed.isEmpty()) {
+                    planToTell.set(true);
+                }
                 return committed;
             } finally {
                 mutex.unlock();

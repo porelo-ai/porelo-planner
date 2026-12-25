@@ -333,13 +333,31 @@ public final class DeputyAnswers {
             final Hold held,
             final DeputyAnswer answer,
             final boolean deputy) {
-        if (ended(now)) {
+        refuseAtRest(
+                project,
+                plan,
+                ended(now),
+                held == Hold.OVER_BOUND && answer == DeputyAnswer.LEAVE ? Hold.GOES_ON : held,
+                deputy);
+    }
+
+    /**
+     * Refuses a call in a plan of which nothing starts; a task's waits while no pass of the project
+     * decided that yet, since the plan may be held.
+     */
+    static void refuseAtRest(
+            final String project,
+            final String plan,
+            final boolean ended,
+            final Hold held,
+            final boolean task) {
+        if (ended) {
             throw WorkRefusal.planNotRunning(plan, "ENDED");
         }
-        if (held == Hold.HELD || held == Hold.OVER_BOUND && answer != DeputyAnswer.LEAVE) {
+        if (held == Hold.HELD || held == Hold.OVER_BOUND) {
             throw WorkRefusal.planNotRunning(plan, "HELD");
         }
-        if (deputy && held == Hold.UNKNOWN) {
+        if (task && held == Hold.UNKNOWN) {
             throw new StoreException.Busy(project);
         }
     }

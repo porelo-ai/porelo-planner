@@ -95,6 +95,8 @@ public final class Refusal extends RuntimeException {
                             "SaveSettledByMaker",
                             "SaveNotHeld",
                             "PlanChanged",
+                            "NotInPlan",
+                            "BoundReached",
                             "PlanRunning",
                             "ReportNotConfirmed",
                             "VariantLimit",

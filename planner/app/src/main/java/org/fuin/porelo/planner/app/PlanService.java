@@ -16,6 +16,7 @@ import org.fuin.porelo.contracts.planner.PlanDraftCheck;
 import org.fuin.porelo.contracts.planner.PlanDraftIssue;
 import org.fuin.porelo.contracts.planner.PlanEvent;
 import org.fuin.porelo.contracts.planner.PlanEvents;
+import org.fuin.porelo.contracts.planner.PlanInputsInForce;
 import org.fuin.porelo.contracts.planner.PlanList;
 import org.fuin.porelo.contracts.planner.PlanListed;
 import org.fuin.porelo.contracts.planner.PlanMaker;
@@ -27,6 +28,7 @@ import org.fuin.porelo.contracts.planner.PlanPreview;
 import org.fuin.porelo.contracts.planner.PlanReadMark;
 import org.fuin.porelo.contracts.planner.PlanReason;
 import org.fuin.porelo.contracts.planner.PlanReleased;
+import org.fuin.porelo.contracts.planner.PlanRemaining;
 import org.fuin.porelo.contracts.planner.PlanReport;
 import org.fuin.porelo.contracts.planner.PlanReportEntry;
 import org.fuin.porelo.contracts.planner.PlanSpot;
@@ -401,10 +403,21 @@ public class PlanService {
         }
         // The new placements start or take back offers, so the starter and the windows look again.
         changes.saved(project);
-        // The answer names no facts: it reads no board, and a reader that draws the plan reads it
-        // anew.
+        return placements(plan.revision(), plan);
+    }
+
+    /**
+     * A plan's placements after a change of its inputs. They name no facts: a reader that draws the
+     * plan reads it anew, and no board is read.
+     *
+     * @param revision the revision answered
+     * @param plan the plan
+     * @return the placements
+     */
+    static PlanPlacements placements(
+            final long revision, final org.fuin.porelo.planner.core.plan.Plan plan) {
         return new PlanPlacements(
-                plan.revision(),
+                revision,
                 plan.placements().stream().map(placed -> placement(placed, null)).toList());
     }
 
@@ -1107,7 +1120,7 @@ public class PlanService {
                                                 modes.chosen(),
                                                 modes.picked()))
                         .toList(),
-                answer(plan, placements, facts(draft.board()), null, deputy),
+                answer(plan, placements, facts(draft.board()), null, deputy, null),
                 release(draft.release(), RepositoryKeys.of(draft.board())));
     }
 
@@ -1199,7 +1212,7 @@ public class PlanService {
             final org.fuin.porelo.planner.core.plan.Plan plan,
             final boolean placements,
             final Facts facts) {
-        return answer(plan, placements, facts, null, null);
+        return answer(plan, placements, facts, null, null, null);
     }
 
     private static org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy(
@@ -1215,7 +1228,28 @@ public class PlanService {
             final Facts facts,
             final @Nullable Long tokensUsed) {
         return answer(
-                plan, placements, facts, tokensUsed, deputy(projects.work(project), plan.id()));
+                plan,
+                placements,
+                facts,
+                tokensUsed,
+                deputy(projects.work(project), plan.id()),
+                plan.running() ? inForce(plan.inputs()) : null);
+    }
+
+    private static PlanInputsInForce inForce(
+            final org.fuin.porelo.planner.core.plan.Inputs inputs) {
+        final Map<String, Long> subAgents = new LinkedHashMap<>();
+        inputs.subAgents().forEach((lane, count) -> subAgents.put(lane, count.longValue()));
+        final Map<String, PlanRemaining> remaining = new LinkedHashMap<>();
+        inputs.remaining()
+                .forEach(
+                        (issue, left) ->
+                                remaining.put(
+                                        issue,
+                                        new PlanRemaining(left.minutes(), left.at().toString())));
+        final @Nullable Integer wip = inputs.wip();
+        return new PlanInputsInForce(
+                wip == null ? null : wip.longValue(), subAgents, remaining, inputs.planBlockers());
     }
 
     private static Plan answer(
@@ -1223,7 +1257,8 @@ public class PlanService {
             final boolean placements,
             final Facts facts,
             final @Nullable Long tokensUsed,
-            final org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy) {
+            final org.fuin.porelo.contracts.planner.@Nullable PlanDeputy deputy,
+            final @Nullable PlanInputsInForce inputs) {
         final Map<String, PlanStoryBound> storyBounds = new LinkedHashMap<>();
         plan.bounds()
                 .storyBounds()
@@ -1269,7 +1304,7 @@ public class PlanService {
                         ? null
                         : org.fuin.porelo.planner.core.porelo.PlanChat.name(plan.id()),
                 deputy,
-                null);
+                inputs);
     }
 
     private static PlanPlacement placement(

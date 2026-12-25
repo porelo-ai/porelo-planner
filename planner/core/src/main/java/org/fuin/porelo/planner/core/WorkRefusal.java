@@ -805,6 +805,64 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses a change of a plan's input that names an issue or a lane that cannot take it.
+     *
+     * @param project the project's name
+     * @param detail the fixed words
+     * @param member what is named: {@code issue} or {@code lane}
+     * @param named the issue or the lane
+     * @return the refusal
+     */
+    static WorkRefusal invalidInput(
+            final String project, final String detail, final String member, final String named) {
+        return new WorkRefusal(
+                "InvalidInput",
+                detail,
+                Map.of("project", project, "detail", detail, member, named));
+    }
+
+    /**
+     * Refuses a change of a plan over an issue the plan does not hold.
+     *
+     * @param plan the plan
+     * @param issue the issue
+     * @return the refusal
+     */
+    public static WorkRefusal notInPlan(final String plan, final String issue) {
+        return new WorkRefusal(
+                "NotInPlan",
+                "The plan does not hold the issue; name one of its scope.",
+                Map.of("plan", plan, "issue", issue));
+    }
+
+    /**
+     * Refuses more sub-agents of a lane than the person set for it.
+     *
+     * @param lane the lane
+     * @param most the most the person allows
+     * @return the refusal
+     */
+    public static WorkRefusal boundReached(final String lane, final int most) {
+        return new WorkRefusal(
+                "BoundReached",
+                "The person allows the lane at most " + most + " sub-agents.",
+                Map.of("lane", lane, "most", most));
+    }
+
+    /**
+     * Refuses a WIP limit above the one the person set.
+     *
+     * @param most the most the person allows
+     * @return the refusal
+     */
+    public static WorkRefusal boundReached(final int most) {
+        return new WorkRefusal(
+                "BoundReached",
+                "The person allows at most " + most + " tasks at work at once.",
+                Map.of("most", most));
+    }
+
+    /**
      * Refuses a report of a task that is none of the plan's at work.
      *
      * @param task the task's name

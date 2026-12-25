@@ -277,25 +277,30 @@ public final class PlanJournal {
     }
 
     /**
-     * Commits a change of the plan alone, under the record's lock: its line gets the next revision,
-     * is appended and forced before this answers, then the plan's file follows.
+     * Commits a change of the plan alone, under the record's lock: its lines get the next
+     * revisions, are appended together and forced before this answers, then the plan's file
+     * follows.
      *
-     * @param line builds the event's line for the revision it gets
+     * @param lines builds the events' lines, the first for the revision given and each further one
+     *     for the next; none changes nothing
      * @param pending the events the work record holds pending, appended first
-     * @return the committed line
+     * @return the committed lines
      * @throws PlanStore.Unavailable when the append fails; the change is then refused. A result of
      *     the plan's end that cannot be kept refuses nothing: the next open keeps it
      */
-    public synchronized PlanStore.Line commit(
-            final LongFunction<String> line, final List<PlanStore.Line> pending) {
+    public synchronized List<PlanStore.Line> commit(
+            final LongFunction<List<String>> lines, final List<PlanStore.Line> pending) {
         usable();
         final List<PlanStore.Line> numbered = numbered(pending);
         append(numbered);
-        final long revision = last + 1;
-        final PlanStore.Line committed = new PlanStore.Line(revision, line.apply(revision));
-        append(List.of(committed));
+        long revision = last + 1;
+        final List<PlanStore.Line> committed = new ArrayList<>();
+        for (final String line : lines.apply(revision)) {
+            committed.add(new PlanStore.Line(revision++, line));
+        }
+        append(committed);
         follow();
-        if (ending(numbered) || ending(List.of(committed))) {
+        if (ending(numbered) || ending(committed)) {
             keepResult(true);
         }
         return committed;

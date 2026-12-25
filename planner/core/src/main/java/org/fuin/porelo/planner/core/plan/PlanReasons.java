@@ -127,6 +127,17 @@ public final class PlanReasons {
     public static final Reason INPUTS_SET =
             new Reason("INPUTS_SET", "The person set the plan's inputs.");
 
+    /**
+     * The reason of a change of the plan's inputs by its assistant.
+     *
+     * @param text the assistant's words
+     * @return the reason
+     * @throws IllegalArgumentException when they are no line of words
+     */
+    public static Reason inputChanged(final String text) {
+        return new Reason("INPUT_CHANGED", text);
+    }
+
     /** The person renamed the plan. */
     public static final Reason RENAMED = new Reason("RENAMED", "The person renamed the plan.");
 

@@ -597,6 +597,64 @@ class PlanFileCodecTest {
     }
 
     @Test
+    void whatTheAssistantChangedReadsBackBesideWhatThePersonSet() {
+        // Harm: after a restart the assistant's limit is taken for the person's, or a blocker and
+        // what is left of an issue are lost.
+        final List<Map<String, String>> changes =
+                List.of(
+                        Map.of("remainingEstimate", "AA1=20", "seen", "2"),
+                        Map.of("planBlocker", "AA2=AA1", "seen", "3"),
+                        Map.of("subAgents", "alpha=1", "seen", "4"),
+                        Map.of("wip", "2", "seen", "5"));
+        final List<PlanStore.Line> lines = new java.util.ArrayList<>();
+        lines.add(new PlanStore.Line(1, codec.line(started(1))));
+        lines.add(
+                new PlanStore.Line(
+                        2,
+                        codec.line(
+                                inputs(
+                                        2,
+                                        Maker.PERSON,
+                                        Map.of("subAgents", "alpha=3", "wip", "4")))));
+        for (final Map<String, String> change : changes) {
+            final long revision = lines.size() + 1L;
+            lines.add(
+                    new PlanStore.Line(
+                            revision,
+                            codec.line(inputs(revision, Maker.task("assistant", "k"), change))));
+        }
+
+        final Plan plan = codec.file(codec.apply(null, lines, 1)).plan();
+
+        assertThat(plan.inputs())
+                .as("the inputs read back")
+                .isEqualTo(
+                        new Inputs(
+                                List.of(),
+                                Map.of(),
+                                Map.of(),
+                                Map.of("alpha", 1),
+                                2,
+                                Map.of(),
+                                new Inputs.Person(Map.of("alpha", 3), 4),
+                                Map.of("AA1", new Inputs.Remaining(20, AT)),
+                                Map.of("AA2", List.of("AA1"))));
+    }
+
+    private static PlanEvent inputs(
+            final long revision, final Maker maker, final Map<String, String> change) {
+        return new PlanEvent(
+                revision,
+                AT,
+                EventKind.INPUT_CHANGED,
+                maker,
+                PlanReasons.INPUTS_SET,
+                null,
+                "p",
+                change);
+    }
+
+    @Test
     void whatThePersonKeepsBesideThePlanStandsThroughEveryLaterEventUntilThePlanEnds() {
         // Harm: a kept variant or the read mark is gone after the plan's next event or a restart,
         // or a variant outlives its plan.

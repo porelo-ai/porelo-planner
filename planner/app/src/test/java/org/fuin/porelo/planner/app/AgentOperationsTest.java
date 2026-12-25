@@ -51,6 +51,7 @@ class AgentOperationsTest {
                     "POST /projects/{project}/issues/{issue}/comments",
                     "POST /projects/{project}/items",
                     "POST /projects/{project}/items/{item}/refresh",
+                    "POST /projects/{project}/plans/{plan}/inputs",
                     "POST /projects/{project}/plans/{plan}/issues/{issue}/needs-you",
                     "POST /projects/{project}/plans/{plan}/preview",
                     "POST /projects/{project}/plans/{plan}/tasks/{task}/report",

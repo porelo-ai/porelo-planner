@@ -9,6 +9,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.ToIntFunction;
+import org.fuin.porelo.planner.core.plan.AssistantChange;
 import org.fuin.porelo.planner.core.plan.BoardStates;
 import org.fuin.porelo.planner.core.plan.Bounds;
 import org.fuin.porelo.planner.core.plan.EventKind;
@@ -879,16 +880,7 @@ public final class Plans {
                                             plan.id(),
                                             change.apply(plan));
                             set[0] = PlanFold.apply(plan, event);
-                            try {
-                                return setup.codec().line(event);
-                            } catch (final IllegalArgumentException tooLong) {
-                                throw WorkRefusal.invalidInput(
-                                        project,
-                                        "The inputs take more than the "
-                                                + PlanStore.MOST_EVENT
-                                                + " bytes one change of a plan may take.",
-                                        null);
-                            }
+                            return line(event, project);
                         });
         Plan plan = java.util.Objects.requireNonNull(set[0], "set");
         final Instant now = clock.instant();
@@ -924,6 +916,226 @@ public final class Plans {
             plan = java.util.Objects.requireNonNull(after[0], "after");
         }
         return plan;
+    }
+
+    /** An event's line, refused as the inputs' fault where it is over the size one may have. */
+    private String line(final PlanEvent event, final String project) {
+        try {
+            return setup.codec().line(event);
+        } catch (final IllegalArgumentException tooLong) {
+            throw WorkRefusal.invalidInput(
+                    project,
+                    "The inputs take more than the "
+                            + PlanStore.MOST_EVENT
+                            + " bytes one change of a plan may take.",
+                    null);
+        }
+    }
+
+    /**
+     * One change of the plan's inputs as its assistant asks for it.
+     *
+     * @param change the change
+     * @param reason why, one line
+     * @param seen the plan's revision the assistant saw
+     */
+    public record InputCall(AssistantChange change, String reason, long seen) {}
+
+    /**
+     * What a change of the plan's inputs led to.
+     *
+     * @param revision the revision of the change's event; of the plan, where nothing was to change
+     * @param plan the plan as it stands
+     */
+    public record InputChanged(long revision, Plan plan) {}
+
+    /** The member of an assistant's change that names the plan's revision it saw. */
+    private static final String SEEN = "seen";
+
+    /** The changes after which an assistant has to look at the plan anew. */
+    private static final java.util.Set<EventKind> JUDGED_ANEW =
+            java.util.EnumSet.of(
+                    EventKind.PLAN_STARTED,
+                    EventKind.PLAN_ENDED,
+                    EventKind.PLAN_HELD,
+                    EventKind.PLAN_RESUMED,
+                    EventKind.USAGE_REACHED,
+                    EventKind.SCOPE_CHANGED,
+                    EventKind.BOUND_CHANGED,
+                    EventKind.INPUT_CHANGED);
+
+    /**
+     * Changes one input of the running plan in place of the person, as one event of the calling
+     * task's with its reason, and places the groups anew in the same write; the board is not
+     * written. The same call of the same task counts once: sent again it writes nothing and is
+     * judged by nothing but who calls. Everything is judged in the hold that writes.
+     *
+     * @param asked the change
+     * @param caller judges who calls
+     * @param held whether the plan starts nothing now
+     * @param read the board the change is judged and placed on, read before the write, which other
+     *     writes wait for
+     * @param project the project's name, for a refusal
+     * @return the revision of the change, the first one's for a call sent again, and the plan
+     * @throws WorkRefusal {@code NoPlan} for a draft and a plan the project does not hold, what the
+     *     caller's judgment refuses, {@code PlanNotRunning} for a plan ended, held or past a bound,
+     *     {@code InvalidInput} for a value out of its bounds, a revision above the plan's, a
+     *     blocker that makes a circle and a lane the plan does not know, {@code PlanChanged} when
+     *     an input, the scope or the plan's state changed since the revision seen or its events are
+     *     kept no more, {@code NotInPlan}, or {@code BoundReached}
+     * @throws org.fuin.porelo.planner.store.StoreException.Busy while it is not known whether the
+     *     plan is held
+     */
+    public InputChanged changeInputs(
+            final InputCall asked,
+            final DeputyReports.Caller caller,
+            final DeputyAnswers.Hold held,
+            final Board read,
+            final String project) {
+        // Refused here too, as a commit makes the journal of a plan it does not know.
+        final Snapshot before = record.standing();
+        caller.judge(before);
+        released(before, project);
+        final InputChanged[] done = new InputChanged[1];
+        record.commitPlanLines(
+                id,
+                revision -> {
+                    final Snapshot work = record.standing();
+                    final TaskRole task = caller.judge(work);
+                    final Plan plan = released(work, project);
+                    final Maker maker = Maker.task(task.role().name(), task.offer());
+                    final @Nullable List<PlanEvent> since = keptAfter(asked.seen(), plan);
+                    final @Nullable Long first = first(since, asked, maker);
+                    if (first != null) {
+                        done[0] = new InputChanged(first, plan);
+                        return List.of();
+                    }
+                    DeputyAnswers.refuseAtRest(
+                            project, id, !plan.running(), holds(plan, held), true);
+                    final Reason reason = checked(asked, plan, project);
+                    if (since == null
+                            || since.stream().anyMatch(e -> JUDGED_ANEW.contains(e.kind()))) {
+                        throw WorkRefusal.planChanged(project);
+                    }
+                    if (!new AssistantLimits(plan, work, read, lanes(plan), project)
+                            .changes(asked.change())) {
+                        done[0] = new InputChanged(plan.revision(), plan);
+                        return List.of();
+                    }
+                    final Instant now = now(plan, work);
+                    final List<String> lines = new ArrayList<>();
+                    Plan next = plan;
+                    final PlanEvent event =
+                            new PlanEvent(
+                                    revision,
+                                    now,
+                                    EventKind.INPUT_CHANGED,
+                                    maker,
+                                    reason,
+                                    null,
+                                    id,
+                                    members(asked));
+                    next = added(next, event, lines, project);
+                    for (final PlanEvent placed :
+                            PlanWrites.placements(
+                                    next,
+                                    setup.placements().placeOn(read, next, work, setup.host(), now),
+                                    revision,
+                                    now)) {
+                        next =
+                                added(
+                                        next,
+                                        placed.withRevision(revision + lines.size()),
+                                        lines,
+                                        project);
+                    }
+                    done[0] = new InputChanged(revision, next);
+                    return lines;
+                });
+        return java.util.Objects.requireNonNull(done[0], "done");
+    }
+
+    /** The plan after an event, whose line is added to those one write takes. */
+    private Plan added(
+            final Plan plan,
+            final PlanEvent event,
+            final List<String> lines,
+            final String project) {
+        lines.add(line(event, project));
+        return java.util.Objects.requireNonNull(PlanFold.apply(plan, event), "plan");
+    }
+
+    /** The plan as a snapshot of the work record holds it, refused where it is none or a draft. */
+    private Plan released(final Snapshot work, final String project) {
+        final @Nullable Plan plan = current(work, clock.instant());
+        if (plan == null || plan.state() == PlanState.DRAFT) {
+            throw WorkRefusal.noPlan(project, "The project has no such plan.");
+        }
+        return plan;
+    }
+
+    /** What holds the plan: its deputy's silence too, which keeps this plan alone. */
+    private static DeputyAnswers.Hold holds(final Plan plan, final DeputyAnswers.Hold held) {
+        return held == DeputyAnswers.Hold.GOES_ON
+                        && plan.held().stream()
+                                .anyMatch(why -> why.code().equals(PlanHeld.Code.NO_DEPUTY.name()))
+                ? DeputyAnswers.Hold.HELD
+                : held;
+    }
+
+    /** An assistant's call as its event names it. */
+    private static Map<String, String> members(final InputCall asked) {
+        final Map<String, String> members = new java.util.HashMap<>(asked.change().members());
+        members.put(SEEN, Long.toString(asked.seen()));
+        return members;
+    }
+
+    /** The events after a revision, or null where the log no longer keeps each of them. */
+    private @Nullable List<PlanEvent> keptAfter(final long seen, final Plan plan) {
+        if (seen >= plan.revision()) {
+            return List.of();
+        }
+        try {
+            final List<PlanEvent> events = page(seen + 1, Integer.MAX_VALUE, event -> 0).events();
+            // A log that dropped its newest too answers fewer, never as if nothing happened.
+            return events.size() < plan.revision() - seen ? null : events;
+        } catch (final PlanStore.Gone gone) {
+            return null;
+        }
+    }
+
+    /** The revision of the event the same call of the same task made, or null for a new call. */
+    private static @Nullable Long first(
+            final @Nullable List<PlanEvent> since, final InputCall asked, final Maker maker) {
+        final Map<String, String> members = members(asked);
+        return since == null
+                ? null
+                : since.stream()
+                        .filter(event -> event.kind() == EventKind.INPUT_CHANGED)
+                        .filter(event -> event.maker().equals(maker))
+                        .filter(event -> event.reason().text().equals(asked.reason()))
+                        .filter(event -> event.change().equals(members))
+                        .map(PlanEvent::revision)
+                        .findFirst()
+                        .orElse(null);
+    }
+
+    /** The call's reason, once no field of the call is out of its bounds. */
+    private static Reason checked(final InputCall asked, final Plan plan, final String project) {
+        final @Nullable String fault = asked.change().fault();
+        if (fault != null) {
+            throw WorkRefusal.invalidInput(project, fault, null);
+        }
+        if (asked.seen() < 1 || asked.seen() > plan.revision()) {
+            throw WorkRefusal.invalidInput(
+                    project, "The revision seen is none of the plan's; read the plan.", null);
+        }
+        try {
+            return PlanReasons.inputChanged(asked.reason());
+        } catch (final IllegalArgumentException notALine) {
+            throw WorkRefusal.invalidInput(
+                    project, "The reason is one line of 1 to 400 characters.", null);
+        }
     }
 
     /**

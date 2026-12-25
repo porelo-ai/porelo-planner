@@ -802,6 +802,23 @@ final class WritePaths {
                                 }
                             };
                         }));
+        // A change of a plan's assistant for each issue of the plan: the plan's log alone is
+        // written, with the placements the change gives, in one hold of the record.
+        all.add(
+                each(
+                        "changePlanInputs",
+                        "changePlanInputs",
+                        "",
+                        (rig, n) -> {
+                            final String plan = watchedPlan(rig, n);
+                            rig.joinedByItsAssistant(plan);
+                            final var assistant = rig.reports();
+                            return () -> {
+                                for (final String id : rig.issuesOf(storyOf(n))) {
+                                    rig.remaining(assistant, plan, id);
+                                }
+                            };
+                        }));
         // As above, each issue of the story blocked by an issue of another story in the draft, as
         // its analysis's agents set it: the blockers are written as one group after the marks.
         all.add(

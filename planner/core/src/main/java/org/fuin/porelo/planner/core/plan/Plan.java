@@ -263,6 +263,35 @@ public record Plan(
     }
 
     /**
+     * This plan with other bounds and inputs.
+     *
+     * @param set the bounds
+     * @param given the inputs
+     * @return the plan
+     */
+    Plan with(final Bounds set, final Inputs given) {
+        return new Plan(
+                id,
+                state,
+                revision,
+                started,
+                scope,
+                set,
+                given,
+                placements,
+                baselines,
+                forecasts,
+                held,
+                ended,
+                name,
+                saves,
+                calibration,
+                analysisOf,
+                endedAt,
+                modes);
+    }
+
+    /**
      * This plan having read the ended saves as far as given.
      *
      * @param read how far, or null for a plan that names no save

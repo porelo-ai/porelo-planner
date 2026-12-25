@@ -843,6 +843,30 @@ class PlanTest {
     }
 
     @Test
+    void settingAnInputKeepsTheAgentWhoseLaneWorksEachRepository() {
+        // Harm: a changed WIP limit dissolves the agents' lanes, and one agent works two tasks.
+        final Planned p = new Planned();
+        p.rules.set(new PlanRules(12, 1_000, Map.of("alpha", "Builder")));
+        p.order("ST1");
+
+        final Plan set =
+                p.plans()
+                        .setInputs(
+                                p.plan().revision(),
+                                new org.fuin.porelo.planner.core.plan.InputsChange(
+                                        null, null, 2, null, null, null, null),
+                                "project");
+
+        assertThat(set.bounds().owners())
+                .as("the owners after the change")
+                .containsExactly(Map.entry("alpha", "Builder"));
+        assertThat(set.placements())
+                .as("the lane of the issue")
+                .extracting(Placement::lane)
+                .containsExactly("Builder");
+    }
+
+    @Test
     void inputsOnAStaleRevisionOrNamingAnIssueWronglyOrTooManySubAgentsAreRefused() {
         // Harm: the person's change lands on a plan they never saw, or on issues it does not hold.
         final Planned p = new Planned();

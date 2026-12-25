@@ -411,6 +411,30 @@ public class PoreloConfiguration {
     }
 
     /**
+     * Takes the changes the plans' assistants make to their plans' inputs.
+     *
+     * @param calls the calls to porelod
+     * @param projects the projects the planner plans
+     * @param changes told of a project whose work changed
+     * @param starter tells what the plans decided at the last pass
+     * @param deputies told of each task that calls
+     * @return the use case
+     */
+    @Bean
+    AssistantInputs assistantInputs(
+            final PoreloCalls calls,
+            final Projects projects,
+            final ChangesRegistry changes,
+            final OfferStarter starter,
+            final PlanDeputyService deputies) {
+        return new AssistantInputs(
+                projects,
+                changes,
+                new PlanCallers(new ListedKeys(calls), deputies::assistantCalled),
+                starter::placed);
+    }
+
+    /**
      * The follow of the planner's own tasks.
      *
      * @param calls the calls to porelod

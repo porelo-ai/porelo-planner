@@ -20,6 +20,10 @@ final class PlannedRecord implements WorkRun.Record {
 
     private final WorkRunSupport.Memory record;
     private final java.util.Map<String, PlanJournal> journals = new java.util.LinkedHashMap<>();
+
+    /** The plans a commit of lines went to, refused ones too. */
+    private final java.util.Set<String> written = new java.util.HashSet<>();
+
     private final PlanJournal.Applier applier;
     private final Clock clock;
     private final PlanStore.Retention retention;
@@ -130,9 +134,10 @@ final class PlannedRecord implements WorkRun.Record {
     }
 
     @Override
-    public synchronized PlanStore.Line commitPlan(
-            final String id, final LongFunction<String> line) {
-        return plan(id).commit(line, List.of());
+    public synchronized List<PlanStore.Line> commitPlanLines(
+            final String id, final LongFunction<List<String>> lines) {
+        written.add(id);
+        return plan(id).commit(lines, List.of());
     }
 
     /**
@@ -202,5 +207,10 @@ final class PlannedRecord implements WorkRun.Record {
                 new java.util.LinkedHashMap<>();
         snapshot.planEvents().forEach((id, lines) -> numbered.put(id, plan(id).number(lines)));
         return snapshot.withPlanEvents(numbered);
+    }
+
+    /** The plans a commit of lines went to, which makes the journal of one not known. */
+    synchronized java.util.Set<String> written() {
+        return java.util.Set.copyOf(written);
     }
 }

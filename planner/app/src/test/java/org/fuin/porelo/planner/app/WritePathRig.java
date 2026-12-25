@@ -1015,17 +1015,28 @@ final class WritePathRig implements AutoCloseable {
         return planned(plan).offers().getFirst().id();
     }
 
+    /** Has a task that holds the right {@code plan} run beside the plan's work in its place. */
+    void joinedByItsAssistant(final String plan) {
+        joinedBy(plan, false, "assistant", org.fuin.porelo.planner.core.Role.Right.PLAN);
+    }
+
     private void joinedByItsDeputy(final String plan, final boolean atWork) {
+        joinedBy(plan, atWork, "deputy", org.fuin.porelo.planner.core.Role.Right.DECIDE);
+    }
+
+    private void joinedBy(
+            final String plan,
+            final boolean atWork,
+            final String name,
+            final org.fuin.porelo.planner.core.Role.Right right) {
         final var role =
                 new org.fuin.porelo.planner.core.Role(
-                        "deputy",
+                        name,
                         org.fuin.porelo.planner.core.Role.End.HANDS_BACK_RESULT,
                         org.fuin.porelo.planner.core.Role.Workspace.NONE,
                         false,
                         true,
-                        List.of(
-                                org.fuin.porelo.planner.core.Role.Right.REPORT,
-                                org.fuin.porelo.planner.core.Role.Right.DECIDE));
+                        List.of(org.fuin.porelo.planner.core.Role.Right.REPORT, right));
         // The branch the project is given from once it can release a plan.
         records.open(PROJECT, StandInBoard.CLONE, "another")
                 .locked(
@@ -1037,22 +1048,21 @@ final class WritePathRig implements AutoCloseable {
                                 runs.put(org.fuin.porelo.planner.core.work.RunKeys.of(run), run);
                             }
                             final var now = java.time.Instant.now();
+                            final var task =
+                                    Map.of(
+                                            plan,
+                                            org.fuin.porelo.planner.core.work.PlanDeputy.NONE
+                                                    .ordered(
+                                                            new org.fuin.porelo.planner.core.work
+                                                                    .PlanDeputy.Current(
+                                                                    DEPUTY, role, now))
+                                                    .running("deputy-box", now)
+                                                    .called(now));
+                            final var after = read.withRuns(read.generation() + 1, runs);
                             session.write(
-                                    read.withRuns(read.generation() + 1, runs)
-                                            .withDeputies(
-                                                    Map.of(
-                                                            plan,
-                                                            org.fuin.porelo.planner.core.work
-                                                                    .PlanDeputy.NONE
-                                                                    .ordered(
-                                                                            new org.fuin.porelo
-                                                                                    .planner.core
-                                                                                    .work.PlanDeputy
-                                                                                    .Current(
-                                                                                    DEPUTY, role,
-                                                                                    now))
-                                                                    .running("deputy-box", now)
-                                                                    .called(now))));
+                                    right == org.fuin.porelo.planner.core.Role.Right.PLAN
+                                            ? after.withDeputies(Map.of()).withAssistants(task)
+                                            : after.withDeputies(task));
                             return null;
                         });
     }
@@ -1170,11 +1180,47 @@ final class WritePathRig implements AutoCloseable {
                                 new PlanService(projects, changes),
                                 new PlanWorkService(
                                         projects, callers, new TaskHelds(), placed::apply),
-                                needsYou(callers, placed::apply)))
+                                needsYou(callers, placed::apply)),
+                        new PlanAssistantController(
+                                new PlanService(projects, changes),
+                                new AssistantInputs(projects, changes, callers, placed::apply)))
                 .setMessageConverters(AnswerMvc.converters())
                 .setControllerAdvice(new Problems(projects.tracker()))
                 .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                 .build();
+    }
+
+    /** Has a plan's assistant say that ten minutes are left of an issue, which has to be taken. */
+    void remaining(final MockMvc assistant, final String plan, final String issue)
+            throws Exception {
+        final long seen =
+                java.util.Objects.requireNonNull(
+                                java.util.Objects.requireNonNull(work().plans(plan)).plan())
+                        .revision();
+        final MockHttpServletResponse answer =
+                assistant
+                        .perform(
+                                MockMvcRequestBuilders.post(
+                                                "/projects/{project}/plans/{plan}/inputs",
+                                                PROJECT,
+                                                plan)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .requestAttr(
+                                                Caller.ATTRIBUTE,
+                                                new Caller("task:" + PROJECT + ":assistant"))
+                                        .requestAttr(PlannerSocket.ATTRIBUTE, PlannerSocket.TASKS)
+                                        .content(
+                                                "{\"change\":{\"remainingEstimate\":{\"issue\":\""
+                                                        + issue
+                                                        + "\",\"minutes\":10}},\"reason\":"
+                                                        + "\"echo marker\",\"seen\":{\"revision\":"
+                                                        + seen
+                                                        + "}}"))
+                        .andReturn()
+                        .getResponse();
+        if (answer.getStatus() != 200) {
+            throw new AssertionError("The change was refused: " + answer.getContentAsString());
+        }
     }
 
     /** What a plan's deputy is answered that says the task "build" of the plan broke a rule. */

@@ -26,6 +26,7 @@ app.AnswerConfiguration wiring
 app.AnswerConverter neutral
 app.AnswerJson neutral
 app.AnswerValues neutral
+app.AssistantInputs planner
 app.AttachedFile neutral
 app.AssistantCalls planner
 app.AssistantReader planner
@@ -136,6 +137,7 @@ app.PendingBoard tracker
 app.PersonOnly tracker
 app.PlaceWatch planner
 app.PlanAnswersController planner
+app.PlanAssistantController planner
 app.PlanCallers planner
 app.PlanChanges planner
 app.PlanController planner
@@ -265,6 +267,7 @@ app.porelo.* planner
 client.PlannerSignature neutral
 client.PlannerSockets wiring
 core.AgentReads tracker
+core.AssistantLimits planner
 core.Blockers tracker
 core.BoardChanges tracker
 core.BoardHolds tracker
@@ -280,6 +283,7 @@ core.DeputyAnswer planner
 core.DeputyAnswers planner
 core.DeputyItems planner
 core.DeputyJudge planner
+core.PlanBlockers planner
 core.deputy.* planner
 core.Draft planner
 core.DraftAnalyses planner

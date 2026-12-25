@@ -176,7 +176,7 @@ public final class PlanFold {
                             change.containsKey(END_BY_ESTIMATES)
                                     ? forecast(next, event)
                                     : placed(next, event);
-            case INPUT_CHANGED -> next = InputsChange.applied(next, change);
+            case INPUT_CHANGED -> next = InputsChange.applied(next, event);
             case PLAN_RENAMED -> next = named(next, required(change, NAME));
             case TASK_STARTED -> next = reached(next, change, Forecast.TASK_STARTED);
             case WORK_AT_GATE -> next = reached(next, change, Forecast.WORK_AT_GATE);

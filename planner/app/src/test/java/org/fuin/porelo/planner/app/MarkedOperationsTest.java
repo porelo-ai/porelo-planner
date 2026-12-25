@@ -30,7 +30,10 @@ class MarkedOperationsTest {
                     "reportTask",
                     "{\"finding\":\"STALLED\",\"reason\":\"echo marker\",\"seen\":\""
                             + WritePathRig.DEPUTY
-                            + ".0.0\"}");
+                            + ".0.0\"}",
+                    "changePlanInputs",
+                    "{\"change\":{\"wip\":{\"count\":1}},\"reason\":\"echo marker\","
+                            + "\"seen\":{\"revision\":1}}");
 
     /** An operation as the description names it. */
     private record Marked(String id, String method, String path, String right) {}

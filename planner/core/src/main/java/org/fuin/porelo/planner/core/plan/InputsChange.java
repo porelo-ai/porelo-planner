@@ -32,8 +32,8 @@ public record InputsChange(
         @Nullable Map<String, Bounds.StoryBound> storyBounds) {
 
     private static final String ORDER = "order";
-    private static final String SUB_AGENTS = "subAgents";
-    private static final String WIP = "wip";
+    static final String SUB_AGENTS = "subAgents";
+    static final String WIP = "wip";
     private static final String END = "end";
     private static final String TOKENS = "tokens";
     private static final String PER_MODEL = "perModel";
@@ -127,49 +127,46 @@ public record InputsChange(
     }
 
     /**
-     * The plan with an INPUT_CHANGED event's members applied.
+     * The plan with an INPUT_CHANGED event applied: a task's change is put in force beside what the
+     * person set, any other is the person's, which makes both new.
      *
      * @param plan the plan
-     * @param change the event's members
+     * @param event the event
      * @return the plan
      */
-    static Plan applied(final Plan plan, final Map<String, String> change) {
-        final InputsChange given = read(change);
-        final Inputs was = plan.inputs();
-        final Inputs inputs =
-                new Inputs(
-                        given.order() == null ? was.order() : given.order(),
-                        was.estimates(),
-                        was.blockers(),
-                        given.subAgents() == null ? was.subAgents() : given.subAgents(),
-                        given.wip() == null ? was.wip() : given.wip(),
-                        was.waits());
+    static Plan applied(final Plan plan, final PlanEvent event) {
+        if (event.maker().kind() == Maker.Kind.TASK) {
+            return plan.with(
+                    plan.bounds(),
+                    AssistantChange.read(event.change()).applied(plan.inputs(), event.at()));
+        }
+        final InputsChange given = read(event.change());
         final Bounds bounds = plan.bounds();
-        final Bounds next =
+        return plan.with(
                 new Bounds(
                         given.end() == null ? bounds.end() : given.end(),
                         given.tokens() == null ? bounds.tokens() : given.tokens(),
                         given.perModel() == null ? bounds.perModel() : given.perModel(),
-                        given.storyBounds() == null ? bounds.storyBounds() : given.storyBounds());
-        return new Plan(
-                plan.id(),
-                plan.state(),
-                plan.revision(),
-                plan.started(),
-                plan.scope(),
-                next,
-                inputs,
-                plan.placements(),
-                plan.baselines(),
-                plan.forecasts(),
-                plan.held(),
-                plan.ended(),
-                plan.name(),
-                plan.saves(),
-                plan.calibration(),
-                plan.analysisOf(),
-                plan.endedAt(),
-                plan.modes());
+                        given.storyBounds() == null ? bounds.storyBounds() : given.storyBounds(),
+                        bounds.owners()),
+                given.set(plan.inputs()));
+    }
+
+    /** The inputs with what the person sets here as theirs and in force. */
+    private Inputs set(final Inputs was) {
+        final Inputs.Person person = was.person();
+        return new Inputs(
+                order == null ? was.order() : order,
+                was.estimates(),
+                was.blockers(),
+                subAgents == null ? was.subAgents() : subAgents,
+                wip == null ? was.wip() : wip,
+                was.waits(),
+                new Inputs.Person(
+                        subAgents == null ? person.subAgents() : subAgents,
+                        wip == null ? person.wip() : wip),
+                was.remaining(),
+                was.planBlockers());
     }
 
     private static <V> String pairs(final Map<String, V> map, final Function<V, String> text) {

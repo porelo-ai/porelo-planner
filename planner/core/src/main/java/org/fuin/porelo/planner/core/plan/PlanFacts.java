@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.fuin.porelo.planner.core.Blockers;
+import org.fuin.porelo.planner.core.PlanBlockers;
 import org.fuin.porelo.planner.core.Takes;
 import org.fuin.porelo.planner.core.Velocity;
 import org.fuin.porelo.planner.core.work.Ended;
@@ -169,6 +170,11 @@ final class PlanFacts {
         for (final PlanSchedule.Item item : facts.items()) {
             final @Nullable Double minutes = item.minutes();
             final Inputs.@Nullable Estimate set = inputs.estimates().get(item.issue());
+            final Inputs.@Nullable Remaining left = inputs.remaining().get(item.issue());
+            if (left != null) {
+                used.put(item.issue(), new Inputs.Estimate(null, left.minutes(), TRACKER));
+                continue;
+            }
             used.put(
                     item.issue(),
                     set != null && (set.remaining() != null || set.estimate() != null)
@@ -193,16 +199,12 @@ final class PlanFacts {
             final Map<String, Map<String, List<Double>>> samples) {
         final String id = issue.id();
         final @Nullable Double minutes = minutes(plan.inputs(), issue);
+        final Inputs.@Nullable Remaining left = plan.inputs().remaining().get(id);
         final List<String> blockers = new ArrayList<>();
         final boolean draft = plan.state() == PlanState.DRAFT;
         boolean held = plan.inputs().waits().containsKey(id);
-        final Set<String> named = new LinkedHashSet<>(issue.blockedBy());
-        named.addAll(plan.inputs().blockers().getOrDefault(id, List.of()));
+        final Set<String> named = PlanBlockers.inPlan(id, issue, plan.inputs(), run);
         final boolean waits = run != null && run.heldBack().contains(id);
-        if (run != null && waits) {
-            // A blocker sent back from review holds the issue again, though its link is gone.
-            named.addAll(run.waitedFor().getOrDefault(id, List.of()));
-        }
         final Set<String> done = Blockers.doneStates(board);
         for (final String blocker : named) {
             final @Nullable Issue by = board.issue(blocker).orElse(null);
@@ -248,7 +250,8 @@ final class PlanFacts {
                 since[0],
                 held,
                 issue.parent() != null && inPlan.contains(issue.parent()) ? issue.parent() : null,
-                issue.size());
+                issue.size(),
+                left == null ? null : left.at());
     }
 
     /** Whether the building of an issue ended, as {@link #state} reads it, whatever came after. */
@@ -270,14 +273,24 @@ final class PlanFacts {
         return false;
     }
 
-    /** Whether the minutes are what the person set as left, not a whole estimate. */
+    /** Whether the minutes are what was set as left, not a whole estimate. */
     private static boolean remaining(final Inputs inputs, final Issue issue) {
+        if (inputs.remaining().containsKey(issue.id())) {
+            return true;
+        }
         final Inputs.@Nullable Estimate set = inputs.estimates().get(issue.id());
         return set != null && set.remaining() != null;
     }
 
-    /** The person's estimate, what is left of it first, else the board's. */
+    /**
+     * What the assistant said is left, else the person's estimate, what is left of it first, else
+     * the board's.
+     */
     private static @Nullable Double minutes(final Inputs inputs, final Issue issue) {
+        final Inputs.@Nullable Remaining said = inputs.remaining().get(issue.id());
+        if (said != null) {
+            return (double) said.minutes();
+        }
         final Inputs.@Nullable Estimate set = inputs.estimates().get(issue.id());
         if (set != null) {
             final @Nullable Integer left =

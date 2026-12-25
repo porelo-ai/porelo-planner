@@ -106,8 +106,9 @@ public final class PlanVariants {
                 placed.revision(),
                 new InputsChange(
                         inputs.order(),
-                        inputs.subAgents(),
-                        inputs.wip(),
+                        // Never what the assistant put in force below them.
+                        inputs.person().subAgents(),
+                        inputs.person().wip(),
                         bounds.end(),
                         bounds.tokens(),
                         bounds.perModel(),
@@ -190,12 +191,8 @@ public final class PlanVariants {
                 other(
                         order(given.order(), inputs.order(), issue),
                         inputs.order().stream().filter(issue).toList()),
-                other(
-                        // A variant names no lane it knew, so one without an entry in it keeps the
-                        // plan's own.
-                        merged(given.subAgents(), inputs.subAgents(), name -> true, lane),
-                        held(inputs.subAgents(), lane)),
-                other(given.wip(), inputs.wip()),
+                subAgents(given.subAgents(), inputs, lane),
+                wip(given.wip(), inputs),
                 end,
                 other(given.tokens(), bounds.tokens()),
                 other(given.perModel(), bounds.perModel()),
@@ -206,6 +203,33 @@ public final class PlanVariants {
                                 name -> !variant.ends().containsKey(name),
                                 story),
                         held(bounds.storyBounds(), story)));
+    }
+
+    /**
+     * The variant's sub-agents where they differ from those in force or from the person's own. A
+     * variant names no lane it knew, so one without an entry in it keeps what the person set, never
+     * what the assistant put in force below it.
+     */
+    private static @Nullable Map<String, Integer> subAgents(
+            final @Nullable Map<String, Integer> given,
+            final Inputs inputs,
+            final Predicate<String> lane) {
+        final Map<String, Integer> person = inputs.person().subAgents();
+        final @Nullable Map<String, Integer> taken = merged(given, person, name -> true, lane);
+        return other(taken, held(person, lane)) == null
+                        && other(
+                                        merged(given, inputs.subAgents(), name -> true, lane),
+                                        held(inputs.subAgents(), lane))
+                                == null
+                ? null
+                : taken;
+    }
+
+    /** The variant's WIP limit where it differs from the one in force or from the person's own. */
+    private static @Nullable Integer wip(final @Nullable Integer given, final Inputs inputs) {
+        return other(given, inputs.wip()) == null && other(given, inputs.person().wip()) == null
+                ? null
+                : given;
     }
 
     /** The variant's order, then the plan's own of the issues the variant does not name. */

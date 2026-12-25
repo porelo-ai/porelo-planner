@@ -507,6 +507,19 @@ itself, a figure not yet measured. A plan keeps the owners it started with, so a
 lane.
 
 
+## A plan keeps the person's limits beside those in force
+
+A plan's assistant may lower the WIP limit and a lane's sub-agents and raise them again, but never above what the person
+set. One value for both would lose the person's with the assistant's first change, and nothing could then say how high
+the next one may go. The plan therefore keeps two values: the person's, which only the person changes, and the one in
+force, which every reader takes. A value the person sets becomes both, so the person never has to look for what the
+assistant did before.
+
+What is left of an issue and a blocker the assistant adds stay in the plan and are never written on the tracker. They are
+its judgment of one plan at one time; the tracker's estimate is what the work is later measured against, and its
+blockers hold in every plan and for every person.
+
+
 ## A plan's scope is a list of issues with their stories
 
 A plan consists only of issues or sub-issues, whether in a story or not, so its scope is one ordered list of its

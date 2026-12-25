@@ -372,6 +372,7 @@ class WriteBlockingTest {
                     PATHS,
                     GOES_ON,
                     "answerNeedsYou",
+                    "changePlanInputs (four: 4 calls)",
                     "discussIdea (four: 4 calls)",
                     "dropSave",
                     "movesOverWork",

@@ -104,6 +104,8 @@ public final class PlanSchedule implements PlanPlacements {
      * @param parent for a sub-issue of an issue of the plan, that issue's id; it is placed as a
      *     step of that issue, before the issue's remaining work; null for any other issue
      * @param size its size on the board, which sets the steps it takes, or null where it has none
+     * @param leftAt when the minutes were said to be what is left, from when they run down once its
+     *     task is at work; null where nothing tells
      */
     public record Item(
             String issue,
@@ -117,7 +119,53 @@ public final class PlanSchedule implements PlanPlacements {
             @Nullable Instant since,
             boolean held,
             @Nullable String parent,
-            @Nullable String size) {
+            @Nullable String size,
+            @Nullable Instant leftAt) {
+
+        /**
+         * An issue whose minutes nothing said when they were left.
+         *
+         * @param issue its id
+         * @param story its story's id
+         * @param repository its repository
+         * @param minutes its minutes, or null
+         * @param remaining whether the minutes are what is left
+         * @param p80 its minutes at the 80th percentile, or null
+         * @param blockers the issues of the plan it waits on
+         * @param state where its work stands
+         * @param since when its task started, or null
+         * @param held whether something outside the plan holds it
+         * @param parent the issue of the plan it is a sub-issue of, or null
+         * @param size its size on the board, or null
+         */
+        public Item(
+                final String issue,
+                final String story,
+                final String repository,
+                final @Nullable Double minutes,
+                final boolean remaining,
+                final @Nullable Double p80,
+                final List<String> blockers,
+                final State state,
+                final @Nullable Instant since,
+                final boolean held,
+                final @Nullable String parent,
+                final @Nullable String size) {
+            this(
+                    issue,
+                    story,
+                    repository,
+                    minutes,
+                    remaining,
+                    p80,
+                    blockers,
+                    state,
+                    since,
+                    held,
+                    parent,
+                    size,
+                    null);
+        }
 
         /**
          * An issue of no size.
@@ -220,7 +268,8 @@ public final class PlanSchedule implements PlanPlacements {
                     since,
                     held,
                     parent,
-                    size);
+                    size,
+                    leftAt);
         }
     }
 
@@ -406,6 +455,7 @@ public final class PlanSchedule implements PlanPlacements {
         private final boolean estimated;
         private final boolean measured;
         private final boolean onlyLeft;
+        private final @Nullable Instant leftAt;
         private final Set<String> blockers = new TreeSet<>();
         private final Set<String> waiting = new TreeSet<>();
         // The groups of its issue's own steps, which it waits for without needing them.
@@ -459,6 +509,7 @@ public final class PlanSchedule implements PlanPlacements {
             this.estimated = item.minutes() != null;
             this.measured = item.minutes() == null || item.p80() != null;
             this.onlyLeft = item.minutes() != null && item.remaining();
+            this.leftAt = item.leftAt();
         }
 
         String firstIssue() {
@@ -1013,7 +1064,15 @@ public final class PlanSchedule implements PlanPlacements {
                         group.since == null || group.since.isAfter(now) ? now : group.since;
                 final Instant start;
                 Instant end;
-                if (group.onlyLeft) {
+                if (group.onlyLeft && group.leftAt != null) {
+                    // It runs down from when it was said, or from the start of the work after it.
+                    start = since;
+                    end =
+                            later(
+                                    now,
+                                    later(since, group.leftAt)
+                                            .plus(minutes(p80 ? group.left80 : group.left)));
+                } else if (group.onlyLeft) {
                     // What is left counts from now; the time spent is not counted again.
                     start = now;
                     end = now.plus(minutes(p80 ? group.left80 : group.left));

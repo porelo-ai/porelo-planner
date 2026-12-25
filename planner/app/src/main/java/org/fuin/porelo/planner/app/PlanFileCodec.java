@@ -405,8 +405,7 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
     private static void inputs(final ObjectNode node, final Inputs inputs) {
         strings(node.putArray("order"), inputs.order());
         estimates(node.putObject("estimates"), inputs.estimates());
-        final ObjectNode blockers = node.putObject("blockers");
-        inputs.blockers().forEach((issue, by) -> strings(blockers.putArray(issue), by));
+        blockers(node.putObject("blockers"), inputs.blockers());
         final ObjectNode subAgents = node.putObject("subAgents");
         inputs.subAgents().forEach(subAgents::put);
         final Integer wip = inputs.wip();
@@ -415,6 +414,38 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         }
         final ObjectNode waits = node.putObject("waits");
         inputs.waits().forEach(waits::put);
+        final ObjectNode person = node.putObject("person");
+        final ObjectNode personSubAgents = person.putObject("subAgents");
+        inputs.person().subAgents().forEach(personSubAgents::put);
+        final @Nullable Integer personWip = inputs.person().wip();
+        if (personWip != null) {
+            person.put("wip", personWip.intValue());
+        }
+        final ObjectNode remaining = node.putObject("remaining");
+        inputs.remaining()
+                .forEach(
+                        (issue, left) ->
+                                remaining
+                                        .putObject(issue)
+                                        .put("minutes", left.minutes())
+                                        .put("at", left.at().toString()));
+        blockers(node.putObject("planBlockers"), inputs.planBlockers());
+    }
+
+    private static void blockers(final ObjectNode node, final Map<String, List<String>> blockers) {
+        blockers.forEach((issue, by) -> strings(node.putArray(issue), by));
+    }
+
+    private static Map<String, List<String>> blockers(final JsonNode node) {
+        final Map<String, List<String>> blockers = new LinkedHashMap<>();
+        node.properties().forEach(e -> blockers.put(e.getKey(), strings(e.getValue())));
+        return blockers;
+    }
+
+    private static Map<String, Integer> subAgents(final JsonNode node) {
+        final Map<String, Integer> subAgents = new LinkedHashMap<>();
+        node.properties().forEach(e -> subAgents.put(e.getKey(), e.getValue().intValue()));
+        return subAgents;
     }
 
     private static Plan plan(final JsonNode node) {
@@ -560,24 +591,33 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
 
     private static Inputs inputs(final JsonNode node) {
         final Map<String, Inputs.Estimate> estimates = estimates(node.required("estimates"));
-        final Map<String, List<String>> blockers = new LinkedHashMap<>();
-        node.required("blockers")
-                .properties()
-                .forEach(e -> blockers.put(e.getKey(), strings(e.getValue())));
-        final Map<String, Integer> subAgents = new LinkedHashMap<>();
-        node.required("subAgents")
-                .properties()
-                .forEach(e -> subAgents.put(e.getKey(), e.getValue().intValue()));
         final Map<String, String> waits = new LinkedHashMap<>();
         node.required("waits").properties().forEach(e -> waits.put(e.getKey(), text(e.getValue())));
         final JsonNode wip = node.get("wip");
+        final JsonNode person = node.required("person");
+        final JsonNode personWip = person.get("wip");
+        final Map<String, Inputs.Remaining> remaining = new LinkedHashMap<>();
+        node.required("remaining")
+                .properties()
+                .forEach(
+                        e ->
+                                remaining.put(
+                                        e.getKey(),
+                                        new Inputs.Remaining(
+                                                e.getValue().required("minutes").intValue(),
+                                                Instant.parse(text(e.getValue().required("at"))))));
         return new Inputs(
                 strings(node.required("order")),
                 estimates,
-                blockers,
-                subAgents,
+                blockers(node.required("blockers")),
+                subAgents(node.required("subAgents")),
                 wip == null ? null : wip.intValue(),
-                waits);
+                waits,
+                new Inputs.Person(
+                        subAgents(person.required("subAgents")),
+                        personWip == null ? null : personWip.intValue()),
+                remaining,
+                blockers(node.required("planBlockers")));
     }
 
     private static void reason(final ObjectNode node, final Reason reason) {

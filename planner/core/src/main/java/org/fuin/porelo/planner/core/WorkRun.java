@@ -642,6 +642,23 @@ public final class WorkRun implements RefusedEventResave {
          */
         default org.fuin.porelo.planner.store.PlanStore.Line commitPlan(
                 final String id, final java.util.function.LongFunction<String> line) {
+            return commitPlanLines(id, revision -> java.util.List.of(line.apply(revision)))
+                    .getFirst();
+        }
+
+        /**
+         * Commits a change of the plan alone as {@link #commitPlan} does, as several events in one
+         * write: all of them stand or none does.
+         *
+         * @param id the plan's id
+         * @param lines builds the events' lines, the first for the revision given and each further
+         *     one for the next; none changes nothing, and it may throw to refuse the change
+         * @return the lines committed
+         * @throws UnsupportedOperationException for a record that keeps no plan
+         */
+        default java.util.List<org.fuin.porelo.planner.store.PlanStore.Line> commitPlanLines(
+                final String id,
+                final java.util.function.LongFunction<java.util.List<String>> lines) {
             throw new UnsupportedOperationException("This work record keeps no plan");
         }
 

@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import org.fuin.porelo.planner.analysis.Extension;
+import org.fuin.porelo.planner.core.PlanBlockers;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.plan.Plan;
@@ -165,7 +166,8 @@ final class DraftOrder implements Extension {
             final @Nullable Plans found = plans.apply(draft);
             final @Nullable Plan plan = found == null ? null : found.plan();
             if (plan != null && plan.state() == PlanState.DRAFT) {
-                final @Nullable String circle = cycle(ordered(plan, order).blockers());
+                final @Nullable String circle =
+                        PlanBlockers.circle(ordered(plan, order).blockers());
                 if (circle != null) {
                     faults.add(
                             "order.blockers: Issue "
@@ -262,40 +264,6 @@ final class DraftOrder implements Extension {
             }
         }
         return new Ordered(List.copyOf(entries), blockers, lines);
-    }
-
-    /** An issue the blockers lead back to itself, or null where they hold no cycle. */
-    private static @Nullable String cycle(final Map<String, List<String>> blockers) {
-        final Set<String> done = new java.util.HashSet<>();
-        for (final String start : blockers.keySet()) {
-            final @Nullable String found = cycle(start, blockers, new LinkedHashSet<>(), done);
-            if (found != null) {
-                return found;
-            }
-        }
-        return null;
-    }
-
-    private static @Nullable String cycle(
-            final String issue,
-            final Map<String, List<String>> blockers,
-            final Set<String> path,
-            final Set<String> done) {
-        if (path.contains(issue)) {
-            return issue;
-        }
-        if (!done.add(issue)) {
-            return null;
-        }
-        path.add(issue);
-        for (final String by : blockers.getOrDefault(issue, List.of())) {
-            final @Nullable String found = cycle(by, blockers, path, done);
-            if (found != null) {
-                return found;
-            }
-        }
-        path.remove(issue);
-        return null;
     }
 
     private static int indexOf(final List<Scope.Entry> entries, final @Nullable String issue) {

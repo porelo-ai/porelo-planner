@@ -155,7 +155,8 @@ public final class PlanGroups implements Supplier<List<Placement>> {
      * The group an offer belongs to under the plans last read, in the plan its run belongs to: of
      * its task's issues, the one that plan places to start now on its agent's own row, else the
      * first placed. A task's offer starts as soon as the agent itself takes up one of its issues;
-     * its sub-agents follow inside the task.
+     * its sub-agents follow inside the task. A blocker the plan's assistant gave one of the issues
+     * keeps the whole task, unless the task itself works it.
      *
      * @param candidate the offer
      * @return the group, or null where no running plan places it: the run's plan does not run, the
@@ -173,6 +174,7 @@ public final class PlanGroups implements Supplier<List<Placement>> {
         }
         final WorkOrder.Task task = candidate.offered().task();
         @Nullable Placement first = null;
+        @Nullable Placement starts = null;
         for (final Placement placement : now.placements()) {
             // A step beside a build is worked inside its issue's task and starts none.
             if (!Placement.GROUP.equals(placement.kind())
@@ -181,12 +183,18 @@ public final class PlanGroups implements Supplier<List<Placement>> {
                     || placement.reason().code().equals(PlanReasons.WAITS_AT_GATE.code())) {
                 continue;
             }
-            if (placement.startsNow() && placement.subLane() == null) {
+            if (keptByPlan(now, placement, task)) {
                 return placement.group();
+            }
+            if (starts == null && placement.startsNow() && placement.subLane() == null) {
+                starts = placement;
             }
             if (first == null || placement.order() < first.order()) {
                 first = placement;
             }
+        }
+        if (starts != null) {
+            return starts.group();
         }
         // Without one, the plan counts the task's work done: a reading or a rework goes on.
         return first == null ? null : first.group();
@@ -217,6 +225,29 @@ public final class PlanGroups implements Supplier<List<Placement>> {
         }
         final String base = story + ":" + task.repository();
         return group.equals(base) || group.startsWith(base + ":");
+    }
+
+    /**
+     * Whether a blocker the assistant added holds a task's issue back: the task was formed without
+     * it, so nothing in its order says to wait.
+     */
+    private static boolean keptByPlan(
+            final Plan plan, final Placement placement, final WorkOrder.Task task) {
+        return !placement.startsNow()
+                && placement.reason().code().equals(PlanReasons.BLOCKED_BY.code())
+                && plan.inputs().planBlockers().entrySet().stream()
+                        .filter(each -> isIssue(placement.group(), each.getKey()))
+                        .flatMap(each -> each.getValue().stream())
+                        .filter(blocker -> !task.issues().contains(blocker))
+                        .anyMatch(
+                                blocker ->
+                                        placement.needs().stream()
+                                                .anyMatch(need -> isIssue(need, blocker)));
+    }
+
+    /** Whether a group is an issue's own, in a story or in none. */
+    private static boolean isIssue(final String group, final String issue) {
+        return group.equals(issue) || group.endsWith(":" + issue);
     }
 
     /** Whether a placement is an issue's group, a step of it, or the step the issue itself is. */

@@ -724,8 +724,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   after those it names), the board's priority, the longest chain of work that waits for the group (the critical path), and the lower
   issue id. A group starts when its blockers ended, its lane is free and the WIP limit, the most tasks at work at once,
   leaves room (an issue of a task already at work counts no further); the limit counts the same groups when it decides
-  what starts now and in the forecast after. A group at work ends its whole estimate after its task's start, or what the
-  person set as left after now, and a late one is taken to end now, so what waits for it moves with the time. A group at
+  what starts now and in the forecast after. A group at work ends its whole estimate after its task's start, or by what
+  was set as left of it, and a late one is taken to end now, so what waits for it moves with the time. A group at
   work or started holds its lane and its place under the limit for at least a minute, so a late or unestimated one still
   counts. A group whose work waits at its gate, or that a wait the person named or an issue outside the plan holds, has no time,
   takes no lane and starts nothing; what waits on it has no time either, and a story with work of no time has no
@@ -886,6 +886,28 @@ baselines and forecasts are kept per story, and per issue of no story.
   assistant may add. The change is one INPUT_CHANGED event of the person's, committed on its own under the record's
   lock, and the groups are then placed anew; nothing is written on the board, whose priorities stay. A task's signed
   call is refused, as for every operation of the person's.
+- **A plan's assistant changes one input at a time** (`POST /projects/{project}/plans/{plan}/inputs`), as a task of the
+  plan whose role holds the right `plan`; the person's socket answers not found. It names the change, a reason of one
+  line and the revision of the plan it saw. The change is one INPUT_CHANGED event with the task as its maker, written
+  together with the placements it gives, and nothing is written on the tracker. `getPlan` answers in `inputs` what is in
+  force in a running plan.
+  - **What is left of an issue** (1 to 100,000 minutes) counts in place of its estimate. It runs down while the issue is
+    at work, from when it was set or, if later, from the issue's start; for an issue that waits it stays whole, and one
+    used up is taken to end now.
+  - **A blocker of the plan alone** holds the issue back beside its blockers on the tracker. Both issues have to be in
+    the plan. One the issue has already changes nothing, and one that makes issues wait for each other in a circle is
+    refused; the tracker's blockers, the plan's and those a run still waits for count for it.
+    A task that waits to start waits for a blocker added to any one of its issues, unless it works the blocker itself.
+  - **The sub-agents of a lane** go at most as high as the person set them, which is none where the person set none.
+  - **The WIP limit** goes at most as high as the person's; where the person set none, any may be set. A change without
+    a count lifts it, and the person's stands again, or none.
+  - **What the person sets afterwards** is in force in place of the assistant's.
+  - **What stands against a change**: a plan held, past a usage bound of its own or ended (PlanNotRunning), one not yet
+    looked at since the planner's start (Busy), an input, a bound, the scope or the plan's state changed since the
+    revision seen (PlanChanged), an issue the plan does not hold (NotInPlan), and more than the person set
+    (BoundReached, which names the most). Placements, tasks and issues that moved on since do not count.
+  - **The same call sent again** by the same task answers what the first one did, after a restart too, and is judged by
+    nothing anew. The answer names the revision of the change itself.
 - **A caller previews the plan under given inputs** (`POST /projects/{project}/plans/{plan}/preview` with the revision
   seen): the same inputs as `PATCH .../inputs`, and a further story of the board weighed as joined. The plan as it runs
   and the plan with the inputs are each placed anew over a copy at one time, with the same scheduler and the same
@@ -908,8 +930,8 @@ baselines and forecasts are kept per story, and per issue of no story.
   the plan's; the groups are then placed anew, as when the person sets the inputs. Issues, stories and lanes the plan no
   longer has are left out, and an issue the variant does not name follows the named ones in the plan's present order.
   What the person set for a story that was not in the plan when the variant was kept stays; for a story it knew, a bound
-  it does not have is taken away. A variant does not tell which lanes it knew, so a lane it does not name keeps its
-  present sub-agents. A variant without a WIP limit leaves the plan's present one as it is, as a preview of its inputs
+  it does not have is taken away. A variant does not tell which lanes it knew, so a lane it does not name keeps the
+  sub-agents the person set for it. A variant without a WIP limit leaves the plan's present one as it is, as a preview of its inputs
   does, since the inputs have no word for none; the window's question before the take-over says so. An end and a usage
   bound every variant has, as every running plan does. Only what then differs from the plan is told as a change. A
   preview of a variant's inputs weighs them alone, so its ends can differ from the plan's after the take-over where
