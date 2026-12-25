@@ -19,7 +19,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:porelo_contracts_planner/planner.dart'
-    show Installation, Issue, PlanDraftIssue, PlanInputsRequest, Story;
+    show Installation, Issue, PlanDraftIssue, PlanInputsRequest, PlanSeen, PlanStoryBound, Story;
 
 import '../shared/client.dart';
 import '../shared/hooks.dart';
@@ -40,6 +40,7 @@ import 'plans_need_homeserver.dart';
 import 'planner_source.dart';
 import 'run_places.dart';
 import 'ui/plan_keys_notice.dart';
+import 'ui/story_bound_card.dart';
 
 /// The plan of [board]'s project, read through its source.
 class PlanningPlanView extends StatefulWidget {
@@ -383,6 +384,35 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
   Future<void> _inputs(PlanRead plan, PlanInputsRequest inputs) => _change(
     (source) => source.setPlanInputs(widget.board.project, plan.answer.id, inputs.seenAt(plan.answer.revision)),
   );
+
+  /// Sets what the assistant may add to [story] of [plan], or takes it away with null. The planner takes the bounds of
+  /// all stories at once, so the others go along as they stand.
+  Future<void> _boundStory(PlanRead plan, String story, PlanStoryBound? bound) => _inputs(
+    plan,
+    PlanInputsRequest(
+      storyBounds: {
+        for (final MapEntry(key: other, value: set) in (plan.answer.bounds.storyBounds ?? const {}).entries)
+          if (other != story) other: set,
+        story: ?bound,
+      },
+      seen: PlanSeen(revision: plan.answer.revision),
+    ),
+  );
+
+  /// What the assistant may add to the story the panel shows; none for a story the plan does not hold and for a draft,
+  /// which has no assistant yet.
+  Widget? _storyBound() {
+    final plan = _plan;
+    final story = _story;
+    if (plan == null || story == null || plan.answer.state == 'DRAFT') return null;
+    if (!plan.stories.any((end) => !end.alone && end.story == story)) return null;
+    return StoryBoundCard(
+      key: ValueKey('story-bound ${plan.answer.id} $story'),
+      bound: plan.answer.bounds.storyBounds?[story],
+      used: plan.answer.bounds.storyUsed?[story],
+      onSet: plan.answer.state == 'RUNNING' ? (bound) => _boundStory(plan, story, bound) : null,
+    );
+  }
 
   /// Sends a change through [send] and reads the plan anew, after a refusal too, which is passed on to be shown.
   Future<void> _change(Future<void> Function(PlannerSource source) send) async {
@@ -873,12 +903,18 @@ class _PlanningPlanViewState extends State<PlanningPlanView> {
                     builder: (context, _) => SingleChildScrollView(
                       padding: const EdgeInsets.all(12),
                       child: _issue == null
-                          ? BoardStoryView(
-                              detail: detail,
-                              onIssue: (issue) => _go(_story!, issue),
-                              places: _places,
-                              files: files,
-                              openLink: open,
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ?_storyBound(),
+                                BoardStoryView(
+                                  detail: detail,
+                                  onIssue: (issue) => _go(_story!, issue),
+                                  places: _places,
+                                  files: files,
+                                  openLink: open,
+                                ),
+                              ],
                             )
                           : BoardIssueView(
                               detail: detail,

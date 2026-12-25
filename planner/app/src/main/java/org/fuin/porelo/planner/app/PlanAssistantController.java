@@ -8,7 +8,10 @@ import java.util.stream.Stream;
 import org.fuin.porelo.contracts.planner.PlanInputChange;
 import org.fuin.porelo.contracts.planner.PlanInputChangeRequest;
 import org.fuin.porelo.contracts.planner.PlanPlacements;
+import org.fuin.porelo.contracts.planner.PlanSplit;
+import org.fuin.porelo.contracts.planner.PlanSplitRequest;
 import org.fuin.porelo.planner.core.Plans;
+import org.fuin.porelo.planner.core.SplitCall;
 import org.fuin.porelo.planner.core.WorkRefusal;
 import org.fuin.porelo.planner.core.plan.AssistantChange;
 import org.jspecify.annotations.Nullable;
@@ -66,6 +69,60 @@ class PlanAssistantController {
                 id,
                 new Plans.InputCall(change(sent.change()), sent.reason(), sent.seen().revision()),
                 AccessFilter.caller(request));
+    }
+
+    /**
+     * Splits a story of a running plan into new issues for its assistant.
+     *
+     * @param project the project's name
+     * @param plan the plan's id
+     * @param story the story's id
+     * @param request the request, which names its caller and holds the new issues
+     * @param response the response, whose status says not found
+     * @return what is known of each issue by now; not found with an empty body for the person, who
+     *     makes issues themselves
+     */
+    @PostMapping("/projects/{project}/plans/{plan}/stories/{story}/split")
+    @Nullable PlanSplit splitStory(
+            @PathVariable("project") final String project,
+            @PathVariable("plan") final String plan,
+            @PathVariable("story") final String story,
+            final HttpServletRequest request,
+            final HttpServletResponse response) {
+        if (PlannerSocket.of(request) != PlannerSocket.TASKS) {
+            response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            return null;
+        }
+        final String name = BoardController.name(project);
+        plans.requireInstallation(name);
+        final String id = PlanController.id(plan, name);
+        final String split = BoardController.storyId(name, story);
+        final PlanSplitRequest sent =
+                SentBody.of(request, AccessFilter.MOST_BODY)
+                        .whole(PlanSplitRequest::read, PlanAssistantController::noSplit);
+        return inputs.split(
+                name,
+                id,
+                new SplitCall(
+                        split,
+                        sent.issues().stream()
+                                .map(
+                                        issue ->
+                                                new SplitCall.Issue(
+                                                        issue.title(),
+                                                        issue.mustBeTrue(),
+                                                        issue.estimateMinutes(),
+                                                        issue.repository()))
+                                .toList(),
+                        sent.reason(),
+                        sent.seen().revision()),
+                AccessFilter.caller(request));
+    }
+
+    private static RuntimeException noSplit() {
+        return WorkRefusal.invalidSettings(
+                "A split names its issues, each with a title, what must be true, an estimate in"
+                        + " minutes and a repository, its reason and the revision seen.");
     }
 
     private static AssistantChange change(final PlanInputChange sent) {

@@ -23,6 +23,12 @@ final class NumberedSaves implements EndedSaves {
         ended(Map.of(item, from), Map.of(item, to));
     }
 
+    /** A save given ended as the newest. */
+    synchronized void ended(final EndedSave save) {
+        newest = save.number();
+        kept.add(save);
+    }
+
     /** A save ended that left the issues of one board as they stand on the other. */
     synchronized void moved(final Board before, final Board after) {
         final Map<String, String> from = new HashMap<>();

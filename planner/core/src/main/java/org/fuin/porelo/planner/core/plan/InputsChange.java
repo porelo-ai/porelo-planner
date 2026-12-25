@@ -148,7 +148,8 @@ public record InputsChange(
                         given.tokens() == null ? bounds.tokens() : given.tokens(),
                         given.perModel() == null ? bounds.perModel() : given.perModel(),
                         given.storyBounds() == null ? bounds.storyBounds() : given.storyBounds(),
-                        bounds.owners()),
+                        bounds.owners(),
+                        bounds.used()),
                 given.set(plan.inputs()));
     }
 

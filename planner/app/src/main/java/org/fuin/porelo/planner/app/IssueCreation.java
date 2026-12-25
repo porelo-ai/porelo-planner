@@ -131,6 +131,31 @@ public class IssueCreation {
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,
             final java.util.function.Consumer<String> told) {
+        return addIssue(
+                name,
+                given,
+                body,
+                textConfirmed,
+                parts,
+                java.util.UUID.randomUUID().toString(),
+                told);
+    }
+
+    /**
+     * As {@link #addIssue(String, BoardProjects.Given, TrackerRequests.IssueRequest, boolean, Map,
+     * java.util.function.Consumer)}, saved under an id the caller keeps, so the queue can be asked
+     * later what became of it.
+     *
+     * @param group the id of the save that makes the issue
+     */
+    AddedIssue addIssue(
+            final String name,
+            final BoardProjects.Given given,
+            final TrackerRequests.IssueRequest body,
+            final boolean textConfirmed,
+            final Map<TextEdit.Part, String> parts,
+            final String group,
+            final java.util.function.Consumer<String> told) {
         final Basis seen = body.seen();
         if (seen == null) {
             throw NewIssues.refused("seen", "The body names no versions seen.");
@@ -157,6 +182,7 @@ public class IssueCreation {
                                                             body,
                                                             textConfirmed,
                                                             parts,
+                                                            group,
                                                             told)));
         } catch (final StoreException.NotSavable e) {
             if (e.getCause() instanceof TextEdit.Refused part) {
@@ -175,6 +201,7 @@ public class IssueCreation {
             final TrackerRequests.IssueRequest body,
             final boolean textConfirmed,
             final Map<TextEdit.Part, String> parts,
+            final String group,
             final java.util.function.Consumer<String> told) {
         final Board board = store.board();
         final NewIssue issue =
@@ -255,6 +282,7 @@ public class IssueCreation {
                 Edits.raisedByNewIssue(board, story, priority, createsInState ? state : null);
         final CommandGroups.Written written =
                 CommandGroups.one(
+                        group,
                         queues.queue(name, store),
                         store,
                         id -> new Command.CreateIssue(id, asked, seen, Recheck.none()),
@@ -285,26 +313,16 @@ public class IssueCreation {
         // Nobody saw the new issue yet, so its move is saved as the window's without a preview.
         final BoardService.Saved moved;
         try {
-            final List<Moves.Move> move = List.of(new Moves.Move(false, added.id(), state));
-            final Moves.Planned planned = Moves.check(made, move);
-            // Judged on the new issue's version on the board its create answered, as a window's
-            // move is judged on the versions it saw, never on the board's revision.
-            final Basis judged =
-                    new Basis(Map.of(added.id(), made.issue(added.id()).orElseThrow().version()));
-            judged.unchanged(store.board(), Set.of(added.id()));
-            final Set<String> from = new java.util.TreeSet<>(Moves.touched(made, move));
-            from.addAll(Moves.stories(made, move));
+            final Placing placing = Placing.of(made, added.id(), state);
+            placing.judged().unchanged(store.board(), Set.of(added.id()));
             moved =
                     BoardSaves.submitted(
                             queues,
                             name,
                             store,
-                            new Writes(planned.issues(), planned.stories()).landed(made),
-                            judged,
-                            new Recheck(
-                                    Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
-                                    from,
-                                    dependencies -> Rules.moves(dependencies, move)),
+                            placing.writes(),
+                            placing.judged(),
+                            placing.recheck(),
                             made,
                             targets,
                             seen);
@@ -329,6 +347,58 @@ public class IssueCreation {
                 LogText.of(state),
                 LogText.of(moved.revision()));
         return new AddedIssue(added.id(), moved.board(), moved.versions(), added.raised());
+    }
+
+    /**
+     * The move of a new issue into the state asked, judged on the issue's version on the board that
+     * shows it, as a window's move is judged on the versions it saw, never on the board's revision.
+     */
+    private record Placing(Writes writes, Basis judged, Recheck recheck) {
+
+        static Placing of(final Board made, final String issue, final String state) {
+            final List<Moves.Move> move = List.of(new Moves.Move(false, issue, state));
+            final Moves.Planned planned = Moves.check(made, move);
+            final Set<String> from = new java.util.TreeSet<>(Moves.touched(made, move));
+            from.addAll(Moves.stories(made, move));
+            return new Placing(
+                    new Writes(planned.issues(), planned.stories()).landed(made),
+                    new Basis(Map.of(issue, made.issue(issue).orElseThrow().version())),
+                    new Recheck(
+                            Set.of(Recheck.Need.STORY_ISSUES, Recheck.Need.PARENT),
+                            from,
+                            dependencies -> Rules.moves(dependencies, move)));
+        }
+    }
+
+    /**
+     * Moves an issue made before into a state, as the create does on a store that makes none in a
+     * state, under an id the caller keeps.
+     *
+     * @param name the project's checked name
+     * @param store the project's store
+     * @param made a board that shows the issue
+     * @param issue the issue's id
+     * @param state the state
+     * @param group the id of the move's save
+     */
+    void place(
+            final String name,
+            final PlanningStore store,
+            final Board made,
+            final String issue,
+            final String state,
+            final String group) {
+        final Placing placing = Placing.of(made, issue, state);
+        CommandGroups.saved(
+                queues.queue(name, store)
+                        .submit(
+                                CommandGroups.of(
+                                        group,
+                                        placing.writes(),
+                                        placing.judged(),
+                                        placing.recheck(),
+                                        made)),
+                store);
     }
 
     private static void checkInitialState(

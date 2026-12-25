@@ -72,6 +72,12 @@ public final class PlanFold {
     /** The member of an item's move, or of a new issue, that names the number of its save. */
     public static final String NUMBER = "number";
 
+    /** The member of a new issue that names the split of the plan's assistant that made it. */
+    public static final String SPLIT = "split";
+
+    /** The member of a split's new issue that names its estimate in minutes. */
+    public static final String MINUTES = "minutes";
+
     /** The start key naming the plan or story this temporary plan analyzes. */
     public static final String ANALYSIS_OF = "analysisOf";
 
@@ -197,7 +203,8 @@ public final class PlanFold {
                 held.removeIf(reason -> reason.code().equals(change.get("held")));
                 next = withHeld(next, held);
             }
-            case ISSUE_MOVED, ISSUE_CREATED -> next = next.read(read(next.saves(), event));
+            case ISSUE_MOVED -> next = next.read(read(next.saves(), event));
+            case ISSUE_CREATED -> next = created(next, event);
             default -> {
                 // The other kinds are kept in the log alone; the plan only takes their revision.
             }
@@ -318,6 +325,20 @@ public final class PlanFold {
                                 : null)
                 .measured(Calibration.read(change), change.get(ANALYSIS_OF), null)
                 .withModes(owners(change.get(MODES)));
+    }
+
+    /** A new issue: a split's counts against its story's bound, any other names the save read. */
+    private static Plan created(final Plan plan, final PlanEvent event) {
+        final Map<String, String> change = event.change();
+        if (!change.containsKey(SPLIT)) {
+            return plan.read(read(plan.saves(), event));
+        }
+        return plan.with(
+                plan.bounds()
+                        .withAdded(
+                                required(change, "story"),
+                                Long.parseLong(required(change, MINUTES))),
+                plan.inputs());
     }
 
     /**
@@ -512,7 +533,8 @@ public final class PlanFold {
                         tokens == null ? plan.bounds().tokens() : Long.parseLong(tokens),
                         plan.bounds().perModel(),
                         plan.bounds().storyBounds(),
-                        plan.bounds().owners());
+                        plan.bounds().owners(),
+                        plan.bounds().used());
         return copy(
                 plan,
                 plan.state(),

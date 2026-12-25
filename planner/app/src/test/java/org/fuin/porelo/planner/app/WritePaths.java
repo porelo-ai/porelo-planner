@@ -819,6 +819,26 @@ final class WritePaths {
                                 }
                             };
                         }));
+        // A split of the plan's story by its assistant: each new issue is a save of its own,
+        // followed by the worker's comments that name the task on it. Four are four calls: a
+        // second issue of one call waits for the comment on the first, which the worker here writes
+        // only between calls.
+        all.add(
+                each(
+                        "splitStory",
+                        "splitStory",
+                        "PlanSplits.split PlanSplits.kept",
+                        (rig, n) -> {
+                            final String plan = watchedPlan(rig, n);
+                            rig.joinedByItsAssistant(plan);
+                            rig.allowed(plan, storyOf(n), 4, 400);
+                            final var assistant = rig.reports();
+                            return () -> {
+                                for (int at = 0; at < n; at++) {
+                                    rig.splitOff(assistant, plan, storyOf(n), "Part " + at);
+                                }
+                            };
+                        }));
         // As above, each issue of the story blocked by an issue of another story in the draft, as
         // its analysis's agents set it: the blockers are written as one group after the marks.
         all.add(

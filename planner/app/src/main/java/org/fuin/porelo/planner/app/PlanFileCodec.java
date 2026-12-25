@@ -223,6 +223,17 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
             final ObjectNode owners = bounds.putObject("owners");
             plan.bounds().owners().forEach(owners::put);
         }
+        // Written only once a split added to a story.
+        if (!plan.bounds().used().isEmpty()) {
+            final ObjectNode used = bounds.putObject("used");
+            plan.bounds()
+                    .used()
+                    .forEach(
+                            (story, of) ->
+                                    used.putObject(story)
+                                            .put("issues", of.issues())
+                                            .put("minutes", of.minutes()));
+        }
         inputs(node.putObject("inputs"), plan.inputs());
         final ArrayNode placements = node.putArray("placements");
         for (final Placement placement : plan.placements()) {
@@ -476,6 +487,16 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
         // A plan written before its lanes were agents names no owners.
         final Map<String, String> owners = new LinkedHashMap<>();
         bounds.path("owners").properties().forEach(e -> owners.put(e.getKey(), text(e.getValue())));
+        final Map<String, Bounds.StoryUsed> used = new LinkedHashMap<>();
+        bounds.path("used")
+                .properties()
+                .forEach(
+                        e ->
+                                used.put(
+                                        e.getKey(),
+                                        new Bounds.StoryUsed(
+                                                e.getValue().required("issues").longValue(),
+                                                e.getValue().required("minutes").longValue())));
         final List<Placement> placements = new ArrayList<>();
         for (final JsonNode placed : node.required("placements")) {
             placements.add(
@@ -544,7 +565,8 @@ final class PlanFileCodec implements PlanCodec, PlanJournal.Applier {
                         bounds.required("tokens").longValue(),
                         perModel,
                         storyBounds,
-                        owners),
+                        owners,
+                        used),
                 inputs(node.required("inputs")),
                 placements,
                 baselines,

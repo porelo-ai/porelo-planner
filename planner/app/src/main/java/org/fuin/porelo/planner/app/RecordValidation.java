@@ -26,6 +26,7 @@ import org.fuin.porelo.planner.core.work.Run;
 import org.fuin.porelo.planner.core.work.RunKeys;
 import org.fuin.porelo.planner.core.work.SaveFailure;
 import org.fuin.porelo.planner.core.work.StartRefusal;
+import org.fuin.porelo.planner.core.work.StorySplit;
 import org.fuin.porelo.planner.core.work.WorkInputs;
 import org.fuin.porelo.planner.store.Ids;
 import org.fuin.porelo.planner.store.StageResult;
@@ -94,6 +95,7 @@ final class RecordValidation {
                             Ids.task(report.task());
                             report.issues().forEach(Ids::issue);
                         });
+        doc.splits().forEach(RecordValidation::split);
         final Set<String> ids = new HashSet<>();
         doc.runs()
                 .forEach(
@@ -406,10 +408,32 @@ final class RecordValidation {
         if (marking.groups().isEmpty()) {
             throw new IllegalArgumentException("a note of marks fails its check");
         }
-        for (final String group : marking.groups()) {
-            if (!java.util.UUID.fromString(group).toString().equals(group)) {
-                throw new IllegalArgumentException("a note of marks fails its check");
+        marking.groups().forEach(group -> drawnId(group, "a note of marks"));
+    }
+
+    private static void drawnId(final String id, final String of) {
+        if (!UUID.fromString(id).toString().equals(id)) {
+            throw new IllegalArgumentException(of + " fails its check");
+        }
+    }
+
+    /** Refuses a split of no story or plan, and one that is done with an issue still unknown. */
+    private static void split(final String id, final StorySplit split) {
+        drawnId(id, "a story's split");
+        planId(split.plan());
+        Ids.story(split.story());
+        for (final StorySplit.Part part : split.parts()) {
+            drawnId(part.group(), "a split's issue");
+            Ids.name(part.repository());
+            final @Nullable String issue = part.issue();
+            if (issue != null) {
+                Ids.issue(issue);
             }
+        }
+        if (!id.equals(split.id())
+                || split.revision() != null
+                        && !split.parts().stream().allMatch(StorySplit.Part::known)) {
+            throw new IllegalArgumentException("a story's split fails its check");
         }
     }
 

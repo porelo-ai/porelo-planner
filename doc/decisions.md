@@ -520,6 +520,21 @@ its judgment of one plan at one time; the tracker's estimate is what the work is
 blockers hold in every plan and for every person.
 
 
+## A split makes each issue by a save of its own, under an id kept before
+
+A split of a story could be one save of all its issues. A tracker writes such a save one issue after the other, so a
+stop or a lost answer in the middle would leave a save of which nobody knows which issues stand, and one bad title would
+stop the rest. Each issue is therefore a save of its own, and the work record holds the id of each before the first one
+is sent. The queue can be asked by that id what became of it, so an issue is made again only where the queue surely
+never took it. The ids are made so that each tells by itself that it is a split's: the plan's log tells such an issue by
+the split's own event, and a reader of the ended saves must not tell it again, however long ago the split was.
+
+The person's bound counts what the tracker took, not what was asked. An issue that was refused, or whose save the person
+dropped, costs the assistant nothing. The count is folded from the splits' events alone, so it stands as long as the
+plan does and never mixes with issues of the person. While a split is open no other one of the plan is judged, so what
+it may still use needs no account of its own.
+
+
 ## A plan's scope is a list of issues with their stories
 
 A plan consists only of issues or sub-issues, whether in a story or not, so its scope is one ordered list of its

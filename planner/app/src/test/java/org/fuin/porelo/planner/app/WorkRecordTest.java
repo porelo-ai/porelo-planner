@@ -4980,4 +4980,62 @@ class WorkRecordTest {
                     .isInstanceOf(WorkRefusal.class);
         }
     }
+
+    @Test
+    void aStorysSplitIsKeptOverARestartAndOneMadeWrongByHandIsRefused() throws Exception {
+        // Harm: a planner started anew forgets which issues of a split it still has to make, or
+        // makes some under an id nobody drew.
+        writePlaceRecord();
+        final Path file = directory.resolve("porelo-planner/project/work.json");
+        final JsonMapper json = JsonMapper.builder().build();
+        final String id = "11111111-1111-4111-8111-111111111111";
+        final org.fuin.porelo.planner.core.work.StorySplit split =
+                new org.fuin.porelo.planner.core.work.StorySplit(
+                        id,
+                        "plan-a",
+                        "ST1",
+                        "assistant",
+                        "assistant.plan-a.1",
+                        "Too big.",
+                        3,
+                        "0".repeat(64),
+                        List.of(
+                                part("22222222-2222-4222-8222-222222222222").made("app#1"),
+                                part("33333333-3333-4333-8333-333333333333").refused("{}"),
+                                part("44444444-4444-4444-8444-444444444444")),
+                        null,
+                        false);
+        try (WorkRecord records =
+                new WorkRecord(Map.of("XDG_STATE_HOME", directory.toString()), false)) {
+            records.open("project", "https://example.org/store.git", null)
+                    .locked(
+                            session -> {
+                                final Snapshot now = session.read();
+                                session.write(
+                                        now.withSplits(now.generation() + 1, Map.of(id, split)));
+                                return null;
+                            });
+            records.forget("project");
+            assertThat(
+                            records.open("project", "https://example.org/store.git", null)
+                                    .latest()
+                                    .splits())
+                    .as("the splits")
+                    .isEqualTo(Map.of(id, split));
+
+            final var document = (ObjectNode) json.readTree(Files.readString(file));
+            ((ObjectNode) document.path("splits").path(id).path("parts").get(2))
+                    .put("group", "any");
+            Files.writeString(file, json.writeValueAsString(document));
+            records.forget("project");
+            assertThatThrownBy(() -> deputies(records))
+                    .as("a save under an id nobody drew")
+                    .isInstanceOf(WorkRefusal.class);
+        }
+    }
+
+    private static org.fuin.porelo.planner.core.work.StorySplit.Part part(final String group) {
+        return new org.fuin.porelo.planner.core.work.StorySplit.Part(
+                group, "One", "It is so.", "example-app", 30, null, null, false);
+    }
 }

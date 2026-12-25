@@ -46,6 +46,16 @@ class AssistantOrderTest {
     }
 
     @Test
+    void itIsToldWhatItMayChangeInItsPlanAndThatEachChangeNeedsAReason() {
+        // Harm: the assistant never uses what it is allowed, or goes for a story the person opened
+        // to nobody.
+        assertThat(ORDER.offered().task().prompt())
+                .as("what it may change")
+                .contains("changePlanInputs", "splitStory", "storyBounds", "with your reason")
+                .contains("BoundReached");
+    }
+
+    @Test
     void itStartsInThePlansChatForNoIssueWithTheProgramTheRulesName() {
         // Harm: the assistant takes a repository or an issue of the plan, answers where the person
         // does not read, or runs with a model nobody chose.

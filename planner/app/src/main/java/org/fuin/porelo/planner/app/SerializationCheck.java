@@ -398,7 +398,42 @@ final class SerializationCheck {
                                 "No sign of work.",
                                 java.time.Instant.parse("2026-07-25T10:00:00Z"),
                                 org.fuin.porelo.planner.core.work.ReportedTask.Stage.STOPPED,
-                                2)));
+                                2)),
+                Map.of("00000000-0000-0000-0000-000000000007", split()));
+    }
+
+    /** A split of a story of which one issue was made and one was refused. */
+    private static org.fuin.porelo.planner.core.work.StorySplit split() {
+        return new org.fuin.porelo.planner.core.work.StorySplit(
+                "00000000-0000-0000-0000-000000000007",
+                "plan-1",
+                "ST1",
+                "assistant",
+                "00000000-0000-0000-0000-000000000008",
+                "Too big.",
+                2,
+                "0".repeat(64),
+                List.of(
+                        new org.fuin.porelo.planner.core.work.StorySplit.Part(
+                                "00000000-0000-0000-0000-000000000009",
+                                "One",
+                                "It is so.",
+                                "alpha",
+                                30,
+                                "AA1",
+                                null,
+                                true),
+                        new org.fuin.porelo.planner.core.work.StorySplit.Part(
+                                "00000000-0000-0000-0000-000000000010",
+                                "Two",
+                                "It is so.",
+                                "alpha",
+                                20,
+                                null,
+                                "{}",
+                                false)),
+                3L,
+                true);
     }
 
     /** A plan's deputy that ran before and runs again, with an answer and a report. */

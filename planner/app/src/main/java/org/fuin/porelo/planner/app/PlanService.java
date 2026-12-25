@@ -34,6 +34,7 @@ import org.fuin.porelo.contracts.planner.PlanReportEntry;
 import org.fuin.porelo.contracts.planner.PlanSpot;
 import org.fuin.porelo.contracts.planner.PlanStory;
 import org.fuin.porelo.contracts.planner.PlanStoryBound;
+import org.fuin.porelo.contracts.planner.PlanStoryUsed;
 import org.fuin.porelo.contracts.planner.PlanVariant;
 import org.fuin.porelo.contracts.planner.PlanVariants;
 import org.fuin.porelo.contracts.planner.ReleaseRepository;
@@ -1267,6 +1268,13 @@ public class PlanService {
                                 storyBounds.put(
                                         story,
                                         new PlanStoryBound(bound.issues(), bound.minutes())));
+        final Map<String, PlanStoryUsed> storyUsed = new LinkedHashMap<>();
+        plan.bounds()
+                .used()
+                .forEach(
+                        (story, used) ->
+                                storyUsed.put(
+                                        story, new PlanStoryUsed(used.issues(), used.minutes())));
         final List<PlanStory> stories =
                 plan.scope().storiesThenAlone().stream()
                         .map(owner -> story(plan, owner, facts))
@@ -1284,7 +1292,7 @@ public class PlanService {
                                 ? null
                                 : new LinkedHashMap<>(plan.bounds().perModel()),
                         storyBounds.isEmpty() ? null : storyBounds,
-                        null),
+                        storyUsed.isEmpty() ? null : storyUsed),
                 plan.held().stream().map(PlanService::reason).toList(),
                 ended == null ? null : reason(ended),
                 stories,

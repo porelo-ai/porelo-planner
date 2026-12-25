@@ -133,10 +133,14 @@ final class PlannedRecord implements WorkRun.Record {
                 });
     }
 
+    /** Runs right before a write of the plan's log alone, as a stop of the planner there does. */
+    volatile Runnable beforePlanLines = () -> {};
+
     @Override
     public synchronized List<PlanStore.Line> commitPlanLines(
             final String id, final LongFunction<List<String>> lines) {
         written.add(id);
+        beforePlanLines.run();
         return plan(id).commit(lines, List.of());
     }
 

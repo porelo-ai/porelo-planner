@@ -908,6 +908,25 @@ baselines and forecasts are kept per story, and per issue of no story.
     (BoundReached, which names the most). Placements, tasks and issues that moved on since do not count.
   - **The same call sent again** by the same task answers what the first one did, after a restart too, and is judged by
     nothing anew. The answer names the revision of the change itself.
+- **A plan's assistant splits a story of its plan into new issues** (`POST
+  /projects/{project}/plans/{plan}/stories/{story}/split`), as a task alone, with 1 to 100 issues, a reason of one line
+  and the revision seen.
+  - **The person's bound of the story limits it**, in issues and minutes. What is used is summed from the splits' own
+    events and stands in `getPlan` beside the bound; a new bound keeps it, and the person's own issues never count. A
+    split past the bound, or of a story without one, is refused (BoundReached) before anything is made.
+  - **It is noted in the work record first**, with the id each issue's save gets. Each issue is then made by a save of
+    its own, as `createIssue` makes one without a priority, a worker or labels, in the workflow's Backlog state; where
+    the tracker makes no issue in a state, a second save moves it there. An issue `createIssue` would refuse is refused
+    alone, and the others stand.
+  - **What a stop or a lost answer left goes on** at the planner's start and at each pass over the project's plans. The
+    planner asks its queue by the ids: a save that was written gives its issue, one the queue never took is made now,
+    and one still under way or held for the person leaves its issue open. Where the queue cannot tell, the issue is
+    looked for on the board. A held save the person drops makes no issue.
+  - **It ends once each issue is known**: one ISSUE_CREATED event for each issue made, all in one write, with the task
+    as the maker, and only then the plan takes the issues. A plan that ended meanwhile still gets the events and the
+    count; the issues stay in Backlog outside it.
+  - **One split of a plan at a time.** Another one is refused as Busy while the first is open. The same call of the
+    same task answers what is known by then, after a restart too.
 - **A caller previews the plan under given inputs** (`POST /projects/{project}/plans/{plan}/preview` with the revision
   seen): the same inputs as `PATCH .../inputs`, and a further story of the board weighed as joined. The plan as it runs
   and the plan with the inputs are each placed anew over a copy at one time, with the same scheduler and the same

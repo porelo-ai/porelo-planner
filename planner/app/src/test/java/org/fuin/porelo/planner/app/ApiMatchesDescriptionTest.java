@@ -115,6 +115,12 @@ class ApiMatchesDescriptionTest {
                     Map.entry(
                             "PlanStoryBound",
                             org.fuin.porelo.contracts.planner.PlanStoryBound.class),
+                    Map.entry("PlanSplit", org.fuin.porelo.contracts.planner.PlanSplit.class),
+                    Map.entry(
+                            "PlanSplitResult",
+                            org.fuin.porelo.contracts.planner.PlanSplitResult.class),
+                    Map.entry(
+                            "PlanStoryUsed", org.fuin.porelo.contracts.planner.PlanStoryUsed.class),
                     Map.entry("PlanStory", org.fuin.porelo.contracts.planner.PlanStory.class),
                     Map.entry("PlanBaseline", org.fuin.porelo.contracts.planner.PlanBaseline.class),
                     Map.entry("PlanReason", org.fuin.porelo.contracts.planner.PlanReason.class),

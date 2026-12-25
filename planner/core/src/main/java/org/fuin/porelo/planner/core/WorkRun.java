@@ -54,6 +54,8 @@ public final class WorkRun implements RefusedEventResave {
     private final @Nullable PlanRecording recording;
     private final DeputyReports deputyReports;
     private final @Nullable PlanMarks marks;
+
+    private final @Nullable PlanSplits splits;
     private final StartTakes takes;
     private final BuildStarts buildStarts;
     private final PlanReleases releases;
@@ -193,6 +195,8 @@ public final class WorkRun implements RefusedEventResave {
         if (recording != null) {
             features.reads(recording::plansNow);
         }
+        this.splits =
+                recording == null ? null : new PlanSplits(recording::plans, record, queue, told);
         final PlanRecording drafted = recording;
         this.marks =
                 plan == null || drafted == null
@@ -441,13 +445,27 @@ public final class WorkRun implements RefusedEventResave {
         try {
             parts.saves.settleLeft();
             final @Nullable PlanMarks own = marks;
-            if (own != null && !marksSettled && !own.waits()) {
+            // A split a stop cut off may have marked issues its plan does not hold yet.
+            if (own != null && !marksSettled && !own.waits() && !splitting()) {
                 marksSettled = true;
                 own.settle();
             }
         } finally {
             reactions.ended();
         }
+    }
+
+    private boolean splitting() {
+        return splits != null && splits.pending();
+    }
+
+    /**
+     * The splits of the plans' stories by the plans' assistants.
+     *
+     * @return them, or null for runs that write no plan
+     */
+    public @Nullable PlanSplits splits() {
+        return splits;
     }
 
     /** Whether the marks of the releases a stop cut off were looked at since the opening. */

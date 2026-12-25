@@ -33,7 +33,9 @@ class MarkedOperationsTest {
                             + ".0.0\"}",
                     "changePlanInputs",
                     "{\"change\":{\"wip\":{\"count\":1}},\"reason\":\"echo marker\","
-                            + "\"seen\":{\"revision\":1}}");
+                            + "\"seen\":{\"revision\":1}}",
+                    "splitStory",
+                    WritePathRig.split(1, "echo marker"));
 
     /** An operation as the description names it. */
     private record Marked(String id, String method, String path, String right) {}
@@ -92,6 +94,7 @@ class MarkedOperationsTest {
                             case "{plan}" -> plan;
                             case "{issue}" -> issue;
                             case "{task}" -> "build";
+                            case "{story}" -> WritePathRig.story(1);
                             default -> "x";
                         });
             }

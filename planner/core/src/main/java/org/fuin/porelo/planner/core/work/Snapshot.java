@@ -31,6 +31,8 @@ import org.fuin.porelo.planner.store.PlanStore;
  * @param deputies the deputy of each plan that started one, by plan id
  * @param assistants the assistant of each plan that started one, by plan id
  * @param reported what the plans' deputies reported of a task, by the offer of that task
+ * @param splits the splits of the plans' stories under way, and the ended ones whose call may come
+ *     again, by the split's id
  */
 public record Snapshot(
         long generation,
@@ -47,7 +49,8 @@ public record Snapshot(
         Map<String, DeputyItem> deputy,
         Map<String, PlanDeputy> deputies,
         Map<String, PlanDeputy> assistants,
-        Map<String, ReportedTask> reported) {
+        Map<String, ReportedTask> reported,
+        Map<String, StorySplit> splits) {
     /** Prevents actions from mutating an already published generation. */
     public Snapshot {
         if (generation < 0) {
@@ -68,6 +71,7 @@ public record Snapshot(
         deputies = Map.copyOf(deputies);
         assistants = Map.copyOf(assistants);
         reported = Map.copyOf(reported);
+        splits = Map.copyOf(splits);
         java.util.Objects.requireNonNull(moves);
     }
 
@@ -89,6 +93,7 @@ public record Snapshot(
                 Map.of(),
                 Map.of(),
                 MovesRead.NONE,
+                Map.of(),
                 Map.of(),
                 Map.of(),
                 Map.of(),
@@ -120,7 +125,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /** A snapshot that follows no offer's reports and has taken none. */
@@ -155,7 +161,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -181,7 +188,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -208,7 +216,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -238,7 +247,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -263,7 +273,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -289,7 +300,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /** A snapshot of runs and handed-in ideas without a handed-in result. */
@@ -328,7 +340,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -354,7 +367,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -380,7 +394,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -406,7 +421,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -432,7 +448,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -458,7 +475,8 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
     }
 
     /**
@@ -493,6 +511,34 @@ public record Snapshot(
                 deputy,
                 deputies,
                 assistants,
-                reported);
+                reported,
+                splits);
+    }
+
+    /**
+     * This record at another generation with other splits, all else kept.
+     *
+     * @param generation the generation
+     * @param splits the splits, by their ids
+     * @return the record
+     */
+    public Snapshot withSplits(final long generation, final Map<String, StorySplit> splits) {
+        return new Snapshot(
+                generation,
+                runs,
+                ideas,
+                results,
+                followed,
+                reports,
+                planEvents,
+                markings,
+                moves,
+                builds,
+                refusedStarts,
+                deputy,
+                deputies,
+                assistants,
+                reported,
+                splits);
     }
 }

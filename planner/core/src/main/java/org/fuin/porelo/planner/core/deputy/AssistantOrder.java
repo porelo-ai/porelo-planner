@@ -84,9 +84,20 @@ public final class AssistantOrder {
                 + " as you end your turn.";
     }
 
-    /** What the assistant may change in its plan: nothing is told of it, so it changes nothing. */
+    /** What the assistant may change in its plan, always within what the person set. */
     private static String changes() {
-        return "";
+        return "You may change two things in this plan, each only where it helps the plan, always with"
+                + " your reason in one line and the plan's revision you saw:\n"
+                + "- With the planner's changePlanInputs one input at a time: what is left of an"
+                + " issue, a blocker that counts in this plan alone, a lane's sub-agents, or the WIP"
+                + " limit, the last two never above what the person set.\n"
+                + "- With the planner's splitStory a story of this plan into new issues, up to the"
+                + " issues and minutes the person allows for that story: getPlan shows them in"
+                + " storyBounds and what is used of them in storyUsed. A story without a bound takes"
+                + " none.\n"
+                + "A refusal names what stands against it. At BoundReached ask the persons in the"
+                + " chat, and never try to get around it. If an answer was lost, send the very same"
+                + " call again.\n\n";
     }
 
     private static String step(final int number, final String words) {

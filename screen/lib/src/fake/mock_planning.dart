@@ -231,7 +231,7 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
 
   /// Takes [inputs] as the planner does: a stale revision seen is refused as `PlanChanged`, a lane the plan does not know or
   /// sub-agents above [planMostSubAgents] as `InvalidInput`, a WIP limit below 1 or a usage below 1 token as
-  /// `InvalidInput`. The end and the usage stand in the plan's bounds; the plan is placed anew, one revision on.
+  /// `InvalidInput`. The end, the usage and the stories' bounds stand in the plan's bounds; the plan is placed anew, one revision on.
   @override
   Future<void> setPlanInputs(String project, String plan, PlanInputsRequest inputs) async {
     final seen = inputs.seen.revision;
@@ -243,6 +243,9 @@ class MockPlanningSource implements TrackerSource, PlannerSource {
     final bounds = {...?(answer['bounds'] as Map<String, dynamic>?)};
     if (inputs.end case final end?) bounds['end'] = end;
     if (inputs.usage?.tokens case final tokens?) bounds['tokens'] = tokens;
+    if (inputs.storyBounds case final stories?) {
+      bounds['storyBounds'] = {for (final each in stories.entries) each.key: each.value.toJson()};
+    }
     answer
       ..['bounds'] = bounds
       ..['revision'] = seen + 1;

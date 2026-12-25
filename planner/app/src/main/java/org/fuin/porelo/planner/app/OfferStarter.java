@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import org.fuin.porelo.planner.core.PlanSplits;
 import org.fuin.porelo.planner.core.Plans;
 import org.fuin.porelo.planner.core.WorkRun;
 import org.fuin.porelo.planner.core.porelo.MemoryLooks;
@@ -479,6 +480,8 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
         final WorkRun work = projects.work(project);
         // First, so the offers of the orders made now are started in this pass.
         final boolean ordersWait = ordersLeft(project);
+        // Before the marks of releases cut off are settled, which would take a new issue's away.
+        final boolean splitsWait = splitsLeft(work);
         final Snapshot snapshot = work.snapshot();
         final Set<String> present = new HashSet<>();
         snapshot.runs().values().forEach(run -> present.add(run.id()));
@@ -618,7 +621,13 @@ final class OfferStarter implements AutoCloseable, OfferHandover {
                 kept.keySet().removeIf(offer -> !talks.containsKey(offer));
             }
         }
-        return until == null && !ordersWait ? next : OfferStarts.Next.AGAIN;
+        return until == null && !ordersWait && !splitsWait ? next : OfferStarts.Next.AGAIN;
+    }
+
+    /** Goes on with the splits left; whether one is left that nothing else will tell of. */
+    private static boolean splitsLeft(final WorkRun work) {
+        final @Nullable PlanSplits splits = work.splits();
+        return splits != null && splits.resume();
     }
 
     /**

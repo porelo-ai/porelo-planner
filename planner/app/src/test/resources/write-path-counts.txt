@@ -194,6 +194,10 @@ changePlanInputs (four: 4 calls)
   one:  saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
   four: saves 0 | before - | writes - | after - | helpers - | in lock 0 | 0 ms | looks -
 
+splitStory (four: 4 calls)
+  one:  saves 2 | before - | writes batches 2, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
+  four: saves 8 | before - | writes batches 8, execute 8 | after Issues 4 | helpers files 1, token 1 | in lock 0 | 5950 ms | looks -
+
 releasePlan, with the blockers its analysis set
   one:  saves 2 | before - | writes batches 3, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -
   four: saves 2 | before - | writes batches 9, execute 2 | after Issues 1 | helpers files 1, token 1 | in lock 0 | 2050 ms | looks -

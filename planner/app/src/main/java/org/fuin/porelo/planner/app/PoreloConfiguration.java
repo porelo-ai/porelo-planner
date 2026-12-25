@@ -435,6 +435,28 @@ public class PoreloConfiguration {
     }
 
     /**
+     * Gives each project what makes the issues of a split of a story.
+     *
+     * @param projects the projects the planner plans
+     * @param tracker the projects the tracker has open
+     * @param creation makes an issue
+     * @param queues gives the queue that knows the saves
+     * @param problems answers a refused issue as the call alone would
+     * @return the hook that gives it once every bean stands
+     */
+    @Bean
+    org.springframework.beans.factory.SmartInitializingSingleton splitSaves(
+            final Projects projects,
+            final TrackerProjects tracker,
+            final IssueCreation creation,
+            final CommandQueues queues,
+            final BoardService.ItemProblems problems) {
+        return () ->
+                projects.splitSaves(
+                        project -> new SplitIssues(project, tracker, creation, queues, problems));
+    }
+
+    /**
      * The follow of the planner's own tasks.
      *
      * @param calls the calls to porelod

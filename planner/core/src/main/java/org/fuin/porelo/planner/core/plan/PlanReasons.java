@@ -112,6 +112,17 @@ public final class PlanReasons {
     public static final Reason ISSUE_CREATED =
             new Reason("ISSUE_CREATED", "An issue was made in a story of the plan.");
 
+    /**
+     * The reason of an issue a split of the plan's assistant made.
+     *
+     * @param text the assistant's words
+     * @return the reason
+     * @throws IllegalArgumentException when they are no line of words
+     */
+    public static Reason issueCreated(final String text) {
+        return new Reason(ISSUE_CREATED.code(), text);
+    }
+
     /** The planner did not run for a time while the plan did. */
     public static final Reason PLANNER_AWAY =
             new Reason("PLANNER_AWAY", "The planner did not run, so nothing of the plan went on.");

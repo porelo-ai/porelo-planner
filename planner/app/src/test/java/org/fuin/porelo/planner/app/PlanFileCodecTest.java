@@ -641,6 +641,53 @@ class PlanFileCodecTest {
                                 Map.of("AA2", List.of("AA1"))));
     }
 
+    @Test
+    void whatSplitsUsedOfAStoryIsSummedFromTheirIssuesAloneAndStandsThroughANewBound() {
+        // Harm: a changed bound or a restart gives the assistant its whole allowance again, or the
+        // person's own issues eat it up, or a large sum turns negative.
+        final int most = Integer.MAX_VALUE;
+        final List<PlanStore.Line> lines = new java.util.ArrayList<>();
+        lines.add(new PlanStore.Line(1, codec.line(started(1))));
+        lines.add(bound(2, "ST1=2/90"));
+        lines.add(created(3, Map.of("story", "ST1", "minutes", "" + most, "split", "s-1")));
+        lines.add(created(4, Map.of("story", "ST1", "minutes", "" + most, "split", "s-1")));
+        lines.add(created(5, Map.of("story", "ST1", "save", "save-1", "number", "7")));
+        lines.add(bound(6, "ST1=5/200"));
+
+        final Plan plan = codec.file(codec.apply(null, lines, 1)).plan();
+
+        assertThat(plan.bounds().usedOf("ST1"))
+                .as("what splits used, read back")
+                .isEqualTo(new Bounds.StoryUsed(2, 2L * most));
+        assertThat(plan.bounds().storyBounds().get("ST1"))
+                .as("the new bound")
+                .isEqualTo(new Bounds.StoryBound(5, 200));
+        assertThat(plan.bounds().usedOf("ST2"))
+                .as("a story nothing was split of")
+                .isEqualTo(Bounds.StoryUsed.NONE);
+    }
+
+    private PlanStore.Line bound(final long revision, final String bounds) {
+        return new PlanStore.Line(
+                revision,
+                codec.line(inputs(revision, Maker.PERSON, Map.of("storyBounds", bounds))));
+    }
+
+    private PlanStore.Line created(final long revision, final Map<String, String> change) {
+        return new PlanStore.Line(
+                revision,
+                codec.line(
+                        new PlanEvent(
+                                revision,
+                                AT,
+                                EventKind.ISSUE_CREATED,
+                                Maker.task("assistant", "k"),
+                                PlanReasons.ISSUE_CREATED,
+                                null,
+                                "AA" + revision,
+                                change)));
+    }
+
     private static PlanEvent inputs(
             final long revision, final Maker maker, final Map<String, String> change) {
         return new PlanEvent(

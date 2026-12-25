@@ -211,6 +211,7 @@ app.SocketListeners neutral
 app.SocketMark neutral
 app.SocketPropagator neutral
 app.SocketProtocol neutral
+app.SplitIssues planner
 app.StartLock neutral
 app.StartSteps neutral
 app.StateJson neutral
@@ -319,6 +320,7 @@ core.PlanMarks planner
 core.PlanOperations planner
 core.PlanRecording planner
 core.PlanReleases planner
+core.PlanSplits planner
 core.PlanVariants planner
 core.Plans planner
 core.Priorities tracker
@@ -350,6 +352,10 @@ core.SearchIndex tracker
 core.ServerTools planner
 core.SharedTask planner
 core.ShownRun planner
+core.SplitCall planner
+core.SplitGroups planner
+core.SplitJoins planner
+core.SplitSaves planner
 core.StageMetrics planner
 core.StageOrder planner
 core.StageResults planner

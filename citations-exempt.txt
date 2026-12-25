@@ -103,4 +103,5 @@ planner/app/src/test/resources/corpus/answers/stories.txt
 planner/app/src/test/resources/corpus/answers/story.txt
 planner/app/src/test/resources/corpus/answers/work.txt
 screen/test/plan_variants_test.dart
+screen/test/story_bound_test.dart
 screen/test/support/variants_support.dart

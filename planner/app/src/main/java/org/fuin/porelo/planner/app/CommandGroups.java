@@ -47,6 +47,16 @@ final class CommandGroups {
      */
     static CommandGroup of(
             final Writes writes, final Basis seen, final Recheck recheck, final Board board) {
+        return of(UUID.randomUUID().toString(), writes, seen, recheck, board);
+    }
+
+    /** As {@link #of(Writes, Basis, Recheck, Board)}, under an id the caller keeps. */
+    static CommandGroup of(
+            final String group,
+            final Writes writes,
+            final Basis seen,
+            final Recheck recheck,
+            final Board board) {
         final Set<String> targets = new LinkedHashSet<>();
         targets.addAll(writes.issues().keySet());
         targets.addAll(writes.workers().keySet());
@@ -55,7 +65,6 @@ final class CommandGroups {
         targets.addAll(writes.priorities().keySet());
         targets.addAll(writes.storyReasons().keySet());
         targets.addAll(writes.plans().keySet());
-        final String group = UUID.randomUUID().toString();
         final List<Command> commands = new ArrayList<>();
         for (final String target : targets) {
             final Writes own =
@@ -368,7 +377,18 @@ final class CommandGroups {
             final Map<String, String> raised,
             final Basis board,
             final java.util.function.Consumer<CommandOutcome.Created> told) {
-        final String group = UUID.randomUUID().toString();
+        return one(UUID.randomUUID().toString(), queue, store, command, raised, board, told);
+    }
+
+    /** As the one above, under an id the caller keeps, by which the queue knows the group. */
+    static Written one(
+            final String group,
+            final CommandQueue queue,
+            final PlanningStore store,
+            final java.util.function.Function<String, Command> command,
+            final Map<String, String> raised,
+            final Basis board,
+            final java.util.function.Consumer<CommandOutcome.Created> told) {
         final Command made = command.apply(group + "/0");
         final List<Command> commands = new ArrayList<>(List.of(made));
         raised.forEach(

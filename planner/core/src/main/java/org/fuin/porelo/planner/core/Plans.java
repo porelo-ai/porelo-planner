@@ -35,6 +35,7 @@ import org.fuin.porelo.planner.core.plan.Reason;
 import org.fuin.porelo.planner.core.plan.Scope;
 import org.fuin.porelo.planner.core.porelo.Installation;
 import org.fuin.porelo.planner.core.work.Snapshot;
+import org.fuin.porelo.planner.core.work.StorySplit;
 import org.fuin.porelo.planner.store.Board;
 import org.fuin.porelo.planner.store.EndedSave;
 import org.fuin.porelo.planner.store.EndedSaves;
@@ -1012,11 +1013,14 @@ public final class Plans {
                     }
                     DeputyAnswers.refuseAtRest(
                             project, id, !plan.running(), holds(plan, held), true);
-                    final Reason reason = checked(asked, plan, project);
-                    if (since == null
-                            || since.stream().anyMatch(e -> JUDGED_ANEW.contains(e.kind()))) {
-                        throw WorkRefusal.planChanged(project);
-                    }
+                    final Reason reason =
+                            checked(
+                                    asked.change().fault(),
+                                    asked.seen(),
+                                    () -> PlanReasons.inputChanged(asked.reason()),
+                                    plan,
+                                    project);
+                    refuseChanged(since, project);
                     if (!new AssistantLimits(plan, work, read, lanes(plan), project)
                             .changes(asked.change())) {
                         done[0] = new InputChanged(plan.revision(), plan);
@@ -1066,7 +1070,7 @@ public final class Plans {
     }
 
     /** The plan as a snapshot of the work record holds it, refused where it is none or a draft. */
-    private Plan released(final Snapshot work, final String project) {
+    Plan released(final Snapshot work, final String project) {
         final @Nullable Plan plan = current(work, clock.instant());
         if (plan == null || plan.state() == PlanState.DRAFT) {
             throw WorkRefusal.noPlan(project, "The project has no such plan.");
@@ -1075,7 +1079,7 @@ public final class Plans {
     }
 
     /** What holds the plan: its deputy's silence too, which keeps this plan alone. */
-    private static DeputyAnswers.Hold holds(final Plan plan, final DeputyAnswers.Hold held) {
+    static DeputyAnswers.Hold holds(final Plan plan, final DeputyAnswers.Hold held) {
         return held == DeputyAnswers.Hold.GOES_ON
                         && plan.held().stream()
                                 .anyMatch(why -> why.code().equals(PlanHeld.Code.NO_DEPUTY.name()))
@@ -1120,18 +1124,130 @@ public final class Plans {
                         .orElse(null);
     }
 
+    /** Refuses a call when the plan changed so since the revision seen that it is judged anew. */
+    private static void refuseChanged(final @Nullable List<PlanEvent> since, final String project) {
+        if (since == null || since.stream().anyMatch(e -> JUDGED_ANEW.contains(e.kind()))) {
+            throw WorkRefusal.planChanged(project);
+        }
+    }
+
+    /**
+     * Judges an assistant's split of a story by the fields it sent and by what it saw of the plan.
+     *
+     * @throws WorkRefusal {@code InvalidInput}, or {@code PlanChanged} as for a change of inputs
+     */
+    void judge(final SplitCall asked, final Plan plan, final String project) {
+        checked(
+                asked.fault(),
+                asked.seen(),
+                () -> PlanReasons.issueCreated(asked.reason()),
+                plan,
+                project);
+        refuseChanged(keptAfter(asked.seen(), plan), project);
+    }
+
+    /** Whether the plan runs and works a story now. */
+    boolean works(final String story) {
+        final @Nullable Plan plan = standing();
+        return plan != null && plan.running() && plan.scope().touches(story);
+    }
+
+    /** Whether the plan is known to run no more. */
+    boolean over() {
+        final @Nullable Plan plan = standing();
+        return plan == null || !plan.running();
+    }
+
+    /**
+     * Writes one event for each issue a split made, all in one write, unless the log holds them; a
+     * plan that ended meanwhile takes them too, as what was used of its bound is told of it.
+     *
+     * @param split the split, of which each issue is known
+     * @return the revision of the last of its events; the plan's present one where nothing was made
+     */
+    long splitMade(final StorySplit split) {
+        final @Nullable Plan before = standing();
+        if (before == null || split.made().isEmpty()) {
+            return before == null ? split.seen() : before.revision();
+        }
+        final long[] last = new long[1];
+        record.commitPlanLines(
+                id,
+                revision -> {
+                    final @Nullable Long written = lastOf(split);
+                    if (written != null) {
+                        last[0] = written;
+                        return List.of();
+                    }
+                    final List<String> lines = new ArrayList<>();
+                    final Snapshot work = record.standing();
+                    final Instant now = now(current(work, clock.instant()), work);
+                    for (final StorySplit.Part part : split.made()) {
+                        last[0] = revision + lines.size();
+                        lines.add(setup.codec().line(created(split, part, last[0], now)));
+                    }
+                    return lines;
+                });
+        return last[0];
+    }
+
+    private PlanEvent created(
+            final StorySplit split,
+            final StorySplit.Part part,
+            final long revision,
+            final Instant at) {
+        return new PlanEvent(
+                revision,
+                at,
+                EventKind.ISSUE_CREATED,
+                Maker.task(split.role(), split.key()),
+                PlanReasons.issueCreated(split.reason()),
+                null,
+                java.util.Objects.requireNonNull(part.issue()),
+                Map.of(
+                        "story",
+                        split.story(),
+                        PlanFold.MINUTES,
+                        Integer.toString(part.minutes()),
+                        PlanFold.SPLIT,
+                        split.id()));
+    }
+
+    /** The revision of the last event of a split the log holds, or null for none. */
+    private @Nullable Long lastOf(final StorySplit split) {
+        final EventPage kept = keptFrom(split.seen() + 1);
+        return kept.events().stream()
+                .filter(event -> split.id().equals(event.change().get(PlanFold.SPLIT)))
+                .map(PlanEvent::revision)
+                .reduce((first, later) -> later)
+                .orElse(null);
+    }
+
+    /** The events from a revision on, or from the oldest kept. */
+    private EventPage keptFrom(final long revision) {
+        try {
+            return page(revision, Integer.MAX_VALUE, event -> 0);
+        } catch (final PlanStore.Gone gone) {
+            return page(gone.oldest(), Integer.MAX_VALUE, event -> 0);
+        }
+    }
+
     /** The call's reason, once no field of the call is out of its bounds. */
-    private static Reason checked(final InputCall asked, final Plan plan, final String project) {
-        final @Nullable String fault = asked.change().fault();
+    private static Reason checked(
+            final @Nullable String fault,
+            final long seen,
+            final Supplier<Reason> reason,
+            final Plan plan,
+            final String project) {
         if (fault != null) {
             throw WorkRefusal.invalidInput(project, fault, null);
         }
-        if (asked.seen() < 1 || asked.seen() > plan.revision()) {
+        if (seen < 1 || seen > plan.revision()) {
             throw WorkRefusal.invalidInput(
                     project, "The revision seen is none of the plan's; read the plan.", null);
         }
         try {
-            return PlanReasons.inputChanged(asked.reason());
+            return reason.get();
         } catch (final IllegalArgumentException notALine) {
             throw WorkRefusal.invalidInput(
                     project, "The reason is one line of 1 to 400 characters.", null);
@@ -1916,7 +2032,11 @@ public final class Plans {
             }
             for (final java.util.Map.Entry<String, String> made :
                     new java.util.TreeMap<>(save.made()).entrySet()) {
-                if (at != null && at.number() == save.number() && at.items().contains(made.getKey())
+                // A split writes its own event of each issue it made.
+                if (SplitGroups.is(id, save.id())
+                        || at != null
+                                && at.number() == save.number()
+                                && at.items().contains(made.getKey())
                         || !plan.scope().touches(made.getValue())
                         || before(plan, made.getValue(), save)) {
                     continue;

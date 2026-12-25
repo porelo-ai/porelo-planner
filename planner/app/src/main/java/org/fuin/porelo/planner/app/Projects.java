@@ -115,6 +115,11 @@ public final class Projects implements WorkProjects, TrackerListener {
     private volatile java.util.function.Function<String, org.fuin.porelo.planner.core.DraftAnalyses>
             draftAnalyses = project -> org.fuin.porelo.planner.core.DraftAnalyses.NONE;
 
+    /** What makes the issues of each project's splits, given by the app before the first call. */
+    private volatile java.util.function.@Nullable Function<
+                    String, org.fuin.porelo.planner.core.SplitSaves>
+            splitSaves;
+
     /** Which functions this machine's Porelo offers, unsaid until given. */
     private volatile org.fuin.porelo.planner.core.porelo.OfferedFunctions functions =
             org.fuin.porelo.planner.core.porelo.OfferedFunctions.UNSAID;
@@ -662,6 +667,7 @@ public final class Projects implements WorkProjects, TrackerListener {
             work.analyses(storyAnalyses.apply(project));
             work.draftAnalyses(draftAnalyses.apply(project));
             work.functions(() -> functions.read());
+            splitting(project, work);
             // Its runs and plans read the saves that ended before they were opened, first of all:
             // a save made from here on is numbered above what they read.
             work.opened();
@@ -1100,6 +1106,32 @@ public final class Projects implements WorkProjects, TrackerListener {
                         open.work().draftAnalyses(by.apply(project));
                     }
                 });
+    }
+
+    /**
+     * Gives each project's work run what makes the issues of a split.
+     *
+     * @param by makes a project's, by its name
+     */
+    void splitSaves(
+            final java.util.function.Function<String, org.fuin.porelo.planner.core.SplitSaves> by) {
+        splitSaves = by;
+        lanes.forEach(
+                (project, lane) -> {
+                    final @Nullable Part open = lane.part;
+                    if (open != null) {
+                        splitting(project, open.work());
+                    }
+                });
+    }
+
+    private void splitting(final String project, final WorkRun work) {
+        final java.util.function.@Nullable Function<String, org.fuin.porelo.planner.core.SplitSaves>
+                by = splitSaves;
+        final org.fuin.porelo.planner.core.@Nullable PlanSplits splits = work.splits();
+        if (by != null && splits != null) {
+            splits.saves(by.apply(project));
+        }
     }
 
     /**

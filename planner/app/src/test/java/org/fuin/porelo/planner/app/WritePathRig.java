@@ -316,6 +316,11 @@ final class WritePathRig implements AutoCloseable {
                         .setControllerAdvice(new Problems(projects.tracker()))
                         .addFilters(new CallLog(clock::nanos), new SaveHolds(clock::nanos))
                         .build();
+        final IssueCreation creation = new IssueCreation(projects.tracker(), changes, queues);
+        projects.splitSaves(
+                project ->
+                        new SplitIssues(
+                                project, projects.tracker(), creation, queues, Problems.ITEMS));
         projects.put(PROJECT, StandInBoard.CLONE, null);
         projects.store(PROJECT).refresh();
         labelsRead();
@@ -1220,6 +1225,91 @@ final class WritePathRig implements AutoCloseable {
                         .getResponse();
         if (answer.getStatus() != 200) {
             throw new AssertionError("The change was refused: " + answer.getContentAsString());
+        }
+    }
+
+    /** Has the person allow a plan's assistant so much of a story. */
+    void allowed(final String plan, final int story, final int issues, final int minutes)
+            throws Exception {
+        call(
+                "PATCH",
+                "/plans/{plan}/inputs",
+                List.of(plan),
+                "{\"storyBounds\":{\"%s\":{\"issues\":%d,\"minutes\":%d}},\"seen\":{\"revision\":%d}}"
+                        .formatted(story(story), issues, minutes, revision(plan)));
+    }
+
+    /** The revision of a plan as it stands. */
+    long revision(final String plan) {
+        return java.util.Objects.requireNonNull(
+                        java.util.Objects.requireNonNull(work().plans(plan)).plan())
+                .revision();
+    }
+
+    /** The body of a split into an issue of 30 minutes for each title. */
+    static String split(final long seen, final String... titles) {
+        final List<String> issues = new ArrayList<>();
+        for (final String title : titles) {
+            issues.add(
+                    "{\"title\":\"%s\",\"mustBeTrue\":\"It is so.\",\"estimateMinutes\":30,\"repository\":\"example-app\"}"
+                            .formatted(title));
+        }
+        return "{\"issues\":[%s],\"reason\":\"Too big.\",\"seen\":{\"revision\":%d}}"
+                .formatted(String.join(",", issues), seen);
+    }
+
+    /** Sends a split of a story as a plan's assistant does. */
+    static MockHttpServletResponse splitting(
+            final MockMvc assistant,
+            final String plan,
+            final String story,
+            final String body,
+            final PlannerSocket socket)
+            throws Exception {
+        return assistant
+                .perform(
+                        MockMvcRequestBuilders.post(
+                                        "/projects/{project}/plans/{plan}/stories/{story}/split",
+                                        PROJECT,
+                                        plan,
+                                        story)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .requestAttr(
+                                        Caller.ATTRIBUTE,
+                                        new Caller("task:" + PROJECT + ":assistant"))
+                                .requestAttr(PlannerSocket.ATTRIBUTE, socket)
+                                .content(body))
+                .andReturn()
+                .getResponse();
+    }
+
+    /** Has a plan's assistant split one issue off a story, which has to be made. */
+    void splitOff(final MockMvc assistant, final String plan, final int story, final String title)
+            throws Exception {
+        tracker.begins();
+        final RequestAttributes before = RequestContextHolder.getRequestAttributes();
+        if (!sideBySide) {
+            turns.readLock().lock();
+        }
+        final MockHttpServletResponse answer;
+        try {
+            answer =
+                    splitting(
+                            assistant,
+                            plan,
+                            story(story),
+                            split(revision(plan), title),
+                            PlannerSocket.TASKS);
+        } finally {
+            if (!sideBySide) {
+                turns.readLock().unlock();
+            }
+            RequestContextHolder.setRequestAttributes(before);
+        }
+        // The comments that name the task on the new issue are written by the worker.
+        sentOn();
+        if (JSON.readTree(answer.getContentAsString()).findValues("issue").size() != 1) {
+            throw new AssertionError("The split was not made: " + answer.getContentAsString());
         }
     }
 

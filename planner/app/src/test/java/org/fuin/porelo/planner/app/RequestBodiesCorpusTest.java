@@ -124,6 +124,7 @@ class RequestBodiesCorpusTest {
     private static final Set<String> TASKS_ALONE =
             Set.of(
                     "POST /projects/{project}/plans/{plan}/inputs",
+                    "POST /projects/{project}/plans/{plan}/stories/{story}/split",
                     "POST /projects/{project}/plans/{plan}/tasks/{task}/report");
 
     /** The largest bodies the readers and the planner's filter take, each beside its excess. */

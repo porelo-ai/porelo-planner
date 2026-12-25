@@ -360,6 +360,7 @@ class WriteBlockingTest {
                     "setStoryIssues",
                     "setStoryText (four: 4 calls)",
                     "setWorker (four: 4 calls)",
+                    "splitStory (four: 4 calls)",
                     "takeStageResult",
                     "taskEvent ENDED",
                     "taskEvent STARTED, of a task started by hand",

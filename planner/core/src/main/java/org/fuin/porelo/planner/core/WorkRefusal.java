@@ -836,6 +836,70 @@ public final class WorkRefusal extends RuntimeException {
     }
 
     /**
+     * Refuses a story that is none of the plan's, or an issue of no story, which is not split.
+     *
+     * @param plan the plan's id
+     * @param story the story as named
+     * @return the refusal
+     */
+    public static WorkRefusal storyNotInPlan(final String plan, final String story) {
+        return new WorkRefusal(
+                "NotInPlan",
+                "The plan works no such story; name a story of its scope.",
+                Map.of("plan", plan, "story", story));
+    }
+
+    /**
+     * Refuses issues for a story the person set no bound for.
+     *
+     * @param story the story's id
+     * @return the refusal
+     */
+    public static WorkRefusal boundReached(final String story) {
+        return new WorkRefusal(
+                "BoundReached",
+                "The person set no bound for the story, so nothing may be added to it; ask them"
+                        + " for one.",
+                Map.of("story", story));
+    }
+
+    /**
+     * Refuses issues past the bound the person set for the story.
+     *
+     * @param story the story's id
+     * @param issues the issues allowed
+     * @param minutes the minutes allowed
+     * @param usedIssues the issues used of them
+     * @param usedMinutes the minutes used of them
+     * @return the refusal
+     */
+    public static WorkRefusal boundReached(
+            final String story,
+            final long issues,
+            final long minutes,
+            final long usedIssues,
+            final long usedMinutes) {
+        return new WorkRefusal(
+                "BoundReached",
+                "The person allows the story "
+                        + issues
+                        + " more issues and "
+                        + minutes
+                        + " minutes, of which "
+                        + usedIssues
+                        + " and "
+                        + usedMinutes
+                        + " are used; ask for less, or ask them for more.",
+                Map.of(
+                        "story",
+                        story,
+                        "bound",
+                        Map.of("issues", issues, "minutes", minutes),
+                        "used",
+                        Map.of("issues", usedIssues, "minutes", usedMinutes)));
+    }
+
+    /**
      * Refuses more sub-agents of a lane than the person set for it.
      *
      * @param lane the lane
