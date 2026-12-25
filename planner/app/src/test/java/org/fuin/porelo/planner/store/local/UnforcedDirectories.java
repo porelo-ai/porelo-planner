@@ -2,7 +2,10 @@ package org.fuin.porelo.planner.store.local;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
+import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.files.DiskForce;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 
@@ -23,6 +26,31 @@ public final class UnforcedDirectories extends DiskForce {
      */
     public ItemsDirectories itemsDirectories(final Map<String, String> environment) {
         return new ItemsDirectories(PrivateFiles.ofSystem(), environment, "", this);
+    }
+
+    /**
+     * A local store over this disk.
+     *
+     * @param items the project's items directory
+     * @param project the project
+     * @param read runs before each read of the project's files
+     * @return the store
+     */
+    public LocalDirectoryStore store(
+            final Path items, final TrackedProject project, final Runnable read) {
+        return new LocalDirectoryStore(
+                items,
+                items,
+                PrivateFiles.ofSystem(),
+                project,
+                () -> {
+                    read.run();
+                    return project;
+                },
+                Clock.systemUTC(),
+                Duration.ofSeconds(10),
+                message -> {},
+                this);
     }
 
     @Override

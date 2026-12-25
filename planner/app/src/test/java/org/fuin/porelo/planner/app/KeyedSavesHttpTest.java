@@ -324,6 +324,22 @@ class KeyedSavesHttpTest {
     }
 
     @Test
+    void aKeyWhosePlannerStoppedBetweenTwoStagesIsNotToldAsSaved() throws Exception {
+        // Harm: a move that stands in a stage is told as moved to its last state.
+        final KeptKeys keys = projects.tracker().held("alpha").keys();
+        final KeptKeys.Call call = ((KeptKeys.Taken.Free) keys.take("staged", "", "p")).call();
+        final String stage = "a0000000-0000-4000-8000-000000000002";
+        call.answerTells();
+        call.hands(stage);
+        projects.tracker().held("alpha").wroteOnCall(stage, "r1", List.of("porelo-other#1"), null);
+        restart();
+
+        final MockHttpServletResponse stopped = state("staged");
+
+        assertThat(stopped.getContentAsString()).contains("urn:porelo-planner:SaveNotTold");
+    }
+
+    @Test
     void aKeyOnAPathSpelledOtherwiseIsRefusedAndNeverDropped() throws Exception {
         // Harm: the call is served with its key dropped, and the repeat writes the save again.
         for (final String path :

@@ -691,6 +691,8 @@ public abstract sealed class StoreException extends RuntimeException
 
         private final java.util.List<String> issues;
 
+        private final boolean whole;
+
         /**
          * Names what was pushed and what failed.
          *
@@ -717,9 +719,45 @@ public abstract sealed class StoreException extends RuntimeException
                 final java.util.List<String> pushed,
                 final java.util.List<String> issues,
                 final String reason) {
-            super(failed, reason);
+            this(failed, pushed, issues, reason, false);
+        }
+
+        private PartlySaved(
+                final String repository,
+                final java.util.List<String> pushed,
+                final java.util.List<String> issues,
+                final String reason,
+                final boolean whole) {
+            super(repository, reason);
             this.pushed = java.util.List.copyOf(pushed);
             this.issues = java.util.List.copyOf(issues);
+            this.whole = whole;
+        }
+
+        /**
+         * A save every write of which stands, but which a power cut may still undo.
+         *
+         * @param repository the repository that holds the items
+         * @param pushed the items' repositories, in order
+         * @param issues the ids of the items that stand
+         * @param reason what the person is told
+         * @return the failure
+         */
+        public static PartlySaved unforced(
+                final String repository,
+                final java.util.List<String> pushed,
+                final java.util.List<String> issues,
+                final String reason) {
+            return new PartlySaved(repository, pushed, issues, reason, true);
+        }
+
+        /**
+         * Whether every write of the save stands, so no repository is to be named as failed.
+         *
+         * @return true for a save that only may not last
+         */
+        public boolean whole() {
+            return whole;
         }
 
         /**

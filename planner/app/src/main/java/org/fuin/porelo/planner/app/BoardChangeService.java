@@ -474,6 +474,9 @@ public class BoardChangeService {
         for (int index = 0; index < items.size(); index++) {
             final BoardChangeRequests.Update item = items.get(index);
             final Outcome outcome = outcomes.get(index);
+            if (item.state() == null && outcome.stands.isEmpty()) {
+                outcome.attempt(() -> store.force(List.of(item.issue())));
+            }
             if (item.state() != null) {
                 if (outcome.stands.isEmpty()) {
                     notStarted(outcome, item.issue(), started);

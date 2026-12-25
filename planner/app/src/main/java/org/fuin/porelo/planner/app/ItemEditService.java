@@ -964,7 +964,8 @@ public class ItemEditService {
         Edits.unchanged(board, judged, Targets.of(board, new Operation.SetWorker(issue)));
         final Writes writes = Workers.check(board, issue, body.worker());
         if (writes.none()) {
-            // Nothing changes, so no repository is locked or asked.
+            // Nothing changes, so no repository is asked.
+            store.force(Set.of(issue));
             return new BoardService.Saved(
                     board, WrittenVersions.of(board, board, Set.of(issue), judged));
         }
@@ -1001,7 +1002,8 @@ public class ItemEditService {
         Edits.unchanged(board, judged, Targets.of(board, new Operation.SetStoryPriority(story)));
         final Writes writes = Priorities.check(board, story, body.priority());
         if (writes.none()) {
-            // Nothing changes, so no repository is locked or asked.
+            // Nothing changes, so no repository is asked.
+            store.force(Set.of(story));
             return new PrioritySaved(
                     board.revision().value(),
                     WrittenVersions.of(board, board, Set.of(story), judged));

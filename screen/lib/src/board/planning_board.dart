@@ -1635,6 +1635,8 @@ String _failureWords(Object error) {
       final pushed = error.parameters['pushed'];
       final failed = error.parameters['failed'];
       final issues = error.parameters['issues'];
+      // Nothing failed: all of it stands, and the planner's sentence says what may still become of it.
+      if (failed is! String && error.description.trim().isNotEmpty) return error.description.trim();
       return '${error.description.trim()}${pushed is String ? ' Pushed: $pushed.' : ''}'
           '${failed is String ? ' Not pushed: $failed.' : ''}'
           '${issues is String && issues.trim().isNotEmpty ? ' Moved: ${_planningMovedIssues(issues)}.' : ''}';

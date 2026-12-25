@@ -89,6 +89,11 @@ final class LoggedStore implements PlanningStore {
     }
 
     @Override
+    public void force(final java.util.Collection<String> items) {
+        store.force(items);
+    }
+
+    @Override
     public boolean reloadsAlone() {
         return store.reloadsAlone();
     }

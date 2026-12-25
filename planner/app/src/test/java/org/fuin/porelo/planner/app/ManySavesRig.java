@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.fuin.porelo.planner.core.ResultTaking;
 import org.fuin.porelo.planner.core.RunStops;
@@ -19,6 +20,7 @@ import org.fuin.porelo.planner.store.PlanningStore;
 import org.fuin.porelo.planner.store.TrackedProject;
 import org.fuin.porelo.planner.store.files.PrivateFiles;
 import org.fuin.porelo.planner.store.local.LocalDirectoryStore;
+import org.fuin.porelo.planner.store.local.UnforcedDirectories;
 import org.fuin.porelo.wire.LimitFactors;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpMethod;
@@ -63,6 +65,24 @@ final class ManySavesRig implements AutoCloseable {
      */
     static ManySavesRig local(final Path state) {
         final Path items = state.resolve("items");
+        return local(state, items, () -> localStore(items));
+    }
+
+    /**
+     * Opens the same project over a local store whose disk and reads a test steps into.
+     *
+     * @param state the folder the work record and the items lie in
+     * @param disk the disk
+     * @param read runs before each read of the project's files
+     */
+    static ManySavesRig local(
+            final Path state, final UnforcedDirectories disk, final Runnable read) {
+        final Path items = state.resolve("items");
+        return local(state, items, () -> disk.store(items, StandInBoard.local(), read));
+    }
+
+    private static ManySavesRig local(
+            final Path state, final Path items, final Supplier<PlanningStore> store) {
         return over(
                 state,
                 items,
@@ -76,7 +96,8 @@ final class ManySavesRig implements AutoCloseable {
                     } catch (final IOException e) {
                         throw new UncheckedIOException(e);
                     }
-                });
+                },
+                store);
     }
 
     /**
@@ -86,11 +107,15 @@ final class ManySavesRig implements AutoCloseable {
      * @param state the folder its work record lies in
      */
     ManySavesRig beside(final Path state) {
-        return over(state, Objects.requireNonNull(items), held -> {});
+        final Path same = Objects.requireNonNull(items);
+        return over(state, same, held -> {}, () -> localStore(same));
     }
 
     private static ManySavesRig over(
-            final Path state, final Path items, final Consumer<StandInTracker> laid) {
+            final Path state,
+            final Path items,
+            final Consumer<StandInTracker> laid,
+            final Supplier<PlanningStore> store) {
         return new ManySavesRig(
                 new MeasureRig(
                         state,
@@ -100,7 +125,7 @@ final class ManySavesRig implements AutoCloseable {
                             @Override
                             public PlanningStore store(final StandInTracker held) {
                                 laid.accept(held);
-                                return localStore(items);
+                                return store.get();
                             }
                         }),
                 items);
@@ -137,6 +162,7 @@ final class ManySavesRig implements AutoCloseable {
                                 RunOperations.over(
                                         projects, changes, queues, RunStops.unavailable()),
                                 new EditsController(service),
+                                new FieldsOfManyController(projects.tracker(), changes, queues),
                                 new BoardChangeController(
                                         new BoardChangeService(
                                                 projects.tracker(),

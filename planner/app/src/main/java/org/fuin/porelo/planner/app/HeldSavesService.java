@@ -404,7 +404,7 @@ public class HeldSavesService {
         final java.util.Set<String> items = new java.util.LinkedHashSet<>();
         final List<org.fuin.porelo.contracts.planner.SaveState> each = new java.util.ArrayList<>();
         for (final String group : kept.groups()) {
-            if (group.equals(key)) {
+            if (group.equals(key) || group.equals(KeptKeys.ANSWER)) {
                 continue;
             }
             try {
@@ -436,9 +436,26 @@ public class HeldSavesService {
             // The planner stopped before the call handed anything on.
             throw WorkRefusal.neverTaken(key);
         }
-        if (each.size() < kept.groups().size()) {
+        final boolean byAnswer = kept.groups().contains(KeptKeys.ANSWER);
+        if (each.size() < kept.groups().size() - (byAnswer ? 1 : 0)) {
             // Written long ago or dropped by the person: no trace is left that tells which.
             throw kept.answered() ? WorkRefusal.noLongerKept(key) : WorkRefusal.saveNotTold(key);
+        }
+        if (byAnswer && !kept.answered()) {
+            // Stopped before the answer that alone tells how the call ended.
+            throw WorkRefusal.saveNotTold(key);
+        }
+        if (byAnswer || each.isEmpty()) {
+            final @Nullable RefusedAnswer refused = RefusedAnswer.of(kept.body()).orElse(null);
+            if (refused != null && (refused.partly() || each.isEmpty())) {
+                return stands(
+                        key,
+                        org.fuin.porelo.contracts.planner.SaveState.StateWords.HELD,
+                        refused.partly() ? null : SaveEnding.REFUSED,
+                        null,
+                        refused.reason(),
+                        refused.items());
+            }
         }
         return stands(
                 key,

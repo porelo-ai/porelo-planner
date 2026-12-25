@@ -160,7 +160,28 @@ final class BoardSaves {
                         || refused.cause() instanceof Moves.Refused)) {
             // What stands is judged a no-op on the board read again; the rest is sent anew.
             queue.forget(group);
+            answerTells();
+            judgesAgain(group);
             throw CommandGroups.rethrown(refused.cause());
+        }
+    }
+
+    /**
+     * Tells the key of the call under way that a group of it is given up and what does not stand is
+     * judged again.
+     */
+    static void judgesAgain(final String group) {
+        final KeptKeys.@Nullable Call call = KeyedSaves.current();
+        if (call != null) {
+            call.judgesAgain(group);
+        }
+    }
+
+    /** Tells the key of the call under way that its answer tells how a part of it ended. */
+    static void answerTells() {
+        final KeptKeys.@Nullable Call call = KeyedSaves.current();
+        if (call != null) {
+            call.answerTells();
         }
     }
 

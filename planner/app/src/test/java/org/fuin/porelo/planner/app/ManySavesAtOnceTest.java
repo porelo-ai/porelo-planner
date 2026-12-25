@@ -341,14 +341,6 @@ class ManySavesAtOnceTest {
     /** The kinds a local directory does not offer: its files hold no comments. */
     private static final Set<Kind> NOT_LOCAL = EnumSet.of(Kind.COMMENT);
 
-    /**
-     * Offered over a local directory but not drawn there: each step of a move through stages is a
-     * save of its own, so another save between two steps leaves the issue in the stage passed, and
-     * the same move sent again is refused before it writes, while the lookup by its key tells it as
-     * saved.
-     */
-    private static final Set<Kind> TOLD_WRONGLY = EnumSet.of(Kind.STAGES);
-
     @ParameterizedTest(name = "seed {0}")
     @MethodSource("seeds")
     void everySaveOfManyAtOnceStandsOnceInALocalDirectoryOrIsRefused(final long seed) {
@@ -520,11 +512,7 @@ class ManySavesAtOnceTest {
             final ManySavesRig rig, final Random random, final boolean local) {
         final List<Kind> kinds =
                 Arrays.stream(Kind.values())
-                        .filter(
-                                kind ->
-                                        !local
-                                                || !NOT_LOCAL.contains(kind)
-                                                        && !TOLD_WRONGLY.contains(kind))
+                        .filter(kind -> !local || !NOT_LOCAL.contains(kind))
                         .toList();
         final List<String> stories =
                 IntStream.range(0, STORIES)
@@ -604,10 +592,7 @@ class ManySavesAtOnceTest {
             if (end != End.REFUSED) {
                 return end;
             }
-            // A move that met another save is tried once more on the same call, and the lookup by
-            // its key tells the first try's refusal although the second stands.
-            final boolean firstTryTold = save.kind() == Kind.STATE && save.fate() != Fate.READ;
-            if (rig.isLocal() && !firstTryTold) {
+            if (rig.isLocal()) {
                 // Sent again, the same value would be told as saved and hide it.
                 assertThat(timesIn(rig.readAnew(), save))
                         .as("times %s stands in the files, told as refused", save)
@@ -638,6 +623,10 @@ class ManySavesAtOnceTest {
         return End.REFUSED;
     }
 
+    private static String stateOf(final ManySavesRig rig, final String issue) {
+        return rig.projects.store(StandInBoard.PROJECT).board().issue(issue).orElseThrow().state();
+    }
+
     private static Sent sent(final ManySavesRig rig, final Save save, final String key) {
         final ObjectNode body = MeasureRig.JSON.createObjectNode();
         body.put("requestKey", key);
@@ -657,7 +646,8 @@ class ManySavesAtOnceTest {
             case STATE, STAGES -> {
                 final ObjectNode move = body.putArray("moves").addObject();
                 move.put("issue", item).put("to", save.value());
-                if (save.kind() == Kind.STAGES) {
+                // Made anew after a stage of it stood, it goes on from there.
+                if (save.kind() == Kind.STAGES && !stateOf(rig, item).equals("Idea")) {
                     move.putArray("through").add("Idea");
                 }
                 return new Sent("POST", "/states", List.of(), body.toString());
@@ -740,11 +730,17 @@ class ManySavesAtOnceTest {
         if (rig.isLocal()) {
             // The other planner wrote between each read of the files and the write after it.
             explained.add("urn:porelo-planner:Busy");
+            // Between two stages of a move, of which the first stands then.
+            explained.add("the next step was refused as ItemChanged");
+            explained.add("the next step was refused as Busy");
         }
         assertThat(body)
                 .as("why a save is refused beside others, with %s", status)
                 .containsAnyOf(explained.toArray(String[]::new));
     }
+
+    /** What the lookup says of a move of which only a stage stands. */
+    private static final String PART = "Only part of the save";
 
     /** Looks a save up by its id or its key until it ended. */
     private End looked(final ManySavesRig rig, final String save) throws Exception {
@@ -774,10 +770,16 @@ class ManySavesAtOnceTest {
                                         .as("why %s is refused beside others", save)
                                         .containsAnyOf(
                                                 "was changed elsewhere since it was read",
-                                                "was busy with another save");
+                                                "was busy with another save",
+                                                PART);
                             }
+                            // A move of which only a stage stands did not reach its last state.
                             end.add(
                                     state.path("ending").asString("").equals("REFUSED")
+                                                    || rig.isLocal()
+                                                            && state.path("reason")
+                                                                    .asString("")
+                                                                    .contains(PART)
                                             ? End.REFUSED
                                             : End.UNTOLD);
                         }

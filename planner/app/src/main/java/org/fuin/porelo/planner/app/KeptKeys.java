@@ -315,6 +315,9 @@ final class KeptKeys {
         return new Taken.Free(new Call(key));
     }
 
+    /** Stands among a key's groups where the call's answer tells how a part of it ended. */
+    static final String ANSWER = "answer";
+
     /** A key's running call. */
     final class Call {
 
@@ -338,6 +341,46 @@ final class KeptKeys {
                 final List<String> groups = new ArrayList<>(now.groups());
                 groups.add(group);
                 keep(with(now, groups, 0, "", ""));
+            }
+        }
+
+        /**
+         * Lets a refused group go that the queue forgot and the call judges again: its next try, or
+         * its answer, tells how the call ended.
+         *
+         * @param group the group's id
+         */
+        void judgesAgain(final String group) {
+            synchronized (KeptKeys.this) {
+                final Kept now = kept();
+                final List<String> groups = new ArrayList<>(now.groups());
+                if (groups.remove(group)) {
+                    keep(with(now, groups, 0, "", ""));
+                }
+            }
+        }
+
+        /**
+         * Lets the answer tell how a part of the call ended that no group tells: a move through
+         * stages, or a group refused as changed beside others of the call.
+         */
+        void answerTells() {
+            synchronized (KeptKeys.this) {
+                if (!kept().groups().contains(ANSWER)) {
+                    hands(ANSWER);
+                }
+            }
+        }
+
+        /**
+         * Names one save in place of the groups the call wrote it in, as the stages of a move are,
+         * so the key tells what that save tells.
+         *
+         * @param save the save's id
+         */
+        void wroteAs(final String save) {
+            synchronized (KeptKeys.this) {
+                keep(with(kept(), List.of(save), 0, "", ""));
             }
         }
 

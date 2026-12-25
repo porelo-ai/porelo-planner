@@ -456,10 +456,12 @@ groups, and each is judged and named anew on every try, so only the request as s
 taken out of the body before the operation reads it, and is written into no issue.
 
 The key stands on disk before anything is judged, and names each group before the outbox takes it. After a stop a key
-without a group is known to have sent nothing and its call is made; one with a group is never made again, and its
-caller reads the save's state by the key. A refusal that wrote nothing frees its key, since its cause may pass; every
-other answer is kept and given again as it was. Another task's key is refused like other content, so no task reads the
-answer of another. A key's file that cannot be read keeps the project shut: passing it over would write its save twice.
+without a group is known to have sent nothing and its call is made; one with a group is never made again, and its caller
+reads the save's state by the key. Where no group tells how a part of the call ended, as between two stages of a move,
+the key says that the answer tells it, and after a stop without an answer the planner says that it cannot tell. A
+refusal that wrote nothing frees its key, since its cause may pass; every other answer is kept and given again as it
+was. Another task's key is refused like other content, so no task reads the answer of another. A key's file that cannot
+be read keeps the project shut: passing it over would write its save twice.
 
 A save not found is told in three ways, since only one of them allows sending it again: it never came, it was kept
 and has left, or the planner cannot tell. For the second the planner remembers a short digest of each name it let go.

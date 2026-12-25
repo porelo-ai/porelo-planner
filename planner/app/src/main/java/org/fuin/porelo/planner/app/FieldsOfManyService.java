@@ -144,7 +144,12 @@ public class FieldsOfManyService {
         for (int attempt = 0; ; attempt++) {
             final FieldsOfMany.Judged judged = FieldsOfMany.judge(board, issues, stories);
             if (judged.steps().isEmpty()) {
-                // Nothing changes, so no repository is locked or asked.
+                // Nothing changes, so no repository is asked.
+                store.force(
+                        judged.items().stream()
+                                .filter(item -> item.refusal() == null)
+                                .map(FieldsOfMany.Item::item)
+                                .toList());
                 return answer(board, board, judged, true);
             }
             try {

@@ -158,6 +158,20 @@ public class Problems extends RefusalAnswers {
                 parameters(Map.of("pushed", repository, "failed", repository, "issues", issue)));
     }
 
+    /** What a save told as partly saved names; one that stands whole names nothing as failed. */
+    private static Map<String, Object> partlySaved(
+            final StoreException.PartlySaved partly, final String failed) {
+        final Map<String, Object> named = new java.util.LinkedHashMap<>();
+        named.put("pushed", String.join(",", partly.pushed()));
+        if (!partly.whole()) {
+            named.put("failed", failed);
+        }
+        if (!partly.issues().isEmpty()) {
+            named.put("issues", String.join(",", partly.issues()));
+        }
+        return named;
+    }
+
     /**
      * Logs a fault of the planner's own that the store caught, as {@link #unexpected} logs one no
      * handler names: one ERROR line with the fault's cause chain and where it was thrown.
@@ -430,19 +444,7 @@ public class Problems extends RefusalAnswers {
                             "PartlySaved",
                             HttpStatus.BAD_GATEWAY,
                             detail,
-                            partly.issues().isEmpty()
-                                    ? Map.of(
-                                            "pushed",
-                                            String.join(",", partly.pushed()),
-                                            "failed",
-                                            subject)
-                                    : Map.of(
-                                            "pushed",
-                                            String.join(",", partly.pushed()),
-                                            "failed",
-                                            subject,
-                                            "issues",
-                                            String.join(",", partly.issues())));
+                            partlySaved(partly, subject));
             case StoreException.LabelsNotKept dropped ->
                     new Described(
                             "LabelsNotKept",

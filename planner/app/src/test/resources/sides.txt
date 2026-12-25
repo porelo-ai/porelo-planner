@@ -184,6 +184,7 @@ app.RecordLock planner
 app.RecordValidation planner
 app.Refusal neutral
 app.RefusalAnswers neutral
+app.RefusedAnswer tracker
 app.ReleaseNotes tracker
 app.ReportReading planner
 app.ResultValues tracker

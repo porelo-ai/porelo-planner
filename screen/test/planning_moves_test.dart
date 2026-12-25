@@ -470,6 +470,16 @@ void main() {
       'Partly saved. Pushed: repo. Not pushed: other.',
       reason: 'no issues, no Moved',
     );
+    expect(
+      planningFailureWords(
+        const PlanningRefusal('PartlySaved', {
+          'pushed': 'engine',
+          'issues': 'engine#7', // not-a-citation
+        }, 'engine#7 is saved, but could be lost.'), // not-a-citation
+      ),
+      'engine#7 is saved, but could be lost.', // not-a-citation
+      reason: 'a save of which nothing failed is not told as pushed or moved, so nobody makes it again',
+    );
   });
 
   // Harm: refusal text can conceal or reorder the destination and reason shown to the person.

@@ -217,6 +217,16 @@ public interface PlanningStore {
     }
 
     /**
+     * Makes sure that what the board shows of the items is on the disk, before a save that finds
+     * nothing left to write is answered: an earlier try may stand without having been forced there.
+     * A store whose saves are kept elsewhere has nothing to do.
+     *
+     * @param items the ids of the items answered as unchanged
+     * @throws StoreException.PartlySaved when they stand but may not survive a power cut
+     */
+    default void force(final java.util.Collection<String> items) {}
+
+    /**
      * Whether a create writes the requested initial state in the same save as the new issue.
      *
      * @return true when the store honors {@link NewIssue#state()} during creation

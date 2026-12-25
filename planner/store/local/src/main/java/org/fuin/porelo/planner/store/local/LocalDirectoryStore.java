@@ -110,6 +110,13 @@ public final class LocalDirectoryStore implements PlanningStore {
 
     private final DiskForce force;
 
+    /**
+     * Whether a file may stand in the directory without its entry forced to the disk: so after a
+     * force that failed, and after the start, which knows nothing of a planner before it. Written
+     * under the directory's lock.
+     */
+    private volatile boolean unforced = true;
+
     private final TrackedStores.Source again;
 
     private final Clock clock;
@@ -1095,6 +1102,57 @@ public final class LocalDirectoryStore implements PlanningStore {
                 });
     }
 
+    @Override
+    public void force(final java.util.Collection<String> items) {
+        if (items.isEmpty() || !unforced) {
+            return;
+        }
+        locked(
+                () -> {
+                    if (unforced) {
+                        forceDirectory(List.copyOf(items), Set.of());
+                    }
+                    return true;
+                });
+    }
+
+    /**
+     * Forces the directory after a save, or tells that the items named may not last.
+     *
+     * @param standing the items that stand
+     * @param made those of them the save made
+     */
+    private void forceDirectory(final List<String> standing, final Set<String> made) {
+        unforced = true;
+        try {
+            force.directory(directory);
+            unforced = false;
+        } catch (final IOException e) {
+            final StoreException.Unreachable cause =
+                    new StoreException.Unreachable(
+                            own, "the items directory could not be forced to the disk");
+            cause.initCause(e);
+            final StoreException.PartlySaved partly =
+                    StoreException.PartlySaved.unforced(
+                            own,
+                            standing.stream().map(Ids::repositoryOf).distinct().toList(),
+                            standing,
+                            mayBeLost(standing, made));
+            partly.initCause(cause);
+            throw partly;
+        }
+    }
+
+    private static String mayBeLost(final List<String> standing, final Set<String> made) {
+        final boolean many = standing.size() > 1;
+        return (standing.isEmpty() ? "The save" : String.join(", ", standing))
+                + (many ? " are saved" : " is saved")
+                + ", but could be lost if the power fails now, since the disk did not confirm it."
+                + (standing.stream().noneMatch(made::contains)
+                        ? ""
+                        : many ? " Do not make them again." : " Do not make it again.");
+    }
+
     /** The items one write changes or makes, written together once every part is planned. */
     private final class Plan {
 
@@ -1212,7 +1270,7 @@ public final class LocalDirectoryStore implements PlanningStore {
             }
             if (texts.isEmpty()) {
                 // The files may stand from a try whose directory could not be forced.
-                forceDirectory(List.copyOf(changed.keySet()));
+                forceDirectory(List.copyOf(changed.keySet()), made);
                 return false;
             }
             final List<Path> claimed = new ArrayList<>();
@@ -1278,45 +1336,19 @@ public final class LocalDirectoryStore implements PlanningStore {
                                             + String.join(", ", written)
                                             + " were written, but not the file of "
                                             + id);
+                    unforced = true;
                     try {
                         force.directory(directory);
-                    } catch (final IOException unforced) {
-                        partly.addSuppressed(unforced);
+                        unforced = false;
+                    } catch (final IOException failed) {
+                        partly.addSuppressed(failed);
                     }
                     throw partly;
                 }
                 written.add(id);
             }
-            forceDirectory(written);
+            forceDirectory(written, made);
             return true;
-        }
-
-        /** Forces the directory after a save, or tells that the items named may not last. */
-        private void forceDirectory(final List<String> standing) {
-            try {
-                force.directory(directory);
-            } catch (final IOException e) {
-                final String reason =
-                        (standing.isEmpty()
-                                        ? "The files of the save stand"
-                                        : "The files of "
-                                                + String.join(", ", standing)
-                                                + " were written")
-                                + " but may not survive a power cut, since their directory could"
-                                + " not be forced to the disk";
-                final StoreException.Unreachable unforced =
-                        new StoreException.Unreachable(
-                                own, "the items directory could not be forced to the disk");
-                unforced.initCause(e);
-                final StoreException.PartlySaved partly =
-                        new StoreException.PartlySaved(
-                                own,
-                                standing.stream().map(Ids::repositoryOf).distinct().toList(),
-                                standing,
-                                reason);
-                partly.initCause(unforced);
-                throw partly;
-            }
         }
 
         private Path target(final String id) {

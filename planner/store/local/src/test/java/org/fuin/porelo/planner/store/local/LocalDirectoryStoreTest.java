@@ -1648,6 +1648,40 @@ class LocalDirectoryStoreTest {
     }
 
     @Test
+    void whatStandsUnforcedIsForcedWhenAskedUntilItIsOnTheDisk() {
+        // Harm: a save sent again that finds nothing to write is told as standing while a power
+        // cut may still undo it, or every such answer costs the disk a force.
+        final FailingForce force = new FailingForce();
+        final LocalDirectoryStore store = store(files, () -> PROJECT, force);
+        issue(store);
+        issue(store);
+        force.directories = true;
+        assertThatThrownBy(() -> store.save(store.board().revision(), BOTH_TO_BACKLOG))
+                .isInstanceOf(StoreException.PartlySaved.class);
+
+        assertThatThrownBy(() -> store.force(List.of("engine#1", "engine#2")))
+                .as("asked while the directory still cannot be forced")
+                .isInstanceOfSatisfying(
+                        StoreException.PartlySaved.class,
+                        partly ->
+                                assertThat(partly)
+                                        .hasMessage(
+                                                "engine#1, engine#2 are saved, but could be lost if"
+                                                        + " the power fails now, since the disk did"
+                                                        + " not confirm it."));
+        force.directories = false;
+        force.forced = 0;
+        store.force(List.of("engine#1"));
+        store.force(List.of("engine#1"));
+
+        assertThat(force.forced).as("the directory forced, once").isEqualTo(1);
+
+        final LocalDirectoryStore restarted = store(files, () -> PROJECT, force);
+        restarted.force(List.of("engine#1"));
+        assertThat(force.forced).as("forced once more after a start").isEqualTo(2);
+    }
+
+    @Test
     void aSaveCutOffHalfWayForcesWhatWasMovedAndKeepsItsAnswerOverLaterFailures() throws Exception {
         // Harm: the item told as written is lost in a power cut, or a second failure hides which
         // item was written.

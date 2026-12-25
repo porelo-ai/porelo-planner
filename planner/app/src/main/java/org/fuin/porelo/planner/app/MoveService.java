@@ -163,10 +163,16 @@ public class MoveService {
                                     given.repository(),
                                     given.branch(),
                                     batch.laid(),
-                                    board -> new Queued(null, Moves.check(board, moves).moved()),
+                                    board -> {
+                                        final List<String> stand =
+                                                Moves.check(board, moves).moved();
+                                        given.store().force(stand);
+                                        return new Queued(null, stand);
+                                    },
                                     () ->
                                             queued(
                                                     name,
+                                                    given.store(),
                                                     batch.laid().apply(given.store().board()),
                                                     queue,
                                                     batch.seen(),
@@ -291,6 +297,7 @@ public class MoveService {
      */
     private Queued queued(
             final String name,
+            final PlanningStore store,
             final Board board,
             final CommandQueue queue,
             final Basis basis,
@@ -298,6 +305,7 @@ public class MoveService {
         final Moves.Planned planned = Moves.check(board, moves);
         if (planned.none()) {
             // Nothing changes, so nothing is queued.
+            store.force(planned.moved());
             return new Queued(null, planned.moved());
         }
         final Set<String> from = new java.util.TreeSet<>(Moves.touched(board, moves));
@@ -441,6 +449,7 @@ public class MoveService {
                                     final MoveIssues.Judged judged =
                                             MoveIssues.judge(board, now, store.keepsReasons());
                                     final MovePreview preview = judged.preview();
+                                    store.force(unchanged(judged));
                                     @Nullable String save = null;
                                     CommandOutcome.@Nullable Refused stopped = null;
                                     if (preview != null) {
@@ -485,6 +494,9 @@ public class MoveService {
                                                                             e,
                                                                             asks.get(at).to()))));
                                             left.remove(Integer.valueOf(at));
+                                            if (refused.done().isEmpty()) {
+                                                BoardSaves.judgesAgain(group.id());
+                                            }
                                             continue;
                                         }
                                         if (outcome instanceof CommandOutcome.Refused refused) {
@@ -497,6 +509,10 @@ public class MoveService {
                                                 // Written on the call and found changed: judged
                                                 // again once, on the board as it stands now.
                                                 again = false;
+                                                if (!refused.mayHaveWritten()
+                                                        && refused.done().isEmpty()) {
+                                                    BoardSaves.judgesAgain(group.id());
+                                                }
                                                 continue;
                                             }
                                             stopped = refused;
@@ -620,6 +636,10 @@ public class MoveService {
                         .wroteOnCall(
                                 save, saved.answer().revision(), saved.written(), saved.stopped());
         if (kept) {
+            final KeptKeys.@Nullable Call call = KeyedSaves.current();
+            if (call != null) {
+                call.wroteAs(save);
+            }
             LOG.info(
                     "Moved {} issues of project {} through stages as save {}",
                     saved.written().size(),
@@ -765,6 +785,8 @@ public class MoveService {
             final PlanningStore store,
             final List<MoveIssues.Ask> asks,
             final Map<String, List<String>> written) {
+        // Kept before the first stage, so a stop between two never tells the first as the whole.
+        BoardSaves.answerTells();
         final Board board = store.board();
         final MoveIssues.Judged judged = MoveIssues.judge(board, asks, store.keepsReasons());
         final Map<Integer, ItemResult> answered = new java.util.HashMap<>();
@@ -933,11 +955,22 @@ public class MoveService {
                 wrote.addAll(withTarget);
             }
             final @Nullable ItemResult early = answered.get(at);
+            final String repository = board.issue(ask.issue()).map(Issue::repository).orElse("");
+            if (halted == null
+                    && !steps.isEmpty()
+                    && (early != null || result != null && result.refusal() != null)) {
+                // Refused alone after a stage of it was written: the batch is not saved whole.
+                halted =
+                        new StoreException.PartlySaved(
+                                repository,
+                                List.of(repository),
+                                List.of(ask.issue()),
+                                "A later stage was refused.");
+            }
             if (early != null) {
                 results.add(early);
                 continue;
             }
-            final String repository = board.issue(ask.issue()).map(Issue::repository).orElse("");
             final @Nullable TrackerProblem refusal = result == null ? stopped : result.refusal();
             if (refusal == null && result != null) {
                 results.add(result);
@@ -1450,8 +1483,9 @@ public class MoveService {
         for (int attempt = 0; ; attempt++) {
             final MoveIssues.Judged judged = MoveIssues.judge(board, asks, store.keepsReasons());
             final MovePreview preview = judged.preview();
+            store.force(unchanged(judged));
             if (preview == null) {
-                // Nothing changes, so no repository is locked or asked.
+                // Nothing changes, so no repository is asked.
                 return new SavedMoves(board, batch(store, board, board, judged));
             }
             final List<Moves.Move> moves = judged.moves();
@@ -1504,6 +1538,14 @@ public class MoveService {
             }
             board = store.board();
         }
+    }
+
+    /** The issues a batch leaves as they stand. */
+    private static List<String> unchanged(final MoveIssues.Judged judged) {
+        return judged.items().stream()
+                .filter(item -> item.outcome() == MoveIssues.Outcome.UNCHANGED)
+                .map(MoveIssues.Item::issue)
+                .toList();
     }
 
     /** Every moved target and each accepted no-op that needs a version for its next write. */
